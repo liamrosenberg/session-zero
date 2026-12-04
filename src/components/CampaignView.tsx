@@ -697,10 +697,7 @@ export function CampaignView({
                         className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-950 transition hover:bg-white"
                       >
                         {canEdit ? (
-                          <>
-                            <Pencil className="h-3 w-3" />
-                            Open &amp; Edit
-                          </>
+                          'Open'
                         ) : (
                           <>
                             <Eye className="h-3 w-3" />
