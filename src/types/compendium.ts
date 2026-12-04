@@ -285,6 +285,13 @@ export interface CompendiumItem {
   savingThrowBonus?: number;
   spellAttackBonus?: number;
   spellSaveDcBonus?: number;
+  /** Static ability score overrides (e.g., Amulet of Health -> { con: 19 }, Belt of Giant Strength -> { str: 27 }) */
+  abilityOverrides?: Partial<Record<AbilityKey, number>>;
+  /** Charge-based magic item tracking (e.g., Staff of Power -> 20 charges, recharge Dawn 2d8 + 4) */
+  charges?: number;
+  rechargeNote?: string;
+  /** Spells castable through this magic item */
+  attachedSpells?: Array<{ spellName: string; usage: string }>;
 }
 
 export interface CompendiumManifest {

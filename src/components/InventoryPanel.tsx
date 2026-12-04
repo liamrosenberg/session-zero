@@ -86,6 +86,7 @@ export function InventoryPanel({
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'all' | ItemCategory>('all');
   const [itemSourceFilter, setItemSourceFilter] = useState<'standard' | 'magic' | 'all'>('standard');
+  const [includeLegacyMagic, setIncludeLegacyMagic] = useState(true);
   const [rarityFilter, setRarityFilter] = useState<string>('all');
   const [proficientOnly, setProficientOnly] = useState(false);
   const [showCustomModal, setShowCustomModal] = useState(false);
@@ -154,6 +155,14 @@ export function InventoryPanel({
         const isMagic = Boolean(item.isMagic);
         if (itemSourceFilter === 'standard' && isMagic) return false;
         if (itemSourceFilter === 'magic' && !isMagic) return false;
+        if (
+          isMagic &&
+          sheet.state.ruleset === '2024' &&
+          !includeLegacyMagic &&
+          item.edition !== '2024'
+        ) {
+          return false;
+        }
         if (rarityFilter !== 'all' && (item.rarity ?? '').toLowerCase() !== rarityFilter) {
           return false;
         }
@@ -169,10 +178,12 @@ export function InventoryPanel({
   }, [
     items,
     itemSourceFilter,
+    includeLegacyMagic,
     rarityFilter,
     category,
     proficientOnly,
     search,
+    sheet.state.ruleset,
     sheet.armorProficiencies,
     sheet.proficiencies.weapons,
   ]);
@@ -422,6 +433,18 @@ export function InventoryPanel({
                         Non-Prof
                       </span>
                     )}
+                    {entry.equipped &&
+                      itemMeta &&
+                      'strengthReq' in itemMeta &&
+                      itemMeta.strengthReq &&
+                      sheet.abilities.str.total < itemMeta.strengthReq && (
+                        <span
+                          title={`Requires STR ${itemMeta.strengthReq} (−10 ft Speed)`}
+                          className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+                        >
+                          STR &lt; {itemMeta.strengthReq}
+                        </span>
+                      )}
                   </div>
                   <div className="truncate text-[10px] text-zinc-500">{entry.summary}</div>
                 </div>
@@ -573,20 +596,33 @@ export function InventoryPanel({
           </div>
 
           {itemSourceFilter !== 'standard' && (
-            <select
-              aria-label="Filter by rarity"
-              value={rarityFilter}
-              onChange={(e) => setRarityFilter(e.target.value)}
-              className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-200 outline-none focus:border-zinc-600"
-            >
-              <option value="all">All Rarities</option>
-              <option value="common">Common</option>
-              <option value="uncommon">Uncommon</option>
-              <option value="rare">Rare</option>
-              <option value="very rare">Very Rare</option>
-              <option value="legendary">Legendary</option>
-              <option value="artifact">Artifact</option>
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              {sheet.state.ruleset === '2024' && (
+                <label className="flex cursor-pointer items-center gap-1 text-[10px] text-zinc-400">
+                  <input
+                    type="checkbox"
+                    checked={includeLegacyMagic}
+                    onChange={(e) => setIncludeLegacyMagic(e.target.checked)}
+                    className="h-3 w-3 accent-zinc-200"
+                  />
+                  Include Legacy/2014
+                </label>
+              )}
+              <select
+                aria-label="Filter by rarity"
+                value={rarityFilter}
+                onChange={(e) => setRarityFilter(e.target.value)}
+                className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-200 outline-none focus:border-zinc-600"
+              >
+                <option value="all">All Rarities</option>
+                <option value="common">Common</option>
+                <option value="uncommon">Uncommon</option>
+                <option value="rare">Rare</option>
+                <option value="very rare">Very Rare</option>
+                <option value="legendary">Legendary</option>
+                <option value="artifact">Artifact</option>
+              </select>
+            </div>
           )}
         </div>
 

@@ -16,6 +16,7 @@ interface ChoiceSlotCardProps {
   onToggleSelection: (slotId: string, optionId: string, maxSelections: number) => void;
   onUpdateAsi: (slotId: string, value: AsiChoiceValue) => void;
   onUpdateBackgroundAbility: (value: BackgroundAbilityBonusChoice) => void;
+  onUpdateBonusFeatAbility: (ability: AbilityKey) => void;
 }
 
 export function ChoiceSlotCard({
@@ -25,6 +26,7 @@ export function ChoiceSlotCard({
   onToggleSelection,
   onUpdateAsi,
   onUpdateBackgroundAbility,
+  onUpdateBonusFeatAbility,
 }: ChoiceSlotCardProps) {
   const [search, setSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -419,6 +421,13 @@ export function ChoiceSlotCard({
           </span>
         </button>
 
+        {/* Optional reminder note (e.g. Arcane Trickster schools, 2024 Magical Secrets) */}
+        {slot.meta?.reminderNote && (
+          <p className="mt-2 rounded border border-zinc-800/80 bg-zinc-900/50 px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-400">
+            {slot.meta.reminderNote}
+          </p>
+        )}
+
         {/* Compact removable tags for selected items */}
         {selectedOptions.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -441,6 +450,39 @@ export function ChoiceSlotCard({
             ))}
           </div>
         )}
+
+        {/* Half-Feat +1 Ability Bonus sub-selector for Species Bonus Feat (e.g., 2014 Variant Human) */}
+        {slot.id === 'species-bonus-feat' &&
+          selectedIds[0] &&
+          (() => {
+            const selectedBonusFeat = feats.find((f) => f.id === selectedIds[0]);
+            const chooseSpec = selectedBonusFeat?.abilityBonuses?.find((b) => b.choose)?.choose;
+            if (!chooseSpec) return null;
+            const currentAb =
+              state.choices.bonusFeatAbility &&
+              chooseSpec.from.includes(state.choices.bonusFeatAbility)
+                ? state.choices.bonusFeatAbility
+                : chooseSpec.from[0];
+            return (
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5">
+                <span className="text-[11px] text-zinc-400">
+                  +{chooseSpec.amount} Ability Bonus ({selectedBonusFeat?.name})
+                </span>
+                <select
+                  aria-label="Bonus feat ability increase"
+                  value={currentAb}
+                  onChange={(e) => onUpdateBonusFeatAbility(e.target.value as AbilityKey)}
+                  className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-xs text-zinc-100"
+                >
+                  {chooseSpec.from.map((ab) => (
+                    <option key={ab} value={ab}>
+                      {ABILITY_LABELS[ab]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })()}
 
         {/* Collapsible searchable picker */}
         {pickerOpen && (

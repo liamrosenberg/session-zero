@@ -51,7 +51,7 @@ import {
   getMonkMartialArtsDie,
   getProficiencyBonus,
 } from './constants';
-import { computeClassResources } from './resources';
+import { computeClassResources, type MagicItemChargeResource } from './resources';
 import { buildChoiceSlots, type ResolvedClassSlotMeta } from './choiceSlots';
 import {
   INVOCATION_SPELL_FALLBACKS,
@@ -443,7 +443,12 @@ export function computeCharacterSheet(
   };
 
   if (state.ruleset === '2014' && species) {
-    if (species.abilityBonuses) {
+    const subReplacesBaseAbilities = Boolean(
+      subOption &&
+        species.baseRaceName.toLowerCase() === 'human' &&
+        (subOption.abilityBonuses || subOption.abilityChoice)
+    );
+    if (species.abilityBonuses && !subReplacesBaseAbilities) {
       for (const ab of ABILITY_ORDER) {
         const inc = species.abilityBonuses[ab];
         if (inc && inc !== 0) {
@@ -533,6 +538,22 @@ export function computeCharacterSheet(
               }
             }
           }
+          if (abSpec.choose) {
+            const chosenAb =
+              state.choices.bonusFeatAbility &&
+              abSpec.choose.from.includes(state.choices.bonusFeatAbility)
+                ? state.choices.bonusFeatAbility
+                : abSpec.choose.from[0];
+            if (chosenAb) {
+              abilityBonuses[chosenAb].total += abSpec.choose.amount;
+              abilityBonuses[chosenAb].sources.push(
+                `${bonusFeat.name} (+${abSpec.choose.amount})`
+              );
+              if (normalizeOverlayFeatureId(bonusFeat.id) === 'resilient') {
+                resilientSaves.add(chosenAb);
+              }
+            }
+          }
         }
       }
     }
@@ -589,11 +610,70 @@ export function computeCharacterSheet(
     }
   }
 
+  // Build Unified Item Lookup early so ability-setting magic items (Belt of Giant Strength, Amulet of Health, etc.) apply before modifiers are computed
+  const itemLookup = new Map<string, UnifiedItemRecord>();
+  for (const it of compendium.items) {
+    itemLookup.set(it.id, it);
+  }
+  for (const custom of state.customItems ?? []) {
+    itemLookup.set(custom.id, customItemToUnified(custom, state.ruleset));
+  }
+
+  const resolvedInventoryEntries = (state.inventory ?? [])
+    .map((entry) => ({ entry, item: itemLookup.get(entry.itemId) ?? null }))
+    .filter((x): x is { entry: typeof x.entry; item: UnifiedItemRecord } => x.item !== null);
+
+  const isItemEffectivelyAttuned = (
+    entry: CharacterState['inventory'][number],
+    item: UnifiedItemRecord
+  ): boolean => {
+    if (!item.requiresAttunement) return true;
+    if (item.isMagic) return entry.attuned === true;
+    return entry.attuned !== false;
+  };
+
+  // Barbarian Lv 20 Primal Champion (+4 STR & +4 CON, raises cap to 24)
+  const hasPrimalChampion = (classLevels['barbarian'] ?? 0) >= 20;
+  if (hasPrimalChampion) {
+    abilityBonuses.str.total += 4;
+    abilityBonuses.str.sources.push('Primal Champion (+4)');
+    abilityBonuses.con.total += 4;
+    abilityBonuses.con.sources.push('Primal Champion (+4)');
+  }
+
+  const hasEpicBoon =
+    state.ruleset === '2024' && activeFeats.some((f) => f.category === 'EB');
+
+  // Collect highest ability override from equipped (+ attuned if required) magic items
+  const magicAbilityOverrides: Partial<Record<AbilityKey, { value: number; itemName: string }>> = {};
+  for (const { entry, item } of resolvedInventoryEntries) {
+    if (!entry.equipped || !isItemEffectivelyAttuned(entry, item)) continue;
+    if (!item.abilityOverrides) continue;
+    for (const [ab, val] of Object.entries(item.abilityOverrides)) {
+      const key = ab as AbilityKey;
+      if (typeof val === 'number' && val > (magicAbilityOverrides[key]?.value ?? 0)) {
+        magicAbilityOverrides[key] = { value: val, itemName: item.name };
+      }
+    }
+  }
+
   const abilities = {} as Record<AbilityKey, ComputedAbility>;
   for (const key of ABILITY_ORDER) {
     const base = Math.max(1, Math.min(30, Math.floor(state.baseAbilities[key] ?? 10)));
     const bonus = abilityBonuses[key].total;
-    const total = Math.min(20, base + bonus);
+    let cap = 20;
+    if (hasPrimalChampion && (key === 'str' || key === 'con')) cap = Math.max(cap, 24);
+    if (hasEpicBoon) cap = 30;
+
+    let total = Math.min(cap, base + bonus);
+    const sources = [...abilityBonuses[key].sources];
+
+    const itemOverride = magicAbilityOverrides[key];
+    if (itemOverride && itemOverride.value > total) {
+      total = Math.min(30, itemOverride.value);
+      sources.push(`${itemOverride.itemName} (Sets ${key.toUpperCase()} to ${total})`);
+    }
+
     abilities[key] = {
       key,
       label: ABILITY_LABELS[key],
@@ -601,7 +681,7 @@ export function computeCharacterSheet(
       bonus: total - base,
       total,
       modifier: getAbilityModifier(total),
-      sources: abilityBonuses[key].sources,
+      sources,
     };
   }
 
@@ -655,6 +735,7 @@ export function computeCharacterSheet(
 
   let hasWeaponBond = false;
   let hasCleric2024 = false;
+  let hasDruid2024 = false;
 
   for (const entry of resolvedClasses) {
     const clsLower = entry.cls.name.toLowerCase();
@@ -662,6 +743,9 @@ export function computeCharacterSheet(
 
     if (clsLower === 'cleric' && state.ruleset === '2024') {
       hasCleric2024 = true;
+    }
+    if (clsLower === 'druid' && state.ruleset === '2024') {
+      hasDruid2024 = true;
     }
 
     for (const fsLevel of entry.cls.fightingStyleLevels) {
@@ -702,6 +786,22 @@ export function computeCharacterSheet(
       for (const id of mmIds) pushOptFeature(id, 'Metamagic');
     }
 
+    if (clsLower === 'artificer' && entry.level >= 2) {
+      const infIds = readSelection(
+        state.choices.selections,
+        `artificer-infusions-${entry.cls.id}`
+      );
+      for (const id of infIds) pushOptFeature(id, 'Infusion');
+    }
+
+    if (clsLower === 'monk' && entry.subclass && entry.level >= 3 && subLower.includes('four elements')) {
+      const edIds = readSelection(
+        state.choices.selections,
+        `elemental-disciplines-${entry.cls.id}`
+      );
+      for (const id of edIds) pushOptFeature(id, 'Elemental Discipline');
+    }
+
     if (clsLower === 'fighter' && entry.subclass && entry.level >= 3) {
       if (subLower.includes('eldritch knight')) {
         hasWeaponBond = true;
@@ -727,6 +827,9 @@ export function computeCharacterSheet(
   const clericDivineOrder = hasCleric2024
     ? readSelection(state.choices.selections, 'cleric-divine-order')[0] ?? null
     : null;
+  const druidPrimalOrder = hasDruid2024
+    ? readSelection(state.choices.selections, 'druid-primal-order')[0] ?? null
+    : null;
 
   const normalizedOptIds = new Set(
     activeOptionalFeatures.map((o) => normalizeOverlayFeatureId(o.id || o.name))
@@ -746,19 +849,7 @@ export function computeCharacterSheet(
     }
   }
 
-  // 4. Unified Item Lookup (Compendium Items + User Custom Items)
-  const itemLookup = new Map<string, UnifiedItemRecord>();
-  for (const it of compendium.items) {
-    itemLookup.set(it.id, it);
-  }
-  for (const custom of state.customItems ?? []) {
-    itemLookup.set(custom.id, customItemToUnified(custom, state.ruleset));
-  }
-
-  const resolvedInventoryEntries = (state.inventory ?? [])
-    .map((entry) => ({ entry, item: itemLookup.get(entry.itemId) ?? null }))
-    .filter((x): x is { entry: typeof x.entry; item: UnifiedItemRecord } => x.item !== null);
-
+  // 4. Equipped Armor & Shield Resolution
   const equippedArmorEntry =
     resolvedInventoryEntries.find((x) => x.entry.equipped && x.item.category === 'armor') ?? null;
   const equippedShieldEntry =
@@ -782,8 +873,15 @@ export function computeCharacterSheet(
       ? state.hasShield
       : false;
 
+  const equippedShieldMagicBonus =
+    equippedShieldEntry &&
+    equippedShieldItem &&
+    isItemEffectivelyAttuned(equippedShieldEntry.entry, equippedShieldItem)
+      ? equippedShieldItem.magicBonus ?? 0
+      : 0;
+
   const shieldBonus = equippedShieldItem
-    ? (equippedShieldItem.ac ?? 2) + (equippedShieldItem.magicBonus ?? 0)
+    ? (equippedShieldItem.ac ?? 2) + equippedShieldMagicBonus
     : 2;
 
   // 5. Evaluate Mechanics Overlays (match by BOTH id and normalized name for maximum reliability)
@@ -815,17 +913,9 @@ export function computeCharacterSheet(
   const customSaveBonuses: Array<{ bonus: number; label: string }> = [];
   const itemSpellAttackBonuses: Array<{ bonus: number; label: string }> = [];
   const itemSpellSaveDcBonuses: Array<{ bonus: number; label: string }> = [];
+  const magicChargeResources: MagicItemChargeResource[] = [];
+  const itemSpellGrants: Array<InnateSpellGrant & { sourceLabel: string }> = [];
   const customMechanicNotes: ActiveMechanicNote[] = [];
-
-  const isItemEffectivelyAttuned = (
-    entry: CharacterState['inventory'][number],
-    item: UnifiedItemRecord
-  ): boolean => {
-    if (!item.requiresAttunement) return true;
-    if (item.isMagic) return entry.attuned === true;
-    // Backward compatibility for custom items created before explicit attune toggle
-    return entry.attuned !== false;
-  };
 
   for (const { entry, item } of resolvedInventoryEntries) {
     if (item.requiresAttunement) {
@@ -837,6 +927,25 @@ export function computeCharacterSheet(
 
     if (!entry.equipped) continue;
     if (!isItemEffectivelyAttuned(entry, item)) continue;
+
+    if (item.charges && item.charges > 0) {
+      magicChargeResources.push({
+        id: `item-charges-${entry.instanceId}`,
+        name: item.name,
+        charges: item.charges,
+        rechargeNote: item.rechargeNote,
+      });
+    }
+    if (item.attachedSpells && item.attachedSpells.length > 0) {
+      for (const sp of item.attachedSpells) {
+        itemSpellGrants.push({
+          spellName: sp.spellName,
+          unlockLevel: 1,
+          usage: sp.usage,
+          sourceLabel: item.name,
+        });
+      }
+    }
 
     if (item.acBonus && item.acBonus !== 0) {
       const isBracersOfDefense = item.name.toLowerCase().includes('bracers of defense');
@@ -893,18 +1002,34 @@ export function computeCharacterSheet(
     });
   }
 
+  if (druidPrimalOrder === 'warden') {
+    customMechanicNotes.push({
+      featureId: 'primal-order-warden',
+      label: 'Primal Order (Warden)',
+      effect: 'Proficiency with Medium Armor and Martial Weapons',
+    });
+  } else if (druidPrimalOrder === 'magician') {
+    const magBonus = Math.max(1, abilities.wis.modifier);
+    customMechanicNotes.push({
+      featureId: 'primal-order-magician',
+      label: 'Primal Order (Magician)',
+      effect: `+${magBonus} (WIS mod, min +1) to Arcana & Nature; +1 Druid cantrip`,
+    });
+  }
+
   // 6. Proficiencies & Armor Proficiency Enforcement
   const rawArmorProfs: string[] = [
     ...startingClass.cls.armorProficiencies,
     ...(species?.armorProficiencies ?? []),
     ...(subOption?.armorProficiencies ?? []),
     ...(clericDivineOrder === 'protector' ? ['heavy'] : []),
+    ...(druidPrimalOrder === 'warden' ? ['medium'] : []),
   ];
   const rawWeaponProfs: string[] = [
     ...startingClass.cls.weaponProficiencies,
     ...(species?.weaponProficiencies ?? []),
     ...(subOption?.weaponProficiencies ?? []),
-    ...(clericDivineOrder === 'protector' ? ['martial'] : []),
+    ...(clericDivineOrder === 'protector' || druidPrimalOrder === 'warden' ? ['martial'] : []),
   ];
   const rawToolProfs: string[] = [...(background?.toolProficiencies ?? [])];
 
@@ -1010,10 +1135,19 @@ export function computeCharacterSheet(
     }
   }
 
+  const exhaustionLevel = Math.max(0, Math.min(6, Math.floor(state.exhaustion || 0)));
+  const exhaustionD20Penalty2024 = state.ruleset === '2024' ? exhaustionLevel * 2 : 0;
+  const exhaustion2014CheckDisadv = state.ruleset === '2014' && exhaustionLevel >= 1;
+  const exhaustion2014AttackSaveDisadv = state.ruleset === '2014' && exhaustionLevel >= 3;
+
   const overlayHpTotal = overlays.hpBonuses.reduce((sum, b) => sum + b.bonus, 0);
-  const maxHp = Math.max(1, baseHitDiceHp + overlayHpTotal);
+  let maxHp = Math.max(1, baseHitDiceHp + overlayHpTotal);
   for (const b of overlays.hpBonuses) {
     hpBreakdown.push(`${b.label}: ${formatSigned(b.bonus)}`);
+  }
+  if (state.ruleset === '2014' && exhaustionLevel >= 4) {
+    maxHp = Math.max(1, Math.floor(maxHp / 2));
+    hpBreakdown.push(`Exhaustion Lv ${exhaustionLevel} (2014): Max HP halved → ${maxHp}`);
   }
 
   const currentHp =
@@ -1027,12 +1161,15 @@ export function computeCharacterSheet(
   let equippedBaseAc = 10 + dexMod;
   let equippedLabel = `Unarmored (10 + DEX ${formatSigned(dexMod)})`;
 
-  if (equippedArmorItem) {
-    const base = (equippedArmorItem.ac ?? 10) + (equippedArmorItem.magicBonus ?? 0);
+  if (equippedArmorEntry && equippedArmorItem) {
+    const armorMagicBonus = isItemEffectivelyAttuned(equippedArmorEntry.entry, equippedArmorItem)
+      ? equippedArmorItem.magicBonus ?? 0
+      : 0;
+    const base = (equippedArmorItem.ac ?? 10) + armorMagicBonus;
     const cap = equippedArmorItem.maxDexBonus;
     const appliedDex = cap === null || cap === undefined ? dexMod : Math.min(dexMod, cap);
     equippedBaseAc = base + appliedDex;
-    const magicTag = equippedArmorItem.magicBonus ? ` +${equippedArmorItem.magicBonus}` : '';
+    const magicTag = armorMagicBonus ? ` +${armorMagicBonus}` : '';
     equippedLabel =
       cap === 0
         ? `${equippedArmorItem.name} (${equippedArmorItem.ac ?? 10}${magicTag})`
@@ -1140,7 +1277,16 @@ export function computeCharacterSheet(
       notes.push(`Crit ${overlays.critRange}–20`);
     }
 
-    const attackBonus = abMod + (proficient ? proficiencyBonus : 0) + magicBonus + archeryBonus;
+    if (exhaustionD20Penalty2024 > 0) {
+      notes.push(`Exhaustion −${exhaustionD20Penalty2024}`);
+    }
+
+    const attackBonus =
+      abMod +
+      (proficient ? proficiencyBonus : 0) +
+      magicBonus +
+      archeryBonus -
+      exhaustionD20Penalty2024;
     const dmgBonus = abMod + magicBonus + duelingBonus + thrownBonus;
     let baseDmg = item.damage ?? '1';
     if (isMonkWeapon && classLevels['monk']) {
@@ -1184,6 +1330,7 @@ export function computeCharacterSheet(
       isPactWeapon,
       isBondedWeapon: isBondedWeapon || undefined,
       critRange: overlays.critRange < 20 ? overlays.critRange : undefined,
+      disadvantage: exhaustion2014AttackSaveDisadv || undefined,
       notes: notes.length > 0 ? notes : undefined,
     };
   });
@@ -1228,6 +1375,9 @@ export function computeCharacterSheet(
     if (overlays.critRange < 20) {
       unarmedNotes.push(`Crit ${overlays.critRange}–20`);
     }
+    if (exhaustionD20Penalty2024 > 0) {
+      unarmedNotes.push(`Exhaustion −${exhaustionD20Penalty2024}`);
+    }
 
     const unarmedDamage =
       bestDie === '1'
@@ -1238,7 +1388,7 @@ export function computeCharacterSheet(
       instanceId: 'builtin-unarmed-strike',
       itemId: 'unarmed-strike',
       name: 'Unarmed Strike',
-      attackBonus: unarmedMod + proficiencyBonus,
+      attackBonus: unarmedMod + proficiencyBonus - exhaustionD20Penalty2024,
       damage: unarmedDamage,
       damageType: 'Bludgeoning',
       abilityUsed: unarmedAbility,
@@ -1246,6 +1396,7 @@ export function computeCharacterSheet(
       properties: ['Melee'],
       isUnarmedStrike: true,
       critRange: overlays.critRange < 20 ? overlays.critRange : undefined,
+      disadvantage: exhaustion2014AttackSaveDisadv || undefined,
       notes: unarmedNotes.length > 0 ? unarmedNotes : undefined,
     });
   }
@@ -1331,12 +1482,15 @@ export function computeCharacterSheet(
       if (sameRepelling) {
         spellNotes.push('Repelling Blast (Push 10 ft)');
       }
+      if (exhaustionD20Penalty2024 > 0) {
+        spellNotes.push(`Exhaustion −${exhaustionD20Penalty2024}`);
+      }
 
       attacks.push({
         instanceId: `invocation-spell-${primarySpell.id}`,
         itemId: primarySpell.id,
         name: primarySpell.name,
-        attackBonus: warlockSpellAttack,
+        attackBonus: warlockSpellAttack - exhaustionD20Penalty2024,
         damage: `${baseDamageExpr}${dmgSuffix}`,
         damageType,
         abilityUsed: 'cha',
@@ -1344,6 +1498,7 @@ export function computeCharacterSheet(
         properties: ['Spell Attack', primarySpell.castingTime],
         range: primarySpell.range,
         isSpellAttack: true,
+        disadvantage: exhaustion2014AttackSaveDisadv || undefined,
         notes: spellNotes,
       });
     }
@@ -1405,11 +1560,14 @@ export function computeCharacterSheet(
     const proficient = startingClass.cls.savingThrows.includes(key) || resilientSaves.has(key);
     const mod = abilities[key].modifier;
     const pbAdd = proficient ? proficiencyBonus : 0;
-    const bonus = mod + pbAdd + allSaveBonus;
+    const bonus = mod + pbAdd + allSaveBonus - exhaustionD20Penalty2024;
     const parts = [`${key.toUpperCase()} ${formatSigned(mod)}`];
     if (proficient) parts.push(`PB ${formatSigned(pbAdd)}`);
     for (const s of allSaveBonusesList) {
       parts.push(`${s.label} ${formatSigned(s.bonus)}`);
+    }
+    if (exhaustionD20Penalty2024 > 0) {
+      parts.push(`Exhaustion −${exhaustionD20Penalty2024}`);
     }
     savingThrows[key] = {
       ability: key,
@@ -1417,6 +1575,7 @@ export function computeCharacterSheet(
       proficient,
       bonus,
       breakdown: parts.join(' '),
+      disadvantage: exhaustion2014AttackSaveDisadv || undefined,
     };
   }
 
@@ -1517,6 +1676,28 @@ export function computeCharacterSheet(
       sources.push(`Divine Order (Thaumaturge +${thaumBonus})`);
     }
 
+    if (
+      druidPrimalOrder === 'magician' &&
+      (def.key === 'arcana' || def.key === 'nature')
+    ) {
+      const magBonus = Math.max(1, abilities.wis.modifier);
+      bonus += magBonus;
+      sources.push(`Primal Order (Magician +${magBonus})`);
+    }
+
+    if (exhaustionD20Penalty2024 > 0) {
+      bonus -= exhaustionD20Penalty2024;
+      sources.push(`Exhaustion −${exhaustionD20Penalty2024}`);
+    }
+
+    const disadvReasons: string[] = [];
+    if (def.key === 'stealth' && equippedArmorItem?.stealthDisadvantage) {
+      disadvReasons.push(equippedArmorItem.name);
+    }
+    if (exhaustion2014CheckDisadv) {
+      disadvReasons.push(`Exhaustion Lv ${exhaustionLevel}`);
+    }
+
     return {
       key: def.key,
       label: def.label,
@@ -1524,26 +1705,66 @@ export function computeCharacterSheet(
       proficiency,
       bonus,
       sources,
+      disadvantage: disadvReasons.length > 0 || undefined,
+      disadvantageReason: disadvReasons.length > 0 ? disadvReasons.join(' · ') : undefined,
     };
   });
 
-  // 13. Initiative, Speed, Passive Perception
+  // 13. Initiative, Speed (Heavy Armor STR penalty + Exhaustion), Passive Perception
   const initOverlayTotal = overlays.initiativeBonuses.reduce((sum, b) => sum + b.bonus, 0);
-  const initiative = dexMod + initOverlayTotal;
+  const initiative = dexMod + initOverlayTotal - exhaustionD20Penalty2024;
   const initiativeBreakdown = [
     `DEX ${formatSigned(dexMod)}`,
     ...overlays.initiativeBonuses.map((b) => `${b.label} ${formatSigned(b.bonus)}`),
+    ...(exhaustionD20Penalty2024 > 0 ? [`Exhaustion −${exhaustionD20Penalty2024}`] : []),
   ];
 
   const speedOverlayTotal = overlays.speedBonuses.reduce((sum, b) => sum + b.bonus, 0);
-  const speed: SpeciesSpeed = {
-    ...mergedSpeciesSpeed,
-    walk: mergedSpeciesSpeed.walk + speedOverlayTotal,
-  };
+  let walkSpeed = mergedSpeciesSpeed.walk + speedOverlayTotal;
   const speedBreakdown = [
     `${species ? species.name : 'Base'} ${mergedSpeciesSpeed.walk} ft`,
     ...overlays.speedBonuses.map((b) => `${b.label} +${b.bonus} ft`),
   ];
+  const speedPenaltyNotes: string[] = [];
+
+  // Heavy Armor STR requirement check (-10 ft speed unless 2014 Dwarf)
+  const dwarfIgnoresHeavyArmorPenalty =
+    state.ruleset === '2014' && species?.baseRaceName.toLowerCase() === 'dwarf';
+  if (
+    equippedArmorItem?.strengthReq &&
+    abilities.str.total < equippedArmorItem.strengthReq &&
+    !dwarfIgnoresHeavyArmorPenalty
+  ) {
+    walkSpeed = Math.max(0, walkSpeed - 10);
+    const note = `${equippedArmorItem.name} requires STR ${equippedArmorItem.strengthReq} (−10 ft)`;
+    speedBreakdown.push(note);
+    speedPenaltyNotes.push(note);
+  }
+
+  // Exhaustion Speed Penalty
+  if (state.ruleset === '2024' && exhaustionLevel > 0) {
+    const exhSpeedLoss = exhaustionLevel * 5;
+    walkSpeed = Math.max(0, walkSpeed - exhSpeedLoss);
+    const note = `Exhaustion Lv ${exhaustionLevel} (−${exhSpeedLoss} ft)`;
+    speedBreakdown.push(note);
+    speedPenaltyNotes.push(note);
+  } else if (state.ruleset === '2014' && exhaustionLevel >= 5) {
+    walkSpeed = 0;
+    const note = `Exhaustion Lv ${exhaustionLevel} (Speed 0 ft)`;
+    speedBreakdown.push(note);
+    speedPenaltyNotes.push(note);
+  } else if (state.ruleset === '2014' && exhaustionLevel >= 2) {
+    walkSpeed = Math.floor(walkSpeed / 2);
+    const note = `Exhaustion Lv ${exhaustionLevel} (Speed halved)`;
+    speedBreakdown.push(note);
+    speedPenaltyNotes.push(note);
+  }
+
+  const speed: SpeciesSpeed = {
+    ...mergedSpeciesSpeed,
+    walk: walkSpeed,
+  };
+  const speedPenaltyNote = speedPenaltyNotes.length > 0 ? speedPenaltyNotes.join(' · ') : null;
 
   const perceptionSkill = skills.find((s) => s.key === 'perception')!;
   const passivePercBonus = overlays.passivePerceptionBonuses.reduce((s, b) => s + b.bonus, 0);
@@ -1872,6 +2093,81 @@ export function computeCharacterSheet(
       'Cantrip'
     );
   }
+  if (druidPrimalOrder === 'magician') {
+    pushCrossListSpells(
+      'druid-magician-cantrip',
+      1,
+      'Primal Order (Magician)',
+      'Cantrip'
+    );
+  }
+
+  // Fey Touched & Shadow Touched (Misty Step / Invisibility + Lv 1 chosen spell)
+  if (normalizedFeatIds.has('fey-touched')) {
+    const feyAb = readSelection(state.choices.selections, 'fey-touched-ability')[0];
+    const feyTag = feyAb ? `Fey Touched (${feyAb.toUpperCase()})` : 'Fey Touched';
+    rawInnateGrants.push({
+      spellName: 'Misty Step',
+      unlockLevel: 1,
+      usage: '1/Long Rest',
+      sourceLabel: feyTag,
+    });
+    pushCrossListSpells('fey-touched-spell', 1, feyTag, '1/Long Rest');
+  }
+  if (normalizedFeatIds.has('shadow-touched')) {
+    const shAb = readSelection(state.choices.selections, 'shadow-touched-ability')[0];
+    const shTag = shAb ? `Shadow Touched (${shAb.toUpperCase()})` : 'Shadow Touched';
+    rawInnateGrants.push({
+      spellName: 'Invisibility',
+      unlockLevel: 1,
+      usage: '1/Long Rest',
+      sourceLabel: shTag,
+    });
+    pushCrossListSpells('shadow-touched-spell', 1, shTag, '1/Long Rest');
+  }
+
+  // 2024 Warlock Pact of the Chain -> Find Familiar
+  if (normalizedOptIds.has('pact-of-the-chain')) {
+    rawInnateGrants.push({
+      spellName: 'Find Familiar',
+      unlockLevel: 1,
+      usage: 'Action / Ritual',
+      sourceLabel: 'Pact of the Chain',
+    });
+  }
+
+  // Bard Magical Secrets (Lore Lv 6, and 2014 Lv 10/14/18)
+  for (const entry of resolvedClasses) {
+    if (entry.cls.name.toLowerCase() !== 'bard') continue;
+    const isLore = (entry.subclass?.shortName ?? entry.subclass?.name ?? '')
+      .toLowerCase()
+      .includes('lore');
+    if (isLore && entry.level >= 6) {
+      pushCrossListSpells(
+        `magical-secrets-${entry.cls.id}-lore-6`,
+        2,
+        'Magical Secrets (Lore)',
+        'Spell Slot'
+      );
+    }
+    if (state.ruleset === '2014') {
+      for (const msLv of [10, 14, 18]) {
+        if (entry.level >= msLv) {
+          pushCrossListSpells(
+            `magical-secrets-${entry.cls.id}-lv-${msLv}`,
+            2,
+            `Magical Secrets (Lv ${msLv})`,
+            'Spell Slot'
+          );
+        }
+      }
+    }
+  }
+
+  // Magic Item Attached Spells (e.g., Staff of Power, Wand of Fireballs)
+  for (const grant of itemSpellGrants) {
+    rawInnateGrants.push(grant);
+  }
 
   const seenInnate = new Set<string>();
   const innateSpells: ComputedInnateSpell[] = [];
@@ -1949,14 +2245,15 @@ export function computeCharacterSheet(
     allProficientSkills,
   });
 
-  // 16. Class & Feat Resource Pools & Mixed Hit Dice Pools
+  // 16. Class, Feat & Magic Item Charge Resource Pools & Mixed Hit Dice Pools
   const resources = computeClassResources(
     resolvedClasses,
     abilities,
     state.ruleset,
     state.expendedResources ?? {},
     activeFeats,
-    proficiencyBonus
+    proficiencyBonus,
+    magicChargeResources
   );
 
   // 16b. Defenses & Senses aggregation
@@ -2106,6 +2403,7 @@ export function computeCharacterSheet(
     initiativeBreakdown,
     speed,
     speedBreakdown,
+    speedPenaltyNote,
     passivePerception,
     senses,
     defenses,

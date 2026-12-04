@@ -522,6 +522,172 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       }
     }
 
+    // 4d-iv-b. 2024 Druid Primal Order (Warden vs. Magician)
+    if (cls.name.toLowerCase() === 'druid' && state.ruleset === '2024') {
+      slots.push({
+        id: 'druid-primal-order',
+        kind: 'optional-feature',
+        title: 'Primal Order (Choose 1)',
+        sourceLabel: 'Druid Lv 1 (2024)',
+        unlockLevel: 1,
+        maxSelections: 1,
+        options: [
+          {
+            id: 'warden',
+            label: 'Warden',
+            subtitle: 'Medium Armor & Martial Weapons',
+            description:
+              'Trained for battle, you gain proficiency with Martial weapons and training with Medium armor.',
+          },
+          {
+            id: 'magician',
+            label: 'Magician',
+            subtitle: '+1 Cantrip & +WIS to Arcana/Nature',
+            description:
+              'You know one extra cantrip from the Druid spell list and add your Wisdom modifier (minimum +1) to Intelligence (Arcana) and Intelligence (Nature) checks.',
+          },
+        ],
+      });
+
+      const chosenPrimalOrder = state.choices.selections['druid-primal-order']?.[0];
+      if (chosenPrimalOrder === 'magician') {
+        const druidCantrips = compendium.spells.filter(
+          (sp) =>
+            sp.edition === '2024' && sp.level === 0 && sp.classes.includes('druid')
+        );
+        slots.push({
+          id: 'druid-magician-cantrip',
+          kind: 'cantrips',
+          title: 'Primal Order (Magician) — Bonus Druid Cantrip',
+          sourceLabel: 'Druid Lv 1',
+          unlockLevel: 1,
+          maxSelections: 1,
+          options: druidCantrips.map((sp) => ({
+            id: sp.id,
+            label: sp.name,
+            subtitle: `${sp.school} · ${sp.castingTime}`,
+            description: sp.description,
+          })),
+        });
+      }
+    }
+
+    // 4d-iv-c. Artificer Infusions (Level 2+)
+    if (cls.name.toLowerCase() === 'artificer' && level >= 2) {
+      const infCount =
+        level >= 18 ? 12 : level >= 14 ? 10 : level >= 10 ? 8 : level >= 6 ? 6 : 4;
+      const infusions = compendium.optionalFeatures.filter((opt) =>
+        opt.featureTypes.includes('AI')
+      );
+      if (infusions.length > 0) {
+        slots.push({
+          id: `artificer-infusions-${cls.id}`,
+          kind: 'optional-feature',
+          title: `Artificer Infusions Known (Choose ${infCount})`,
+          sourceLabel: `Artificer Lv ${level}`,
+          unlockLevel: 2,
+          maxSelections: infCount,
+          options: infusions.map((inf) => ({
+            id: inf.id,
+            label: inf.name,
+            subtitle: inf.prerequisite ?? inf.source,
+            description: inf.description,
+          })),
+        });
+      }
+    }
+
+    // 4d-iv-d. Monk Way of the Four Elements — Elemental Disciplines (Level 3+)
+    if (
+      cls.name.toLowerCase() === 'monk' &&
+      entry.subclass &&
+      level >= 3 &&
+      (entry.subclass.shortName ?? entry.subclass.name).toLowerCase().includes('four elements')
+    ) {
+      const discCount = level >= 17 ? 5 : level >= 11 ? 4 : level >= 6 ? 3 : 2;
+      const disciplines = compendium.optionalFeatures.filter((opt) =>
+        opt.featureTypes.includes('ED')
+      );
+      if (disciplines.length > 0) {
+        slots.push({
+          id: `elemental-disciplines-${cls.id}`,
+          kind: 'optional-feature',
+          title: `Elemental Disciplines (Choose ${discCount})`,
+          sourceLabel: `Way of the Four Elements Lv ${level}`,
+          unlockLevel: 3,
+          maxSelections: discCount,
+          options: disciplines.map((ed) => ({
+            id: ed.id,
+            label: ed.name,
+            subtitle: ed.prerequisite ?? ed.source,
+            description: ed.description,
+          })),
+        });
+      }
+    }
+
+    // 4d-iv-e. Bard Magical Secrets (2014 Lv 10/14/18 + Lore Lv 6; 2024 Lore Lv 6)
+    if (cls.name.toLowerCase() === 'bard' && maxClassSpellLevel >= 1) {
+      const isLore = (entry.subclass?.shortName ?? entry.subclass?.name ?? '')
+        .toLowerCase()
+        .includes('lore');
+      const allLeveledEditionSpells = compendium.spells.filter(
+        (sp) =>
+          sp.edition === state.ruleset && sp.level >= 1 && sp.level <= maxClassSpellLevel
+      );
+
+      const secretSlots: Array<{ id: string; title: string; unlockLv: number; list: typeof allLeveledEditionSpells }> = [];
+      if (isLore && level >= 6) {
+        const lorePool =
+          state.ruleset === '2024'
+            ? allLeveledEditionSpells.filter(
+                (sp) =>
+                  sp.classes.includes('bard') ||
+                  sp.classes.includes('cleric') ||
+                  sp.classes.includes('druid') ||
+                  sp.classes.includes('wizard')
+              )
+            : allLeveledEditionSpells;
+        secretSlots.push({
+          id: `magical-secrets-${cls.id}-lore-6`,
+          title: 'Additional Magical Secrets (Choose 2)',
+          unlockLv: 6,
+          list: lorePool,
+        });
+      }
+
+      if (state.ruleset === '2014') {
+        for (const msLv of [10, 14, 18]) {
+          if (level >= msLv) {
+            secretSlots.push({
+              id: `magical-secrets-${cls.id}-lv-${msLv}`,
+              title: `Magical Secrets — Lv ${msLv} (Choose 2, Any Class)`,
+              unlockLv: msLv,
+              list: allLeveledEditionSpells,
+            });
+          }
+        }
+      }
+
+      for (const ms of secretSlots) {
+        slots.push({
+          id: ms.id,
+          kind: 'spells',
+          title: ms.title,
+          sourceLabel: `Bard Lv ${ms.unlockLv}`,
+          unlockLevel: ms.unlockLv,
+          maxSelections: 2,
+          options: ms.list.map((sp) => ({
+            id: sp.id,
+            label: `${sp.name} (Lv ${sp.level})`,
+            subtitle: `${sp.school} · ${sp.castingTime}`,
+            description: sp.description,
+          })),
+          meta: { maxSpellLevel: maxClassSpellLevel },
+        });
+      }
+    }
+
     // 4d-v. Fighter Subclass Pickers (Battle Master Maneuvers, Rune Knight Runes, Arcane Archer Shots)
     if (cls.name.toLowerCase() === 'fighter' && entry.subclass && level >= 3) {
       const subNameLower = (entry.subclass.shortName ?? entry.subclass.name).toLowerCase();
@@ -686,15 +852,38 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           meta: { maxSpellLevel: maxClassSpellLevel, spellListLabel: 'wizard' },
         });
       } else {
+        const isBard2024MagicalSecrets =
+          cls.name.toLowerCase() === 'bard' && state.ruleset === '2024' && level >= 10;
+        const isArcaneTrickster =
+          cls.name.toLowerCase() === 'rogue' &&
+          (entry.subclass?.shortName ?? entry.subclass?.name ?? '')
+            .toLowerCase()
+            .includes('arcane trickster');
+
         const availableSpells = compendium.spells.filter((sp) => {
           if (sp.edition !== state.ruleset) return false;
           if (sp.level < 1 || sp.level > maxClassSpellLevel) return false;
           const onClassList = sp.classes.length === 0 || sp.classes.includes(spellListClass);
           const onPatronList = expandedPatronSpellNames.has(sp.name.toLowerCase());
-          return onClassList || onPatronList;
+          const onBardSecretsList =
+            isBard2024MagicalSecrets &&
+            (sp.classes.includes('cleric') ||
+              sp.classes.includes('druid') ||
+              sp.classes.includes('wizard'));
+          return onClassList || onPatronList || onBardSecretsList;
         });
 
         const prepWord = cls.preparesSpells === 'known' ? 'Spells Known' : 'Prepared Spells';
+        let reminderNote: string | undefined;
+        if (isBard2024MagicalSecrets) {
+          reminderNote =
+            'Magical Secrets (2024): Cleric, Druid, and Wizard spells are unlocked in your Prepared Spells.';
+        } else if (isArcaneTrickster) {
+          reminderNote =
+            state.ruleset === '2014'
+              ? 'Arcane Trickster (2014): Spells must be Enchantment or Illusion (free school picks at Lv 3, 8, 14, and 20).'
+              : 'Arcane Trickster (2024): Prepare spells from the full Wizard spell list.';
+        }
 
         slots.push({
           id: `spells-${cls.id}`,
@@ -712,7 +901,11 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
               description: sp.description,
             };
           }),
-          meta: { maxSpellLevel: maxClassSpellLevel, spellListLabel: spellListClass },
+          meta: {
+            maxSpellLevel: maxClassSpellLevel,
+            spellListLabel: spellListClass,
+            reminderNote,
+          },
         });
       }
     }
@@ -955,6 +1148,80 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       unlockLevel: 1,
       maxSelections: 1,
       options: miLv1.map((sp) => ({
+        id: sp.id,
+        label: sp.name,
+        subtitle: `${sp.school} · ${sp.castingTime}`,
+        description: sp.description,
+      })),
+    });
+  }
+
+  // 6g. Fey Touched (Misty Step + 1st-level Divination/Enchantment spell + INT/WIS/CHA ability)
+  if (normalizedFeatIds.has('fey-touched')) {
+    slots.push({
+      id: 'fey-touched-ability',
+      kind: 'optional-feature',
+      title: 'Fey Touched — Spellcasting Ability',
+      sourceLabel: 'Fey Touched Feat',
+      unlockLevel: 1,
+      maxSelections: 1,
+      options: (['int', 'wis', 'cha'] as AbilityKey[]).map((ab) => ({
+        id: ab,
+        label: ABILITY_LABELS[ab],
+      })),
+    });
+
+    const feySpells = compendium.spells.filter(
+      (sp) =>
+        sp.edition === state.ruleset &&
+        sp.level === 1 &&
+        (sp.school === 'Divination' || sp.school === 'Enchantment')
+    );
+    slots.push({
+      id: 'fey-touched-spell',
+      kind: 'spells',
+      title: 'Fey Touched — Lv 1 Divination/Enchantment Spell (Choose 1)',
+      sourceLabel: 'Fey Touched Feat (1/Long Rest + Misty Step)',
+      unlockLevel: 1,
+      maxSelections: 1,
+      options: feySpells.map((sp) => ({
+        id: sp.id,
+        label: sp.name,
+        subtitle: `${sp.school} · ${sp.castingTime}`,
+        description: sp.description,
+      })),
+    });
+  }
+
+  // 6h. Shadow Touched (Invisibility + 1st-level Illusion/Necromancy spell + INT/WIS/CHA ability)
+  if (normalizedFeatIds.has('shadow-touched')) {
+    slots.push({
+      id: 'shadow-touched-ability',
+      kind: 'optional-feature',
+      title: 'Shadow Touched — Spellcasting Ability',
+      sourceLabel: 'Shadow Touched Feat',
+      unlockLevel: 1,
+      maxSelections: 1,
+      options: (['int', 'wis', 'cha'] as AbilityKey[]).map((ab) => ({
+        id: ab,
+        label: ABILITY_LABELS[ab],
+      })),
+    });
+
+    const shadowSpells = compendium.spells.filter(
+      (sp) =>
+        sp.edition === state.ruleset &&
+        sp.level === 1 &&
+        (sp.school === 'Illusion' || sp.school === 'Necromancy')
+    );
+    slots.push({
+      id: 'shadow-touched-spell',
+      kind: 'spells',
+      title: 'Shadow Touched — Lv 1 Illusion/Necromancy Spell (Choose 1)',
+      sourceLabel: 'Shadow Touched Feat (1/Long Rest + Invisibility)',
+      unlockLevel: 1,
+      maxSelections: 1,
+      options: shadowSpells.map((sp) => ({
         id: sp.id,
         label: sp.name,
         subtitle: `${sp.school} · ${sp.castingTime}`,

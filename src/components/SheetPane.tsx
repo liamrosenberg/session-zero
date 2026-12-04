@@ -477,16 +477,18 @@ export function SheetPane({
             </div>
           </div>
 
-          <div title={sheet.speedBreakdown.join(' + ')} className="bg-zinc-950 p-3">
-            <div className="text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
-              Speed
+          <div title={sheet.speedBreakdown.join(' · ')} className="bg-zinc-950 p-3">
+            <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
+              <span>Speed</span>
+              {sheet.speedPenaltyNote && <AlertTriangle className="h-3 w-3 text-zinc-300" />}
             </div>
             <div className="mt-1 font-mono text-2xl font-semibold text-zinc-50 tabular-nums">
               {sheet.speed.walk}
               <span className="ml-0.5 text-xs font-normal text-zinc-500">ft</span>
             </div>
             <div className="mt-0.5 truncate text-[10px] text-zinc-500">
-              {extraSpeeds.length > 0 ? extraSpeeds.join(' · ') : sheet.species?.size ?? 'Medium'}
+              {sheet.speedPenaltyNote ??
+                (extraSpeeds.length > 0 ? extraSpeeds.join(' · ') : sheet.species?.size ?? 'Medium')}
             </div>
           </div>
 
@@ -1341,6 +1343,14 @@ export function SheetPane({
                             Non-Prof
                           </span>
                         )}
+                        {atk.disadvantage && (
+                          <span
+                            title="Disadvantage (Exhaustion)"
+                            className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+                          >
+                            Disadv
+                          </span>
+                        )}
                         <span className="font-mono text-[10px] uppercase text-zinc-500">
                           {ABILITY_SHORT[atk.abilityUsed]}
                         </span>
@@ -1447,6 +1457,14 @@ export function SheetPane({
                       >
                         {save.label}
                       </span>
+                      {save.disadvantage && (
+                        <span
+                          title="Disadvantage (Exhaustion)"
+                          className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+                        >
+                          Disadv
+                        </span>
+                      )}
                     </div>
                     <span
                       className={`font-mono tabular-nums ${
@@ -1565,6 +1583,18 @@ export function SheetPane({
                     <span className="font-mono text-[10px] uppercase text-zinc-600">
                       {ABILITY_SHORT[skill.ability]}
                     </span>
+                    {skill.disadvantage && (
+                      <span
+                        title={
+                          skill.disadvantageReason
+                            ? `Disadvantage (${skill.disadvantageReason})`
+                            : 'Disadvantage'
+                        }
+                        className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+                      >
+                        Disadv
+                      </span>
+                    )}
                   </div>
                   <span
                     className={`font-mono tabular-nums ${

@@ -24,13 +24,21 @@ export interface ResourceClassEntry {
  * Bardic Inspiration, Channel Divinity, Lay on Hands, Wild Shape, Arcane Recovery, etc.)
  * with exact 2014 vs 2024 scaling and recharge rules.
  */
+export interface MagicItemChargeResource {
+  id: string;
+  name: string;
+  charges: number;
+  rechargeNote?: string;
+}
+
 export function computeClassResources(
   resolvedClasses: ResourceClassEntry[],
   abilities: Record<AbilityKey, ComputedAbility>,
   ruleset: Ruleset,
   expendedResources: Record<string, number>,
   activeFeats: CompendiumFeat[] = [],
-  proficiencyBonus = 2
+  proficiencyBonus = 2,
+  magicChargeResources: MagicItemChargeResource[] = []
 ): ComputedResource[] {
   const resources: ComputedResource[] = [];
 
@@ -383,6 +391,18 @@ export function computeClassResources(
         recharge: 'long',
       });
     }
+
+    // 12. Artificer (Flash of Genius at Level 7+)
+    if (className === 'artificer' && level >= 7) {
+      push({
+        id: 'artificer-flash-of-genius',
+        name: 'Flash of Genius',
+        sourceLabel: `Artificer Lv ${level}`,
+        max: Math.max(1, abilities.int.modifier),
+        recharge: 'long',
+        note: `+${Math.max(1, abilities.int.modifier)} to check/save (Reaction)`,
+      });
+    }
   }
 
   // 12. Feat-Granted Resources (Origin Feats & General Feats)
@@ -475,6 +495,18 @@ export function computeClassResources(
         note: '1d6 + 4 + HD HP',
       });
     }
+  }
+
+  // 13. Equipped/Attuned Charge-Based Magic Items (e.g., Staff of Power, Wand of Fireballs)
+  for (const itemRes of magicChargeResources) {
+    push({
+      id: itemRes.id,
+      name: `${itemRes.name} Charges`,
+      sourceLabel: 'Magic Item',
+      max: itemRes.charges,
+      recharge: 'long',
+      note: itemRes.rechargeNote,
+    });
   }
 
   return resources;

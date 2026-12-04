@@ -1070,4 +1070,229 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(unarmed.attackBonus).toBe(7); // DEX +4 + PB +3
     expect(unarmed.damage).toBe('1d8 + 4'); // 2024 Monk Lv 5 = 1d8
   });
+
+  it('expands magic variants, applies ability-setting & charge-based magic items, and lifts the 20 ability cap', () => {
+    const plusOneSword = compendium.items.find((i) => i.name === '+1 Longsword')!;
+    const beltCloud = compendium.items.find(
+      (i) => i.name === 'Belt of Cloud Giant Strength' && i.edition === '2024'
+    )!;
+    const staffOfPower = compendium.items.find(
+      (i) => i.name === 'Staff of Power' && i.edition === '2024'
+    )!;
+    const allPurposeTool = compendium.items.find((i) => i.name === '+1 All-Purpose Tool')!;
+    expect(plusOneSword?.magicBonus).toBe(1);
+    expect(allPurposeTool?.isMagic).toBe(true);
+
+    const sheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 10 }],
+        baseAbilities: { str: 8, dex: 12, con: 14, int: 18, wis: 10, cha: 10 },
+        inventory: [
+          { instanceId: 'b1', itemId: beltCloud.id, quantity: 1, equipped: true, attuned: true },
+          { instanceId: 's1', itemId: staffOfPower.id, quantity: 1, equipped: true, attuned: true },
+        ],
+      }),
+      compendium
+    );
+
+    // Belt of Cloud Giant Strength overrides STR 8 -> 27 (+8 mod), bypassing cap of 20
+    expect(sheet.abilities.str.total).toBe(27);
+    expect(sheet.abilities.str.modifier).toBe(8);
+    // Staff of Power adds 20-charge resource pool + Fireball in innateSpells
+    const staffRes = sheet.resources.find((r) => r.id === 'item-charges-s1')!;
+    expect(staffRes.max).toBe(20);
+    expect(staffRes.note).toContain('Dawn');
+    expect(sheet.spellcasting.innateSpells.some((s) => s.name === 'Fireball')).toBe(true);
+
+    // Barbarian Lv 20 Primal Champion raises STR & CON cap to 24
+    const barb20 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 20 }],
+        baseAbilities: { str: 20, dex: 14, con: 20, int: 8, wis: 10, cha: 8 },
+      }),
+      compendium
+    );
+    expect(barb20.abilities.str.total).toBe(24);
+    expect(barb20.abilities.con.total).toBe(24);
+  });
+
+  it('enforces Heavy Armor STR requirements, Stealth Disadvantage (negated by Mithral), and live Exhaustion penalties', () => {
+    const plate = compendium.items.find((i) => i.edition === '2024' && i.name === 'Plate Armor')!;
+    const mithralPlate = compendium.items.find((i) => i.name === 'Mithral Plate Armor')!;
+
+    // Weak STR 10 Fighter in Plate Armor -> -10 ft speed & Stealth Disadvantage
+    const heavy = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'human-xphb',
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 10, wis: 10, cha: 8 },
+        inventory: [{ instanceId: 'p1', itemId: plate.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(heavy.speed.walk).toBe(20); // 30 - 10
+    expect(heavy.skills.find((s) => s.key === 'stealth')?.disadvantage).toBe(true);
+
+    // Mithral Plate Armor negates both STR requirement and Stealth Disadvantage
+    const mithral = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'human-xphb',
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 10, wis: 10, cha: 8 },
+        inventory: [{ instanceId: 'm1', itemId: mithralPlate.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(mithral.speed.walk).toBe(30);
+    expect(mithral.skills.find((s) => s.key === 'stealth')?.disadvantage).toBeUndefined();
+
+    // 2024 Exhaustion Lv 2: -4 to all d20 rolls and -10 ft speed
+    const exh2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'human-xphb',
+        baseAbilities: { str: 14, dex: 14, con: 14, int: 10, wis: 10, cha: 10 },
+        exhaustion: 2,
+      }),
+      compendium
+    );
+    expect(exh2024.speed.walk).toBe(20); // 30 - 10
+    expect(exh2024.savingThrows.dex.bonus).toBe(-2); // +2 DEX - 4 Exhaustion
+    expect(exh2024.attacks[0].attackBonus).toBe(0); // +2 STR +2 PB - 4 Exhaustion
+
+    // 2014 Exhaustion Lv 4: Disadv on checks/saves/attacks, Speed halved, Max HP halved
+    const base2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [{ classId: 'fighter-phb', subclassId: null, level: 4 }],
+        exhaustion: 0,
+      }),
+      compendium
+    );
+    const exh2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [{ classId: 'fighter-phb', subclassId: null, level: 4 }],
+        exhaustion: 4,
+      }),
+      compendium
+    );
+    expect(exh2014.maxHp).toBe(Math.floor(base2014.maxHp / 2));
+    expect(exh2014.speed.walk).toBe(15);
+    expect(exh2014.skills[0].disadvantage).toBe(true);
+    expect(exh2014.savingThrows.str.disadvantage).toBe(true);
+    expect(exh2014.attacks[0].disadvantage).toBe(true);
+  });
+
+  it('supports 2024 Druid Primal Order, Fey/Shadow Touched, Variant Human half-feat +1, Artificer, Bard Secrets, Four Elements, Chain, and Arcane Trickster', () => {
+    // 1. Druid Primal Order (Warden & Magician)
+    const warden = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: null, level: 1 }],
+        choices: { selections: { 'druid-primal-order': ['warden'] }, asiChoices: {} },
+      }),
+      compendium
+    );
+    expect(warden.armorProficiencies.medium).toBe(true);
+    expect(warden.proficiencies.weapons).toContain('martial');
+
+    const magician = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: null, level: 1 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 10, wis: 16, cha: 10 },
+        choices: { selections: { 'druid-primal-order': ['magician'] }, asiChoices: {} },
+      }),
+      compendium
+    );
+    expect(magician.skills.find((s) => s.key === 'arcana')?.bonus).toBe(3);
+    expect(magician.skills.find((s) => s.key === 'nature')?.bonus).toBe(3);
+
+    // 2. Fey Touched & Shadow Touched + Variant Human half-feat +1 ability sub-selector
+    const feyTouched2014 = compendium.feats.find(
+      (f) => f.edition === '2014' && f.name === 'Fey Touched'
+    )!;
+    const bless2014 = compendium.spells.find((s) => s.edition === '2014' && s.name === 'Bless')!;
+    const vHuman = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        speciesSubOptionId: 'human-variant-phb',
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 10, wis: 15, cha: 10 },
+        choices: {
+          selections: {
+            'species-bonus-feat': [feyTouched2014.id],
+            'fey-touched-ability': ['wis'],
+            'fey-touched-spell': [bless2014.id],
+          },
+          asiChoices: {},
+          bonusFeatAbility: 'wis',
+        },
+      }),
+      compendium
+    );
+    expect(vHuman.abilities.wis.total).toBe(16); // 15 + 1 from Fey Touched bonusFeatAbility
+    expect(vHuman.spellcasting.innateSpells.map((s) => s.name)).toContain('Misty Step');
+    expect(vHuman.spellcasting.innateSpells.map((s) => s.name)).toContain('Bless');
+
+    // 3. Artificer Infusions + Flash of Genius
+    const art = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: null, level: 7 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 18, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    expect(art.choiceSlots.find((s) => s.id === 'artificer-infusions-artificer-tce')?.maxSelections).toBe(6);
+    expect(art.resources.find((r) => r.id === 'artificer-flash-of-genius')?.max).toBe(4);
+
+    // 4. Bard Magical Secrets (2014 Lore Lv 6 + 2024 Lv 10), Monk Four Elements, Warlock Pact of the Chain, Rogue Arcane Trickster
+    const loreBard2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'bard-phb', subclassId: 'bard-lore-phb', level: 10 }],
+      }),
+      compendium
+    );
+    expect(loreBard2014.choiceSlots.some((s) => s.id === 'magical-secrets-bard-phb-lore-6')).toBe(true);
+    expect(loreBard2014.choiceSlots.some((s) => s.id === 'magical-secrets-bard-phb-lv-10')).toBe(true);
+
+    const fourElem = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'monk-phb', subclassId: 'monk-four-elements-phb', level: 6 }],
+      }),
+      compendium
+    );
+    expect(fourElem.choiceSlots.find((s) => s.id === 'elemental-disciplines-monk-phb')?.maxSelections).toBe(3);
+
+    const chainLock = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: null, level: 1 }],
+        choices: {
+          selections: { 'eldritch-invocations-warlock-xphb': ['pact-of-the-chain-xphb'] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(chainLock.spellcasting.innateSpells.map((s) => s.name)).toContain('Find Familiar');
+
+    const arcaneTrickster = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'rogue-phb', subclassId: 'rogue-arcane-trickster-phb', level: 3 }],
+      }),
+      compendium
+    );
+    const atSpellSlot = arcaneTrickster.choiceSlots.find((s) => s.id === 'spells-rogue-phb');
+    expect(atSpellSlot?.meta?.reminderNote).toContain('Enchantment or Illusion');
+  });
 });

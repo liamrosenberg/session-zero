@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T15:04:00.858Z",
+  "generatedAt": "2026-12-04T15:30:32.454Z",
   "sourceType": "5etools-src",
   "counts": {
     "classes": 40,
@@ -10,7 +10,7 @@
     "spells": 1038,
     "optionalFeatures": 233,
     "items": 636,
-    "magicItems": 1794
+    "magicItems": 2093
   },
   "files": {
     "classes.json": {
@@ -35,7 +35,7 @@
       "bytes": 286327
     },
     "magic-items.json": {
-      "bytes": 1897640
+      "bytes": 2172582
     }
   }
 }

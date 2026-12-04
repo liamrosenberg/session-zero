@@ -61,6 +61,7 @@ interface BuilderPaneProps {
   onToggleSelection: (slotId: string, optionId: string, maxSelections: number) => void;
   onUpdateAsi: (slotId: string, value: AsiChoiceValue) => void;
   onUpdateBackgroundAbility: (value: BackgroundAbilityBonusChoice) => void;
+  onUpdateBonusFeatAbility: (ability: AbilityKey) => void;
   onAddWizardSpellbook: (spellId: string) => void;
   onRemoveWizardSpellbook: (spellId: string) => void;
 }
@@ -97,6 +98,7 @@ export function BuilderPane({
   onToggleSelection,
   onUpdateAsi,
   onUpdateBackgroundAbility,
+  onUpdateBonusFeatAbility,
   onAddWizardSpellbook,
   onRemoveWizardSpellbook,
 }: BuilderPaneProps) {
@@ -107,7 +109,22 @@ export function BuilderPane({
   const editionRaces = compendium.races.filter((r) => r.edition === state.ruleset);
   const editionBackgrounds = compendium.backgrounds.filter((b) => b.edition === state.ruleset);
   const editionFeats = compendium.feats.filter((f) => f.edition === state.ruleset);
-  const editionItems = compendium.items.filter((i) => i.edition === state.ruleset);
+
+  // Standard gear matches active ruleset; Magic Items include cross-edition items (preferring active edition when names collide)
+  const catalogItems = useMemo(() => {
+    const standard = compendium.items.filter((i) => !i.isMagic && i.edition === state.ruleset);
+    const magicByName = new Map<string, CompendiumItem>();
+    for (const item of compendium.items) {
+      if (!item.isMagic) continue;
+      const key = item.name.toLowerCase();
+      const existing = magicByName.get(key);
+      if (!existing || (item.edition === state.ruleset && existing.edition !== state.ruleset)) {
+        magicByName.set(key, item);
+      }
+    }
+    const magic = [...magicByName.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return [...standard, ...magic];
+  }, [compendium.items, state.ruleset]);
 
   const wizardSpellCatalog = useMemo(() => {
     if (!sheet.spellcasting.wizardClassId) return [];
@@ -594,7 +611,7 @@ export function BuilderPane({
       {/* Inventory & Equipment Panel */}
       <InventoryPanel
         sheet={sheet}
-        items={editionItems}
+        items={catalogItems}
         customItems={state.customItems}
         currency={state.currency}
         onAddItem={onAddItem}
@@ -745,6 +762,7 @@ export function BuilderPane({
               onToggleSelection={onToggleSelection}
               onUpdateAsi={onUpdateAsi}
               onUpdateBackgroundAbility={onUpdateBackgroundAbility}
+              onUpdateBonusFeatAbility={onUpdateBonusFeatAbility}
             />
           ))}
         </div>

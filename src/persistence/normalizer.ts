@@ -336,6 +336,10 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
       selections,
       asiChoices,
       backgroundAbilityBonus: rawChoices.backgroundAbilityBonus,
+      bonusFeatAbility:
+        typeof rawChoices.bonusFeatAbility === 'string'
+          ? (rawChoices.bonusFeatAbility as AbilityKey)
+          : undefined,
     },
   };
 }

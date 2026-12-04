@@ -2526,11 +2526,279 @@ function parseSignedBonus(val: unknown): number | undefined {
   return undefined;
 }
 
-/** Transform magic items from 5etools items.json (inheriting base weapon/armor stats via baseItem) */
+function parseItemAbilityOverrides(
+  rawAbility: unknown
+): Partial<Record<AbilityKey, number>> | undefined {
+  if (!rawAbility || typeof rawAbility !== 'object') return undefined;
+  const staticObj = (rawAbility as RawRecord).static;
+  if (!staticObj || typeof staticObj !== 'object') return undefined;
+  const out: Partial<Record<AbilityKey, number>> = {};
+  for (const ab of ABILITY_KEYS) {
+    const val = (staticObj as RawRecord)[ab];
+    if (typeof val === 'number' && val > 0) {
+      out[ab] = val;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function parseItemRecharge(recharge: unknown, rechargeAmount: unknown): string | undefined {
+  const parts: string[] = [];
+  if (typeof recharge === 'string' && recharge.trim()) {
+    parts.push(titleCase(recharge.trim()));
+  }
+  if (rechargeAmount !== undefined && rechargeAmount !== null) {
+    const amt = stripFiveToolsTags(String(rechargeAmount)).trim();
+    if (amt) parts.push(`(${amt})`);
+  }
+  return parts.length > 0 ? parts.join(' ') : undefined;
+}
+
+function parseItemAttachedSpells(
+  rawAttached: unknown
+): Array<{ spellName: string; usage: string }> | undefined {
+  if (!rawAttached) return undefined;
+  const out: Array<{ spellName: string; usage: string }> = [];
+  const seen = new Set<string>();
+
+  const pushSpell = (raw: unknown, usage: string) => {
+    if (typeof raw !== 'string') return;
+    const clean = stripFiveToolsTags(raw.split('|')[0].split('#')[0]).trim();
+    if (!clean) return;
+    const formatted = clean
+      .split(/\s+/)
+      .map((w) => (['of', 'the', 'and', 'to', 'in', 'on', 'with', 'from', 'or'].includes(w.toLowerCase()) ? w.toLowerCase() : titleCase(w)))
+      .join(' ')
+      .replace(/^./, (c) => c.toUpperCase());
+    const key = formatted.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ spellName: formatted, usage });
+  };
+
+  if (Array.isArray(rawAttached)) {
+    for (const s of rawAttached) pushSpell(s, 'Charges / Item');
+  } else if (typeof rawAttached === 'object') {
+    const rec = rawAttached as RawRecord;
+    if (Array.isArray(rec.will)) {
+      for (const s of rec.will) pushSpell(s, 'At-will');
+    }
+    if (rec.charges && typeof rec.charges === 'object') {
+      for (const [cost, list] of Object.entries(rec.charges as RawRecord)) {
+        if (Array.isArray(list)) {
+          const c = Number(cost);
+          const usage = c === 1 ? '1 charge' : `${cost} charges`;
+          for (const s of list) pushSpell(s, usage);
+        }
+      }
+    }
+    if (rec.daily && typeof rec.daily === 'object') {
+      for (const [freq, list] of Object.entries(rec.daily as RawRecord)) {
+        if (Array.isArray(list)) {
+          const n = freq.replace(/[^0-9]/g, '') || '1';
+          for (const s of list) pushSpell(s, `${n}/Day`);
+        }
+      }
+    }
+    if (rec.limited && typeof rec.limited === 'object') {
+      for (const [freq, list] of Object.entries(rec.limited as RawRecord)) {
+        if (Array.isArray(list)) {
+          for (const s of list) pushSpell(s, `${freq}/Use`);
+        }
+      }
+    }
+    if (rec.other && Array.isArray(rec.other)) {
+      for (const s of rec.other) pushSpell(s, 'Item');
+    }
+  }
+
+  return out.length > 0 ? out : undefined;
+}
+
+const CORE_MAGIC_VARIANT_NAMES = new Set([
+  '+1 weapon',
+  '+2 weapon',
+  '+3 weapon',
+  '+1 armor',
+  '+2 armor',
+  '+3 armor',
+  '+1 shield (*)',
+  '+2 shield (*)',
+  '+3 shield (*)',
+  'flame tongue',
+  'mithral armor',
+  'adamantine armor',
+  'vicious weapon',
+  'weapon of warning',
+]);
+
+/** Expand common generic magic variants (+1/+2/+3 weapons/armor/shields, Flame Tongue, Mithral, Adamantine) */
+function expandCoreMagicVariants(
+  baseResolved: RawRecord[],
+  rawVariants: RawRecord[],
+  masteryDescMap: Map<string, string>,
+  seenIds: Set<string>
+): CompendiumItem[] {
+  if (!Array.isArray(rawVariants) || rawVariants.length === 0) return [];
+
+  // Select core PHB/XPHB base weapons, armor, and shields (preferring XPHB 2024 versions)
+  const coreBases = baseResolved.filter((b) => {
+    const src = String(b.source ?? '');
+    if (src !== 'XPHB') return false;
+    const code = String(b.type ?? '').split('|')[0].toUpperCase();
+    return ['LA', 'MA', 'HA', 'S', 'M', 'R'].includes(code);
+  });
+
+  // Deduplicate variants by normalized name, preferring XDMG over DMG
+  const variantByName = new Map<string, RawRecord>();
+  for (const v of rawVariants) {
+    const vName = String(v.name ?? '').trim().toLowerCase();
+    if (!CORE_MAGIC_VARIANT_NAMES.has(vName)) continue;
+    const src = String(v.inherits?.source ?? v.source ?? '');
+    const existing = variantByName.get(vName);
+    if (!existing || src === 'XDMG') {
+      variantByName.set(vName, v);
+    }
+  }
+
+  const matchesRequirement = (base: RawRecord, req: RawRecord): boolean => {
+    const baseType = String(base.type ?? '').split('|')[0].toUpperCase();
+    for (const [k, v] of Object.entries(req)) {
+      if (k === 'weapon' && v === true) {
+        if (baseType !== 'M' && baseType !== 'R') return false;
+      } else if (k === 'armor' && v === true) {
+        if (!['LA', 'MA', 'HA'].includes(baseType)) return false;
+      } else if (k === 'type' && typeof v === 'string') {
+        const reqCode = v.split('|')[0].toUpperCase();
+        if (baseType !== reqCode) return false;
+      } else if (k === 'sword' && v === true) {
+        if (!/sword|scimitar|rapier|greatsword|shortsword/i.test(String(base.name ?? ''))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  const out: CompendiumItem[] = [];
+
+  for (const variant of variantByName.values()) {
+    const inherits: RawRecord = variant.inherits ?? {};
+    const requires: RawRecord[] = Array.isArray(variant.requires) ? variant.requires : [];
+    const excludes: RawRecord = variant.excludes ?? {};
+    const source = String(inherits.source ?? variant.source ?? 'XDMG');
+    const edition = detectEdition({ source, edition: inherits.edition ?? variant.edition });
+    const rarity = String(inherits.rarity ?? variant.rarity ?? 'uncommon').toLowerCase();
+    const namePrefix = typeof inherits.namePrefix === 'string' ? inherits.namePrefix : '';
+    const nameSuffix = typeof inherits.nameSuffix === 'string' ? inherits.nameSuffix : '';
+
+    const bonusWeapon = parseSignedBonus(inherits.bonusWeapon);
+    const bonusAc = parseSignedBonus(inherits.bonusAc);
+    const requiresAttunement = Boolean(inherits.reqAttune);
+    const attunementRequirement =
+      typeof inherits.reqAttune === 'string' && inherits.reqAttune.trim()
+        ? stripFiveToolsTags(inherits.reqAttune.trim())
+        : undefined;
+
+    const rawDesc = flattenEntries(inherits.entries)
+      .replace(/\{=bonusWeapon\}/g, String(inherits.bonusWeapon ?? ''))
+      .replace(/\{=bonusAc\}/g, String(inherits.bonusAc ?? ''));
+
+    for (const base of coreBases) {
+      const baseName = String(base.name ?? '').trim();
+      if (!baseName) continue;
+      if (
+        excludes.name &&
+        baseName.toLowerCase() === String(excludes.name).toLowerCase()
+      ) {
+        continue;
+      }
+      if (requires.length > 0 && !requires.some((req) => matchesRequirement(base, req))) {
+        continue;
+      }
+
+      const fullName = `${namePrefix}${baseName}${nameSuffix}`.trim();
+      const id = `${slugify(fullName)}-${slugify(source)}`;
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+
+      const mapped = mapItemType(base.type);
+      const props: string[] = Array.isArray(base.property)
+        ? base.property
+            .map((p: unknown) => {
+              const pCode = String(p).split('|')[0].toUpperCase();
+              return WEAPON_PROPERTY_MAP[pCode] ?? pCode;
+            })
+            .filter(Boolean)
+        : [];
+      const weaponCategory =
+        base.weaponCategory === 'simple' || base.weaponCategory === 'martial'
+          ? base.weaponCategory
+          : undefined;
+
+      let mastery: string | undefined;
+      let masteryDescription: string | undefined;
+      if (Array.isArray(base.mastery) && base.mastery.length > 0) {
+        const rawM = String(base.mastery[0]).split('|')[0].trim();
+        if (rawM) {
+          mastery = rawM;
+          masteryDescription = masteryDescMap.get(rawM.toLowerCase());
+        }
+      }
+
+      const strengthReq =
+        inherits.strength === null
+          ? undefined
+          : base.strength
+            ? Number(base.strength) || undefined
+            : undefined;
+      const stealthDisadvantage =
+        inherits.stealth === false ? undefined : base.stealth ? true : undefined;
+
+      const isArmorOrShield = mapped.category === 'armor' || mapped.category === 'shield';
+      const magicBonus =
+        mapped.category === 'weapon' ? bonusWeapon : isArmorOrShield ? bonusAc : undefined;
+
+      out.push({
+        id,
+        name: fullName,
+        source,
+        edition,
+        category: mapped.category,
+        armorCategory: mapped.armorCategory,
+        ac: typeof base.ac === 'number' ? base.ac : mapped.category === 'shield' ? 2 : undefined,
+        maxDexBonus: mapped.category === 'armor' ? mapped.maxDexBonus : undefined,
+        strengthReq,
+        stealthDisadvantage,
+        weaponCategory,
+        weaponRangeType: mapped.weaponRangeType,
+        damage: typeof base.dmg1 === 'string' ? base.dmg1 : undefined,
+        versatileDamage: typeof base.dmg2 === 'string' ? base.dmg2 : undefined,
+        damageType: base.dmgType ? DAMAGE_TYPE_MAP[String(base.dmgType)] ?? String(base.dmgType) : undefined,
+        properties: props.length > 0 ? props : undefined,
+        mastery,
+        masteryDescription,
+        range: typeof base.range === 'string' ? base.range : undefined,
+        weight: typeof base.weight === 'number' ? base.weight : undefined,
+        description: rawDesc || undefined,
+        isMagic: true,
+        rarity,
+        requiresAttunement: requiresAttunement || undefined,
+        attunementRequirement,
+        magicBonus,
+      });
+    }
+  }
+
+  return out;
+}
+
+/** Transform magic items from 5etools items.json + expanded magicvariants.json */
 export function transformMagicItems(
   rawBaseItems: RawRecord[],
   rawItems: RawRecord[],
-  rawMasteries: RawRecord[] = []
+  rawMasteries: RawRecord[] = [],
+  rawMagicVariants: RawRecord[] = []
 ): CompendiumItem[] {
   const masteryDescMap = new Map<string, string>();
   for (const m of rawMasteries) {
@@ -2650,6 +2918,11 @@ export function transformMagicItems(
 
     const rarity = rawRarity === 'unknown (magic)' ? 'unknown' : rawRarity;
     const desc = flattenEntries(item.entries);
+    const abilityOverrides = parseItemAbilityOverrides(item.ability);
+    const charges =
+      typeof item.charges === 'number' && item.charges > 0 ? item.charges : undefined;
+    const rechargeNote = parseItemRecharge(item.recharge, item.rechargeAmount);
+    const attachedSpells = parseItemAttachedSpells(item.attachedSpells);
 
     out.push({
       id,
@@ -2660,8 +2933,9 @@ export function transformMagicItems(
       armorCategory: mapped.armorCategory,
       ac: effAc ?? (mapped.category === 'shield' ? 2 : undefined),
       maxDexBonus: mapped.category === 'armor' ? mapped.maxDexBonus : undefined,
-      strengthReq,
-      stealthDisadvantage: item.stealth || baseRec?.stealth ? true : undefined,
+      strengthReq: item.strength === null ? undefined : strengthReq,
+      stealthDisadvantage:
+        item.stealth === false ? undefined : item.stealth || baseRec?.stealth ? true : undefined,
       weaponCategory,
       weaponRangeType: mapped.weaponRangeType,
       damage: effDmg1,
@@ -2683,8 +2957,21 @@ export function transformMagicItems(
       savingThrowBonus,
       spellAttackBonus,
       spellSaveDcBonus,
+      abilityOverrides,
+      charges,
+      rechargeNote,
+      attachedSpells,
     });
   }
+
+  // Expand generic magic variants (+1/+2/+3 Weapons/Armor/Shields, Flame Tongue, Mithral, Adamantine)
+  const expandedVariants = expandCoreMagicVariants(
+    baseResolved,
+    rawMagicVariants,
+    masteryDescMap,
+    seenIds
+  );
+  out.push(...expandedVariants);
 
   return out.sort((a, b) => a.name.localeCompare(b.name) || a.edition.localeCompare(b.edition));
 }
@@ -2810,6 +3097,7 @@ export async function ingestFiveToolsData(
   // 7. Standard Items & Equipment (items-base.json + non-magic items.json + mastery definitions)
   const rawItemsBaseJson = await readJsonFile<RawRecord>(path.join(dataDir, 'items-base.json'));
   const rawItemsJson = await readJsonFile<RawRecord>(path.join(dataDir, 'items.json'));
+  const rawVariantsJson = await readJsonFile<RawRecord>(path.join(dataDir, 'magicvariants.json'));
   const rawMasteriesFile = await readJsonFile<RawRecord>(path.join(dataDir, 'item-masteries.json'));
   const rawMasteries: RawRecord[] = [
     ...(Array.isArray(rawItemsBaseJson?.itemMastery) ? rawItemsBaseJson.itemMastery : []),
@@ -2823,7 +3111,8 @@ export async function ingestFiveToolsData(
   const magicItems = transformMagicItems(
     Array.isArray(rawItemsBaseJson?.baseitem) ? rawItemsBaseJson.baseitem : [],
     Array.isArray(rawItemsJson?.item) ? rawItemsJson.item : [],
-    rawMasteries
+    rawMasteries,
+    Array.isArray(rawVariantsJson?.magicvariant) ? rawVariantsJson.magicvariant : []
   );
 
   const subclassCount = classes.reduce((sum, c) => sum + c.subclasses.length, 0);

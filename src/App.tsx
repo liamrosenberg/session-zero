@@ -1113,6 +1113,19 @@ export default function App() {
     [updateCharacter]
   );
 
+  const handleUpdateBonusFeatAbility = useCallback(
+    (ability: AbilityKey) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        choices: {
+          ...prev.choices,
+          bonusFeatAbility: ability,
+        },
+      }));
+    },
+    [updateCharacter]
+  );
+
   const handleSave = useCallback(async () => {
     if (!character) return;
     setIsBusy(true);
@@ -1275,6 +1288,7 @@ export default function App() {
             onToggleSelection={handleToggleSelection}
             onUpdateAsi={handleUpdateAsi}
             onUpdateBackgroundAbility={handleUpdateBackgroundAbility}
+            onUpdateBonusFeatAbility={handleUpdateBonusFeatAbility}
             onAddWizardSpellbook={handleAddWizardSpellbook}
             onRemoveWizardSpellbook={handleRemoveWizardSpellbook}
           />

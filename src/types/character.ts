@@ -100,6 +100,8 @@ export interface CharacterChoices {
   selections: Record<string, string[]>;
   asiChoices: Record<string, AsiChoiceValue>;
   backgroundAbilityBonus?: BackgroundAbilityBonusChoice;
+  /** +1 Ability sub-choice when a bonus species feat (e.g., 2014 Variant Human half-feat) grants a choice ability bonus */
+  bonusFeatAbility?: AbilityKey;
 }
 
 export interface DeathSavesState {
@@ -185,6 +187,7 @@ export interface ChoiceSlot {
     allowedAbilities?: AbilityKey[];
     maxSpellLevel?: number;
     spellListLabel?: string;
+    reminderNote?: string;
   };
 }
 
@@ -204,6 +207,7 @@ export interface ComputedSavingThrow {
   proficient: boolean;
   bonus: number;
   breakdown: string;
+  disadvantage?: boolean;
 }
 
 export interface ComputedSkill {
@@ -213,6 +217,8 @@ export interface ComputedSkill {
   proficiency: 'none' | 'half' | 'proficient' | 'expertise';
   bonus: number;
   sources: string[];
+  disadvantage?: boolean;
+  disadvantageReason?: string;
 }
 
 export interface ComputedClassSummary {
@@ -311,6 +317,7 @@ export interface ComputedAttack {
   isSpellAttack?: boolean;
   isUnarmedStrike?: boolean;
   critRange?: number;
+  disadvantage?: boolean;
   notes?: string[];
 }
 
@@ -415,6 +422,7 @@ export interface CharacterSheet {
   initiativeBreakdown: string[];
   speed: SpeciesSpeed;
   speedBreakdown: string[];
+  speedPenaltyNote?: string | null;
   senses: string[];
   defenses: DefenseProfile;
   hasPactOfTheBlade: boolean;
