@@ -1403,8 +1403,43 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(normInit.activeIndex).toBe(2); // Clamped to last valid index
     expect(normInit.combatants).toHaveLength(3);
 
-    const legacyChar = normalizeCharacterState({ id: 'c1', name: 'Legacy Hero', ruleset: '2024' });
+    const legacyChar = normalizeCharacterState({
+      id: 'c1',
+      name: 'Legacy Hero',
+      ruleset: '2024',
+      notes: 'Old session notes',
+    });
     expect(legacyChar.campaignId).toBeNull();
     expect(legacyChar.ownerUsername).toBeNull();
+    expect(legacyChar.rpNotes?.sessionScratchpad).toBe('Old session notes');
+    expect(legacyChar.rpNotes?.activeQuests).toBe('');
+    expect(legacyChar.rpNotes?.personalityTraits).toBe('');
+
+    const passiveCheck = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        baseAbilities: { str: 10, dex: 10, con: 10, int: 14, wis: 16, cha: 10 },
+        choices: {
+          selections: { 'class-skills': ['insight', 'perception'] },
+          asiChoices: {},
+        },
+        customItems: [{ id: 'quest-key', name: 'Silver Key', category: 'gear' }],
+        inventory: [
+          {
+            instanceId: 'inv-key',
+            itemId: 'quest-key',
+            quantity: 1,
+            equipped: false,
+            isQuestItem: true,
+          },
+        ],
+      }),
+      compendium
+    );
+    // WIS +3 (+2 PB on Insight/Perception = +5 -> Passive 15), INT +2 -> Passive Investigation 12
+    expect(passiveCheck.passivePerception).toBe(15);
+    expect(passiveCheck.passiveInsight).toBe(15);
+    expect(passiveCheck.passiveInvestigation).toBe(12);
+    expect(passiveCheck.inventory[0].isQuestItem).toBe(true);
   });
 });

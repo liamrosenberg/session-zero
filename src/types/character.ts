@@ -38,6 +38,18 @@ export interface InventoryItemEntry {
   attuned?: boolean;
   isPactWeapon?: boolean;
   isBondedWeapon?: boolean;
+  isQuestItem?: boolean;
+}
+
+export interface CharacterRpNotes {
+  sessionScratchpad: string;
+  npcsAndFactions: string;
+  activeQuests: string;
+  personalityTraits: string;
+  ideals: string;
+  bonds: string;
+  flaws: string;
+  appearance: string;
 }
 
 export interface CustomResourceEntry {
@@ -160,6 +172,8 @@ export interface CharacterState {
   /** User-defined custom resources (magic item charges, campaign abilities, homebrew pools) */
   customResources: CustomResourceEntry[];
   notes: string;
+  /** Structured roleplay & session notes (backward-compatible default) */
+  rpNotes?: CharacterRpNotes;
   choices: CharacterChoices;
 }
 
@@ -390,6 +404,7 @@ export interface ComputedInventoryItem {
   attuned?: boolean;
   isPactWeapon?: boolean;
   isBondedWeapon?: boolean;
+  isQuestItem?: boolean;
   isMagic?: boolean;
   rarity?: string;
   requiresAttunement?: boolean;
@@ -469,6 +484,8 @@ export interface CharacterSheet {
   availableBuffs: AvailableCombatBuff[];
   concentrationMeta: ConcentrationMeta;
   passivePerception: number;
+  passiveInsight: number;
+  passiveInvestigation: number;
   attacks: ComputedAttack[];
   inventory: ComputedInventoryItem[];
   totalWeight: number;

@@ -3,6 +3,7 @@ import type {
   ArmorPresetId,
   AsiChoiceValue,
   CharacterClassEntry,
+  CharacterRpNotes,
   CharacterState,
   CurrencyPouch,
   CustomItemDefinition,
@@ -152,6 +153,7 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
         attuned: typeof x.attuned === 'boolean' ? x.attuned : undefined,
         isPactWeapon: Boolean(x.isPactWeapon) || undefined,
         isBondedWeapon: Boolean(x.isBondedWeapon) || undefined,
+        isQuestItem: Boolean(x.isQuestItem) || undefined,
       }));
   } else {
     if (legacyArmorId !== 'none' && LEGACY_ARMOR_SLUG_MAP[legacyArmorId]) {
@@ -373,6 +375,22 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
     wizardSpellbook,
     customResources,
     notes: typeof raw.notes === 'string' ? raw.notes : '',
+    rpNotes: ((): CharacterRpNotes => {
+      const r: RawAny =
+        raw.rpNotes && typeof raw.rpNotes === 'object' ? (raw.rpNotes as RawAny) : {};
+      const legacyNotes = typeof raw.notes === 'string' ? raw.notes : '';
+      return {
+        sessionScratchpad:
+          typeof r.sessionScratchpad === 'string' ? r.sessionScratchpad : legacyNotes,
+        npcsAndFactions: typeof r.npcsAndFactions === 'string' ? r.npcsAndFactions : '',
+        activeQuests: typeof r.activeQuests === 'string' ? r.activeQuests : '',
+        personalityTraits: typeof r.personalityTraits === 'string' ? r.personalityTraits : '',
+        ideals: typeof r.ideals === 'string' ? r.ideals : '',
+        bonds: typeof r.bonds === 'string' ? r.bonds : '',
+        flaws: typeof r.flaws === 'string' ? r.flaws : '',
+        appearance: typeof r.appearance === 'string' ? r.appearance : '',
+      };
+    })(),
     choices: {
       selections,
       asiChoices,

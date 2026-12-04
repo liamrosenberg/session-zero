@@ -101,6 +101,16 @@ export function createDefaultCharacter(
     wizardSpellbook: [],
     customResources: [],
     notes: '',
+    rpNotes: {
+      sessionScratchpad: '',
+      npcsAndFactions: '',
+      activeQuests: '',
+      personalityTraits: '',
+      ideals: '',
+      bonds: '',
+      flaws: '',
+      appearance: '',
+    },
     choices: {
       selections: {},
       asiChoices: {},

@@ -5,6 +5,8 @@ import {
   Download,
   HardDrive,
   MoreHorizontal,
+  Pencil,
+  Play,
   Plus,
   RefreshCw,
   Save,
@@ -23,10 +25,13 @@ import {
 } from '../persistence/storage';
 
 export type AppViewMode = 'standalone' | 'campaigns';
+export type SheetMode = 'play' | 'edit';
 
 interface TopBarProps {
   viewMode: AppViewMode;
   onChangeViewMode: (mode: AppViewMode) => void;
+  sheetMode: SheetMode;
+  onChangeSheetMode: (mode: SheetMode) => void;
   currentUsername: string;
   onChangeUsername: (nextUsername: string) => void;
   campaigns: CampaignRecord[];
@@ -62,6 +67,8 @@ function getRecordTotalLevel(rec: StoredCharacterRecord): number {
 export function TopBar({
   viewMode,
   onChangeViewMode,
+  sheetMode,
+  onChangeSheetMode,
   currentUsername,
   onChangeUsername,
   campaigns,
@@ -341,31 +348,72 @@ export function TopBar({
               )}
             </div>
 
-            {/* Right: Primary Save Button + Compact "⋯" More Actions Menu */}
+            {/* Right: Play/Edit Segmented Toggle + Primary Save Button + Compact "⋯" More Actions Menu */}
             <div className="flex shrink-0 items-center gap-2">
-              {canEditActiveSheet && (
-                <div className="flex items-center gap-2">
-                  {isDirty && (
-                    <span className="hidden text-[11px] font-medium text-zinc-400 sm:inline">
-                      Unsaved changes
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={onSave}
-                    title={isDirty ? 'Unsaved changes — click to save' : 'All changes saved'}
-                    className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition disabled:opacity-50 ${
-                      isDirty
-                        ? 'bg-zinc-100 text-zinc-950 hover:bg-white'
-                        : 'border border-zinc-800 bg-zinc-950 text-zinc-200 hover:border-zinc-600 hover:bg-zinc-900'
-                    }`}
+              {canEditActiveSheet ? (
+                <>
+                  <div
+                    role="group"
+                    aria-label="Character sheet mode"
+                    className="inline-flex h-8 items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-xs"
                   >
-                    {isDirty && <span className="h-1.5 w-1.5 rounded-full bg-zinc-950" />}
-                    <Save className="h-3.5 w-3.5" />
-                    <span>{isDirty ? 'Save' : 'Saved'}</span>
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => onChangeSheetMode('play')}
+                      title="Play Mode — full-width tabbed character sheet"
+                      className={`inline-flex h-full items-center gap-1 rounded px-2.5 font-medium transition ${
+                        sheetMode === 'play'
+                          ? 'bg-zinc-100 text-zinc-950'
+                          : 'text-zinc-400 hover:text-zinc-100'
+                      }`}
+                    >
+                      <Play className="h-3 w-3" />
+                      <span>Play</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeSheetMode('edit')}
+                      title="Edit Mode — character builder alongside live sheet"
+                      className={`inline-flex h-full items-center gap-1 rounded px-2.5 font-medium transition ${
+                        sheetMode === 'edit'
+                          ? 'bg-zinc-100 text-zinc-950'
+                          : 'text-zinc-400 hover:text-zinc-100'
+                      }`}
+                    >
+                      <Pencil className="h-3 w-3" />
+                      <span>Edit</span>
+                    </button>
+                  </div>
+
+                  <div className="hidden h-4 w-px bg-zinc-800 sm:block" />
+
+                  <div className="flex items-center gap-2">
+                    {isDirty && (
+                      <span className="hidden text-[11px] font-medium text-zinc-400 sm:inline">
+                        Unsaved changes
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={onSave}
+                      title={isDirty ? 'Unsaved changes — click to save' : 'All changes saved'}
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition disabled:opacity-50 ${
+                        isDirty
+                          ? 'bg-zinc-100 text-zinc-950 hover:bg-white'
+                          : 'border border-zinc-800 bg-zinc-950 text-zinc-200 hover:border-zinc-600 hover:bg-zinc-900'
+                      }`}
+                    >
+                      {isDirty && <span className="h-1.5 w-1.5 rounded-full bg-zinc-950" />}
+                      <Save className="h-3.5 w-3.5" />
+                      <span>{isDirty ? 'Save' : 'Saved'}</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <span className="inline-flex h-8 items-center rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-[11px] text-zinc-400">
+                  Play Mode · Read-only
+                </span>
               )}
 
               {/* Compact "⋯" More Actions Menu */}

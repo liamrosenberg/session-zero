@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AbilityKey, CompendiumData, CompendiumItem, Ruleset } from './types/compendium';
 import type { CampaignRecord, InitiativeState } from './types/campaign';
 import type {
   AsiChoiceValue,
   BackgroundAbilityBonusChoice,
   CharacterClassEntry,
+  CharacterRpNotes,
   CharacterState,
   CurrencyPouch,
   CustomItemDefinition,
@@ -51,11 +52,23 @@ import {
   downloadCharacterJson,
   parseImportedCharacterJson,
 } from './persistence/exportImport';
-import { TopBar, type AppViewMode } from './components/TopBar';
+import { TopBar, type AppViewMode, type SheetMode } from './components/TopBar';
 import { BuilderPane } from './components/BuilderPane';
 import { SheetPane } from './components/SheetPane';
 import { CampaignHub } from './components/CampaignHub';
 import { CampaignView, type CampaignSubTab } from './components/CampaignView';
+
+const SHEET_MODE_STORAGE_KEY = 'session-zero.sheet-mode.v1';
+
+function readStoredSheetMode(): SheetMode | null {
+  try {
+    const val = window.localStorage.getItem(SHEET_MODE_STORAGE_KEY);
+    if (val === 'play' || val === 'edit') return val;
+  } catch {
+    // ignore
+  }
+  return null;
+}
 
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8] as const;
 
@@ -81,11 +94,19 @@ export default function App() {
   const [campaigns, setCampaigns] = useState<CampaignRecord[]>([]);
   const [currentUsername, setCurrentUsername] = useState<string>(() => getStoredUsername());
   const [viewMode, setViewMode] = useState<AppViewMode>('standalone');
+  const [sheetMode, setSheetMode] = useState<SheetMode>(() => readStoredSheetMode() ?? 'play');
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
   const [campaignSubTab, setCampaignSubTab] = useState<CampaignSubTab>('roster');
 
   const [character, setCharacter] = useState<CharacterState | null>(null);
   const [savedSnapshotJson, setSavedSnapshotJson] = useState<string | null>(null);
+  const [notesAutoSaveStatus, setNotesAutoSaveStatus] = useState<'idle' | 'saving' | 'saved'>(
+    'idle'
+  );
+  const rpAutoSaveTimerRef = useRef<number | null>(null);
+  const rpSavedResetTimerRef = useRef<number | null>(null);
+  const latestCharacterRef = useRef<CharacterState | null>(null);
+  latestCharacterRef.current = character;
   const [concentrationPrompt, setConcentrationPrompt] =
     useState<ConcentrationPromptState | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -204,6 +225,26 @@ export default function App() {
     return JSON.stringify(character) !== savedSnapshotJson;
   }, [character, savedSnapshotJson, isReadOnlySheet]);
 
+  const handleChangeSheetMode = useCallback((nextMode: SheetMode) => {
+    setSheetMode(nextMode);
+    try {
+      window.localStorage.setItem(SHEET_MODE_STORAGE_KEY, nextMode);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (rpAutoSaveTimerRef.current !== null) {
+        window.clearTimeout(rpAutoSaveTimerRef.current);
+      }
+      if (rpSavedResetTimerRef.current !== null) {
+        window.clearTimeout(rpSavedResetTimerRef.current);
+      }
+    };
+  }, []);
+
   // Warn before closing or refreshing the browser tab when unsaved changes exist
   useEffect(() => {
     if (!hasUnsavedChanges) return;
@@ -268,6 +309,7 @@ export default function App() {
           const firstStandalone = visibleStandalone[0];
           setCharacter(firstStandalone.data);
           setSavedSnapshotJson(JSON.stringify(firstStandalone.data));
+          if (!readStoredSheetMode()) setSheetMode('play');
         } else {
           const starter = {
             ...createDefaultCharacter(data, '2024', 'Aelindra Vance'),
@@ -276,6 +318,7 @@ export default function App() {
           };
           setCharacter(starter);
           setSavedSnapshotJson(JSON.stringify(starter));
+          if (!readStoredSheetMode()) setSheetMode('edit');
         }
 
         const userCampIds = getUserCharacterCampaignIds(res.records, bootUser);
@@ -1296,14 +1339,16 @@ export default function App() {
   }, [sheet, updateCharacter, flashStatus]);
 
   const handleToggleEquip = useCallback(
-    (instanceId: string, item: CompendiumItem | undefined) => {
+    (instanceId: string, item?: CompendiumItem) => {
       if (!compendium) return;
       updateCharacter((prev) => {
         const target = prev.inventory.find((e) => e.instanceId === instanceId);
         if (!target) return prev;
         const willEquip = !target.equipped;
         const targetMeta =
-          item ?? prev.customItems.find((c) => c.id === target.itemId);
+          item ??
+          compendium.items.find((i) => i.id === target.itemId) ??
+          prev.customItems.find((c) => c.id === target.itemId);
 
         return {
           ...prev,
@@ -1531,6 +1576,8 @@ export default function App() {
         setCharacter(found.data);
         setSavedSnapshotJson(JSON.stringify(found.data));
         setConcentrationPrompt(null);
+        setNotesAutoSaveStatus('idle');
+        setSheetMode(readStoredSheetMode() ?? 'play');
         flashStatus(`Loaded "${found.name}".`);
       }
     },
@@ -1557,6 +1604,8 @@ export default function App() {
     setCharacter(next);
     setSavedSnapshotJson('');
     setConcentrationPrompt(null);
+    setNotesAutoSaveStatus('idle');
+    setSheetMode('edit');
   }, [compendium, character?.ruleset, currentUsername, hasUnsavedChanges, standaloneCharacters.length]);
 
   const handleDelete = useCallback(async () => {
@@ -1901,6 +1950,8 @@ export default function App() {
     setCharacter(next);
     setSavedSnapshotJson('');
     setConcentrationPrompt(null);
+    setNotesAutoSaveStatus('idle');
+    setSheetMode('edit');
     setCampaignSubTab('sheet');
   }, [compendium, activeCampaign, currentUsername, hasUnsavedChanges]);
 
@@ -2088,6 +2139,105 @@ export default function App() {
     [hasUnsavedChanges, currentUsername, visibleCampaigns, flashStatus]
   );
 
+  const handleToggleQuestItem = useCallback(
+    (instanceId: string) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        inventory: prev.inventory.map((e) =>
+          e.instanceId === instanceId ? { ...e, isQuestItem: !e.isQuestItem } : e
+        ),
+      }));
+    },
+    [updateCharacter]
+  );
+
+  const handleQuickAddQuestItem = useCallback(
+    (name: string, note: string) => {
+      const cleanName = name.trim();
+      if (!cleanName) return;
+      const customId = `custom-quest-${generateCharacterId()}`;
+      const newCustomDef: CustomItemDefinition = {
+        id: customId,
+        name: cleanName,
+        category: 'gear',
+        description: note.trim() || undefined,
+      };
+      updateCharacter((prev) => ({
+        ...prev,
+        customItems: [...prev.customItems, newCustomDef],
+        inventory: [
+          ...prev.inventory,
+          {
+            instanceId: generateCharacterId(),
+            itemId: customId,
+            quantity: 1,
+            equipped: false,
+            isQuestItem: true,
+          },
+        ],
+      }));
+    },
+    [updateCharacter]
+  );
+
+  const handleUpdateRpNotes = useCallback(
+    (patch: Partial<CharacterRpNotes>) => {
+      if (isReadOnlySheet) return;
+      let targetCharId: string | null = null;
+      updateCharacter((prev) => {
+        targetCharId = prev.id;
+        const currentRp: CharacterRpNotes = {
+          sessionScratchpad: prev.rpNotes?.sessionScratchpad ?? prev.notes ?? '',
+          npcsAndFactions: prev.rpNotes?.npcsAndFactions ?? '',
+          activeQuests: prev.rpNotes?.activeQuests ?? '',
+          personalityTraits: prev.rpNotes?.personalityTraits ?? '',
+          ideals: prev.rpNotes?.ideals ?? '',
+          bonds: prev.rpNotes?.bonds ?? '',
+          flaws: prev.rpNotes?.flaws ?? '',
+          appearance: prev.rpNotes?.appearance ?? '',
+        };
+        const nextRp: CharacterRpNotes = { ...currentRp, ...patch };
+        return {
+          ...prev,
+          notes: nextRp.sessionScratchpad,
+          rpNotes: nextRp,
+        };
+      });
+
+      const isAlreadySaved = Boolean(
+        targetCharId && savedCharacters.some((r) => r.id === targetCharId)
+      );
+      if (!isAlreadySaved) return;
+
+      setNotesAutoSaveStatus('saving');
+      if (rpAutoSaveTimerRef.current !== null) {
+        window.clearTimeout(rpAutoSaveTimerRef.current);
+      }
+      const scheduledCharId = targetCharId;
+      rpAutoSaveTimerRef.current = window.setTimeout(async () => {
+        const latest = latestCharacterRef.current;
+        if (!latest || latest.id !== scheduledCharId) return;
+        const res = await saveCharacter(latest, currentUsername);
+        setStorageMode(res.backend);
+        setSavedCharacters((prev) => [
+          res.record,
+          ...prev.filter((r) => r.id !== res.record.id),
+        ]);
+        if (latestCharacterRef.current?.id === res.record.id) {
+          setSavedSnapshotJson(JSON.stringify(latestCharacterRef.current));
+        }
+        setNotesAutoSaveStatus('saved');
+        if (rpSavedResetTimerRef.current !== null) {
+          window.clearTimeout(rpSavedResetTimerRef.current);
+        }
+        rpSavedResetTimerRef.current = window.setTimeout(() => {
+          setNotesAutoSaveStatus('idle');
+        }, 3000);
+      }, 1100);
+    },
+    [isReadOnlySheet, updateCharacter, savedCharacters, currentUsername]
+  );
+
   const handleOpenCampaignCharacter = useCallback(
     (charId: string) => {
       if (
@@ -2101,6 +2251,8 @@ export default function App() {
       setCharacter(found.data);
       setSavedSnapshotJson(JSON.stringify(found.data));
       setConcentrationPrompt(null);
+      setNotesAutoSaveStatus('idle');
+      setSheetMode(readStoredSheetMode() ?? 'play');
       setCampaignSubTab('sheet');
     },
     [hasUnsavedChanges, savedCharacters]
@@ -2169,11 +2321,12 @@ export default function App() {
   }
 
   const noop = () => {};
+  const effectiveSheetMode: SheetMode = isReadOnlySheet ? 'play' : sheetMode;
 
   const renderCharacterWorkspace = (readOnly: boolean) => {
     if (readOnly) {
       return (
-        <div className="space-y-4">
+        <div className="mx-auto max-w-5xl space-y-4">
           <div className="rounded-lg border border-zinc-700 bg-zinc-900/70 px-4 py-2.5 text-xs text-zinc-300">
             Viewing <strong className="text-zinc-100">@{character.ownerUsername}</strong>&apos;s
             character sheet (Read-only — only{' '}
@@ -2192,6 +2345,8 @@ export default function App() {
           <SheetPane
             sheet={sheet}
             concentrationPrompt={null}
+            layoutMode="play"
+            readOnly
             onExportCharacter={() => handleExportCharacter(character)}
             onToggleHeroicInspiration={noop}
             onToggleBuff={noop}
@@ -2218,6 +2373,60 @@ export default function App() {
             onToggleWizardPrepared={noop}
             onShortRest={noop}
             onLongRest={noop}
+          />
+        </div>
+      );
+    }
+
+    if (effectiveSheetMode === 'play') {
+      return (
+        <div className="mx-auto max-w-5xl">
+          <SheetPane
+            sheet={sheet}
+            concentrationPrompt={concentrationPrompt}
+            layoutMode="play"
+            readOnly={false}
+            canManageEditors={canManageActiveCharacter}
+            isSharedEditor={isActiveSheetShared}
+            suggestedEditorPlayers={activeCampaignRosterPlayers}
+            isShareBusy={isBusy}
+            notesAutoSaveStatus={notesAutoSaveStatus}
+            onUpdateCharacterEditors={(nextEditors) =>
+              handleUpdateCharacterEditors(character.id, nextEditors)
+            }
+            onExportCharacter={() => handleExportCharacter(character)}
+            onUpdateRpNotes={handleUpdateRpNotes}
+            onUpdateCurrency={handleUpdateCurrency}
+            onToggleEquip={handleToggleEquip}
+            onToggleAttune={handleToggleAttune}
+            onToggleQuestItem={handleToggleQuestItem}
+            onUpdateItemQuantity={handleUpdateQuantity}
+            onQuickAddQuestItem={handleQuickAddQuestItem}
+            onToggleHeroicInspiration={handleToggleHeroicInspiration}
+            onToggleBuff={handleToggleBuff}
+            onToggleConcentration={handleToggleConcentration}
+            onDropConcentration={handleDropConcentration}
+            onDismissConcentrationPrompt={handleDismissConcentrationPrompt}
+            onSetCurrentHp={handleSetCurrentHp}
+            onSetTempHp={handleSetTempHp}
+            onApplyDamage={handleApplyDamage}
+            onApplyHeal={handleApplyHeal}
+            onToggleDeathSave={handleToggleDeathSave}
+            onResetDeathSaves={handleResetDeathSaves}
+            onAddCondition={handleAddCondition}
+            onRemoveCondition={handleRemoveCondition}
+            onSetExhaustion={handleSetExhaustion}
+            onSetResourceExpended={handleSetResourceExpended}
+            onAddCustomResource={handleAddCustomResource}
+            onUpdateCustomResource={handleUpdateCustomResource}
+            onDeleteCustomResource={handleDeleteCustomResource}
+            onSpendHitDie={handleSpendHitDie}
+            onToggleSpellSlot={handleToggleSpellSlot}
+            onTogglePactSlot={handleTogglePactSlot}
+            onToggleMysticArcanum={handleToggleMysticArcanum}
+            onToggleWizardPrepared={handleToggleWizardPrepared}
+            onShortRest={handleShortRest}
+            onLongRest={handleLongRest}
           />
         </div>
       );
@@ -2269,6 +2478,8 @@ export default function App() {
             <SheetPane
               sheet={sheet}
               concentrationPrompt={concentrationPrompt}
+              layoutMode="edit"
+              readOnly={false}
               canManageEditors={canManageActiveCharacter}
               isSharedEditor={isActiveSheetShared}
               suggestedEditorPlayers={activeCampaignRosterPlayers}
@@ -2317,6 +2528,8 @@ export default function App() {
       <TopBar
         viewMode={viewMode}
         onChangeViewMode={handleChangeViewMode}
+        sheetMode={effectiveSheetMode}
+        onChangeSheetMode={handleChangeSheetMode}
         currentUsername={currentUsername}
         onChangeUsername={handleChangeUsername}
         campaigns={visibleCampaigns}

@@ -1715,6 +1715,7 @@ export function computeCharacterSheet(
       attuned: entry.attuned,
       isPactWeapon: itemIsPact || undefined,
       isBondedWeapon: itemIsBonded || undefined,
+      isQuestItem: Boolean(entry.isQuestItem) || undefined,
       isMagic: item.isMagic || undefined,
       rarity: item.rarity,
       requiresAttunement: item.requiresAttunement,
@@ -1983,8 +1984,12 @@ export function computeCharacterSheet(
   const speedPenaltyNote = speedPenaltyNotes.length > 0 ? speedPenaltyNotes.join(' · ') : null;
 
   const perceptionSkill = skills.find((s) => s.key === 'perception')!;
+  const insightSkill = skills.find((s) => s.key === 'insight')!;
+  const investigationSkill = skills.find((s) => s.key === 'investigation')!;
   const passivePercBonus = overlays.passivePerceptionBonuses.reduce((s, b) => s + b.bonus, 0);
   const passivePerception = 10 + perceptionSkill.bonus + passivePercBonus;
+  const passiveInsight = 10 + insightSkill.bonus;
+  const passiveInvestigation = 10 + investigationSkill.bonus;
 
   // 14. Spellcasting + Subclass Spells (2024 Always Prepared & 2014 Warlock Expanded) + Innate Spells
   const casterEntriesForSlots: Array<{ progression: CasterProgression; level: number }> = [];
@@ -2625,6 +2630,8 @@ export function computeCharacterSheet(
     speedBreakdown,
     speedPenaltyNote,
     passivePerception,
+    passiveInsight,
+    passiveInvestigation,
     senses,
     defenses,
     hasPactOfTheBlade,
