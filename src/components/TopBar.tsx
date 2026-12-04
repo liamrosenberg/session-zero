@@ -106,15 +106,22 @@ export function TopBar({
               type="button"
               disabled={isBusy}
               onClick={onSave}
+              title={isDirty ? 'Unsaved changes — click to save' : 'All changes saved'}
               className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition disabled:opacity-50 ${
                 isDirty
                   ? 'bg-zinc-100 text-zinc-950 hover:bg-white'
                   : 'border border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800'
               }`}
             >
+              {isDirty && <span className="h-1.5 w-1.5 rounded-full bg-zinc-950" />}
               <Save className="h-3.5 w-3.5" />
               {isDirty ? 'Save' : 'Saved'}
             </button>
+            {isDirty && (
+              <span className="hidden text-[10px] font-medium text-zinc-400 sm:inline">
+                Unsaved
+              </span>
+            )}
 
             <button
               type="button"

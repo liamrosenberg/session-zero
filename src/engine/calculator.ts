@@ -20,6 +20,7 @@ import type {
   ActiveMechanicNote,
   ArmorProficiencyFlags,
   AsiChoiceValue,
+  AvailableCombatBuff,
   CharacterClassEntry,
   CharacterSheet,
   CharacterState,
@@ -35,6 +36,7 @@ import type {
   ComputedSpeciesInfo,
   ComputedSpellEntry,
   ComputedSpellcasting,
+  ConcentrationMeta,
   CustomItemDefinition,
 } from '../types/character';
 import {
@@ -1017,6 +1019,142 @@ export function computeCharacterSheet(
     });
   }
 
+  // 5b. Active Combat Buffs (Class-unlocked + Party buffs)
+  const rawBuffSet = new Set(state.activeBuffs ?? []);
+  const barbLevel = classLevels['barbarian'] ?? 0;
+  const rogueLevel = classLevels['rogue'] ?? 0;
+  const hasBladesinger = resolvedClasses.some(
+    (e) =>
+      e.cls.name.toLowerCase() === 'wizard' &&
+      e.subclass &&
+      (e.subclass.shortName ?? e.subclass.name).toLowerCase().includes('bladesing')
+  );
+
+  const rageDamageBonus = barbLevel >= 16 ? 4 : barbLevel >= 9 ? 3 : 2;
+  const sneakAttackDice = rogueLevel > 0 ? Math.ceil(rogueLevel / 2) : 0;
+  const bladesongBonus = Math.max(1, abilities.int.modifier);
+
+  const rageActive = barbLevel >= 1 && rawBuffSet.has('rage');
+  const recklessActive = barbLevel >= 2 && rawBuffSet.has('reckless-attack');
+  const sneakAttackActive = rogueLevel >= 1 && rawBuffSet.has('sneak-attack');
+  const bladesongActive = hasBladesinger && rawBuffSet.has('bladesong');
+  const mageArmorActive = rawBuffSet.has('mage-armor');
+  const blessActive = rawBuffSet.has('bless');
+  const shieldOfFaithActive = rawBuffSet.has('shield-of-faith');
+
+  const availableBuffs: AvailableCombatBuff[] = [];
+  if (barbLevel >= 1) {
+    availableBuffs.push({
+      id: 'rage',
+      label: 'Rage',
+      category: 'class',
+      summary: `+${rageDamageBonus} STR melee dmg · B/P/S resist · Adv. STR checks/saves`,
+      active: rageActive,
+    });
+  }
+  if (barbLevel >= 2) {
+    availableBuffs.push({
+      id: 'reckless-attack',
+      label: 'Reckless Attack',
+      category: 'class',
+      summary: 'Adv. on STR melee attacks; enemies have Adv. against you',
+      active: recklessActive,
+    });
+  }
+  if (rogueLevel >= 1) {
+    availableBuffs.push({
+      id: 'sneak-attack',
+      label: `Sneak Attack (+${sneakAttackDice}d6)`,
+      category: 'class',
+      summary: `Appends +${sneakAttackDice}d6 to Finesse & Ranged weapon damage`,
+      active: sneakAttackActive,
+    });
+  }
+  if (hasBladesinger) {
+    availableBuffs.push({
+      id: 'bladesong',
+      label: 'Bladesong',
+      category: 'class',
+      summary: `+${bladesongBonus} AC & Conc. saves · +10 ft Speed · Adv. Acrobatics`,
+      active: bladesongActive,
+    });
+  }
+  availableBuffs.push(
+    {
+      id: 'bless',
+      label: 'Bless',
+      category: 'party',
+      summary: '+1d4 to Attack Rolls & Saving Throws',
+      active: blessActive,
+    },
+    {
+      id: 'shield-of-faith',
+      label: 'Shield of Faith',
+      category: 'party',
+      summary: '+2 AC',
+      active: shieldOfFaithActive,
+    },
+    {
+      id: 'mage-armor',
+      label: 'Mage Armor',
+      category: 'party',
+      summary: 'Base AC 13 + DEX while unarmored',
+      active: mageArmorActive,
+    }
+  );
+
+  if (rageActive) {
+    customMechanicNotes.push({
+      featureId: 'buff-rage',
+      label: 'Rage (Active)',
+      effect: `+${rageDamageBonus} STR melee damage, B/P/S resistance, Advantage on STR checks & saves`,
+    });
+  }
+  if (recklessActive) {
+    customMechanicNotes.push({
+      featureId: 'buff-reckless',
+      label: 'Reckless Attack (Active)',
+      effect: 'Advantage on STR melee attacks; attack rolls against you have Advantage',
+    });
+  }
+  if (sneakAttackActive) {
+    customMechanicNotes.push({
+      featureId: 'buff-sneak-attack',
+      label: 'Sneak Attack (Active)',
+      effect: `+${sneakAttackDice}d6 damage on eligible Finesse and Ranged weapon attacks (1/turn)`,
+    });
+  }
+  if (bladesongActive) {
+    customAcBonuses.push({ bonus: bladesongBonus, label: 'Bladesong' });
+    customMechanicNotes.push({
+      featureId: 'buff-bladesong',
+      label: 'Bladesong (Active)',
+      effect: `+${bladesongBonus} AC, +10 ft Speed, +${bladesongBonus} to Concentration saves, Advantage on Acrobatics`,
+    });
+  }
+  if (shieldOfFaithActive) {
+    customAcBonuses.push({ bonus: 2, label: 'Shield of Faith' });
+    customMechanicNotes.push({
+      featureId: 'buff-shield-of-faith',
+      label: 'Shield of Faith (Active)',
+      effect: '+2 bonus to AC',
+    });
+  }
+  if (blessActive) {
+    customMechanicNotes.push({
+      featureId: 'buff-bless',
+      label: 'Bless (Active)',
+      effect: '+1d4 to all Attack Rolls and Saving Throws',
+    });
+  }
+  if (mageArmorActive && effectiveArmorCategory === 'none') {
+    customMechanicNotes.push({
+      featureId: 'buff-mage-armor',
+      label: 'Mage Armor (Active)',
+      effect: `Base AC 13 + DEX (${13 + abilities.dex.modifier}) while unarmored`,
+    });
+  }
+
   // 6. Proficiencies & Armor Proficiency Enforcement
   const rawArmorProfs: string[] = [
     ...startingClass.cls.armorProficiencies,
@@ -1187,7 +1325,20 @@ export function computeCharacterSheet(
   let bestAc = equippedBaseAc + (effectiveHasShield ? shieldBonus : 0);
   let bestFormula = `${equippedLabel}${effectiveHasShield ? ` + Shield (+${shieldBonus})` : ''}`;
 
-  for (const formula of overlays.acFormulas) {
+  const allAcFormulas = [
+    ...overlays.acFormulas,
+    ...(mageArmorActive && effectiveArmorCategory === 'none'
+      ? [
+          {
+            ac: 13 + dexMod,
+            label: `Mage Armor (13 + DEX ${formatSigned(dexMod)})`,
+            allowShield: true,
+          },
+        ]
+      : []),
+  ];
+
+  for (const formula of allAcFormulas) {
     const sAdd = effectiveHasShield && formula.allowShield ? shieldBonus : 0;
     const candidate = formula.ac + sAdd;
     if (candidate > bestAc) {
@@ -1269,6 +1420,16 @@ export function computeCharacterSheet(
     const thrownBonus = isThrown ? overlays.thrownDamageBonus : 0;
     if (thrownBonus > 0) notes.push(`Thrown ${formatSigned(thrownBonus)} dmg`);
 
+    const isStrMelee = !isRanged && abilityUsed === 'str';
+    const rageBonus = rageActive && isStrMelee ? rageDamageBonus : 0;
+    if (rageBonus > 0) notes.push(`Rage +${rageBonus} dmg`);
+
+    const attackHasAdv = recklessActive && isStrMelee;
+    if (attackHasAdv) notes.push('Reckless (Adv. · enemies have Adv.)');
+
+    const sneakApplies = sneakAttackActive && (isFinesse || isRanged) && sneakAttackDice > 0;
+    if (sneakApplies) notes.push(`Sneak Attack +${sneakAttackDice}d6`);
+
     if (overlays.twoWeaponFighting && isLight && !isRanged) {
       notes.push('Two-Weapon (+mod off-hand)');
     }
@@ -1287,7 +1448,7 @@ export function computeCharacterSheet(
       magicBonus +
       archeryBonus -
       exhaustionD20Penalty2024;
-    const dmgBonus = abMod + magicBonus + duelingBonus + thrownBonus;
+    const dmgBonus = abMod + magicBonus + duelingBonus + thrownBonus + rageBonus;
     let baseDmg = item.damage ?? '1';
     if (isMonkWeapon && classLevels['monk']) {
       const maDie = getMonkMartialArtsDie(classLevels['monk'], state.ruleset);
@@ -1300,6 +1461,7 @@ export function computeCharacterSheet(
     }
     const dmgSuffix =
       dmgBonus === 0 ? '' : dmgBonus > 0 ? ` + ${dmgBonus}` : ` - ${Math.abs(dmgBonus)}`;
+    const sneakSuffix = sneakApplies ? ` + ${sneakAttackDice}d6` : '';
 
     // Check if character has Weapon Mastery with this weapon in 2024 rules
     const itemNameLower = item.name.toLowerCase();
@@ -1318,8 +1480,10 @@ export function computeCharacterSheet(
       itemId: item.id,
       name: item.name,
       attackBonus,
-      damage: `${baseDmg}${dmgSuffix}`,
-      versatileDamage: item.versatileDamage ? `${item.versatileDamage}${dmgSuffix}` : undefined,
+      damage: `${baseDmg}${dmgSuffix}${sneakSuffix}`,
+      versatileDamage: item.versatileDamage
+        ? `${item.versatileDamage}${dmgSuffix}${sneakSuffix}`
+        : undefined,
       damageType: item.damageType ?? 'Bludgeoning',
       abilityUsed,
       proficient,
@@ -1330,7 +1494,9 @@ export function computeCharacterSheet(
       isPactWeapon,
       isBondedWeapon: isBondedWeapon || undefined,
       critRange: overlays.critRange < 20 ? overlays.critRange : undefined,
+      advantage: attackHasAdv || undefined,
       disadvantage: exhaustion2014AttackSaveDisadv || undefined,
+      bonusDieNote: blessActive ? '+1d4' : undefined,
       notes: notes.length > 0 ? notes : undefined,
     };
   });
@@ -1372,6 +1538,12 @@ export function computeCharacterSheet(
       }
       unarmedNotes.push(state.ruleset === '2024' ? 'Tavern Brawler (reroll 1s, push 5 ft)' : 'Tavern Brawler');
     }
+    const unarmedStr = unarmedAbility === 'str';
+    const unarmedRageBonus = rageActive && unarmedStr ? rageDamageBonus : 0;
+    if (unarmedRageBonus > 0) unarmedNotes.push(`Rage +${unarmedRageBonus} dmg`);
+    const unarmedAdv = recklessActive && unarmedStr;
+    if (unarmedAdv) unarmedNotes.push('Reckless (Adv. · enemies have Adv.)');
+
     if (overlays.critRange < 20) {
       unarmedNotes.push(`Crit ${overlays.critRange}–20`);
     }
@@ -1379,10 +1551,11 @@ export function computeCharacterSheet(
       unarmedNotes.push(`Exhaustion −${exhaustionD20Penalty2024}`);
     }
 
+    const totalUnarmedMod = unarmedMod + unarmedRageBonus;
     const unarmedDamage =
       bestDie === '1'
-        ? String(Math.max(1, 1 + unarmedMod))
-        : `${bestDie}${unarmedMod === 0 ? '' : unarmedMod > 0 ? ` + ${unarmedMod}` : ` - ${Math.abs(unarmedMod)}`}`;
+        ? String(Math.max(1, 1 + totalUnarmedMod))
+        : `${bestDie}${totalUnarmedMod === 0 ? '' : totalUnarmedMod > 0 ? ` + ${totalUnarmedMod}` : ` - ${Math.abs(totalUnarmedMod)}`}`;
 
     attacks.push({
       instanceId: 'builtin-unarmed-strike',
@@ -1396,7 +1569,9 @@ export function computeCharacterSheet(
       properties: ['Melee'],
       isUnarmedStrike: true,
       critRange: overlays.critRange < 20 ? overlays.critRange : undefined,
+      advantage: unarmedAdv || undefined,
       disadvantage: exhaustion2014AttackSaveDisadv || undefined,
+      bonusDieNote: blessActive ? '+1d4' : undefined,
       notes: unarmedNotes.length > 0 ? unarmedNotes : undefined,
     });
   }
@@ -1499,6 +1674,7 @@ export function computeCharacterSheet(
         range: primarySpell.range,
         isSpellAttack: true,
         disadvantage: exhaustion2014AttackSaveDisadv || undefined,
+        bonusDieNote: blessActive ? '+1d4' : undefined,
         notes: spellNotes,
       });
     }
@@ -1569,15 +1745,44 @@ export function computeCharacterSheet(
     if (exhaustionD20Penalty2024 > 0) {
       parts.push(`Exhaustion −${exhaustionD20Penalty2024}`);
     }
+    const saveHasAdv = rageActive && key === 'str';
     savingThrows[key] = {
       ability: key,
       label: ABILITY_LABELS[key],
       proficient,
       bonus,
       breakdown: parts.join(' '),
+      advantage: saveHasAdv || undefined,
+      advantageReason: saveHasAdv ? 'Rage' : undefined,
       disadvantage: exhaustion2014AttackSaveDisadv || undefined,
+      bonusDieNote: blessActive ? '+1d4' : undefined,
     };
   }
+
+  // Concentration Save Metadata (CON save + Bladesong + War Caster / Eldritch Mind + Bless / Aura)
+  const concAdvantageSources: string[] = [];
+  if (activeFeats.some((f) => normalizeOverlayFeatureId(f.id || f.name) === 'war-caster')) {
+    concAdvantageSources.push('War Caster');
+  }
+  if (normalizedOptIds.has('eldritch-mind')) {
+    concAdvantageSources.push('Eldritch Mind');
+  }
+  const concBonusNotes: string[] = [];
+  if (bladesongActive) {
+    concBonusNotes.push(`Bladesong (+${bladesongBonus})`);
+  }
+  if (blessActive) {
+    concBonusNotes.push('Bless (+1d4)');
+  }
+  for (const s of allSaveBonusesList) {
+    concBonusNotes.push(`${s.label} (${formatSigned(s.bonus)})`);
+  }
+  const concentrationMeta: ConcentrationMeta = {
+    conSaveBonus: savingThrows.con.bonus + (bladesongActive ? bladesongBonus : 0),
+    hasAdvantage: concAdvantageSources.length > 0,
+    advantageSources: concAdvantageSources,
+    bonusNotes: concBonusNotes,
+  };
 
   // 12. Skills & Expertise
   const backgroundSkills = new Set<SkillKey>(background?.skillProficiencies ?? []);
@@ -1690,6 +1895,14 @@ export function computeCharacterSheet(
       sources.push(`Exhaustion −${exhaustionD20Penalty2024}`);
     }
 
+    const advReasons: string[] = [];
+    if (rageActive && def.ability === 'str') {
+      advReasons.push('Rage');
+    }
+    if (bladesongActive && def.key === 'acrobatics') {
+      advReasons.push('Bladesong');
+    }
+
     const disadvReasons: string[] = [];
     if (def.key === 'stealth' && equippedArmorItem?.stealthDisadvantage) {
       disadvReasons.push(equippedArmorItem.name);
@@ -1705,6 +1918,8 @@ export function computeCharacterSheet(
       proficiency,
       bonus,
       sources,
+      advantage: advReasons.length > 0 || undefined,
+      advantageReason: advReasons.length > 0 ? advReasons.join(' · ') : undefined,
       disadvantage: disadvReasons.length > 0 || undefined,
       disadvantageReason: disadvReasons.length > 0 ? disadvReasons.join(' · ') : undefined,
     };
@@ -1720,10 +1935,11 @@ export function computeCharacterSheet(
   ];
 
   const speedOverlayTotal = overlays.speedBonuses.reduce((sum, b) => sum + b.bonus, 0);
-  let walkSpeed = mergedSpeciesSpeed.walk + speedOverlayTotal;
+  let walkSpeed = mergedSpeciesSpeed.walk + speedOverlayTotal + (bladesongActive ? 10 : 0);
   const speedBreakdown = [
     `${species ? species.name : 'Base'} ${mergedSpeciesSpeed.walk} ft`,
     ...overlays.speedBonuses.map((b) => `${b.label} +${b.bonus} ft`),
+    ...(bladesongActive ? ['Bladesong +10 ft'] : []),
   ];
   const speedPenaltyNotes: string[] = [];
 
@@ -1780,6 +1996,7 @@ export function computeCharacterSheet(
   const mysticArcanum: ComputedSpellcasting['mysticArcanum'] = [];
   const wizardSpellbook: ComputedSpellcasting['wizardSpellbook'] = [];
   let wizardClassId: string | null = null;
+  let wizardMaxSpellLevel: number | undefined;
   let wizardSpellbookExpectedCount: number | undefined;
   let wizardPreparedLimit: number | undefined;
   const rawInnateGrants: Array<InnateSpellGrant & { sourceLabel: string }> = [];
@@ -1929,6 +2146,7 @@ export function computeCharacterSheet(
       // Wizard Spellbook vs Prepared Spells tracking
       if (entry.cls.name.toLowerCase() === 'wizard') {
         wizardClassId = entry.cls.id;
+        wizardMaxSpellLevel = Math.min(9, Math.ceil(entry.level / 2));
         wizardSpellbookExpectedCount = 6 + Math.max(0, entry.level - 1) * 2;
         wizardPreparedLimit = spellsLimit;
         const preparedIdSet = new Set(selectedSpellIds);
@@ -2226,6 +2444,7 @@ export function computeCharacterSheet(
     mysticArcanum,
     wizardSpellbook,
     wizardClassId,
+    wizardMaxSpellLevel,
     wizardSpellbookExpectedCount,
     wizardPreparedLimit,
   };
@@ -2276,7 +2495,8 @@ export function computeCharacterSheet(
     resistances: mergeUnique(
       species?.defenses?.resistances,
       subOption?.defenses?.resistances,
-      overlays.defenses.resistances
+      overlays.defenses.resistances,
+      rageActive ? ['Bludgeoning', 'Piercing', 'Slashing'] : []
     ),
     immunities: mergeUnique(
       species?.defenses?.immunities,
@@ -2415,6 +2635,8 @@ export function computeCharacterSheet(
       exceeded: attunedCount > attunementLimit,
     },
     multiclassWarnings,
+    availableBuffs,
+    concentrationMeta,
     attacks,
     inventory,
     totalWeight: Math.round(totalWeight * 100) / 100,

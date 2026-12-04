@@ -91,6 +91,8 @@ export function createDefaultCharacter(
     conditions: [],
     exhaustion: 0,
     heroicInspiration: false,
+    activeBuffs: [],
+    concentratingSpell: null,
     expendedSpellSlots: {},
     expendedPactSlots: 0,
     expendedMysticArcanum: {},

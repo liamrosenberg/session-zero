@@ -27,16 +27,48 @@ import { SheetPane } from './components/SheetPane';
 
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8] as const;
 
+const INCAPACITATING_CONDITIONS = new Set([
+  'Incapacitated',
+  'Paralyzed',
+  'Petrified',
+  'Stunned',
+  'Unconscious',
+]);
+
+export interface ConcentrationPromptState {
+  spellName: string;
+  damage: number;
+  dc: number;
+}
+
 export default function App() {
   const [compendium, setCompendium] = useState<CompendiumData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [savedCharacters, setSavedCharacters] = useState<StoredCharacterRecord[]>([]);
   const [character, setCharacter] = useState<CharacterState | null>(null);
-  const [isDirty, setIsDirty] = useState(false);
+  const [savedSnapshotJson, setSavedSnapshotJson] = useState<string | null>(null);
+  const [concentrationPrompt, setConcentrationPrompt] =
+    useState<ConcentrationPromptState | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [storageMode, setStorageMode] = useState<StorageBackendMode>(getStorageMode());
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!character || savedSnapshotJson === null) return false;
+    return JSON.stringify(character) !== savedSnapshotJson;
+  }, [character, savedSnapshotJson]);
+
+  // Warn before closing or refreshing the browser tab when unsaved changes exist
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [hasUnsavedChanges]);
 
   const flashStatus = useCallback((msg: string) => {
     setStatusMessage(msg);
@@ -62,8 +94,11 @@ export default function App() {
 
         if (res.records.length > 0) {
           setCharacter(res.records[0].data);
+          setSavedSnapshotJson(JSON.stringify(res.records[0].data));
         } else {
-          setCharacter(createDefaultCharacter(data, '2024', 'Aelindra Vance'));
+          const starter = createDefaultCharacter(data, '2024', 'Aelindra Vance');
+          setCharacter(starter);
+          setSavedSnapshotJson(JSON.stringify(starter));
         }
       } catch (err) {
         if (!cancelled) {
@@ -85,7 +120,6 @@ export default function App() {
 
   const updateCharacter = useCallback((updater: (prev: CharacterState) => CharacterState) => {
     setCharacter((prev) => (prev ? updater(prev) : prev));
-    setIsDirty(true);
   }, []);
 
   const handleChangeRuleset = useCallback(
@@ -508,6 +542,55 @@ export default function App() {
     }));
   }, [updateCharacter]);
 
+  const handleToggleBuff = useCallback(
+    (buffId: string) => {
+      let droppedConcForRage = false;
+      updateCharacter((prev) => {
+        const exists = prev.activeBuffs.includes(buffId);
+        const nextBuffs = exists
+          ? prev.activeBuffs.filter((b) => b !== buffId)
+          : [...prev.activeBuffs, buffId];
+        const turningOnRage = !exists && buffId === 'rage';
+        if (turningOnRage && prev.concentratingSpell) {
+          droppedConcForRage = true;
+        }
+        return {
+          ...prev,
+          activeBuffs: nextBuffs,
+          concentratingSpell: turningOnRage ? null : prev.concentratingSpell,
+        };
+      });
+      if (droppedConcForRage) {
+        setConcentrationPrompt(null);
+        flashStatus('Entered Rage — concentration dropped.');
+      }
+    },
+    [updateCharacter, flashStatus]
+  );
+
+  const handleToggleConcentration = useCallback(
+    (spellName: string) => {
+      setConcentrationPrompt(null);
+      updateCharacter((prev) => ({
+        ...prev,
+        concentratingSpell: prev.concentratingSpell === spellName ? null : spellName,
+      }));
+    },
+    [updateCharacter]
+  );
+
+  const handleDropConcentration = useCallback(() => {
+    setConcentrationPrompt(null);
+    updateCharacter((prev) => ({
+      ...prev,
+      concentratingSpell: null,
+    }));
+  }, [updateCharacter]);
+
+  const handleDismissConcentrationPrompt = useCallback(() => {
+    setConcentrationPrompt(null);
+  }, []);
+
   const handleToggleMysticArcanum = useCallback(
     (spellLevel: number) => {
       updateCharacter((prev) => ({
@@ -561,11 +644,17 @@ export default function App() {
       if (!sheet?.spellcasting.wizardClassId) return;
       const slotId = `spells-${sheet.spellcasting.wizardClassId}`;
       const limit = sheet.spellcasting.wizardPreparedLimit ?? 1;
+      const maxLv = sheet.spellcasting.wizardMaxSpellLevel ?? 9;
+      const spellObj = compendium?.spells.find((s) => s.id === spellId);
+
       updateCharacter((prev) => {
         const existing = prev.choices.selections[slotId] ?? [];
         let next: string[];
         if (existing.includes(spellId)) {
           next = existing.filter((id) => id !== spellId);
+        } else if (spellObj && spellObj.level > maxLv) {
+          flashStatus(`Cannot prepare Lv ${spellObj.level} spell (Wizard max preparable level is Lv ${maxLv}).`);
+          return prev;
         } else if (existing.length < limit) {
           next = [...existing, spellId];
         } else {
@@ -584,7 +673,7 @@ export default function App() {
         };
       });
     },
-    [sheet, updateCharacter, flashStatus]
+    [compendium?.spells, sheet, updateCharacter, flashStatus]
   );
 
   const handleAddCustomResource = useCallback(
@@ -749,14 +838,19 @@ export default function App() {
   // Live HP, Temp HP, Damage, Heal, Spell Slot Pips & Short/Long Rest Handlers
   const handleSetCurrentHp = useCallback(
     (currentHp: number) => {
+      if (currentHp <= 0 && character?.concentratingSpell) {
+        setConcentrationPrompt(null);
+        flashStatus(`Dropped concentration on ${character.concentratingSpell} (0 HP).`);
+      }
       updateCharacter((prev) => ({
         ...prev,
         currentHp,
+        concentratingSpell: currentHp <= 0 ? null : prev.concentratingSpell,
         deathSaves:
           currentHp > 0 ? { successes: 0, failures: 0 } : prev.deathSaves,
       }));
     },
-    [updateCharacter]
+    [character?.concentratingSpell, updateCharacter, flashStatus]
   );
 
   const handleSetTempHp = useCallback(
@@ -768,20 +862,35 @@ export default function App() {
 
   const handleApplyDamage = useCallback(
     (amount: number) => {
-      if (!sheet) return;
-      updateCharacter((prev) => {
-        const curTemp = Math.max(0, prev.tempHp || 0);
-        const curHp = prev.currentHp === null ? sheet.maxHp : prev.currentHp;
-        const tempAbsorbed = Math.min(curTemp, amount);
-        const remainingDmg = amount - tempAbsorbed;
-        return {
-          ...prev,
-          tempHp: curTemp - tempAbsorbed,
-          currentHp: Math.max(0, curHp - remainingDmg),
-        };
-      });
+      if (!sheet || !character) return;
+      const curTemp = Math.max(0, character.tempHp || 0);
+      const curHp = character.currentHp === null ? sheet.maxHp : character.currentHp;
+      const tempAbsorbed = Math.min(curTemp, amount);
+      const remainingDmg = amount - tempAbsorbed;
+      const nextHp = Math.max(0, curHp - remainingDmg);
+
+      const activeConc = character.concentratingSpell;
+      if (activeConc && amount > 0) {
+        if (nextHp <= 0) {
+          setConcentrationPrompt(null);
+          flashStatus(`Dropped concentration on ${activeConc} (reduced to 0 HP).`);
+        } else {
+          setConcentrationPrompt({
+            spellName: activeConc,
+            damage: amount,
+            dc: Math.max(10, Math.floor(amount / 2)),
+          });
+        }
+      }
+
+      updateCharacter((prev) => ({
+        ...prev,
+        tempHp: curTemp - tempAbsorbed,
+        currentHp: nextHp,
+        concentratingSpell: nextHp <= 0 ? null : prev.concentratingSpell,
+      }));
     },
-    [sheet, updateCharacter]
+    [sheet, character, updateCharacter, flashStatus]
   );
 
   const handleApplyHeal = useCallback(
@@ -827,13 +936,22 @@ export default function App() {
 
   const handleAddCondition = useCallback(
     (condition: string) => {
+      const breaksConc = INCAPACITATING_CONDITIONS.has(condition);
+      if (breaksConc && character?.concentratingSpell) {
+        setConcentrationPrompt(null);
+        flashStatus(`Dropped concentration on ${character.concentratingSpell} (${condition}).`);
+      }
       updateCharacter((prev) =>
         prev.conditions.includes(condition)
           ? prev
-          : { ...prev, conditions: [...prev.conditions, condition] }
+          : {
+              ...prev,
+              conditions: [...prev.conditions, condition],
+              concentratingSpell: breaksConc ? null : prev.concentratingSpell,
+            }
       );
     },
-    [updateCharacter]
+    [character?.concentratingSpell, updateCharacter, flashStatus]
   );
 
   const handleRemoveCondition = useCallback(
@@ -960,9 +1078,11 @@ export default function App() {
       sheet.hitDicePools,
       sheet.state.ruleset
     );
+    setConcentrationPrompt(null);
     updateCharacter((prev) => ({
       ...prev,
       currentHp: sheet.maxHp,
+      concentratingSpell: null,
       deathSaves: { successes: 0, failures: 0 },
       expendedSpellSlots: {},
       expendedPactSlots: 0,
@@ -1137,7 +1257,7 @@ export default function App() {
         ...prev.filter((r) => r.id !== res.record.id),
       ]);
       setCharacter(res.record.data);
-      setIsDirty(false);
+      setSavedSnapshotJson(JSON.stringify(res.record.data));
       flashStatus(
         res.warning ??
           `Saved "${res.record.name}" to ${res.backend === 'supabase' ? 'Supabase' : 'Local Storage'}.`
@@ -1148,6 +1268,12 @@ export default function App() {
   }, [character, flashStatus]);
 
   const handleReload = useCallback(async () => {
+    if (
+      hasUnsavedChanges &&
+      !window.confirm('You have unsaved changes. Reload and discard them?')
+    ) {
+      return;
+    }
     setIsBusy(true);
     try {
       const res = await listCharacters();
@@ -1157,7 +1283,8 @@ export default function App() {
         const refreshed = res.records.find((r) => r.id === character.id);
         if (refreshed) {
           setCharacter(refreshed.data);
-          setIsDirty(false);
+          setSavedSnapshotJson(JSON.stringify(refreshed.data));
+          setConcentrationPrompt(null);
         }
       }
       flashStatus(
@@ -1167,30 +1294,45 @@ export default function App() {
     } finally {
       setIsBusy(false);
     }
-  }, [character, flashStatus]);
+  }, [character, hasUnsavedChanges, flashStatus]);
 
   const handleSelectCharacter = useCallback(
     (id: string) => {
+      if (id === character?.id) return;
+      if (
+        hasUnsavedChanges &&
+        !window.confirm('You have unsaved changes. Switch characters and discard them?')
+      ) {
+        return;
+      }
       const found = savedCharacters.find((r) => r.id === id);
       if (found) {
         setCharacter(found.data);
-        setIsDirty(false);
+        setSavedSnapshotJson(JSON.stringify(found.data));
+        setConcentrationPrompt(null);
         flashStatus(`Loaded "${found.name}".`);
       }
     },
-    [savedCharacters, flashStatus]
+    [character?.id, hasUnsavedChanges, savedCharacters, flashStatus]
   );
 
   const handleCreateNew = useCallback(() => {
     if (!compendium) return;
+    if (
+      hasUnsavedChanges &&
+      !window.confirm('You have unsaved changes. Create a new character and discard them?')
+    ) {
+      return;
+    }
     const next = createDefaultCharacter(
       compendium,
       character?.ruleset ?? '2024',
       `Adventurer ${savedCharacters.length + 1}`
     );
     setCharacter(next);
-    setIsDirty(true);
-  }, [compendium, character?.ruleset, savedCharacters.length]);
+    setSavedSnapshotJson('');
+    setConcentrationPrompt(null);
+  }, [compendium, character?.ruleset, hasUnsavedChanges, savedCharacters.length]);
 
   const handleDelete = useCallback(async () => {
     if (!character || !compendium) return;
@@ -1200,12 +1342,14 @@ export default function App() {
       setStorageMode(res.backend);
       const remaining = savedCharacters.filter((r) => r.id !== character.id);
       setSavedCharacters(remaining);
+      setConcentrationPrompt(null);
       if (remaining.length > 0) {
         setCharacter(remaining[0].data);
-        setIsDirty(false);
+        setSavedSnapshotJson(JSON.stringify(remaining[0].data));
       } else {
-        setCharacter(createDefaultCharacter(compendium, '2024', 'New Adventurer'));
-        setIsDirty(false);
+        const fresh = createDefaultCharacter(compendium, '2024', 'New Adventurer');
+        setCharacter(fresh);
+        setSavedSnapshotJson(JSON.stringify(fresh));
       }
       flashStatus(res.warning ?? `Deleted "${character.name}".`);
     } finally {
@@ -1242,7 +1386,7 @@ export default function App() {
         characters={savedCharacters}
         activeId={character.id}
         activeName={character.name}
-        isDirty={isDirty}
+        isDirty={hasUnsavedChanges}
         isBusy={isBusy}
         storageMode={storageMode}
         statusMessage={statusMessage}
@@ -1298,7 +1442,12 @@ export default function App() {
           <div className="lg:sticky lg:top-[68px] lg:max-h-[calc(100vh-84px)] lg:overflow-y-auto lg:pr-1">
             <SheetPane
               sheet={sheet}
+              concentrationPrompt={concentrationPrompt}
               onToggleHeroicInspiration={handleToggleHeroicInspiration}
+              onToggleBuff={handleToggleBuff}
+              onToggleConcentration={handleToggleConcentration}
+              onDropConcentration={handleDropConcentration}
+              onDismissConcentrationPrompt={handleDismissConcentrationPrompt}
               onSetCurrentHp={handleSetCurrentHp}
               onSetTempHp={handleSetTempHp}
               onApplyDamage={handleApplyDamage}

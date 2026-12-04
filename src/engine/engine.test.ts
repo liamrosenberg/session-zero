@@ -68,6 +68,8 @@ function makeBaseState(overrides: Partial<CharacterState> = {}): CharacterState 
     conditions: [],
     exhaustion: 0,
     heroicInspiration: false,
+    activeBuffs: [],
+    concentratingSpell: null,
     expendedSpellSlots: {},
     expendedPactSlots: 0,
     expendedMysticArcanum: {},
@@ -1294,5 +1296,85 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     );
     const atSpellSlot = arcaneTrickster.choiceSlots.find((s) => s.id === 'spells-rogue-phb');
     expect(atSpellSlot?.meta?.reminderNote).toContain('Enchantment or Illusion');
+  });
+
+  it('wires Active Combat Buffs (Rage, Reckless, Sneak Attack, Bladesong, Mage Armor, Bless, Shield of Faith) and Concentration save metadata', () => {
+    const greataxe = compendium.items.find((i) => i.edition === '2024' && i.name === 'Greataxe')!;
+    const rapier = compendium.items.find((i) => i.edition === '2024' && i.name === 'Rapier')!;
+    const mace = compendium.items.find((i) => i.edition === '2024' && i.name === 'Mace')!;
+
+    // 1. Barbarian Lv 9 with Rage + Reckless Attack
+    const barb = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 9 }],
+        baseAbilities: { str: 18, dex: 14, con: 16, int: 8, wis: 10, cha: 8 },
+        inventory: [{ instanceId: 'ga', itemId: greataxe.id, quantity: 1, equipped: true }],
+        activeBuffs: ['rage', 'reckless-attack'],
+      }),
+      compendium
+    );
+    const axeAtk = barb.attacks.find((a) => a.name === 'Greataxe')!;
+    expect(axeAtk.damage).toBe('1d12 + 7'); // +4 STR +3 Rage (Lv 9)
+    expect(axeAtk.advantage).toBe(true);
+    expect(barb.defenses.resistances).toEqual(
+      expect.arrayContaining(['Bludgeoning', 'Piercing', 'Slashing'])
+    );
+    expect(barb.savingThrows.str.advantage).toBe(true);
+    expect(barb.skills.find((s) => s.key === 'athletics')?.advantage).toBe(true);
+
+    // 2. Rogue Lv 5 with Sneak Attack (+3d6 on Rapier finesse, NOT on Mace)
+    const rogue = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'rogue-xphb', subclassId: null, level: 5 }],
+        baseAbilities: { str: 12, dex: 18, con: 14, int: 10, wis: 10, cha: 10 },
+        inventory: [
+          { instanceId: 'rap', itemId: rapier.id, quantity: 1, equipped: true },
+          { instanceId: 'mac', itemId: mace.id, quantity: 1, equipped: true },
+        ],
+        activeBuffs: ['sneak-attack'],
+      }),
+      compendium
+    );
+    expect(rogue.attacks.find((a) => a.name === 'Rapier')?.damage).toBe('1d8 + 4 + 3d6');
+    expect(rogue.attacks.find((a) => a.name === 'Mace')?.damage).toBe('1d6 + 1');
+
+    // 3. Bladesinger Wizard with Bladesong + Mage Armor + Shield of Faith + Bless + War Caster
+    const wizardCls = compendium.classes.find((c) => c.id === 'wizard-phb')!;
+    const bladesingerSub = wizardCls.subclasses.find((s) =>
+      s.shortName.toLowerCase().includes('bladesing')
+    )!;
+    const warCaster = compendium.feats.find(
+      (f) => f.edition === '2014' && f.name === 'War Caster'
+    )!;
+    const bs = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'elf-phb',
+        classes: [{ classId: 'wizard-phb', subclassId: bladesingerSub.id, level: 4 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 18, wis: 10, cha: 10 }, // Elf +2 DEX -> 16 (+3)
+        activeBuffs: ['bladesong', 'mage-armor', 'shield-of-faith', 'bless'],
+        concentratingSpell: 'Haste',
+        choices: {
+          selections: {},
+          asiChoices: { 'asi-wizard-phb-lv-4': { mode: 'feat', featId: warCaster.id } },
+        },
+      }),
+      compendium
+    );
+    // Mage Armor (13 + 3 DEX = 16) + Bladesong (+4 INT) + Shield of Faith (+2) = 22 AC
+    expect(bs.armorClass).toBe(22);
+    expect(bs.speed.walk).toBe(40); // 30 + 10 Bladesong
+    expect(bs.skills.find((s) => s.key === 'acrobatics')?.advantage).toBe(true);
+    expect(bs.savingThrows.con.bonusDieNote).toBe('+1d4');
+    expect(bs.attacks[0].bonusDieNote).toBe('+1d4');
+    // Concentration meta: CON (+2) + Bladesong (+4) = +6, Advantage (War Caster), Bless (+1d4)
+    expect(bs.concentrationMeta.conSaveBonus).toBe(6);
+    expect(bs.concentrationMeta.hasAdvantage).toBe(true);
+    expect(bs.concentrationMeta.advantageSources).toContain('War Caster');
+    expect(bs.concentrationMeta.bonusNotes).toEqual(
+      expect.arrayContaining(['Bladesong (+4)', 'Bless (+1d4)'])
+    );
   });
 });

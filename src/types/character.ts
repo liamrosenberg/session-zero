@@ -139,6 +139,10 @@ export interface CharacterState {
   exhaustion: number;
   /** Heroic Inspiration toggle */
   heroicInspiration: boolean;
+  /** Active combat buff toggles (e.g., rage, reckless-attack, sneak-attack, bladesong, mage-armor, bless, shield-of-faith) */
+  activeBuffs: string[];
+  /** Currently concentrated spell name, or null */
+  concentratingSpell: string | null;
   /** Live spell slot, mystic arcanum, class resource & hit dice expenditure tracking */
   expendedSpellSlots: Record<number, number>;
   expendedPactSlots: number;
@@ -207,7 +211,10 @@ export interface ComputedSavingThrow {
   proficient: boolean;
   bonus: number;
   breakdown: string;
+  advantage?: boolean;
+  advantageReason?: string;
   disadvantage?: boolean;
+  bonusDieNote?: string;
 }
 
 export interface ComputedSkill {
@@ -217,6 +224,8 @@ export interface ComputedSkill {
   proficiency: 'none' | 'half' | 'proficient' | 'expertise';
   bonus: number;
   sources: string[];
+  advantage?: boolean;
+  advantageReason?: string;
   disadvantage?: boolean;
   disadvantageReason?: string;
 }
@@ -294,6 +303,7 @@ export interface ComputedSpellcasting {
   /** Wizard Spellbook entries with prepared status (Rituals castable even when unprepared) */
   wizardSpellbook: Array<ComputedSpellEntry & { prepared: boolean; classId: string }>;
   wizardClassId?: string | null;
+  wizardMaxSpellLevel?: number;
   wizardSpellbookExpectedCount?: number;
   wizardPreparedLimit?: number;
 }
@@ -317,8 +327,25 @@ export interface ComputedAttack {
   isSpellAttack?: boolean;
   isUnarmedStrike?: boolean;
   critRange?: number;
+  advantage?: boolean;
   disadvantage?: boolean;
+  bonusDieNote?: string;
   notes?: string[];
+}
+
+export interface AvailableCombatBuff {
+  id: string;
+  label: string;
+  category: 'class' | 'party';
+  summary: string;
+  active: boolean;
+}
+
+export interface ConcentrationMeta {
+  conSaveBonus: number;
+  hasAdvantage: boolean;
+  advantageSources: string[];
+  bonusNotes: string[];
 }
 
 export interface ComputedResource {
@@ -433,6 +460,8 @@ export interface CharacterSheet {
     exceeded: boolean;
   };
   multiclassWarnings: string[];
+  availableBuffs: AvailableCombatBuff[];
+  concentrationMeta: ConcentrationMeta;
   passivePerception: number;
   attacks: ComputedAttack[];
   inventory: ComputedInventoryItem[];

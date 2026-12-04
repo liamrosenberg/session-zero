@@ -262,6 +262,15 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
 
   const heroicInspiration = Boolean(raw.heroicInspiration);
 
+  const activeBuffs: string[] = Array.isArray(raw.activeBuffs)
+    ? [...new Set(raw.activeBuffs.filter((b): b is string => typeof b === 'string' && b.trim().length > 0))]
+    : [];
+
+  const concentratingSpell =
+    typeof raw.concentratingSpell === 'string' && raw.concentratingSpell.trim().length > 0
+      ? raw.concentratingSpell.trim()
+      : null;
+
   const expendedMysticArcanum: Record<number, boolean> = {};
   if (raw.expendedMysticArcanum && typeof raw.expendedMysticArcanum === 'object') {
     for (const [k, v] of Object.entries(raw.expendedMysticArcanum as RawAny)) {
@@ -324,6 +333,8 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
     conditions,
     exhaustion,
     heroicInspiration,
+    activeBuffs,
+    concentratingSpell,
     expendedSpellSlots,
     expendedPactSlots,
     expendedMysticArcanum,

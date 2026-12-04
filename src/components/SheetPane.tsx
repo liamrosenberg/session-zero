@@ -26,9 +26,16 @@ import {
   getExhaustionSummary,
 } from '../engine/constants';
 
+import type { ConcentrationPromptState } from '../App';
+
 interface SheetPaneProps {
   sheet: CharacterSheet;
+  concentrationPrompt: ConcentrationPromptState | null;
   onToggleHeroicInspiration: () => void;
+  onToggleBuff: (buffId: string) => void;
+  onToggleConcentration: (spellName: string) => void;
+  onDropConcentration: () => void;
+  onDismissConcentrationPrompt: () => void;
   onSetCurrentHp: (hp: number) => void;
   onSetTempHp: (tempHp: number) => void;
   onApplyDamage: (amount: number) => void;
@@ -142,59 +149,88 @@ function ExpandableSpellRow({
   spell,
   badge,
   rightNote,
+  concentratingSpell,
+  onToggleConcentration,
 }: {
   spell: ComputedSpellEntry;
   badge?: string;
   rightNote?: string;
+  concentratingSpell?: string | null;
+  onToggleConcentration?: (spellName: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const hasDetails = Boolean(
     spell.description || spell.range || spell.components || spell.duration
   );
+  const isConcentratingHere =
+    Boolean(spell.concentration) &&
+    Boolean(concentratingSpell) &&
+    concentratingSpell!.toLowerCase() === spell.name.toLowerCase();
 
   return (
     <li className="py-1.5 first:pt-0 last:pb-0">
-      <button
-        type="button"
-        onClick={() => hasDetails && setOpen((v) => !v)}
-        className={`flex w-full flex-wrap items-center justify-between gap-2 text-left text-xs ${
-          hasDetails ? 'cursor-pointer hover:text-zinc-50' : 'cursor-default'
-        }`}
-      >
-        <div className="flex min-w-0 items-center gap-1.5">
-          {hasDetails ? (
-            open ? (
-              <ChevronDown className="h-3 w-3 shrink-0 text-zinc-500" />
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <button
+          type="button"
+          onClick={() => hasDetails && setOpen((v) => !v)}
+          className={`flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-left ${
+            hasDetails ? 'cursor-pointer hover:text-zinc-50' : 'cursor-default'
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            {hasDetails ? (
+              open ? (
+                <ChevronDown className="h-3 w-3 shrink-0 text-zinc-500" />
+              ) : (
+                <ChevronRight className="h-3 w-3 shrink-0 text-zinc-500" />
+              )
             ) : (
-              <ChevronRight className="h-3 w-3 shrink-0 text-zinc-500" />
-            )
-          ) : (
-            <span className="w-3 shrink-0" />
-          )}
-          <span className="font-mono text-[10px] text-zinc-500">
-            {spell.level === 0 ? 'C' : `L${spell.level}`}
+              <span className="w-3 shrink-0" />
+            )}
+            <span className="font-mono text-[10px] text-zinc-500">
+              {spell.level === 0 ? 'C' : `L${spell.level}`}
+            </span>
+            <span className="truncate font-medium text-zinc-200">{spell.name}</span>
+            {badge && (
+              <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 text-[10px] text-zinc-400">
+                {badge}
+              </span>
+            )}
+            {spell.concentration && (
+              <span className="font-mono text-[9px] text-zinc-500" title="Concentration">
+                C
+              </span>
+            )}
+            {spell.ritual && (
+              <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
+                R
+              </span>
+            )}
+          </div>
+          <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+            {rightNote ?? spell.castingTime ?? ''}
           </span>
-          <span className="truncate font-medium text-zinc-200">{spell.name}</span>
-          {badge && (
-            <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 text-[10px] text-zinc-400">
-              {badge}
-            </span>
-          )}
-          {spell.concentration && (
-            <span className="font-mono text-[9px] text-zinc-500" title="Concentration">
-              C
-            </span>
-          )}
-          {spell.ritual && (
-            <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
-              R
-            </span>
-          )}
-        </div>
-        <span className="shrink-0 font-mono text-[10px] text-zinc-500">
-          {rightNote ?? spell.castingTime ?? ''}
-        </span>
-      </button>
+        </button>
+
+        {spell.concentration && onToggleConcentration && (
+          <button
+            type="button"
+            onClick={() => onToggleConcentration(spell.name)}
+            title={
+              isConcentratingHere
+                ? `Concentrating on ${spell.name} — click to drop`
+                : `Start concentrating on ${spell.name}`
+            }
+            className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+              isConcentratingHere
+                ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+            }`}
+          >
+            {isConcentratingHere ? 'Concentrating' : 'Concentrate'}
+          </button>
+        )}
+      </div>
 
       {open && hasDetails && (
         <div className="mt-1.5 space-y-1.5 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5 pl-3 text-[11px] leading-relaxed">
@@ -244,7 +280,12 @@ function ExpandableSpellRow({
 
 export function SheetPane({
   sheet,
+  concentrationPrompt,
   onToggleHeroicInspiration,
+  onToggleBuff,
+  onToggleConcentration,
+  onDropConcentration,
+  onDismissConcentrationPrompt,
   onSetCurrentHp,
   onSetTempHp,
   onApplyDamage,
@@ -568,6 +609,84 @@ export function SheetPane({
             </button>
           </div>
         </div>
+
+        {/* Active Concentration Banner & Automatic Concentration Check Prompt */}
+        {sheet.state.concentratingSpell && (
+          <div className="mt-2 space-y-2 rounded-lg border border-zinc-600 bg-zinc-900/70 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded border border-zinc-500 bg-zinc-950 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-zinc-200">
+                  Concentrating
+                </span>
+                <span className="font-medium text-zinc-100">
+                  {sheet.state.concentratingSpell}
+                </span>
+                <span className="font-mono text-[10px] text-zinc-400">
+                  CON Save {formatSigned(sheet.concentrationMeta.conSaveBonus)}
+                  {sheet.concentrationMeta.hasAdvantage
+                    ? ` · Adv (${sheet.concentrationMeta.advantageSources.join(', ')})`
+                    : ''}
+                  {sheet.concentrationMeta.bonusNotes.length > 0
+                    ? ` · ${sheet.concentrationMeta.bonusNotes.join(' · ')}`
+                    : ''}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onDropConcentration}
+                className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100"
+              >
+                <X className="h-3 w-3" />
+                Drop
+              </button>
+            </div>
+
+            {concentrationPrompt && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-400 bg-zinc-950 px-3 py-2">
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-zinc-50">
+                    <span>Concentration Check — DC {concentrationPrompt.dc}</span>
+                    <span className="font-mono text-[10px] font-normal text-zinc-400">
+                      ({concentrationPrompt.damage} dmg taken)
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-zinc-300">
+                    Roll CON Save{' '}
+                    <span className="font-mono font-semibold text-zinc-100">
+                      {formatSigned(sheet.concentrationMeta.conSaveBonus)}
+                    </span>
+                    {sheet.concentrationMeta.hasAdvantage && (
+                      <span className="ml-1.5 rounded border border-zinc-600 bg-zinc-900 px-1 py-0.2 font-mono text-[10px] text-zinc-100">
+                        Advantage ({sheet.concentrationMeta.advantageSources.join(', ')})
+                      </span>
+                    )}
+                    {sheet.concentrationMeta.bonusNotes.length > 0 && (
+                      <span className="ml-1.5 font-mono text-[10px] text-zinc-400">
+                        · {sheet.concentrationMeta.bonusNotes.join(' · ')}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onDismissConcentrationPrompt}
+                    className="rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white"
+                  >
+                    Passed
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onDropConcentration}
+                    className="rounded border border-zinc-600 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-400 hover:bg-zinc-800"
+                  >
+                    Failed — Drop Spell
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Death Saves + Hit Dice Row */}
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1298,11 +1417,66 @@ export function SheetPane({
         )}
       </div>
 
-      {/* Attacks & Actions (with 2024 Weapon Mastery Badges) */}
+      {/* Attacks & Actions + Active Combat Buffs Strip */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-        <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-          Attacks &amp; Actions
-        </h3>
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+            Attacks &amp; Actions
+          </h3>
+
+          {/* Sleek Combat Buffs Toggle Strip */}
+          {(() => {
+            const visibleBuffs = sheet.availableBuffs.filter(
+              (b) => b.category === 'class' || b.active
+            );
+            const inactivePartyBuffs = sheet.availableBuffs.filter(
+              (b) => b.category === 'party' && !b.active
+            );
+            return (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {visibleBuffs.map((buff) => (
+                  <button
+                    key={buff.id}
+                    type="button"
+                    title={buff.summary}
+                    onClick={() => onToggleBuff(buff.id)}
+                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                      buff.active
+                        ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                        : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                    }`}
+                  >
+                    {buff.label}
+                  </button>
+                ))}
+                {inactivePartyBuffs.length > 0 && (
+                  <select
+                    aria-label="Add combat buff"
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) onToggleBuff(e.target.value);
+                    }}
+                    className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 outline-none hover:border-zinc-600 hover:text-zinc-200"
+                  >
+                    <option value="">+ Buff</option>
+                    {inactivePartyBuffs.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.label} ({b.summary})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+
+        {sheet.availableBuffs.some((b) => b.id === 'reckless-attack' && b.active) && (
+          <p className="mb-2.5 rounded border border-zinc-700 bg-zinc-950/70 px-2.5 py-1.5 text-[11px] text-zinc-300">
+            <strong className="font-medium text-zinc-100">Reckless Attack Active:</strong> STR melee
+            attacks have Advantage; attack rolls against you have Advantage until your next turn.
+          </p>
+        )}
 
         {sheet.attacks.length === 0 ? (
           <p className="text-xs text-zinc-500">
@@ -1341,6 +1515,14 @@ export function SheetPane({
                         {!atk.proficient && (
                           <span className="rounded border border-zinc-700 px-1 font-mono text-[9px] text-zinc-400">
                             Non-Prof
+                          </span>
+                        )}
+                        {atk.advantage && (
+                          <span
+                            title="Advantage (Reckless Attack)"
+                            className="rounded border border-zinc-300 bg-zinc-800 px-1 font-mono text-[9px] font-medium text-zinc-100"
+                          >
+                            Adv
                           </span>
                         )}
                         {atk.disadvantage && (
@@ -1402,6 +1584,14 @@ export function SheetPane({
                         <div className="text-[9px] uppercase text-zinc-500">To Hit</div>
                         <div className="font-semibold text-zinc-100">
                           {formatSigned(atk.attackBonus)}
+                          {atk.bonusDieNote && (
+                            <span
+                              title="Bless"
+                              className="ml-1 rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] font-normal text-zinc-200"
+                            >
+                              {atk.bonusDieNote}
+                            </span>
+                          )}
                         </div>
                       </div>
                       <div className="text-right">
@@ -1457,6 +1647,18 @@ export function SheetPane({
                       >
                         {save.label}
                       </span>
+                      {save.advantage && (
+                        <span
+                          title={
+                            save.advantageReason
+                              ? `Advantage (${save.advantageReason})`
+                              : 'Advantage'
+                          }
+                          className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100"
+                        >
+                          Adv
+                        </span>
+                      )}
                       {save.disadvantage && (
                         <span
                           title="Disadvantage (Exhaustion)"
@@ -1472,6 +1674,14 @@ export function SheetPane({
                       }`}
                     >
                       {formatSigned(save.bonus)}
+                      {save.bonusDieNote && (
+                        <span
+                          title="Bless"
+                          className="ml-1 rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] font-normal text-zinc-200"
+                        >
+                          {save.bonusDieNote}
+                        </span>
+                      )}
                     </span>
                   </div>
                 );
@@ -1583,6 +1793,18 @@ export function SheetPane({
                     <span className="font-mono text-[10px] uppercase text-zinc-600">
                       {ABILITY_SHORT[skill.ability]}
                     </span>
+                    {skill.advantage && (
+                      <span
+                        title={
+                          skill.advantageReason
+                            ? `Advantage (${skill.advantageReason})`
+                            : 'Advantage'
+                        }
+                        className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100"
+                      >
+                        Adv
+                      </span>
+                    )}
                     {skill.disadvantage && (
                       <span
                         title={
@@ -1760,7 +1982,12 @@ export function SheetPane({
                 ) : (
                   <ul className="divide-y divide-zinc-800/50">
                     {sheet.spellcasting.selectedCantrips.map((sp) => (
-                      <ExpandableSpellRow key={`${sp.className}-${sp.id}`} spell={sp} />
+                      <ExpandableSpellRow
+                        key={`${sp.className}-${sp.id}`}
+                        spell={sp}
+                        concentratingSpell={sheet.state.concentratingSpell}
+                        onToggleConcentration={onToggleConcentration}
+                      />
                     ))}
                   </ul>
                 )}
@@ -1780,7 +2007,12 @@ export function SheetPane({
                 ) : (
                   <ul className="divide-y divide-zinc-800/50">
                     {sheet.spellcasting.selectedSpells.map((sp) => (
-                      <ExpandableSpellRow key={`${sp.className}-${sp.id}`} spell={sp} />
+                      <ExpandableSpellRow
+                        key={`${sp.className}-${sp.id}`}
+                        spell={sp}
+                        concentratingSpell={sheet.state.concentratingSpell}
+                        onToggleConcentration={onToggleConcentration}
+                      />
                     ))}
                   </ul>
                 )}
@@ -1808,6 +2040,8 @@ export function SheetPane({
                       <ExpandableSpellRow
                         spell={arc}
                         badge={`Arcanum Lv ${arc.arcanumLevel}`}
+                        concentratingSpell={sheet.state.concentratingSpell}
+                        onToggleConcentration={onToggleConcentration}
                       />
                     </ul>
                     <button
@@ -1857,34 +2091,52 @@ export function SheetPane({
                 </p>
               ) : (
                 <div className="divide-y divide-zinc-800/50">
-                  {sheet.spellcasting.wizardSpellbook.map((sp) => (
-                    <div
-                      key={`wb-${sp.id}`}
-                      className="flex items-start justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
-                    >
-                      <ul className="min-w-0 flex-1">
-                        <ExpandableSpellRow
-                          spell={sp}
-                          badge={
-                            !sp.prepared && sp.ritual
-                              ? 'Ritual · Unprepared'
-                              : undefined
-                          }
-                        />
-                      </ul>
-                      <button
-                        type="button"
-                        onClick={() => onToggleWizardPrepared(sp.id)}
-                        className={`mt-0.5 shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
-                          sp.prepared
-                            ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                            : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                        }`}
+                  {sheet.spellcasting.wizardSpellbook.map((sp) => {
+                    const wizMaxLv = sheet.spellcasting.wizardMaxSpellLevel ?? 9;
+                    const exceedsWizMax = sp.level > wizMaxLv;
+                    const disablePrepare = !sp.prepared && exceedsWizMax;
+
+                    return (
+                      <div
+                        key={`wb-${sp.id}`}
+                        className="flex items-start justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
                       >
-                        {sp.prepared ? 'Prepared' : 'Prepare'}
-                      </button>
-                    </div>
-                  ))}
+                        <ul className="min-w-0 flex-1">
+                          <ExpandableSpellRow
+                            spell={sp}
+                            badge={
+                              !sp.prepared && sp.ritual
+                                ? 'Ritual · Unprepared'
+                                : undefined
+                            }
+                            concentratingSpell={sheet.state.concentratingSpell}
+                            onToggleConcentration={onToggleConcentration}
+                          />
+                        </ul>
+                        <button
+                          type="button"
+                          disabled={disablePrepare}
+                          title={
+                            disablePrepare
+                              ? `Exceeds Wizard max preparable spell level (Lv ${wizMaxLv})`
+                              : sp.prepared
+                                ? 'Click to unprepare'
+                                : 'Click to prepare'
+                          }
+                          onClick={() => onToggleWizardPrepared(sp.id)}
+                          className={`mt-0.5 shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                            sp.prepared
+                              ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                              : disablePrepare
+                                ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-600'
+                                : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                          }`}
+                        >
+                          {sp.prepared ? 'Prepared' : 'Prepare'}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1905,6 +2157,8 @@ export function SheetPane({
                     key={`${sp.subclassName}-${sp.id}`}
                     spell={sp}
                     badge={sp.subclassName}
+                    concentratingSpell={sheet.state.concentratingSpell}
+                    onToggleConcentration={onToggleConcentration}
                   />
                 ))}
               </ul>
@@ -1948,6 +2202,8 @@ export function SheetPane({
                     spell={sp}
                     badge={sp.sourceLabel}
                     rightNote={sp.usage}
+                    concentratingSpell={sheet.state.concentratingSpell}
+                    onToggleConcentration={onToggleConcentration}
                   />
                 ))}
               </ul>

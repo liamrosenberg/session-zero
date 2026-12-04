@@ -104,6 +104,8 @@ export function BuilderPane({
 }: BuilderPaneProps) {
   const [spellbookSearch, setSpellbookSearch] = useState('');
   const [spellbookOpen, setSpellbookOpen] = useState(false);
+  const [showHigherWizardSpells, setShowHigherWizardSpells] = useState(false);
+  const [spellbookLevelFilter, setSpellbookLevelFilter] = useState<'all' | number>('all');
 
   const editionClasses = compendium.classes.filter((c) => c.edition === state.ruleset);
   const editionRaces = compendium.races.filter((r) => r.edition === state.ruleset);
@@ -126,25 +128,37 @@ export function BuilderPane({
     return [...standard, ...magic];
   }, [compendium.items, state.ruleset]);
 
+  const wizardMaxSpellLevel = sheet.spellcasting.wizardMaxSpellLevel ?? 1;
+  const maxVisibleSpellbookLevel = showHigherWizardSpells ? 9 : wizardMaxSpellLevel;
+  const effectiveSpellbookLevelFilter =
+    spellbookLevelFilter !== 'all' && spellbookLevelFilter > maxVisibleSpellbookLevel
+      ? 'all'
+      : spellbookLevelFilter;
+
   const wizardSpellCatalog = useMemo(() => {
     if (!sheet.spellcasting.wizardClassId) return [];
     const q = spellbookSearch.trim().toLowerCase();
     const inBook = new Set(sheet.spellcasting.wizardSpellbook.map((s) => s.id));
-    return compendium.spells
-      .filter((sp) => {
-        if (sp.edition !== state.ruleset) return false;
-        if (sp.level < 1) return false;
-        if (sp.classes.length > 0 && !sp.classes.includes('wizard')) return false;
-        if (inBook.has(sp.id)) return false;
-        if (q && !sp.name.toLowerCase().includes(q)) return false;
-        return true;
-      })
-      .slice(0, 40);
+    return compendium.spells.filter((sp) => {
+      if (sp.edition !== state.ruleset) return false;
+      if (sp.level < 1) return false;
+      if (!showHigherWizardSpells && sp.level > wizardMaxSpellLevel) return false;
+      if (effectiveSpellbookLevelFilter !== 'all' && sp.level !== effectiveSpellbookLevelFilter) {
+        return false;
+      }
+      if (sp.classes.length > 0 && !sp.classes.includes('wizard')) return false;
+      if (inBook.has(sp.id)) return false;
+      if (q && !sp.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
   }, [
     compendium.spells,
     state.ruleset,
     sheet.spellcasting.wizardClassId,
     sheet.spellcasting.wizardSpellbook,
+    wizardMaxSpellLevel,
+    showHigherWizardSpells,
+    effectiveSpellbookLevelFilter,
     spellbookSearch,
   ]);
 
@@ -695,6 +709,56 @@ export function BuilderPane({
 
           {spellbookOpen && (
             <div className="mt-2.5 space-y-2 border-t border-zinc-800/70 pt-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+                <span>
+                  Showing {wizardSpellCatalog.length} spell{wizardSpellCatalog.length === 1 ? '' : 's'}{' '}
+                  ({showHigherWizardSpells ? 'Lv 1–9' : `up to Lv ${wizardMaxSpellLevel}`})
+                </span>
+                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400">
+                  <input
+                    type="checkbox"
+                    checked={showHigherWizardSpells}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setShowHigherWizardSpells(next);
+                      if (!next && spellbookLevelFilter !== 'all' && spellbookLevelFilter > wizardMaxSpellLevel) {
+                        setSpellbookLevelFilter('all');
+                      }
+                    }}
+                    className="h-3 w-3 accent-zinc-200"
+                  />
+                  Show higher-level spells
+                </label>
+              </div>
+              {maxVisibleSpellbookLevel > 1 && (
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setSpellbookLevelFilter('all')}
+                    className={`rounded px-2 py-0.5 text-[10px] font-medium transition ${
+                      effectiveSpellbookLevelFilter === 'all'
+                        ? 'bg-zinc-100 text-zinc-950'
+                        : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    All
+                  </button>
+                  {Array.from({ length: maxVisibleSpellbookLevel }, (_, i) => i + 1).map((lv) => (
+                    <button
+                      key={lv}
+                      type="button"
+                      onClick={() => setSpellbookLevelFilter(lv)}
+                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition ${
+                        effectiveSpellbookLevelFilter === lv
+                          ? 'bg-zinc-100 text-zinc-950'
+                          : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      L{lv}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
                 <input
