@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Cloud,
+  Download,
   HardDrive,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   Save,
@@ -43,6 +45,7 @@ interface TopBarProps {
   onSelectCharacter: (id: string) => void;
   onCreateNew: () => void;
   onImportStandaloneCharacter: (file: File) => void;
+  onExportCurrentCharacter: () => void;
   onAssignCurrentToCampaign?: (campaignId: string) => void;
   onSave: () => void;
   onReload: () => void;
@@ -77,6 +80,7 @@ export function TopBar({
   onSelectCharacter,
   onCreateNew,
   onImportStandaloneCharacter,
+  onExportCurrentCharacter,
   onAssignCurrentToCampaign,
   onSave,
   onReload,
@@ -84,16 +88,51 @@ export function TopBar({
 }: TopBarProps) {
   const [editingUser, setEditingUser] = useState(false);
   const [draftUser, setDraftUser] = useState(currentUsername);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreMenuOpen]);
 
   const hasActiveSavedStandalone = standaloneCharacters.some((c) => c.id === activeId);
+  const showCharacterToolbar = viewMode === 'standalone' || showSheetActions;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-zinc-800/90 bg-zinc-950/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-3 px-5 py-2.5">
-        {/* Wordmark + Primary Navigation Tabs */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2.5">
+    <header className="sticky top-0 z-30 border-b border-zinc-800/90 bg-zinc-950/95 backdrop-blur-md">
+      {/* Hidden file input for Import JSON (kept mounted outside dropdown) */}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) onImportStandaloneCharacter(file);
+        }}
+      />
+
+      {/* Tier 1: Global Navigation Bar */}
+      <div className="mx-auto flex max-w-[1640px] items-center justify-between gap-3 px-5 py-2">
+        {/* Left: Wordmark + Segmented Mode Switcher */}
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2.5">
             <div className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 font-mono text-xs font-semibold tracking-tight text-zinc-100">
               S0
             </div>
@@ -101,21 +140,20 @@ export function TopBar({
               <h1 className="text-sm font-semibold tracking-tight text-zinc-100">Session Zero</h1>
               <span
                 title={`${manifest.counts.classes} classes · ${manifest.counts.races} species · ${manifest.counts.spells} spells · ${manifest.counts.feats} feats`}
-                className="hidden text-[11px] text-zinc-500 xl:inline"
+                className="hidden text-[11px] text-zinc-500 lg:inline"
               >
                 5e · {manifest.sourceType === '5etools-src' ? '5etools' : 'Starter'}
               </span>
             </div>
           </div>
 
-          <div className="h-4 w-px bg-zinc-800" />
+          <div className="hidden h-4 w-px shrink-0 bg-zinc-800 sm:block" />
 
-          {/* Mode Tabs: Standalone Characters vs Campaigns */}
-          <nav className="inline-flex rounded-md border border-zinc-800 bg-zinc-900/80 p-0.5 text-xs">
+          <nav className="inline-flex h-8 shrink-0 items-center rounded-md border border-zinc-800 bg-zinc-900/80 p-0.5 text-xs">
             <button
               type="button"
               onClick={() => onChangeViewMode('standalone')}
-              className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition ${
+              className={`inline-flex h-full items-center gap-1.5 rounded px-2.5 font-medium transition ${
                 viewMode === 'standalone'
                   ? 'bg-zinc-100 text-zinc-950'
                   : 'text-zinc-400 hover:text-zinc-100'
@@ -129,163 +167,23 @@ export function TopBar({
             <button
               type="button"
               onClick={() => onChangeViewMode('campaigns')}
-              className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition ${
+              className={`inline-flex h-full items-center gap-1.5 rounded px-2.5 font-medium transition ${
                 viewMode === 'campaigns'
                   ? 'bg-zinc-100 text-zinc-950'
                   : 'text-zinc-400 hover:text-zinc-100'
               }`}
             >
-              <Users className="h-3 w-3" />
-              <span>{activeCampaignName && viewMode === 'campaigns' ? activeCampaignName : 'Campaigns'}</span>
+              <Users className="h-3 w-3 shrink-0" />
+              <span className="max-w-[130px] truncate sm:max-w-[180px]">
+                {activeCampaignName && viewMode === 'campaigns' ? activeCampaignName : 'Campaigns'}
+              </span>
               <span className="font-mono text-[10px] opacity-70">{campaigns.length}</span>
             </button>
           </nav>
         </div>
 
-        {/* Right Controls: Standalone Switcher + Sheet Actions + User Handle + Sync */}
-        <div className="flex flex-wrap items-center gap-2">
-          {viewMode === 'standalone' && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <label htmlFor="character-switcher" className="sr-only">
-                Select Standalone Character
-              </label>
-              <select
-                id="character-switcher"
-                value={hasActiveSavedStandalone ? activeId : '__unsaved__'}
-                onChange={(e) => {
-                  if (e.target.value !== '__unsaved__') {
-                    onSelectCharacter(e.target.value);
-                  }
-                }}
-                className="h-8 min-w-[180px] max-w-[230px] rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
-              >
-                {!hasActiveSavedStandalone && (
-                  <option value="__unsaved__">{activeName || 'New Adventurer'} (unsaved)</option>
-                )}
-                {standaloneCharacters.map((rec) => {
-                  const isShared = isCharacterEditor(rec, currentUsername);
-                  return (
-                    <option key={rec.id} value={rec.id}>
-                      {rec.name} · Lv {getRecordTotalLevel(rec)} ({rec.data.ruleset})
-                      {isShared ? ' · Shared' : ''}
-                    </option>
-                  );
-                })}
-              </select>
-
-              <button
-                type="button"
-                onClick={onCreateNew}
-                title="New standalone character"
-                className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                New
-              </button>
-
-              <input
-                ref={importInputRef}
-                type="file"
-                accept=".json,application/json"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (file) onImportStandaloneCharacter(file);
-                }}
-              />
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => importInputRef.current?.click()}
-                title="Import a character JSON file as a Standalone Character"
-                className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                Import JSON
-              </button>
-
-              {campaigns.length > 0 &&
-                hasActiveSavedStandalone &&
-                canDeleteActiveSheet &&
-                onAssignCurrentToCampaign && (
-                <select
-                  aria-label="Move character to campaign"
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value) onAssignCurrentToCampaign(e.target.value);
-                  }}
-                  className="h-8 rounded-md border border-zinc-800 bg-zinc-950 px-2 text-[11px] text-zinc-400 outline-none transition hover:border-zinc-600 hover:text-zinc-200"
-                >
-                  <option value="">Move to Campaign...</option>
-                  {campaigns.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          )}
-
-          {showSheetActions && (
-            <>
-              <div className="hidden h-4 w-px bg-zinc-800 sm:block" />
-              <div className="flex items-center gap-1.5">
-                {canEditActiveSheet && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={onSave}
-                      title={isDirty ? 'Unsaved changes — click to save' : 'All changes saved'}
-                      className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition disabled:opacity-50 ${
-                        isDirty
-                          ? 'bg-zinc-100 text-zinc-950 hover:bg-white'
-                          : 'border border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800'
-                      }`}
-                    >
-                      {isDirty && <span className="h-1.5 w-1.5 rounded-full bg-zinc-950" />}
-                      <Save className="h-3.5 w-3.5" />
-                      {isDirty ? 'Save' : 'Saved'}
-                    </button>
-                    {isDirty && (
-                      <span className="hidden text-[10px] font-medium text-zinc-400 sm:inline">
-                        Unsaved
-                      </span>
-                    )}
-                  </>
-                )}
-
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={onReload}
-                  title="Reload characters & campaigns"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3 w-3 ${isBusy ? 'animate-spin' : ''}`} />
-                  Load
-                </button>
-
-                {canDeleteActiveSheet && (
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={onDelete}
-                    title="Delete character"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-500 transition hover:border-zinc-700 hover:text-zinc-200 disabled:opacity-50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            </>
-          )}
-
-          <div className="hidden h-4 w-px bg-zinc-800 sm:block" />
-
-          {/* Player / DM Username Pill */}
+        {/* Right: Global Account & Sync Status */}
+        <div className="flex shrink-0 items-center gap-2">
           {editingUser ? (
             <form
               onSubmit={(e) => {
@@ -331,14 +229,13 @@ export function TopBar({
                 setEditingUser(true);
               }}
               title="Click to switch your player / DM username"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 font-mono text-[11px] text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/70 px-2.5 font-mono text-[11px] text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
             >
               <User className="h-3 w-3 text-zinc-500" />
-              <span>@{currentUsername}</span>
+              <span className="max-w-[110px] truncate">@{currentUsername}</span>
             </button>
           )}
 
-          {/* Minimal Sync Indicator */}
           <div
             title={
               storageMode === 'supabase'
@@ -350,20 +247,224 @@ export function TopBar({
             {storageMode === 'supabase' ? (
               <>
                 <Cloud className="h-3 w-3 text-zinc-200" />
-                <span>Supabase</span>
+                <span className="hidden sm:inline">Supabase</span>
               </>
             ) : (
               <>
                 <HardDrive className="h-3 w-3 text-zinc-500" />
-                <span>Local</span>
+                <span className="hidden sm:inline">Local</span>
               </>
             )}
           </div>
         </div>
       </div>
 
+      {/* Tier 2: Contextual Character Toolbar */}
+      {showCharacterToolbar && (
+        <div className="border-t border-zinc-800/80 bg-zinc-900/45">
+          <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-2 px-5 py-1.5">
+            {/* Left: Character Switcher, + New, Move to Campaign (Standalone) or Campaign Sheet label */}
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {viewMode === 'standalone' ? (
+                <>
+                  <label htmlFor="character-switcher" className="sr-only">
+                    Select Standalone Character
+                  </label>
+                  <select
+                    id="character-switcher"
+                    value={hasActiveSavedStandalone ? activeId : '__unsaved__'}
+                    onChange={(e) => {
+                      if (e.target.value !== '__unsaved__') {
+                        onSelectCharacter(e.target.value);
+                      }
+                    }}
+                    className="h-8 min-w-[180px] max-w-[250px] rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
+                  >
+                    {!hasActiveSavedStandalone && (
+                      <option value="__unsaved__">
+                        {activeName || 'New Adventurer'} (unsaved)
+                      </option>
+                    )}
+                    {standaloneCharacters.map((rec) => {
+                      const isShared = isCharacterEditor(rec, currentUsername);
+                      return (
+                        <option key={rec.id} value={rec.id}>
+                          {rec.name} · Lv {getRecordTotalLevel(rec)} ({rec.data.ruleset})
+                          {isShared ? ' · Shared' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={onCreateNew}
+                    title="New standalone character"
+                    className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>New</span>
+                  </button>
+
+                  {campaigns.length > 0 &&
+                    hasActiveSavedStandalone &&
+                    canDeleteActiveSheet &&
+                    onAssignCurrentToCampaign && (
+                      <select
+                        aria-label="Move character to campaign"
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) onAssignCurrentToCampaign(e.target.value);
+                        }}
+                        className="h-8 max-w-[190px] rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-400 outline-none transition hover:border-zinc-600 hover:text-zinc-200"
+                      >
+                        <option value="">Move to Campaign...</option>
+                        {campaigns.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                </>
+              ) : (
+                <div className="flex min-w-0 items-center gap-2 text-xs">
+                  <span className="truncate font-medium text-zinc-200">
+                    {activeName || 'Unnamed Character'}
+                  </span>
+                  {activeCampaignName && (
+                    <span className="hidden truncate rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-400 sm:inline">
+                      {activeCampaignName}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Right: Primary Save Button + Compact "⋯" More Actions Menu */}
+            <div className="flex shrink-0 items-center gap-2">
+              {canEditActiveSheet && (
+                <div className="flex items-center gap-2">
+                  {isDirty && (
+                    <span className="hidden text-[11px] font-medium text-zinc-400 sm:inline">
+                      Unsaved changes
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={onSave}
+                    title={isDirty ? 'Unsaved changes — click to save' : 'All changes saved'}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition disabled:opacity-50 ${
+                      isDirty
+                        ? 'bg-zinc-100 text-zinc-950 hover:bg-white'
+                        : 'border border-zinc-800 bg-zinc-950 text-zinc-200 hover:border-zinc-600 hover:bg-zinc-900'
+                    }`}
+                  >
+                    {isDirty && <span className="h-1.5 w-1.5 rounded-full bg-zinc-950" />}
+                    <Save className="h-3.5 w-3.5" />
+                    <span>{isDirty ? 'Save' : 'Saved'}</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Compact "⋯" More Actions Menu */}
+              <div ref={moreMenuRef} className="relative">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => setMoreMenuOpen((prev) => !prev)}
+                  aria-haspopup="menu"
+                  aria-expanded={moreMenuOpen}
+                  aria-label="More character actions"
+                  title="More actions (Import, Export, Reload, Delete)"
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-md border transition disabled:opacity-50 ${
+                    moreMenuOpen
+                      ? 'border-zinc-600 bg-zinc-800 text-zinc-100'
+                      : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                  }`}
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+
+                {moreMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full z-40 mt-1.5 w-48 overflow-hidden rounded-lg border border-zinc-700/90 bg-zinc-950 p-1 shadow-2xl"
+                  >
+                    {viewMode === 'standalone' && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          importInputRef.current?.click();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-zinc-200 transition hover:bg-zinc-900 disabled:opacity-40"
+                      >
+                        <Upload className="h-3.5 w-3.5 text-zinc-400" />
+                        <span>Import JSON</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        onExportCurrentCharacter();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-zinc-200 transition hover:bg-zinc-900"
+                    >
+                      <Download className="h-3.5 w-3.5 text-zinc-400" />
+                      <span>Export JSON</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        onReload();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-zinc-200 transition hover:bg-zinc-900 disabled:opacity-40"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 text-zinc-400 ${isBusy ? 'animate-spin' : ''}`}
+                      />
+                      <span>Reload / Load</span>
+                    </button>
+
+                    {canDeleteActiveSheet && (
+                      <>
+                        <div className="my-1 border-t border-zinc-800/90" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            onDelete();
+                          }}
+                          className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-red-400 transition hover:bg-red-950/60 hover:text-red-300 disabled:opacity-40"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Delete Character</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {statusMessage && (
-        <div className="border-t border-zinc-800/70 bg-zinc-900/70 px-4 py-1 text-center text-[11px] text-zinc-300">
+        <div className="border-t border-zinc-800/70 bg-zinc-900/80 px-4 py-1 text-center text-[11px] text-zinc-300">
           {statusMessage}
         </div>
       )}

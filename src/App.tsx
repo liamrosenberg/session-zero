@@ -2265,7 +2265,7 @@ export default function App() {
         </div>
 
         <div className="lg:col-span-7">
-          <div className="lg:sticky lg:top-[68px] lg:max-h-[calc(100vh-84px)] lg:overflow-y-auto lg:pr-1">
+          <div className="lg:sticky lg:top-[108px] lg:max-h-[calc(100vh-124px)] lg:overflow-y-auto lg:pr-1">
             <SheetPane
               sheet={sheet}
               concentrationPrompt={concentrationPrompt}
@@ -2335,6 +2335,7 @@ export default function App() {
         onSelectCharacter={handleSelectCharacter}
         onCreateNew={handleCreateNew}
         onImportStandaloneCharacter={(file) => handleImportCharacterFile(file, null)}
+        onExportCurrentCharacter={() => handleExportCharacter(character)}
         onAssignCurrentToCampaign={(targetCampId) =>
           handleAssignCharacterToCampaign(character.id, targetCampId)
         }
