@@ -1,19 +1,16 @@
-import { Shield, Sliders, Sparkles, Swords } from 'lucide-react';
-import type { AbilityKey, CompendiumData, Ruleset } from '../types/compendium';
+import { Dices, Plus, X } from 'lucide-react';
+import type { AbilityKey, CompendiumData, CompendiumItem, Ruleset } from '../types/compendium';
 import type {
-  ArmorPresetId,
   AsiChoiceValue,
   BackgroundAbilityBonusChoice,
   CharacterSheet,
   CharacterState,
+  CurrencyPouch,
+  HpMethod,
 } from '../types/character';
-import {
-  ABILITY_ORDER,
-  ABILITY_SHORT,
-  ARMOR_PRESETS,
-  formatSigned,
-} from '../engine/constants';
+import { ABILITY_ORDER, ABILITY_SHORT, formatSigned } from '../engine/constants';
 import { ChoiceSlotCard } from './ChoiceSlotCard';
+import { InventoryPanel } from './InventoryPanel';
 
 interface BuilderPaneProps {
   state: CharacterState;
@@ -21,10 +18,26 @@ interface BuilderPaneProps {
   compendium: CompendiumData;
   onChangeRuleset: (ruleset: Ruleset) => void;
   onPatchState: (patch: Partial<CharacterState>) => void;
-  onChangeClass: (classId: string) => void;
+  onChangeSpecies: (speciesId: string | null) => void;
+  onChangeSpeciesSubOption: (subOptionId: string | null) => void;
   onChangeBackground: (backgroundId: string | null) => void;
+  onUpdateClassEntry: (
+    index: number,
+    patch: { classId?: string; subclassId?: string | null; level?: number }
+  ) => void;
+  onAddClass: () => void;
+  onRemoveClass: (index: number) => void;
   onChangeAbility: (ability: AbilityKey, value: number) => void;
   onApplyStandardArray: () => void;
+  onUpdateHpMethod: (method: HpMethod) => void;
+  onUpdateHpRoll: (levelIndex: number, roll: number) => void;
+  onRollAllHp: () => void;
+  onUpdateCustomBaseHp: (val: number | null) => void;
+  onAddItem: (item: CompendiumItem) => void;
+  onToggleEquip: (instanceId: string, item: CompendiumItem | undefined) => void;
+  onUpdateQuantity: (instanceId: string, delta: number) => void;
+  onRemoveItem: (instanceId: string) => void;
+  onUpdateCurrency: (key: keyof CurrencyPouch, value: number) => void;
   onToggleSelection: (slotId: string, optionId: string, maxSelections: number) => void;
   onUpdateAsi: (slotId: string, value: AsiChoiceValue) => void;
   onUpdateBackgroundAbility: (value: BackgroundAbilityBonusChoice) => void;
@@ -36,157 +49,122 @@ export function BuilderPane({
   compendium,
   onChangeRuleset,
   onPatchState,
-  onChangeClass,
+  onChangeSpecies,
+  onChangeSpeciesSubOption,
   onChangeBackground,
+  onUpdateClassEntry,
+  onAddClass,
+  onRemoveClass,
   onChangeAbility,
   onApplyStandardArray,
+  onUpdateHpMethod,
+  onUpdateHpRoll,
+  onRollAllHp,
+  onUpdateCustomBaseHp,
+  onAddItem,
+  onToggleEquip,
+  onUpdateQuantity,
+  onRemoveItem,
+  onUpdateCurrency,
   onToggleSelection,
   onUpdateAsi,
   onUpdateBackgroundAbility,
 }: BuilderPaneProps) {
   const editionClasses = compendium.classes.filter((c) => c.edition === state.ruleset);
+  const editionRaces = compendium.races.filter((r) => r.edition === state.ruleset);
   const editionBackgrounds = compendium.backgrounds.filter((b) => b.edition === state.ruleset);
   const editionFeats = compendium.feats.filter((f) => f.edition === state.ruleset);
+  const editionItems = compendium.items.filter((i) => i.edition === state.ruleset);
 
-  const activeClass =
-    editionClasses.find((c) => c.id === sheet.state.classId) ?? editionClasses[0];
-  const activeBackground = editionBackgrounds.find((b) => b.id === sheet.state.backgroundId);
-  const subclassUnlocked = activeClass ? sheet.state.level >= activeClass.subclassLevel : false;
+  const activeSpecies = editionRaces.find((r) => r.id === sheet.state.speciesId) ?? null;
+  const activeBackground =
+    editionBackgrounds.find((b) => b.id === sheet.state.backgroundId) ?? null;
+  const remainingLevelBudget = 20 - sheet.totalLevel;
+
+  const formatSpeciesMeta = () => {
+    if (!sheet.species) return null;
+    const parts: string[] = [sheet.species.size, `${sheet.species.speed.walk} ft`];
+    if (sheet.species.speed.fly) parts.push(`Fly ${sheet.species.speed.fly} ft`);
+    if (sheet.species.speed.swim) parts.push(`Swim ${sheet.species.speed.swim} ft`);
+    if (sheet.species.darkvision) parts.push(`Darkvision ${sheet.species.darkvision} ft`);
+    return parts.join(' · ');
+  };
 
   return (
     <section className="space-y-4">
-      {/* Core Identity & Ruleset Card */}
-      <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
+      {/* Identity, Ruleset, Species (+ Sub-Option/Lineage) & Background */}
+      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
         <div className="mb-3.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Sliders className="h-4 w-4 text-amber-400" />
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-200">
-              Core Character Inputs
-            </h2>
-          </div>
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+            Character
+          </h2>
 
-          {/* 2014 vs 2024 Ruleset Toggle */}
-          <div className="inline-flex rounded-lg border border-stone-700 bg-stone-950 p-0.5 text-xs">
+          <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
             <button
               type="button"
               onClick={() => onChangeRuleset('2014')}
-              className={`rounded-md px-2.5 py-1 font-semibold transition ${
+              className={`rounded px-2.5 py-0.5 font-medium transition ${
                 state.ruleset === '2014'
-                  ? 'bg-amber-500 text-stone-950'
-                  : 'text-stone-400 hover:text-stone-200'
+                  ? 'bg-zinc-100 text-zinc-950'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              2014 (PHB)
+              2014
             </button>
             <button
               type="button"
               onClick={() => onChangeRuleset('2024')}
-              className={`rounded-md px-2.5 py-1 font-semibold transition ${
+              className={`rounded px-2.5 py-0.5 font-medium transition ${
                 state.ruleset === '2024'
-                  ? 'bg-amber-500 text-stone-950'
-                  : 'text-stone-400 hover:text-stone-200'
+                  ? 'bg-zinc-100 text-zinc-950'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              2024 (XPHB)
+              2024
             </button>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {/* Character Name */}
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-xs font-medium text-stone-400">
-              Character Name
-            </label>
+            <label className="mb-1 block text-[11px] font-medium text-zinc-400">Name</label>
             <input
               type="text"
               value={state.name}
               onChange={(e) => onPatchState({ name: e.target.value })}
-              placeholder="Enter character name..."
-              className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500"
+              placeholder="Character name"
+              className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-100 outline-none transition focus:border-zinc-500"
             />
           </div>
 
-          {/* Class */}
+          {/* Species Selector */}
           <div>
-            <label className="mb-1 block text-xs font-medium text-stone-400">Class</label>
-            <select
-              value={sheet.state.classId}
-              onChange={(e) => onChangeClass(e.target.value)}
-              className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500"
-            >
-              {editionClasses.map((cls) => (
-                <option key={cls.id} value={cls.id}>
-                  {cls.name} (d{cls.hitDie} · {cls.source})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Level */}
-          <div>
-            <div className="mb-1 flex items-center justify-between text-xs font-medium text-stone-400">
-              <label htmlFor="level-range">Level</label>
-              <span className="font-mono font-bold text-amber-400">Lv {state.level}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                id="level-range"
-                type="range"
-                min={1}
-                max={20}
-                value={state.level}
-                onChange={(e) => onPatchState({ level: Number(e.target.value) })}
-                className="h-2 flex-1 cursor-pointer accent-amber-500"
-              />
-              <input
-                type="number"
-                min={1}
-                max={20}
-                value={state.level}
-                onChange={(e) =>
-                  onPatchState({
-                    level: Math.max(1, Math.min(20, Number(e.target.value) || 1)),
-                  })
-                }
-                className="w-14 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1.5 text-center font-mono text-sm text-stone-100 outline-none focus:border-amber-500"
-              />
-            </div>
-          </div>
-
-          {/* Subclass */}
-          <div>
-            <label className="mb-1 block text-xs font-medium text-stone-400">
-              {activeClass?.subclassTitle ?? 'Subclass'}
+            <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+              Species / Race
             </label>
             <select
-              disabled={!subclassUnlocked}
-              value={sheet.state.subclassId ?? ''}
-              onChange={(e) => onPatchState({ subclassId: e.target.value || null })}
-              className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+              value={sheet.state.speciesId ?? ''}
+              onChange={(e) => onChangeSpecies(e.target.value || null)}
+              className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
             >
-              <option value="">
-                {subclassUnlocked
-                  ? '-- Select Subclass --'
-                  : `Unlocks at Level ${activeClass?.subclassLevel ?? 3}`}
-              </option>
-              {(activeClass?.subclasses ?? []).map((sc) => (
-                <option key={sc.id} value={sc.id}>
-                  {sc.name} ({sc.source})
+              <option value="">None selected</option>
+              {editionRaces.map((race) => (
+                <option key={race.id} value={race.id}>
+                  {race.name} ({race.source})
                 </option>
               ))}
             </select>
           </div>
 
-          {/* Background */}
+          {/* Background Selector */}
           <div>
-            <label className="mb-1 block text-xs font-medium text-stone-400">Background</label>
+            <label className="mb-1 block text-[11px] font-medium text-zinc-400">Background</label>
             <select
               value={sheet.state.backgroundId ?? ''}
               onChange={(e) => onChangeBackground(e.target.value || null)}
-              className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500"
+              className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
             >
-              <option value="">-- No Background --</option>
+              <option value="">None selected</option>
               {editionBackgrounds.map((bg) => (
                 <option key={bg.id} value={bg.id}>
                   {bg.name} ({bg.source})
@@ -194,58 +172,211 @@ export function BuilderPane({
               ))}
             </select>
           </div>
+
+          {/* Species Sub-Option / Subrace / Lineage / Ancestry Selector */}
+          {activeSpecies && activeSpecies.subOptions && activeSpecies.subOptions.length > 0 && (
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+                {activeSpecies.subOptionLabel ?? 'Subrace / Lineage'}
+              </label>
+              <select
+                value={sheet.state.speciesSubOptionId ?? ''}
+                onChange={(e) => onChangeSpeciesSubOption(e.target.value || null)}
+                className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
+              >
+                <option value="">
+                  Select {(activeSpecies.subOptionLabel ?? 'sub-option').toLowerCase()}...
+                </option>
+                {activeSpecies.subOptions.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.name}
+                    {opt.source !== activeSpecies.source ? ` (${opt.source})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
-        {activeBackground && (
-          <div className="mt-3 rounded-lg border border-stone-800 bg-stone-950/70 px-3 py-2 text-xs text-stone-300">
-            <span className="font-semibold text-stone-100">{activeBackground.name}:</span>{' '}
-            Grants{' '}
-            <span className="text-amber-300">
-              {activeBackground.skillProficiencies
-                .map((s) => s.replace(/_/g, ' '))
-                .join(', ') || 'no fixed skills'}
-            </span>
-            {activeBackground.originFeat && state.ruleset === '2024' && (
-              <>
-                {' '}
-                + Origin Feat{' '}
-                <span className="font-semibold text-emerald-300">
-                  {activeBackground.originFeat}
-                </span>
-              </>
+        {(sheet.species || activeBackground) && (
+          <div className="mt-3 space-y-1 border-t border-zinc-800/70 pt-2.5 text-[11px] text-zinc-400">
+            {sheet.species && (
+              <p>
+                <span className="font-medium text-zinc-200">
+                  {sheet.species.name}
+                  {sheet.species.subOptionName ? ` (${sheet.species.subOptionName})` : ''}:
+                </span>{' '}
+                {formatSpeciesMeta()}
+              </p>
             )}
-            .
+            {activeBackground && (
+              <p>
+                <span className="font-medium text-zinc-200">{activeBackground.name}:</span>{' '}
+                {activeBackground.skillProficiencies
+                  .map((s) => s.replace(/_/g, ' '))
+                  .join(', ') || 'No fixed skills'}
+                {activeBackground.originFeat && state.ruleset === '2024'
+                  ? ` · Origin Feat: ${activeBackground.originFeat}`
+                  : ''}
+              </p>
+            )}
           </div>
         )}
       </div>
 
-      {/* Base Ability Scores */}
-      <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
-        <div className="mb-3 flex items-center justify-between">
+      {/* Multiclassing Classes Card */}
+      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Swords className="h-4 w-4 text-amber-400" />
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-200">
-              Base Ability Scores
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+              Classes
             </h2>
+            <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+              Total Lv {sheet.totalLevel} / 20
+            </span>
           </div>
+
+          <button
+            type="button"
+            disabled={sheet.totalLevel >= 20}
+            onClick={onAddClass}
+            className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Plus className="h-3 w-3" />
+            Add Class
+          </button>
+        </div>
+
+        <div className="space-y-2.5">
+          {sheet.state.classes.map((entry, idx) => {
+            const cls =
+              editionClasses.find((c) => c.id === entry.classId) ?? editionClasses[0];
+            const subclassUnlocked = cls ? entry.level >= cls.subclassLevel : false;
+            const maxForThisRow = entry.level + remainingLevelBudget;
+
+            return (
+              <div
+                key={`${entry.classId}-${idx}`}
+                className="rounded-lg border border-zinc-800/90 bg-zinc-950/70 p-3"
+              >
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                    {idx === 0 ? 'Starting Class' : `Multiclass ${idx}`}
+                  </span>
+                  {idx > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveClass(idx)}
+                      title="Remove class"
+                      className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                  <div className="sm:col-span-5">
+                    <select
+                      aria-label={`Class ${idx + 1}`}
+                      value={entry.classId}
+                      onChange={(e) =>
+                        onUpdateClassEntry(idx, {
+                          classId: e.target.value,
+                          subclassId: null,
+                        })
+                      }
+                      className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-100 outline-none focus:border-zinc-500"
+                    >
+                      {editionClasses.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.name} (d{opt.hitDie} · {opt.source})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <select
+                      aria-label={`Subclass ${idx + 1}`}
+                      disabled={!subclassUnlocked}
+                      value={entry.subclassId ?? ''}
+                      onChange={(e) =>
+                        onUpdateClassEntry(idx, { subclassId: e.target.value || null })
+                      }
+                      className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-zinc-500 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <option value="">
+                        {subclassUnlocked
+                          ? 'Select subclass...'
+                          : `Subclass Lv ${cls?.subclassLevel ?? 3}`}
+                      </option>
+                      {(cls?.subclasses ?? []).map((sc) => (
+                        <option key={sc.id} value={sc.id}>
+                          {sc.name} ({sc.source})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-1 sm:col-span-3">
+                    <button
+                      type="button"
+                      disabled={entry.level <= 1}
+                      onClick={() =>
+                        onUpdateClassEntry(idx, { level: Math.max(1, entry.level - 1) })
+                      }
+                      className="flex h-5 w-5 items-center justify-center rounded text-xs text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-30"
+                    >
+                      −
+                    </button>
+                    <span className="font-mono text-xs font-semibold text-zinc-100 tabular-nums">
+                      Lv {entry.level}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={entry.level >= maxForThisRow}
+                      onClick={() =>
+                        onUpdateClassEntry(idx, {
+                          level: Math.min(maxForThisRow, entry.level + 1),
+                        })
+                      }
+                      className="flex h-5 w-5 items-center justify-center rounded text-xs text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-30"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Base Ability Scores */}
+      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+            Base Ability Scores
+          </h2>
           <button
             type="button"
             onClick={onApplyStandardArray}
-            className="rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:border-amber-500/60 hover:text-amber-300"
+            className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
           >
             Standard Array
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-6">
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
           {ABILITY_ORDER.map((ab) => {
             const computed = sheet.abilities[ab];
             return (
               <div
                 key={ab}
-                className="flex flex-col items-center rounded-xl border border-stone-800 bg-stone-950/90 p-2"
+                className="flex flex-col items-center rounded-lg border border-zinc-800/80 bg-zinc-950/80 p-2"
               >
-                <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
                   {ABILITY_SHORT[ab]}
                 </span>
                 <input
@@ -259,18 +390,14 @@ export function BuilderPane({
                       Math.max(1, Math.min(20, Number(e.target.value) || 10))
                     )
                   }
-                  className="mt-1 w-14 rounded-md border border-stone-700 bg-stone-900 py-1 text-center font-mono text-base font-bold text-stone-100 outline-none focus:border-amber-500"
+                  className="mt-1 w-12 rounded border border-zinc-800 bg-zinc-900 py-0.5 text-center font-mono text-sm font-semibold text-zinc-100 outline-none focus:border-zinc-500"
                 />
-                <div className="mt-1 text-center font-mono text-[11px]">
-                  {computed.bonus > 0 ? (
-                    <span className="text-emerald-400">
-                      +{computed.bonus} → {computed.total}
-                    </span>
-                  ) : (
-                    <span className="text-stone-500">Total {computed.total}</span>
-                  )}
+                <div className="mt-1 font-mono text-[10px] text-zinc-500 tabular-nums">
+                  {computed.bonus !== 0
+                    ? `${formatSigned(computed.bonus)} → ${computed.total}`
+                    : `${computed.total}`}
                 </div>
-                <span className="font-mono text-xs font-semibold text-amber-400">
+                <span className="font-mono text-xs font-medium text-zinc-200 tabular-nums">
                   {formatSigned(computed.modifier)}
                 </span>
               </div>
@@ -279,88 +406,135 @@ export function BuilderPane({
         </div>
       </div>
 
-      {/* Equipment & HP Rules */}
-      <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
-        <div className="mb-3 flex items-center gap-2">
-          <Shield className="h-4 w-4 text-amber-400" />
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-200">
-            Armor &amp; Hit Points
+      {/* Hit Points Mode (Fixed Average / Rolled per Level / Custom Base) */}
+      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+            Hit Points
           </h2>
+
+          <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
+            {(
+              [
+                { id: 'average', label: 'Fixed (Avg)' },
+                { id: 'rolled', label: 'Rolled' },
+                { id: 'custom', label: 'Custom' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onUpdateHpMethod(opt.id)}
+                className={`rounded px-2 py-0.5 font-medium transition ${
+                  state.hpMethod === opt.id
+                    ? 'bg-zinc-100 text-zinc-950'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-stone-400">Equipped Armor</label>
-            <select
-              value={state.armorId}
-              onChange={(e) => onPatchState({ armorId: e.target.value as ArmorPresetId })}
-              className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500"
-            >
-              {ARMOR_PRESETS.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.name}
-                </option>
-              ))}
-            </select>
-          </div>
+        {state.hpMethod === 'average' && (
+          <p className="text-xs text-zinc-400">
+            Level 1 uses max Hit Die, subsequent levels use fixed average, plus CON mod × total
+            level and HP bonuses.
+          </p>
+        )}
 
-          <div className="flex items-end gap-2">
-            <button
-              type="button"
-              onClick={() => onPatchState({ hasShield: !state.hasShield })}
-              className={`flex h-[38px] flex-1 items-center justify-center gap-2 rounded-lg border text-xs font-semibold transition ${
-                state.hasShield
-                  ? 'border-amber-500 bg-amber-500/20 text-amber-300'
-                  : 'border-stone-700 bg-stone-950 text-stone-400 hover:border-stone-500'
-              }`}
-            >
-              <Shield className="h-3.5 w-3.5" />
-              Shield (+2 AC)
-            </button>
-
-            <div className="flex h-[38px] rounded-lg border border-stone-700 bg-stone-950 p-0.5 text-xs">
+        {state.hpMethod === 'rolled' && (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between text-[11px] text-zinc-500">
+              <span>Enter die roll per level (CON mod &amp; bonuses added automatically)</span>
               <button
                 type="button"
-                onClick={() => onPatchState({ hpMethod: 'average' })}
-                className={`rounded-md px-2.5 font-medium transition ${
-                  state.hpMethod === 'average'
-                    ? 'bg-stone-700 text-stone-100'
-                    : 'text-stone-400 hover:text-stone-200'
-                }`}
+                onClick={onRollAllHp}
+                className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-300 hover:border-zinc-600 hover:text-zinc-100"
               >
-                Avg HP
-              </button>
-              <button
-                type="button"
-                onClick={() => onPatchState({ hpMethod: 'max' })}
-                className={`rounded-md px-2.5 font-medium transition ${
-                  state.hpMethod === 'max'
-                    ? 'bg-stone-700 text-stone-100'
-                    : 'text-stone-400 hover:text-stone-200'
-                }`}
-              >
-                Max HP
+                <Dices className="h-3 w-3" />
+                Roll Lv 2+
               </button>
             </div>
+            <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-5">
+              {sheet.levelHitDice.map((slot, idx) => {
+                const val = state.hpRolls?.[idx] ?? slot.defaultRoll;
+                return (
+                  <div
+                    key={slot.level}
+                    className="flex flex-col items-center rounded-md border border-zinc-800/80 bg-zinc-950/70 p-1.5"
+                  >
+                    <span className="text-[9px] font-medium text-zinc-500">
+                      L{slot.level} · d{slot.hitDie}
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={slot.hitDie}
+                      value={val}
+                      onChange={(e) =>
+                        onUpdateHpRoll(
+                          idx,
+                          Math.max(1, Math.min(slot.hitDie, Number(e.target.value) || 1))
+                        )
+                      }
+                      className="mt-0.5 w-11 rounded border border-zinc-800 bg-zinc-900 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    />
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
+
+        {state.hpMethod === 'custom' && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-zinc-400">
+              Custom Base HP (before CON {formatSigned(sheet.abilities.con.modifier)} × Lv{' '}
+              {sheet.totalLevel} &amp; bonuses)
+            </div>
+            <input
+              type="number"
+              min={1}
+              value={
+                state.customBaseHp ??
+                sheet.levelHitDice.reduce((sum, d) => sum + d.defaultRoll, 0)
+              }
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                onUpdateCustomBaseHp(Number.isNaN(n) ? null : Math.max(1, Math.floor(n)));
+              }}
+              className="w-20 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+            />
+          </div>
+        )}
       </div>
 
-      {/* Dynamically Unlocked Choice Slots */}
-      <div className="rounded-2xl border border-stone-800 bg-stone-900/60 p-4">
+      {/* Inventory & Equipment Panel */}
+      <InventoryPanel
+        sheet={sheet}
+        items={editionItems}
+        currency={state.currency}
+        onAddItem={onAddItem}
+        onToggleEquip={onToggleEquip}
+        onUpdateQuantity={onUpdateQuantity}
+        onRemoveItem={onRemoveItem}
+        onUpdateCurrency={onUpdateCurrency}
+      />
+
+      {/* Unlocked Choice Slots */}
+      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
         <div className="mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-amber-400" />
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-200">
-              Unlocked Choice Slots
-            </h2>
-          </div>
-          <span className="rounded-full bg-stone-800 px-2 py-0.5 font-mono text-xs text-stone-300">
-            {sheet.choiceSlots.length} active
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+            Choices
+          </h2>
+          <span className="font-mono text-[11px] text-zinc-500">
+            {sheet.choiceSlots.length} unlocked
           </span>
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {sheet.choiceSlots.map((slot) => (
             <ChoiceSlotCard
               key={slot.id}

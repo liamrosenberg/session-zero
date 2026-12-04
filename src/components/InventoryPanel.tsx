@@ -1,0 +1,304 @@
+import { useMemo, useState } from 'react';
+import { AlertTriangle, Plus, Search, X } from 'lucide-react';
+import type { CompendiumItem, ItemCategory } from '../types/compendium';
+import type { CharacterSheet, CurrencyPouch } from '../types/character';
+
+interface InventoryPanelProps {
+  sheet: CharacterSheet;
+  items: CompendiumItem[];
+  currency: CurrencyPouch;
+  onAddItem: (item: CompendiumItem) => void;
+  onToggleEquip: (instanceId: string, item: CompendiumItem | undefined) => void;
+  onUpdateQuantity: (instanceId: string, delta: number) => void;
+  onRemoveItem: (instanceId: string) => void;
+  onUpdateCurrency: (key: keyof CurrencyPouch, value: number) => void;
+}
+
+const CATEGORIES: Array<{ id: 'all' | ItemCategory; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'armor', label: 'Armor' },
+  { id: 'shield', label: 'Shields' },
+  { id: 'weapon', label: 'Weapons' },
+  { id: 'gear', label: 'Gear' },
+];
+
+const CURRENCY_KEYS: Array<{ key: keyof CurrencyPouch; label: string }> = [
+  { key: 'pp', label: 'PP' },
+  { key: 'gp', label: 'GP' },
+  { key: 'ep', label: 'EP' },
+  { key: 'sp', label: 'SP' },
+  { key: 'cp', label: 'CP' },
+];
+
+export function InventoryPanel({
+  sheet,
+  items,
+  currency,
+  onAddItem,
+  onToggleEquip,
+  onUpdateQuantity,
+  onRemoveItem,
+  onUpdateCurrency,
+}: InventoryPanelProps) {
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState<'all' | ItemCategory>('all');
+  const [proficientOnly, setProficientOnly] = useState(false);
+
+  const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+
+  const isItemProficient = (item: CompendiumItem): boolean | null => {
+    if (item.category === 'armor' && item.armorCategory) {
+      return sheet.armorProficiencies[item.armorCategory];
+    }
+    if (item.category === 'shield') {
+      return sheet.armorProficiencies.shield;
+    }
+    if (item.category === 'weapon') {
+      const lowerProfs = sheet.proficiencies.weapons.map((w) => w.toLowerCase());
+      const name = item.name.toLowerCase();
+      return lowerProfs.some(
+        (p) =>
+          (item.weaponCategory === 'simple' && p.includes('simple')) ||
+          (item.weaponCategory === 'martial' && p.includes('martial')) ||
+          p.includes(name) ||
+          name.includes(p.replace(/s$/, ''))
+      );
+    }
+    return null;
+  };
+
+  const filteredCatalog = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items
+      .filter((item) => {
+        if (category !== 'all' && item.category !== category) return false;
+        if (proficientOnly) {
+          const prof = isItemProficient(item);
+          if (prof === false) return false;
+        }
+        if (q && !item.name.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .slice(0, 40);
+  }, [items, category, proficientOnly, search, sheet.armorProficiencies, sheet.proficiencies.weapons]);
+
+  return (
+    <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+          Inventory &amp; Equipment
+        </h2>
+        <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+          {sheet.inventory.length} items · {sheet.totalWeight} lb
+        </span>
+      </div>
+
+      {/* Non-proficient Armor / Shield Warning */}
+      {sheet.armorProficiencyWarning && (
+        <div className="mb-3 flex items-start gap-2 rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-300" />
+          <span>{sheet.armorProficiencyWarning}</span>
+        </div>
+      )}
+
+      {/* Currency Pouch */}
+      <div className="mb-3 grid grid-cols-5 gap-1.5">
+        {CURRENCY_KEYS.map(({ key, label }) => (
+          <div
+            key={key}
+            className="flex flex-col items-center rounded-md border border-zinc-800/80 bg-zinc-950/70 px-1.5 py-1.5"
+          >
+            <label
+              htmlFor={`currency-${key}`}
+              className="text-[9px] font-semibold uppercase tracking-wider text-zinc-500"
+            >
+              {label}
+            </label>
+            <input
+              id={`currency-${key}`}
+              type="number"
+              min={0}
+              value={currency[key]}
+              onChange={(e) =>
+                onUpdateCurrency(key, Math.max(0, Math.floor(Number(e.target.value) || 0)))
+              }
+              className="mt-0.5 w-full bg-transparent text-center font-mono text-xs text-zinc-100 outline-none"
+            />
+          </div>
+        ))}
+      </div>
+
+      {/* Owned Inventory Items */}
+      {sheet.inventory.length > 0 && (
+        <div className="mb-3.5 divide-y divide-zinc-800/60 rounded-lg border border-zinc-800/80 bg-zinc-950/60">
+          {sheet.inventory.map((entry) => {
+            const canEquip =
+              entry.category === 'armor' ||
+              entry.category === 'shield' ||
+              entry.category === 'weapon';
+
+            return (
+              <div
+                key={entry.instanceId}
+                className="flex items-center justify-between gap-2 px-2.5 py-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate text-xs font-medium text-zinc-100">
+                      {entry.name}
+                    </span>
+                    {entry.proficient === true && (
+                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1 py-0.2 font-mono text-[9px] text-zinc-400">
+                        Prof
+                      </span>
+                    )}
+                    {entry.proficient === false && (
+                      <span className="rounded border border-zinc-600 bg-zinc-800 px-1 py-0.2 font-mono text-[9px] font-medium text-zinc-100">
+                        Non-Prof
+                      </span>
+                    )}
+                  </div>
+                  <div className="truncate text-[10px] text-zinc-500">{entry.summary}</div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {canEquip && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleEquip(entry.instanceId, itemMap.get(entry.itemId))}
+                      className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                        entry.equipped
+                          ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                          : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                      }`}
+                    >
+                      {entry.equipped ? 'Equipped' : 'Equip'}
+                    </button>
+                  )}
+
+                  <div className="flex items-center rounded border border-zinc-800 bg-zinc-900 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateQuantity(entry.instanceId, -1)}
+                      className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100"
+                    >
+                      −
+                    </button>
+                    <span className="min-w-[18px] text-center font-mono text-zinc-200">
+                      {entry.quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateQuantity(entry.instanceId, 1)}
+                      className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100"
+                    >
+                      +
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onRemoveItem(entry.instanceId)}
+                    title="Remove item"
+                    className="rounded p-0.5 text-zinc-600 hover:bg-zinc-800 hover:text-zinc-200"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Add Item Search Picker */}
+      <div className="space-y-2 rounded-lg border border-zinc-800/80 bg-zinc-950/50 p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1">
+            {CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategory(cat.id)}
+                className={`rounded px-2 py-0.5 text-[10px] font-medium transition ${
+                  category === cat.id
+                    ? 'bg-zinc-100 text-zinc-950'
+                    : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400">
+            <input
+              type="checkbox"
+              checked={proficientOnly}
+              onChange={(e) => setProficientOnly(e.target.checked)}
+              className="h-3 w-3 accent-zinc-200"
+            />
+            Proficient only
+          </label>
+        </div>
+
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search armor, shields, weapons, gear..."
+            className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+          />
+        </div>
+
+        <div className="max-h-40 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
+          {filteredCatalog.length === 0 ? (
+            <p className="py-2 text-center text-[11px] text-zinc-500">No matching items.</p>
+          ) : (
+            filteredCatalog.map((item) => {
+              const prof = isItemProficient(item);
+              const meta =
+                item.category === 'armor'
+                  ? `AC ${item.ac ?? 10} · ${item.armorCategory}`
+                  : item.category === 'shield'
+                    ? `+${item.ac ?? 2} AC`
+                    : item.category === 'weapon'
+                      ? `${item.damage ?? '1'} ${item.damageType ?? ''}`
+                      : item.weight
+                        ? `${item.weight} lb`
+                        : 'Gear';
+
+              return (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 py-1.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-zinc-200">{item.name}</span>
+                      <span className="text-[10px] text-zinc-600">{item.source}</span>
+                      {prof === false && (
+                        <span className="font-mono text-[9px] text-zinc-500">(Non-Prof)</span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-zinc-500">{meta}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onAddItem(item)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Add
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,39 +1,33 @@
-import type { AbilityKey, Ruleset } from '../types/compendium';
-import type { ActiveMechanicNote } from '../types/character';
+import type { AbilityKey, InnateSpellGrant, Ruleset } from '../types/compendium';
+import type { ActiveMechanicNote, ArmorProficiencyFlags } from '../types/character';
 import { formatSigned } from './constants';
 
 export interface MechanicsContext {
   ruleset: Ruleset;
-  level: number;
+  totalLevel: number;
+  classLevels: Record<string, number>;
   proficiencyBonus: number;
-  className: string;
   abilities: Record<AbilityKey, { total: number; modifier: number }>;
   armorCategory: 'none' | 'light' | 'medium' | 'heavy';
   hasShield: boolean;
 }
 
 export interface MechanicsAccumulator {
-  /** Candidate base AC formulas; engine selects the highest applicable */
   acFormulas: Array<{ ac: number; label: string; allowShield: boolean }>;
-  /** Additive AC bonuses (e.g. Defense Fighting Style) */
   acBonuses: Array<{ bonus: number; label: string }>;
-  /** Additive Max HP bonuses (e.g. Tough, Draconic Resilience) */
   hpBonuses: Array<{ bonus: number; label: string }>;
-  /** Additive Initiative bonuses (e.g. Alert, Jack of All Trades) */
   initiativeBonuses: Array<{ bonus: number; label: string }>;
-  /** Additive Walking Speed bonuses (e.g. Fast Movement, Unarmored Movement) */
   speedBonuses: Array<{ bonus: number; label: string }>;
-  /** Additive bonuses to all saving throws (e.g. Aura of Protection) */
   allSavesBonuses: Array<{ bonus: number; label: string }>;
-  /** Bonuses applied to non-proficient skill checks (e.g. Jack of All Trades, Remarkable Athlete) */
   nonProficientSkillBonuses: Array<{
     bonus: number;
     label: string;
     abilities?: AbilityKey[];
   }>;
-  /** Additive bonuses to Passive Perception (e.g. 2014 Observant) */
   passivePerceptionBonuses: Array<{ bonus: number; label: string }>;
-  /** Human-readable summary of each active mechanical hook */
+  armorProficiencyGrants: Partial<ArmorProficiencyFlags>;
+  rangedAttackBonus: number;
+  duelingDamageBonus: number;
   activeNotes: ActiveMechanicNote[];
 }
 
@@ -43,27 +37,53 @@ export type MechanicsOverlayHandler = (
 ) => void;
 
 /**
- * Strip common trailing 5etools source suffixes (`-phb`, `-xphb`, `-tce`, `-xge`, etc.)
- * so overlays match both curated starter IDs and full 5etools-ingested IDs.
+ * Fallback innate spells for prose-only Eldritch Invocations when `additionalSpells`
+ * is missing from an entry in optionalfeatures.json.
  */
+export const INVOCATION_SPELL_FALLBACKS: Record<string, InnateSpellGrant[]> = {
+  'armor-of-shadows': [{ spellName: 'Mage Armor', unlockLevel: 1, usage: 'At-will' }],
+  'mask-of-many-faces': [{ spellName: 'Disguise Self', unlockLevel: 1, usage: 'At-will' }],
+  'misty-visions': [{ spellName: 'Silent Image', unlockLevel: 1, usage: 'At-will' }],
+  'beast-speech': [{ spellName: 'Speak with Animals', unlockLevel: 1, usage: 'At-will' }],
+  'eldritch-sight': [{ spellName: 'Detect Magic', unlockLevel: 1, usage: 'At-will' }],
+  'fiendish-vigor': [{ spellName: 'False Life', unlockLevel: 1, usage: 'At-will' }],
+  'ascendant-step': [{ spellName: 'Levitate', unlockLevel: 1, usage: 'At-will' }],
+  'otherworldly-leap': [{ spellName: 'Jump', unlockLevel: 1, usage: 'At-will' }],
+  'whispers-of-the-grave': [{ spellName: 'Speak with Dead', unlockLevel: 1, usage: 'At-will' }],
+  'master-of-myriad-forms': [{ spellName: 'Alter Self', unlockLevel: 1, usage: 'At-will' }],
+  'visions-of-distant-realms': [{ spellName: 'Arcane Eye', unlockLevel: 1, usage: 'At-will' }],
+  'shroud-of-shadow': [{ spellName: 'Invisibility', unlockLevel: 1, usage: 'At-will' }],
+  'chains-of-carceri': [{ spellName: 'Hold Monster', unlockLevel: 1, usage: 'At-will (1/target/LR)' }],
+  'thief-of-five-fates': [{ spellName: 'Bane', unlockLevel: 1, usage: '1/Long Rest' }],
+  'mire-the-mind': [{ spellName: 'Slow', unlockLevel: 1, usage: '1/Long Rest' }],
+  'dreadful-word': [{ spellName: 'Confusion', unlockLevel: 1, usage: '1/Long Rest' }],
+  'bewitching-whispers': [{ spellName: 'Compulsion', unlockLevel: 1, usage: '1/Long Rest' }],
+  'sculptor-of-flesh': [{ spellName: 'Polymorph', unlockLevel: 1, usage: '1/Long Rest' }],
+  'sign-of-ill-omen': [{ spellName: 'Bestow Curse', unlockLevel: 1, usage: '1/Long Rest' }],
+  'minions-of-chaos': [{ spellName: 'Conjure Elemental', unlockLevel: 1, usage: '1/Long Rest' }],
+  'gift-of-the-depths': [{ spellName: 'Water Breathing', unlockLevel: 1, usage: '1/Long Rest' }],
+};
+
 export function normalizeOverlayFeatureId(rawId: string): string {
   return rawId
     .toLowerCase()
     .replace(/-(x?phb|x?dmg|tce|xge|scag|ftd|mpmm|erlw|vgm|mtf|srd|srd52)$/i, '');
 }
 
-/**
- * Modular registry mapping normalized feature/feat/optional-feature IDs
- * to pure, deterministic calculation modifiers.
- */
 export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
   'unarmored-defense': (ctx, acc) => {
-    const isMonk = ctx.className.toLowerCase() === 'monk';
-    if (isMonk) {
-      MECHANICS_OVERLAY['unarmored-defense-monk'](ctx, acc);
-      return;
+    if (ctx.classLevels['barbarian']) {
+      MECHANICS_OVERLAY['unarmored-defense-barbarian'](ctx, acc);
     }
+    if (ctx.classLevels['monk']) {
+      MECHANICS_OVERLAY['unarmored-defense-monk'](ctx, acc);
+    }
+    if (!ctx.classLevels['barbarian'] && !ctx.classLevels['monk']) {
+      MECHANICS_OVERLAY['unarmored-defense-barbarian'](ctx, acc);
+    }
+  },
 
+  'unarmored-defense-barbarian': (ctx, acc) => {
     if (ctx.armorCategory === 'none') {
       const dex = ctx.abilities.dex.modifier;
       const con = ctx.abilities.con.modifier;
@@ -74,7 +94,7 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
         allowShield: true,
       });
       acc.activeNotes.push({
-        featureId: 'unarmored-defense',
+        featureId: 'unarmored-defense-barbarian',
         label: 'Unarmored Defense (Barbarian)',
         effect: `Base AC 10 + DEX + CON (${ac}, shield allowed)`,
       });
@@ -110,9 +130,27 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
     }
   },
 
+  archery: (_ctx, acc) => {
+    acc.rangedAttackBonus += 2;
+    acc.activeNotes.push({
+      featureId: 'archery',
+      label: 'Archery Fighting Style',
+      effect: '+2 bonus to ranged weapon attack rolls',
+    });
+  },
+
+  dueling: (_ctx, acc) => {
+    acc.duelingDamageBonus += 2;
+    acc.activeNotes.push({
+      featureId: 'dueling',
+      label: 'Dueling Fighting Style',
+      effect: '+2 damage with a one-handed melee weapon',
+    });
+  },
+
   tough: (ctx, acc) => {
-    const bonus = ctx.level * 2;
-    acc.hpBonuses.push({ bonus, label: `Tough (+2 × Lv ${ctx.level})` });
+    const bonus = ctx.totalLevel * 2;
+    acc.hpBonuses.push({ bonus, label: `Tough (+2 × Lv ${ctx.totalLevel})` });
     acc.activeNotes.push({
       featureId: 'tough',
       label: 'Tough',
@@ -120,9 +158,20 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
     });
   },
 
+  'dwarven-toughness': (ctx, acc) => {
+    const bonus = ctx.totalLevel;
+    acc.hpBonuses.push({ bonus, label: `Dwarven Toughness (+1 × Lv ${ctx.totalLevel})` });
+    acc.activeNotes.push({
+      featureId: 'dwarven-toughness',
+      label: 'Dwarven Toughness',
+      effect: `+${bonus} Max HP (+1 per level)`,
+    });
+  },
+
   'draconic-resilience': (ctx, acc) => {
-    const hpBonus = ctx.level;
-    acc.hpBonuses.push({ bonus: hpBonus, label: `Draconic Resilience (+1 × Lv ${ctx.level})` });
+    const sorcLevel = ctx.classLevels['sorcerer'] ?? ctx.totalLevel;
+    const hpBonus = sorcLevel;
+    acc.hpBonuses.push({ bonus: hpBonus, label: `Draconic Resilience (+1 × Sorcerer ${sorcLevel})` });
 
     if (ctx.armorCategory === 'none') {
       const dex = ctx.abilities.dex.modifier;
@@ -173,7 +222,7 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
       acc.activeNotes.push({
         featureId: 'armor-of-shadows',
         label: 'Armor of Shadows',
-        effect: `Unarmored base AC 13 + DEX (${ac})`,
+        effect: `Unarmored base AC 13 + DEX (${ac}) via at-will Mage Armor`,
       });
     }
   },
@@ -187,8 +236,6 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
       label: 'Jack of All Trades',
     });
 
-    // In 2014 rules, Initiative is an ability check and receives Jack of All Trades;
-    // in 2024 rules, Jack of All Trades applies strictly to Skill Proficiencies.
     if (ctx.ruleset === '2014') {
       acc.initiativeBonuses.push({ bonus: halfPb, label: 'Jack of All Trades' });
       acc.activeNotes.push({
@@ -231,8 +278,9 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
 
   'unarmored-movement': (ctx, acc) => {
     if (ctx.armorCategory === 'none' && !ctx.hasShield) {
+      const monkLv = ctx.classLevels['monk'] ?? ctx.totalLevel;
       const bonus =
-        ctx.level >= 18 ? 30 : ctx.level >= 14 ? 25 : ctx.level >= 10 ? 20 : ctx.level >= 6 ? 15 : 10;
+        monkLv >= 18 ? 30 : monkLv >= 14 ? 25 : monkLv >= 10 ? 20 : monkLv >= 6 ? 15 : 10;
       acc.speedBonuses.push({ bonus, label: 'Unarmored Movement' });
       acc.activeNotes.push({
         featureId: 'unarmored-movement',
@@ -285,6 +333,20 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
       });
     }
   },
+
+  'lightly-armored': (ctx, acc) => {
+    acc.armorProficiencyGrants.light = true;
+    if (ctx.ruleset === '2024') acc.armorProficiencyGrants.shield = true;
+  },
+
+  'moderately-armored': (ctx, acc) => {
+    acc.armorProficiencyGrants.medium = true;
+    if (ctx.ruleset === '2014') acc.armorProficiencyGrants.shield = true;
+  },
+
+  'heavily-armored': (_ctx, acc) => {
+    acc.armorProficiencyGrants.heavy = true;
+  },
 };
 
 export function createEmptyMechanicsAccumulator(): MechanicsAccumulator {
@@ -297,11 +359,13 @@ export function createEmptyMechanicsAccumulator(): MechanicsAccumulator {
     allSavesBonuses: [],
     nonProficientSkillBonuses: [],
     passivePerceptionBonuses: [],
+    armorProficiencyGrants: {},
+    rangedAttackBonus: 0,
+    duelingDamageBonus: 0,
     activeNotes: [],
   };
 }
 
-/** Run every registered mechanics overlay matching the character's active feature/feat/style IDs */
 export function evaluateMechanicsOverlays(
   rawFeatureIds: string[],
   ctx: MechanicsContext

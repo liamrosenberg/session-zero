@@ -76,7 +76,7 @@ export const ARMOR_PRESET_MAP: Record<ArmorPresetId, ArmorPreset> = Object.fromE
   ARMOR_PRESETS.map((a) => [a.id, a])
 ) as Record<ArmorPresetId, ArmorPreset>;
 
-/** Standard 5e full caster spell slot table (rows = effective caster level 1..20, cols = spell level 1..9) */
+/** Standard 5e full/multiclass caster spell slot table (rows = effective caster level 1..20, cols = spell level 1..9) */
 export const FULL_CASTER_SLOTS: readonly (readonly number[])[] = [
   [2, 0, 0, 0, 0, 0, 0, 0, 0], // Lv 1
   [3, 0, 0, 0, 0, 0, 0, 0, 0], // Lv 2
@@ -145,23 +145,24 @@ export function computeSpellSlotProgression(
   spellSlots: number[];
   pactSlots: { count: number; slotLevel: number } | null;
   maxSpellLevel: number;
+  effectiveCasterLevel: number;
 } {
   const clamped = Math.max(1, Math.min(20, Math.floor(level)));
   const empty = [0, 0, 0, 0, 0, 0, 0, 0, 0];
 
   if (progression === 'none') {
-    return { spellSlots: empty, pactSlots: null, maxSpellLevel: 0 };
+    return { spellSlots: empty, pactSlots: null, maxSpellLevel: 0, effectiveCasterLevel: 0 };
   }
 
   if (progression === 'pact') {
     const pact = PACT_MAGIC_TABLE[clamped - 1];
-    // Mystic Arcanum grants 6th/7th/8th/9th-level spells at levels 11/13/15/17
     const arcanumMax =
       clamped >= 17 ? 9 : clamped >= 15 ? 8 : clamped >= 13 ? 7 : clamped >= 11 ? 6 : pact.slotLevel;
     return {
       spellSlots: empty,
       pactSlots: { ...pact },
       maxSpellLevel: arcanumMax,
+      effectiveCasterLevel: 0,
     };
   }
 
@@ -182,7 +183,7 @@ export function computeSpellSlotProgression(
   }
 
   if (effectiveLevel <= 0) {
-    return { spellSlots: empty, pactSlots: null, maxSpellLevel: 0 };
+    return { spellSlots: empty, pactSlots: null, maxSpellLevel: 0, effectiveCasterLevel: 0 };
   }
 
   const slots = [...FULL_CASTER_SLOTS[Math.min(20, effectiveLevel) - 1]];
@@ -194,5 +195,100 @@ export function computeSpellSlotProgression(
     }
   }
 
-  return { spellSlots: slots, pactSlots: null, maxSpellLevel };
+  return { spellSlots: slots, pactSlots: null, maxSpellLevel, effectiveCasterLevel: effectiveLevel };
+}
+
+/**
+ * Standard 5e Multiclass Spell Slot Calculator:
+ * Combines Full (1x), Half (0.5x rounded down), Artificer (0.5x rounded up),
+ * and Third (1/3x rounded down) caster classes into the shared spell slot table,
+ * while tracking Warlock Pact Magic separately.
+ */
+export function computeMulticlassSpellSlots(
+  entries: Array<{ progression: CasterProgression; level: number }>,
+  ruleset: Ruleset
+): {
+  spellSlots: number[];
+  pactSlots: { count: number; slotLevel: number } | null;
+  effectiveCasterLevel: number;
+  isMulticlassCaster: boolean;
+  maxSlotLevel: number;
+} {
+  const empty = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+  const pactLevel = entries
+    .filter((e) => e.progression === 'pact')
+    .reduce((sum, e) => sum + e.level, 0);
+
+  const pactSlots =
+    pactLevel > 0 ? { ...PACT_MAGIC_TABLE[Math.min(20, pactLevel) - 1] } : null;
+
+  const standardCasters = entries.filter(
+    (e) =>
+      e.progression === 'full' ||
+      e.progression === 'half' ||
+      e.progression === 'third' ||
+      e.progression === 'artificer'
+  );
+
+  if (standardCasters.length === 0) {
+    return {
+      spellSlots: empty,
+      pactSlots,
+      effectiveCasterLevel: 0,
+      isMulticlassCaster: false,
+      maxSlotLevel: pactSlots ? pactSlots.slotLevel : 0,
+    };
+  }
+
+  // Single standard caster class -> use single-class progression rules directly
+  if (standardCasters.length === 1) {
+    const single = computeSpellSlotProgression(
+      standardCasters[0].progression,
+      standardCasters[0].level,
+      ruleset
+    );
+    return {
+      spellSlots: single.spellSlots,
+      pactSlots,
+      effectiveCasterLevel: single.effectiveCasterLevel,
+      isMulticlassCaster: false,
+      maxSlotLevel: Math.max(single.maxSpellLevel, pactSlots?.slotLevel ?? 0),
+    };
+  }
+
+  // Multiple standard caster classes -> PHB Multiclass Spellcaster combined table
+  let effectiveCasterLevel = 0;
+  for (const caster of standardCasters) {
+    if (caster.progression === 'full') {
+      effectiveCasterLevel += caster.level;
+    } else if (caster.progression === 'half') {
+      effectiveCasterLevel += Math.floor(caster.level / 2);
+    } else if (caster.progression === 'artificer') {
+      effectiveCasterLevel += Math.ceil(caster.level / 2);
+    } else if (caster.progression === 'third') {
+      effectiveCasterLevel += Math.floor(caster.level / 3);
+    }
+  }
+
+  const spellSlots =
+    effectiveCasterLevel > 0
+      ? [...FULL_CASTER_SLOTS[Math.min(20, effectiveCasterLevel) - 1]]
+      : empty;
+
+  let maxSlotLevel = pactSlots?.slotLevel ?? 0;
+  for (let i = spellSlots.length - 1; i >= 0; i--) {
+    if (spellSlots[i] > 0) {
+      maxSlotLevel = Math.max(maxSlotLevel, i + 1);
+      break;
+    }
+  }
+
+  return {
+    spellSlots,
+    pactSlots,
+    effectiveCasterLevel,
+    isMulticlassCaster: true,
+    maxSlotLevel,
+  };
 }

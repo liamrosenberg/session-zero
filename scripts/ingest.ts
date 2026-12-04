@@ -3,24 +3,31 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type {
   AbilityKey,
+  ArmorCategory,
   CasterProgression,
   CompendiumBackground,
   CompendiumClass,
   CompendiumFeat,
   CompendiumFeature,
+  CompendiumItem,
   CompendiumManifest,
   CompendiumOptionalFeature,
+  CompendiumRace,
   CompendiumSpell,
   CompendiumSubclass,
+  InnateSpellGrant,
+  ItemCategory,
+  MulticlassProficiencies,
   Ruleset,
   SkillKey,
+  SpeciesSpeed,
+  SpeciesSubOption,
+  SpeciesTrait,
 } from '../src/types/compendium.ts';
 
-// 25 MiB Cloudflare Pages hard limit; warn above 15 MiB and fail above 24 MiB
 const WARN_FILE_BYTES = 15 * 1024 * 1024;
 const MAX_FILE_BYTES = 24 * 1024 * 1024;
 
-/** Known 2024 ("One D&D" / 5.24e) 5etools source codes */
 const SOURCES_2024 = new Set([
   'XPHB',
   'XDMG',
@@ -91,6 +98,46 @@ const SPELL_SCHOOL_MAP: Record<string, string> = {
   T: 'Transmutation',
 };
 
+const DAMAGE_TYPE_MAP: Record<string, string> = {
+  A: 'Acid',
+  B: 'Bludgeoning',
+  C: 'Cold',
+  F: 'Fire',
+  O: 'Force',
+  L: 'Lightning',
+  N: 'Necrotic',
+  P: 'Piercing',
+  I: 'Poison',
+  Y: 'Psychic',
+  R: 'Radiant',
+  S: 'Slashing',
+  T: 'Thunder',
+};
+
+const WEAPON_PROPERTY_MAP: Record<string, string> = {
+  A: 'Ammunition',
+  F: 'Finesse',
+  H: 'Heavy',
+  L: 'Light',
+  LD: 'Loading',
+  R: 'Reach',
+  RLD: 'Reload',
+  S: 'Special',
+  T: 'Thrown',
+  '2H': 'Two-Handed',
+  V: 'Versatile',
+};
+
+const SIZE_MAP: Record<string, string> = {
+  T: 'Tiny',
+  S: 'Small',
+  M: 'Medium',
+  L: 'Large',
+  V: 'Small or Medium',
+};
+
+const SKIPPED_RACE_ENTRY_NAMES = new Set(['age', 'alignment', 'size', 'speed', 'languages']);
+
 const COPY_NON_INHERITED_FIELDS = new Set([
   '_copy',
   'page',
@@ -106,7 +153,8 @@ const COPY_NON_INHERITED_FIELDS = new Set([
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type RawRecord = Record<string, any>;
 
-/** Normalize any feature or entity name into a stable slug ID */
+type EntryRefResolver = (kind: 'classFeature' | 'subclassFeature', ref: string) => RawRecord | null;
+
 export function slugify(input: string): string {
   return input
     .toLowerCase()
@@ -115,7 +163,13 @@ export function slugify(input: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-/** Determine whether a raw 5etools record belongs to the 2014 or 2024 ruleset */
+function titleCase(str: string): string {
+  return str
+    .split(/\s+/)
+    .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : ''))
+    .join(' ');
+}
+
 export function detectEdition(entry: RawRecord, fallbackSource?: string): Ruleset {
   if (entry.edition === 'one') return '2024';
   if (entry.edition === 'classic') return '2014';
@@ -125,10 +179,6 @@ export function detectEdition(entry: RawRecord, fallbackSource?: string): Rulese
   return '2014';
 }
 
-/**
- * Strip or convert 5etools `{@tag ...}` inline markup into clean readable text.
- * Resolves innermost tags first to support nested tags like `{@b {@spell Shield|XPHB}}`.
- */
 export function stripFiveToolsTags(text: string): string {
   if (!text || !text.includes('{@')) return text;
 
@@ -170,12 +220,10 @@ export function stripFiveToolsTags(text: string): string {
           return `${parts[0] ?? ''}%`;
         case 'scaledamage':
         case 'scaledice':
-          // {@scaledamage 8d6|3-9|1d6} -> 1d6
           return parts[2] ?? parts[0] ?? '';
         case 'dice':
         case 'damage':
         case 'd20':
-          // {@dice 1d8|1d8} or {@damage 2d6}
           return parts[1] || parts[0] || '';
         case 'link':
         case '5etools':
@@ -196,44 +244,7 @@ export function stripFiveToolsTags(text: string): string {
           return parts[0] ?? '';
         case 'classfeature':
         case 'subclassfeature':
-          // {@classFeature Action Surge|Fighter|PHB|2|display} -> display or Action Surge
           return parts[4] || parts[0] || '';
-        case 'optfeature':
-        case 'spell':
-        case 'item':
-        case 'feat':
-        case 'background':
-        case 'race':
-        case 'class':
-        case 'subclass':
-        case 'condition':
-        case 'skill':
-        case 'action':
-        case 'sense':
-        case 'status':
-        case 'creature':
-        case 'variantrule':
-        case 'book':
-        case 'adventure':
-        case 'table':
-        case 'hazard':
-        case 'disease':
-        case 'language':
-        case 'deity':
-        case 'deck':
-        case 'card':
-        case 'vehicle':
-        case 'object':
-        case 'trap':
-        case 'reward':
-        case 'psionic':
-        case 'cult':
-        case 'boon':
-        case 'charoption':
-        case 'recipe':
-        case 'bastion':
-          // Usually {@tag Name|Source|DisplayText}
-          return parts[2] || parts[0] || '';
         default:
           return parts[2] || parts[0] || '';
       }
@@ -245,13 +256,18 @@ export function stripFiveToolsTags(text: string): string {
   return current.replace(/\s{2,}/g, ' ').trim();
 }
 
-/** Recursively flatten 5etools `entries` structures into clean plain text */
-export function flattenEntries(entries: unknown, depth = 0): string {
-  if (!entries) return '';
+/** Recursively flatten 5etools `entries` structures, optionally dereferencing refClassFeature / refSubclassFeature */
+export function flattenEntries(
+  entries: unknown,
+  depth = 0,
+  refResolver?: EntryRefResolver,
+  seenRefs: Set<string> = new Set()
+): string {
+  if (!entries || depth > 12) return '';
   if (typeof entries === 'string') return stripFiveToolsTags(entries);
   if (Array.isArray(entries)) {
     return entries
-      .map((item) => flattenEntries(item, depth))
+      .map((item) => flattenEntries(item, depth, refResolver, seenRefs))
       .filter(Boolean)
       .join('\n\n');
   }
@@ -268,8 +284,8 @@ export function flattenEntries(entries: unknown, depth = 0): string {
             const rec = item as RawRecord;
             const heading = rec.name ? `${stripFiveToolsTags(String(rec.name))}: ` : '';
             const body = rec.entry
-              ? flattenEntries(rec.entry, depth + 1)
-              : flattenEntries(rec.entries, depth + 1);
+              ? flattenEntries(rec.entry, depth + 1, refResolver, seenRefs)
+              : flattenEntries(rec.entries, depth + 1, refResolver, seenRefs);
             return `• ${heading}${body}`.trim();
           }
           return '';
@@ -291,7 +307,7 @@ export function flattenEntries(entries: unknown, depth = 0): string {
                     .map((cell) =>
                       typeof cell === 'string' || typeof cell === 'number'
                         ? stripFiveToolsTags(String(cell))
-                        : flattenEntries(cell, depth + 1)
+                        : flattenEntries(cell, depth + 1, refResolver, seenRefs)
                     )
                     .join(' | ')
                 : ''
@@ -303,28 +319,37 @@ export function flattenEntries(entries: unknown, depth = 0): string {
     }
 
     if (obj.type === 'refClassFeature' || obj.type === 'refSubclassFeature') {
+      const refKind = obj.type === 'refClassFeature' ? 'classFeature' : 'subclassFeature';
       const ref = String(obj.classFeature ?? obj.subclassFeature ?? '');
       const name = ref.split('|')[0];
-      return name ? `Feature: ${name}` : '';
+      if (refResolver && ref && !seenRefs.has(ref.toLowerCase())) {
+        seenRefs.add(ref.toLowerCase());
+        const target = refResolver(refKind, ref);
+        if (target && target.entries) {
+          const body = flattenEntries(target.entries, depth + 1, refResolver, seenRefs);
+          return body ? `${name}.\n${body}` : name;
+        }
+      }
+      return name ? `${name}` : '';
     }
 
     if (obj.type === 'refOptionalfeature') {
       const ref = String(obj.optionalfeature ?? '');
       const name = ref.split('|')[0];
-      return name ? `Option: ${name}` : '';
+      return name ? `${name}` : '';
     }
 
     if (obj.name) {
       parts.push(`${stripFiveToolsTags(String(obj.name))}.`);
     }
     if (obj.entry) {
-      parts.push(flattenEntries(obj.entry, depth + 1));
+      parts.push(flattenEntries(obj.entry, depth + 1, refResolver, seenRefs));
     }
     if (obj.entries) {
-      parts.push(flattenEntries(obj.entries, depth + 1));
+      parts.push(flattenEntries(obj.entries, depth + 1, refResolver, seenRefs));
     }
     if (obj.items) {
-      parts.push(flattenEntries({ type: 'list', items: obj.items }, depth + 1));
+      parts.push(flattenEntries({ type: 'list', items: obj.items }, depth + 1, refResolver, seenRefs));
     }
 
     return parts.filter(Boolean).join(' ');
@@ -382,7 +407,8 @@ function applySingleMod(target: unknown, mod: RawRecord | string): unknown {
       return arr;
     }
     case 'insertArr': {
-      const idx = typeof mod.index === 'number' ? Math.max(0, Math.min(arr.length, mod.index)) : arr.length;
+      const idx =
+        typeof mod.index === 'number' ? Math.max(0, Math.min(arr.length, mod.index)) : arr.length;
       arr.splice(idx, 0, ...items);
       return arr;
     }
@@ -433,7 +459,6 @@ function applySingleMod(target: unknown, mod: RawRecord | string): unknown {
 function applyCopyMods(record: RawRecord, mods: RawRecord): void {
   for (const [prop, modSpec] of Object.entries(mods)) {
     if (prop === '*') {
-      // Wildcard text replacement across the entire record
       const modList = Array.isArray(modSpec) ? modSpec : [modSpec];
       for (const singleMod of modList) {
         for (const key of Object.keys(record)) {
@@ -456,10 +481,6 @@ function applyCopyMods(record: RawRecord, mods: RawRecord): void {
   }
 }
 
-/**
- * Resolve `_copy` inheritance across a homogeneous collection of 5etools records.
- * Supports chained `_copy`, `_preserve`, and `_mod` operations safely without cycles.
- */
 export function resolveCopyInheritance(
   items: RawRecord[],
   keyFn: (item: RawRecord) => string
@@ -520,7 +541,6 @@ export function resolveCopyInheritance(
       applyCopyMods(base, copySpec._mod as RawRecord);
     }
 
-    // Overlay child fields on top of resolved parent
     for (const [field, value] of Object.entries(item)) {
       if (field === '_copy') continue;
       base[field] = deepClone(value);
@@ -613,6 +633,128 @@ function parseClassSkillChoices(startingProfs: RawRecord | undefined): {
   }
 
   return { choose: 2, from: [...ALL_SKILLS] };
+}
+
+function parseMulticlassProficiencies(mc: RawRecord | undefined): MulticlassProficiencies {
+  const gained = mc?.proficienciesGained as RawRecord | undefined;
+  if (!gained) {
+    return { armor: [], weapons: [], tools: [] };
+  }
+
+  const armor = parseProficiencyList(gained.armor);
+  const weapons = parseProficiencyList(gained.weapons);
+  const tools = parseProficiencyList(gained.tools);
+
+  let skills: MulticlassProficiencies['skills'];
+  if (Array.isArray(gained.skills) && gained.skills.length > 0) {
+    skills = parseClassSkillChoices({ skills: gained.skills });
+  }
+
+  return { armor, weapons, tools, skills };
+}
+
+function cleanSpellRefName(raw: string): { name: string; isCantrip: boolean } | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const isCantrip = raw.includes('#c');
+  const beforeHash = raw.split('#')[0];
+  const beforePipe = beforeHash.split('|')[0].trim();
+  if (!beforePipe || beforePipe.includes('=')) return null;
+  return { name: titleCase(beforePipe), isCantrip };
+}
+
+/**
+ * Parse a single 5etools `additionalSpells` block into normalized `InnateSpellGrant[]`.
+ * Handles `known`, `innate`, `will`, `daily`, `rest`, `ritual`, and level keys (`"_"`, `"1"`, `"3"`, `"5"`, ...).
+ */
+export function parseAdditionalSpellBlock(block: RawRecord): InnateSpellGrant[] {
+  const grants: InnateSpellGrant[] = [];
+  const seen = new Set<string>();
+
+  const pushGrant = (rawSpell: string, unlockLevel: number, usage: string) => {
+    const parsed = cleanSpellRefName(rawSpell);
+    if (!parsed) return;
+    const finalUsage = parsed.isCantrip && usage === 'Known' ? 'Cantrip' : usage;
+    const dedupe = `${parsed.name.toLowerCase()}|${unlockLevel}|${finalUsage}`;
+    if (seen.has(dedupe)) return;
+    seen.add(dedupe);
+    grants.push({
+      spellName: parsed.name,
+      unlockLevel,
+      usage: finalUsage,
+    });
+  };
+
+  const formatDailyKey = (key: string): string => {
+    const clean = key.replace(/e$/i, '');
+    if (clean.toLowerCase() === 'pb') return 'PB/Long Rest';
+    return `${clean}/Long Rest`;
+  };
+
+  const formatRestKey = (key: string): string => {
+    const clean = key.replace(/e$/i, '');
+    return `${clean}/Short or Long Rest`;
+  };
+
+  const walkLevelNode = (node: unknown, unlockLevel: number, defaultUsage: string) => {
+    if (!node) return;
+    if (typeof node === 'string') {
+      pushGrant(node, unlockLevel, defaultUsage);
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        if (typeof item === 'string') pushGrant(item, unlockLevel, defaultUsage);
+      }
+      return;
+    }
+    if (typeof node === 'object') {
+      const rec = node as RawRecord;
+      if (Array.isArray(rec._)) {
+        walkLevelNode(rec._, unlockLevel, defaultUsage);
+      }
+      if (rec.will) {
+        walkLevelNode(rec.will, unlockLevel, 'At-will');
+      }
+      if (rec.ritual) {
+        walkLevelNode(rec.ritual, unlockLevel, 'Ritual');
+      }
+      if (rec.daily && typeof rec.daily === 'object') {
+        for (const [freq, spells] of Object.entries(rec.daily as RawRecord)) {
+          walkLevelNode(spells, unlockLevel, formatDailyKey(freq));
+        }
+      }
+      if (rec.rest && typeof rec.rest === 'object') {
+        for (const [freq, spells] of Object.entries(rec.rest as RawRecord)) {
+          walkLevelNode(spells, unlockLevel, formatRestKey(freq));
+        }
+      }
+    }
+  };
+
+  const parseSection = (section: unknown, defaultUsage: string) => {
+    if (!section || typeof section !== 'object') return;
+    for (const [lvKey, node] of Object.entries(section as RawRecord)) {
+      const unlockLevel = lvKey === '_' ? 1 : Math.max(1, Number(lvKey) || 1);
+      walkLevelNode(node, unlockLevel, defaultUsage);
+    }
+  };
+
+  parseSection(block.known, 'Known');
+  parseSection(block.prepared, 'Prepared');
+  parseSection(block.innate, 'At-will');
+
+  return grants.sort((a, b) => a.unlockLevel - b.unlockLevel || a.spellName.localeCompare(b.spellName));
+}
+
+function parseAdditionalSpellsArray(raw: unknown): InnateSpellGrant[] {
+  if (!Array.isArray(raw)) return [];
+  const all: InnateSpellGrant[] = [];
+  for (const block of raw) {
+    if (block && typeof block === 'object') {
+      all.push(...parseAdditionalSpellBlock(block as RawRecord));
+    }
+  }
+  return all;
 }
 
 function parseFeatureRefString(
@@ -777,7 +919,7 @@ async function readJsonFile<T = RawRecord>(filePath: string): Promise<T | null> 
   }
 }
 
-/** Transform raw 5etools class/subclass/feature arrays into lightweight CompendiumClass entries */
+/** Transform raw 5etools class/subclass/feature arrays into lightweight CompendiumClass entries with full descriptions */
 export function transformClasses(
   rawClasses: RawRecord[],
   rawSubclasses: RawRecord[],
@@ -804,23 +946,121 @@ export function transformClasses(
       `${String(f.name).toLowerCase()}|${String(f.className).toLowerCase()}|${String(f.classSource).toLowerCase()}|${String(f.subclassShortName).toLowerCase()}|${String(f.subclassSource).toLowerCase()}|${Number(f.level ?? 3)}|${String(f.source).toLowerCase()}`
   );
 
+  // Build multi-granularity lookup maps so omitted sources still match reliably
   const classFeatureMap = new Map<string, RawRecord>();
   for (const cf of classFeatures) {
-    const exactKey = `${String(cf.name).toLowerCase()}|${String(cf.className).toLowerCase()}|${String(cf.classSource).toLowerCase()}|${Number(cf.level ?? 1)}|${String(cf.source).toLowerCase()}`;
-    const looseKey = `${String(cf.name).toLowerCase()}|${String(cf.className).toLowerCase()}|${String(cf.classSource).toLowerCase()}|${Number(cf.level ?? 1)}`;
-    classFeatureMap.set(exactKey, cf);
-    if (!classFeatureMap.has(looseKey)) classFeatureMap.set(looseKey, cf);
+    const n = String(cf.name).toLowerCase();
+    const cn = String(cf.className).toLowerCase();
+    const cs = String(cf.classSource ?? 'PHB').toLowerCase();
+    const lv = Number(cf.level ?? 1);
+    const s = String(cf.source ?? cs).toLowerCase();
+    classFeatureMap.set(`${n}|${cn}|${cs}|${lv}|${s}`, cf);
+    if (!classFeatureMap.has(`${n}|${cn}|${cs}|${lv}`)) {
+      classFeatureMap.set(`${n}|${cn}|${cs}|${lv}`, cf);
+    }
+    if (!classFeatureMap.has(`${n}|${cn}|${lv}`)) {
+      classFeatureMap.set(`${n}|${cn}|${lv}`, cf);
+    }
   }
 
   const subclassFeatureMap = new Map<string, RawRecord>();
   for (const sf of subclassFeatures) {
-    const exactKey = `${String(sf.name).toLowerCase()}|${String(sf.className).toLowerCase()}|${String(sf.classSource).toLowerCase()}|${String(sf.subclassShortName).toLowerCase()}|${String(sf.subclassSource).toLowerCase()}|${Number(sf.level ?? 3)}|${String(sf.source).toLowerCase()}`;
-    const looseKey = `${String(sf.name).toLowerCase()}|${String(sf.className).toLowerCase()}|${String(sf.classSource).toLowerCase()}|${String(sf.subclassShortName).toLowerCase()}|${String(sf.subclassSource).toLowerCase()}|${Number(sf.level ?? 3)}`;
-    subclassFeatureMap.set(exactKey, sf);
-    if (!subclassFeatureMap.has(looseKey)) subclassFeatureMap.set(looseKey, sf);
+    const n = String(sf.name).toLowerCase();
+    const cn = String(sf.className).toLowerCase();
+    const cs = String(sf.classSource ?? 'PHB').toLowerCase();
+    const sn = String(sf.subclassShortName).toLowerCase();
+    const ss = String(sf.subclassSource ?? cs).toLowerCase();
+    const lv = Number(sf.level ?? 3);
+    const s = String(sf.source ?? ss).toLowerCase();
+
+    subclassFeatureMap.set(`${n}|${cn}|${cs}|${sn}|${ss}|${lv}|${s}`, sf);
+    if (!subclassFeatureMap.has(`${n}|${cn}|${cs}|${sn}|${ss}|${lv}`)) {
+      subclassFeatureMap.set(`${n}|${cn}|${cs}|${sn}|${ss}|${lv}`, sf);
+    }
+    if (!subclassFeatureMap.has(`${n}|${cn}|${sn}|${ss}|${lv}`)) {
+      subclassFeatureMap.set(`${n}|${cn}|${sn}|${ss}|${lv}`, sf);
+    }
+    if (!subclassFeatureMap.has(`${n}|${cn}|${sn}|${lv}`)) {
+      subclassFeatureMap.set(`${n}|${cn}|${sn}|${lv}`, sf);
+    }
   }
 
-  // Group subclasses by (className, classSource)
+  const lookupClassFeature = (
+    name: string,
+    className: string,
+    classSource: string,
+    level: number,
+    source: string
+  ): RawRecord | null => {
+    const n = name.toLowerCase();
+    const cn = className.toLowerCase();
+    const cs = classSource.toLowerCase();
+    const s = source.toLowerCase();
+    return (
+      classFeatureMap.get(`${n}|${cn}|${cs}|${level}|${s}`) ??
+      classFeatureMap.get(`${n}|${cn}|${cs}|${level}`) ??
+      classFeatureMap.get(`${n}|${cn}|phb|${level}`) ??
+      classFeatureMap.get(`${n}|${cn}|${level}`) ??
+      null
+    );
+  };
+
+  const lookupSubclassFeature = (
+    name: string,
+    className: string,
+    classSource: string,
+    subclassShortName: string,
+    subclassSource: string,
+    level: number,
+    source: string
+  ): RawRecord | null => {
+    const n = name.toLowerCase();
+    const cn = className.toLowerCase();
+    const cs = classSource.toLowerCase();
+    const sn = subclassShortName.toLowerCase();
+    const ss = subclassSource.toLowerCase();
+    const s = source.toLowerCase();
+    return (
+      subclassFeatureMap.get(`${n}|${cn}|${cs}|${sn}|${ss}|${level}|${s}`) ??
+      subclassFeatureMap.get(`${n}|${cn}|${cs}|${sn}|${ss}|${level}`) ??
+      subclassFeatureMap.get(`${n}|${cn}|${sn}|${ss}|${level}`) ??
+      subclassFeatureMap.get(`${n}|${cn}|phb|${sn}|${ss}|${level}`) ??
+      subclassFeatureMap.get(`${n}|${cn}|${sn}|${level}`) ??
+      null
+    );
+  };
+
+  // Recursive resolver so refClassFeature / refSubclassFeature inside entries expand to full descriptions
+  const makeRefResolver = (
+    defaultClassName: string,
+    defaultClassSource: string,
+    defaultSubclassShort = '',
+    defaultSubclassSource = ''
+  ): EntryRefResolver => {
+    return (kind, ref) => {
+      if (kind === 'classFeature') {
+        const p = parseFeatureRefString(ref, defaultClassName, defaultClassSource);
+        return lookupClassFeature(p.name, p.className, p.classSource, p.level, p.source);
+      }
+      const p = parseSubclassFeatureRef(
+        ref,
+        defaultClassName,
+        defaultClassSource,
+        defaultSubclassShort,
+        defaultSubclassSource
+      );
+      return lookupSubclassFeature(
+        p.name,
+        p.className,
+        p.classSource,
+        p.subclassShortName,
+        p.subclassSource,
+        p.level,
+        p.source
+      );
+    };
+  };
+
   const subclassesByClass = new Map<string, CompendiumSubclass[]>();
   for (const sc of subclasses) {
     const scEdition = detectEdition(sc);
@@ -828,6 +1068,7 @@ export function transformClasses(
     const scClassSource = String(sc.classSource ?? (scEdition === '2024' ? 'XPHB' : 'PHB'));
     const scShortName = String(sc.shortName ?? sc.name ?? '');
     const scSource = String(sc.source ?? scClassSource);
+    const resolver = makeRefResolver(scClassName, scClassSource, scShortName, scSource);
 
     const scFeats: CompendiumFeature[] = [];
     if (Array.isArray(sc.subclassFeatures)) {
@@ -840,16 +1081,22 @@ export function transformClasses(
           scShortName,
           scSource
         );
-        const exactKey = `${parsed.name.toLowerCase()}|${parsed.className.toLowerCase()}|${parsed.classSource.toLowerCase()}|${parsed.subclassShortName.toLowerCase()}|${parsed.subclassSource.toLowerCase()}|${parsed.level}|${parsed.source.toLowerCase()}`;
-        const looseKey = `${parsed.name.toLowerCase()}|${parsed.className.toLowerCase()}|${parsed.classSource.toLowerCase()}|${parsed.subclassShortName.toLowerCase()}|${parsed.subclassSource.toLowerCase()}|${parsed.level}`;
-        const featRec = subclassFeatureMap.get(exactKey) ?? subclassFeatureMap.get(looseKey);
+        const featRec = lookupSubclassFeature(
+          parsed.name,
+          parsed.className,
+          parsed.classSource,
+          parsed.subclassShortName,
+          parsed.subclassSource,
+          parsed.level,
+          parsed.source
+        );
         scFeats.push({
           id: slugify(parsed.name),
           name: parsed.name,
           level: parsed.level,
           source: parsed.source,
           edition: scEdition,
-          description: featRec ? flattenEntries(featRec.entries) : '',
+          description: featRec ? flattenEntries(featRec.entries, 0, resolver) : '',
           isSubclassFeature: true,
         });
       }
@@ -881,13 +1128,13 @@ export function transformClasses(
   const out: CompendiumClass[] = [];
 
   for (const cls of classes) {
-    // Skip Sidekick pseudo-classes if present
     if (cls.isSidekick) continue;
 
     const edition = detectEdition(cls);
     const name = String(cls.name ?? '');
     const source = String(cls.source ?? (edition === '2024' ? 'XPHB' : 'PHB'));
     const hitDie = Number(cls.hd?.faces ?? 8);
+    const resolver = makeRefResolver(name, source);
 
     const features: CompendiumFeature[] = [];
     const asiLevels: number[] = [];
@@ -907,7 +1154,9 @@ export function transformClasses(
         if (!refString) continue;
 
         const gainSubclass =
-          typeof rawRef === 'object' && rawRef !== null && Boolean((rawRef as RawRecord).gainSubclassFeature);
+          typeof rawRef === 'object' &&
+          rawRef !== null &&
+          Boolean((rawRef as RawRecord).gainSubclassFeature);
 
         const parsed = parseFeatureRefString(refString, name, source);
         if (gainSubclass && !foundSubclassLevel) {
@@ -915,9 +1164,13 @@ export function transformClasses(
           foundSubclassLevel = true;
         }
 
-        const exactKey = `${parsed.name.toLowerCase()}|${parsed.className.toLowerCase()}|${parsed.classSource.toLowerCase()}|${parsed.level}|${parsed.source.toLowerCase()}`;
-        const looseKey = `${parsed.name.toLowerCase()}|${parsed.className.toLowerCase()}|${parsed.classSource.toLowerCase()}|${parsed.level}`;
-        const featRec = classFeatureMap.get(exactKey) ?? classFeatureMap.get(looseKey);
+        const featRec = lookupClassFeature(
+          parsed.name,
+          parsed.className,
+          parsed.classSource,
+          parsed.level,
+          parsed.source
+        );
 
         const lowerName = parsed.name.toLowerCase();
         if (lowerName === 'ability score improvement') {
@@ -927,7 +1180,8 @@ export function transformClasses(
           if (!fightingStyleLevels.includes(parsed.level)) fightingStyleLevels.push(parsed.level);
         }
         if (lowerName === 'expertise') {
-          const count = name.toLowerCase() === 'ranger' && edition === '2024' && parsed.level === 1 ? 1 : 2;
+          const count =
+            name.toLowerCase() === 'ranger' && edition === '2024' && parsed.level === 1 ? 1 : 2;
           expertiseLevels.push({ level: parsed.level, count });
         }
 
@@ -937,7 +1191,7 @@ export function transformClasses(
           level: parsed.level,
           source: parsed.source,
           edition,
-          description: featRec ? flattenEntries(featRec.entries) : '',
+          description: featRec ? flattenEntries(featRec.entries, 0, resolver) : '',
           isSubclassFeature: gainSubclass || undefined,
         });
       }
@@ -959,6 +1213,7 @@ export function transformClasses(
       armorProficiencies: parseProficiencyList(cls.startingProficiencies?.armor),
       weaponProficiencies: parseProficiencyList(cls.startingProficiencies?.weapons),
       skillChoices: parseClassSkillChoices(cls.startingProficiencies),
+      multiclassProficiencies: parseMulticlassProficiencies(cls.multiclassing),
       subclassTitle: String(cls.subclassTitle ?? 'Subclass'),
       subclassLevel,
       spellcastingAbility: ABILITY_KEYS.includes(cls.spellcastingAbility)
@@ -1018,7 +1273,6 @@ export function transformBackgrounds(rawBackgrounds: RawRecord[]): CompendiumBac
         }
       }
 
-      // 2024 background ability options
       const abilityOptionsSet = new Set<AbilityKey>();
       if (Array.isArray(bg.ability)) {
         for (const item of bg.ability) {
@@ -1033,7 +1287,6 @@ export function transformBackgrounds(rawBackgrounds: RawRecord[]): CompendiumBac
         }
       }
 
-      // 2024 background Origin Feat
       let originFeat: string | undefined;
       if (Array.isArray(bg.feats)) {
         for (const featObj of bg.feats) {
@@ -1042,9 +1295,7 @@ export function transformBackgrounds(rawBackgrounds: RawRecord[]): CompendiumBac
               (k) => (featObj as RawRecord)[k] === true
             );
             if (firstKey) {
-              originFeat = firstKey
-                .split('|')[0]
-                .replace(/\b\w/g, (ch) => ch.toUpperCase());
+              originFeat = firstKey.split('|')[0].replace(/\b\w/g, (ch) => ch.toUpperCase());
               break;
             }
           }
@@ -1144,6 +1395,7 @@ export function transformOptionalFeatures(
       const edition = detectEdition(opt);
       const name = String(opt.name ?? '');
       const source = String(opt.source ?? (edition === '2024' ? 'XPHB' : 'PHB'));
+      const innateSpells = parseAdditionalSpellsArray(opt.additionalSpells);
 
       return {
         id: `${slugify(name)}-${slugify(source)}`,
@@ -1156,6 +1408,7 @@ export function transformOptionalFeatures(
             ? [String(opt.featureType)]
             : [],
         prerequisite: formatPrerequisite(opt.prerequisite),
+        innateSpells: innateSpells.length > 0 ? innateSpells : undefined,
         description: flattenEntries(opt.entries),
       };
     })
@@ -1186,7 +1439,6 @@ export function transformSpells(
         }
       }
 
-      // Also check 5etools data/spells/sources.json lookup table
       if (spellSourcesLookup) {
         const sourceBucket = spellSourcesLookup[source] ?? spellSourcesLookup[source.toLowerCase()];
         const entryLookup = sourceBucket?.[name] ?? sourceBucket?.[name.toLowerCase()];
@@ -1220,6 +1472,573 @@ export function transformSpells(
       };
     })
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+}
+
+function parseRaceSize(rawSize: unknown): string {
+  if (!Array.isArray(rawSize) || rawSize.length === 0) return 'Medium';
+  const mapped = [...new Set(rawSize.map((s) => SIZE_MAP[String(s)] ?? String(s)))];
+  if (mapped.includes('Small') && mapped.includes('Medium')) return 'Small or Medium';
+  return mapped.join(' or ');
+}
+
+function parseRaceSpeed(rawSpeed: unknown): SpeciesSpeed {
+  if (typeof rawSpeed === 'number') return { walk: rawSpeed };
+  if (rawSpeed && typeof rawSpeed === 'object') {
+    const rec = rawSpeed as RawRecord;
+    const walk = typeof rec.walk === 'number' ? rec.walk : 30;
+    const resolveMode = (v: unknown): number | undefined => {
+      if (typeof v === 'number') return v;
+      if (v === true) return walk;
+      if (v && typeof v === 'object' && typeof (v as RawRecord).number === 'number') {
+        return (v as RawRecord).number;
+      }
+      return undefined;
+    };
+    const out: SpeciesSpeed = { walk };
+    const fly = resolveMode(rec.fly);
+    const swim = resolveMode(rec.swim);
+    const climb = resolveMode(rec.climb);
+    if (fly !== undefined) out.fly = fly;
+    if (swim !== undefined) out.swim = swim;
+    if (climb !== undefined) out.climb = climb;
+    return out;
+  }
+  return { walk: 30 };
+}
+
+function parseRaceLanguages(rawLangs: unknown): string[] {
+  if (!Array.isArray(rawLangs)) return [];
+  const langs = new Set<string>();
+  for (const obj of rawLangs) {
+    if (!obj || typeof obj !== 'object') continue;
+    for (const [k, v] of Object.entries(obj as RawRecord)) {
+      if (k === 'anyStandard' && typeof v === 'number') {
+        langs.add(`Any ${v} language${v > 1 ? 's' : ''}`);
+      } else if (k === 'choose' && v && typeof v === 'object') {
+        const count = Number((v as RawRecord).count ?? 1);
+        langs.add(`Choose ${count}`);
+      } else if (v === true) {
+        langs.add(k.replace(/\b\w/g, (ch) => ch.toUpperCase()));
+      }
+    }
+  }
+  return [...langs];
+}
+
+function parseRaceAbilities(rawAbility: unknown): {
+  abilityBonuses?: Partial<Record<AbilityKey, number>>;
+  abilityChoice?: { from: AbilityKey[]; count: number; amount: number };
+} {
+  if (!Array.isArray(rawAbility) || rawAbility.length === 0) return {};
+  const fixed: Partial<Record<AbilityKey, number>> = {};
+  let abilityChoice: { from: AbilityKey[]; count: number; amount: number } | undefined;
+
+  for (const item of rawAbility) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as RawRecord;
+    for (const key of ABILITY_KEYS) {
+      if (typeof rec[key] === 'number') {
+        fixed[key] = (fixed[key] ?? 0) + rec[key];
+      }
+    }
+    if (rec.choose && typeof rec.choose === 'object') {
+      const from = Array.isArray(rec.choose.from)
+        ? (rec.choose.from as string[]).filter((k): k is AbilityKey =>
+            ABILITY_KEYS.includes(k as AbilityKey)
+          )
+        : [...ABILITY_KEYS];
+      if (from.length > 0 && !abilityChoice) {
+        abilityChoice = {
+          from,
+          count: Number(rec.choose.count ?? 1),
+          amount: Number(rec.choose.amount ?? 1),
+        };
+      }
+    }
+  }
+
+  return {
+    abilityBonuses: Object.keys(fixed).length > 0 ? fixed : undefined,
+    abilityChoice,
+  };
+}
+
+function parseRaceSkills(rawSkills: unknown): {
+  skillProficiencies: SkillKey[];
+  skillChoices?: { choose: number; from: SkillKey[] };
+} {
+  const fixed = new Set<SkillKey>();
+  let skillChoices: { choose: number; from: SkillKey[] } | undefined;
+
+  if (Array.isArray(rawSkills)) {
+    for (const obj of rawSkills) {
+      if (!obj || typeof obj !== 'object') continue;
+      const rec = obj as RawRecord;
+      if (typeof rec.any === 'number') {
+        skillChoices = { choose: rec.any, from: [...ALL_SKILLS] };
+      } else if (rec.choose && typeof rec.choose === 'object') {
+        const from = Array.isArray(rec.choose.from)
+          ? (rec.choose.from as string[])
+              .map(normalizeSkill)
+              .filter((s): s is SkillKey => s !== null)
+          : [...ALL_SKILLS];
+        skillChoices = {
+          choose: Number(rec.choose.count ?? 1),
+          from: from.length > 0 ? from : [...ALL_SKILLS],
+        };
+      } else {
+        for (const [k, v] of Object.entries(rec)) {
+          if (v === true) {
+            const norm = normalizeSkill(k);
+            if (norm) fixed.add(norm);
+          }
+        }
+      }
+    }
+  }
+
+  return { skillProficiencies: [...fixed], skillChoices };
+}
+
+function parseRecordProficiencyKeys(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Set<string>();
+  for (const obj of raw) {
+    if (!obj || typeof obj !== 'object') continue;
+    for (const [k, v] of Object.entries(obj as RawRecord)) {
+      if (v === true) {
+        out.add(stripFiveToolsTags(k.split('|')[0]));
+      }
+    }
+  }
+  return [...out];
+}
+
+function extractRaceTraits(rawEntries: unknown): SpeciesTrait[] {
+  if (!Array.isArray(rawEntries)) return [];
+  const traits: SpeciesTrait[] = [];
+
+  for (const entry of rawEntries) {
+    if (typeof entry === 'string') {
+      const cleaned = stripFiveToolsTags(entry);
+      if (cleaned) traits.push({ name: 'Trait', description: cleaned });
+    } else if (entry && typeof entry === 'object') {
+      const rec = entry as RawRecord;
+      const name = rec.name ? stripFiveToolsTags(String(rec.name)) : '';
+      if (name && SKIPPED_RACE_ENTRY_NAMES.has(name.toLowerCase())) continue;
+      const desc = flattenEntries(rec.entries ?? rec.entry ?? rec.items);
+      if (name && desc) traits.push({ name, description: desc });
+    }
+  }
+
+  return traits;
+}
+
+/**
+ * Extract 2024 (`XPHB`) lineage / legacy / ancestry sub-options from a race record:
+ * 1) Named `additionalSpells` lineages (Tiefling Fiendish Legacies, Elf Lineages, Gnome Lineages)
+ * 2) `Draconic Ancestry` table (Dragonborn)
+ * 3) `Giant Ancestry` list (Goliath)
+ */
+function extractLineageSubOptions(
+  race: RawRecord,
+  baseId: string,
+  source: string
+): { label?: string; options: SpeciesSubOption[] } {
+  const options: SpeciesSubOption[] = [];
+  let label: string | undefined;
+
+  // Helper to locate a table row describing a named lineage (e.g. Fiendish Legacies / Elven Lineages)
+  const findLineageTableDetail = (lineageName: string): string | null => {
+    if (!Array.isArray(race.entries)) return null;
+    for (const entry of race.entries) {
+      if (!entry || typeof entry !== 'object') continue;
+      const subEntries = (entry as RawRecord).entries;
+      if (!Array.isArray(subEntries)) continue;
+      for (const node of subEntries) {
+        if (node && typeof node === 'object' && (node as RawRecord).type === 'table') {
+          const rows = (node as RawRecord).rows as unknown[][];
+          const cols = ((node as RawRecord).colLabels as string[]) ?? [];
+          if (!Array.isArray(rows)) continue;
+          const match = rows.find(
+            (r) =>
+              Array.isArray(r) &&
+              stripFiveToolsTags(String(r[0] ?? '')).toLowerCase() === lineageName.toLowerCase()
+          );
+          if (match) {
+            return match
+              .slice(1)
+              .map((cell, idx) => {
+                const header = cols[idx + 1] ? `${stripFiveToolsTags(cols[idx + 1])}: ` : '';
+                return `${header}${stripFiveToolsTags(String(cell))}`;
+              })
+              .join(' | ');
+          }
+        }
+      }
+    }
+    return null;
+  };
+
+  // 1. Named `additionalSpells` lineages (Tiefling, Elf, Gnome, etc.)
+  if (Array.isArray(race.additionalSpells)) {
+    const namedBlocks = (race.additionalSpells as RawRecord[]).filter(
+      (b) => b && typeof b === 'object' && typeof b.name === 'string' && b.name.trim()
+    );
+    if (namedBlocks.length > 1) {
+      const entryNames = Array.isArray(race.entries)
+        ? (race.entries as RawRecord[]).map((e) => String(e?.name ?? ''))
+        : [];
+      label =
+        entryNames.find((n) => /lineage|legacy|ancestry|heritage/i.test(n)) || 'Lineage';
+
+      for (const block of namedBlocks) {
+        const optName = String(block.name).trim();
+        const innateSpells = parseAdditionalSpellBlock(block);
+        const detail = findLineageTableDetail(optName);
+
+        // Extract mechanical speed/darkvision overrides mentioned in 2024 lineage table rows
+        let darkvision: number | undefined;
+        let speed: Partial<SpeciesSpeed> | undefined;
+        if (detail) {
+          const dvMatch = detail.match(/Darkvision[^\d]*(\d+)\s*feet/i);
+          if (dvMatch) darkvision = Number(dvMatch[1]);
+          const spdMatch = detail.match(/Speed increases to (\d+)\s*feet/i);
+          if (spdMatch) speed = { walk: Number(spdMatch[1]) };
+        }
+
+        options.push({
+          id: `${baseId}-${slugify(optName)}`,
+          name: optName,
+          source,
+          kind: 'lineage',
+          darkvision,
+          speed,
+          traits: detail
+            ? [{ name: `${optName} (${label})`, description: detail }]
+            : [],
+          innateSpells: innateSpells.length > 0 ? innateSpells : undefined,
+        });
+      }
+      return { label, options };
+    }
+  }
+
+  // 2. Draconic Ancestry table (Dragonborn 2014 & 2024)
+  if (Array.isArray(race.entries)) {
+    const draconicEntry = (race.entries as RawRecord[]).find(
+      (e) => e && typeof e === 'object' && /draconic ancestry/i.test(String(e.name ?? ''))
+    );
+    if (draconicEntry && Array.isArray(draconicEntry.entries)) {
+      const tbl = (draconicEntry.entries as RawRecord[]).find((n) => n?.type === 'table');
+      if (tbl && Array.isArray(tbl.rows)) {
+        label = 'Draconic Ancestry';
+        for (const row of tbl.rows as unknown[][]) {
+          if (!Array.isArray(row) || row.length < 2) continue;
+          const dragon = stripFiveToolsTags(String(row[0]));
+          const dmgType = stripFiveToolsTags(String(row[1]));
+          const breath = row[2] ? ` · Breath Weapon: ${stripFiveToolsTags(String(row[2]))}` : '';
+          options.push({
+            id: `${baseId}-${slugify(dragon)}`,
+            name: `${dragon} (${dmgType})`,
+            source,
+            kind: 'ancestry',
+            traits: [
+              {
+                name: `${dragon} Draconic Ancestry`,
+                description: `Damage Resistance & Breath Weapon Type: ${dmgType}${breath}.`,
+              },
+            ],
+          });
+        }
+        if (options.length > 0) return { label, options };
+      }
+    }
+
+    // 3. Giant Ancestry list (2024 Goliath)
+    const giantEntry = (race.entries as RawRecord[]).find(
+      (e) => e && typeof e === 'object' && /giant ancestry/i.test(String(e.name ?? ''))
+    );
+    if (giantEntry && Array.isArray(giantEntry.entries)) {
+      const listNode = (giantEntry.entries as RawRecord[]).find((n) => n?.type === 'list');
+      if (listNode && Array.isArray(listNode.items)) {
+        label = 'Giant Ancestry';
+        for (const item of listNode.items as RawRecord[]) {
+          if (!item || typeof item !== 'object' || !item.name) continue;
+          const boonName = stripFiveToolsTags(String(item.name));
+          const boonDesc = flattenEntries(item.entries ?? item.entry);
+          options.push({
+            id: `${baseId}-${slugify(boonName)}`,
+            name: boonName,
+            source,
+            kind: 'ancestry',
+            traits: [{ name: boonName, description: boonDesc }],
+          });
+        }
+        if (options.length > 0) return { label, options };
+      }
+    }
+  }
+
+  return { options: [] };
+}
+
+/**
+ * Transform raw 5etools races + subraces into `CompendiumRace[]` where:
+ * - 2014 subraces attach cleanly as `subOptions[]` under their base race
+ * - 2024 lineages / ancestries attach cleanly as `subOptions[]`
+ * - `additionalSpells` are extracted as `innateSpells[]`
+ */
+export function transformRaces(
+  rawRaces: RawRecord[],
+  rawSubraces: RawRecord[] = []
+): CompendiumRace[] {
+  const races = resolveCopyInheritance(
+    rawRaces,
+    (r) => `${String(r.name).toLowerCase()}|${String(r.source).toLowerCase()}`
+  );
+  const subraces = resolveCopyInheritance(
+    rawSubraces,
+    (sr) =>
+      `${String(sr.raceName).toLowerCase()}|${String(sr.raceSource).toLowerCase()}|${String(sr.name ?? '').toLowerCase()}|${String(sr.source).toLowerCase()}`
+  );
+
+  const namedSubsByRace = new Map<string, RawRecord[]>();
+  const unnamedSubByRace = new Map<string, RawRecord>();
+
+  for (const sr of subraces) {
+    const parentKey = `${String(sr.raceName ?? '').toLowerCase()}|${String(sr.raceSource ?? 'PHB').toLowerCase()}`;
+    if (!sr.name) {
+      unnamedSubByRace.set(parentKey, sr);
+    } else {
+      const list = namedSubsByRace.get(parentKey) ?? [];
+      list.push(sr);
+      namedSubsByRace.set(parentKey, list);
+    }
+  }
+
+  const out: CompendiumRace[] = [];
+  const seenIds = new Set<string>();
+
+  for (const race of races) {
+    const baseName = String(race.name ?? '');
+    if (!baseName) continue;
+    const edition = detectEdition(race);
+    const source = String(race.source ?? (edition === '2024' ? 'XPHB' : 'PHB'));
+    const parentKey = `${baseName.toLowerCase()}|${source.toLowerCase()}`;
+
+    // Merge unnamed subrace metadata if present
+    const unnamedSub = unnamedSubByRace.get(parentKey);
+    const effectiveBase = unnamedSub ? { ...race, ...unnamedSub, name: baseName, source } : race;
+
+    const idBase = `${slugify(baseName)}-${slugify(source)}`;
+    let id = idBase;
+    let suffix = 2;
+    while (seenIds.has(id)) {
+      id = `${idBase}-${suffix++}`;
+    }
+    seenIds.add(id);
+
+    const { abilityBonuses, abilityChoice } = parseRaceAbilities(effectiveBase.ability);
+    const { skillProficiencies, skillChoices } = parseRaceSkills(effectiveBase.skillProficiencies);
+    const languages = parseRaceLanguages(effectiveBase.languageProficiencies);
+
+    // Build subOptions from 2014 named subraces OR 2024 lineages/ancestries
+    const namedSubs = namedSubsByRace.get(parentKey) ?? [];
+    let subOptionLabel: string | undefined;
+    let subOptions: SpeciesSubOption[] | undefined;
+    let baseInnateSpells: InnateSpellGrant[] = [];
+
+    if (namedSubs.length > 0) {
+      subOptionLabel = 'Subrace';
+      const seenSubIds = new Set<string>();
+      subOptions = namedSubs
+        .map((sub): SpeciesSubOption => {
+          const subName = String(sub.name);
+          const subSource = String(sub.source ?? source);
+          let subId = `${slugify(baseName)}-${slugify(subName)}-${slugify(subSource)}`;
+          let sIdx = 2;
+          while (seenSubIds.has(subId)) subId = `${subId}-${sIdx++}`;
+          seenSubIds.add(subId);
+
+          const subAb = parseRaceAbilities(sub.ability);
+          const subSk = parseRaceSkills(sub.skillProficiencies);
+          const subLangs = parseRaceLanguages(sub.languageProficiencies);
+          const subSpells = parseAdditionalSpellsArray(sub.additionalSpells);
+
+          return {
+            id: subId,
+            name: subName,
+            source: subSource,
+            kind: 'subrace',
+            speed: sub.speed !== undefined ? parseRaceSpeed(sub.speed) : undefined,
+            darkvision: typeof sub.darkvision === 'number' ? sub.darkvision : undefined,
+            languages: subLangs.length > 0 ? subLangs : undefined,
+            abilityBonuses: subAb.abilityBonuses,
+            abilityChoice: subAb.abilityChoice,
+            skillProficiencies: subSk.skillProficiencies.length > 0 ? subSk.skillProficiencies : undefined,
+            skillChoices: subSk.skillChoices,
+            weaponProficiencies: parseRecordProficiencyKeys(sub.weaponProficiencies),
+            armorProficiencies: parseRecordProficiencyKeys(sub.armorProficiencies),
+            traits: extractRaceTraits(sub.entries),
+            innateSpells: subSpells.length > 0 ? subSpells : undefined,
+          };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+      // Unnamed/shared additionalSpells on the base race
+      baseInnateSpells = parseAdditionalSpellsArray(effectiveBase.additionalSpells);
+    } else {
+      const lineages = extractLineageSubOptions(effectiveBase, id, source);
+      if (lineages.options.length > 0) {
+        subOptionLabel = lineages.label;
+        subOptions = lineages.options;
+        // Include only unnamed base-level additionalSpells (named ones belong to their lineage subOption)
+        if (Array.isArray(effectiveBase.additionalSpells)) {
+          const unnamedBlocks = (effectiveBase.additionalSpells as RawRecord[]).filter(
+            (b) => b && typeof b === 'object' && !b.name
+          );
+          baseInnateSpells = parseAdditionalSpellsArray(unnamedBlocks);
+        }
+      } else {
+        baseInnateSpells = parseAdditionalSpellsArray(effectiveBase.additionalSpells);
+      }
+    }
+
+    out.push({
+      id,
+      name: baseName,
+      baseRaceName: baseName,
+      source,
+      edition,
+      size: parseRaceSize(effectiveBase.size),
+      speed: parseRaceSpeed(effectiveBase.speed),
+      darkvision: typeof effectiveBase.darkvision === 'number' ? effectiveBase.darkvision : undefined,
+      languages: languages.length > 0 ? languages : ['Common'],
+      abilityBonuses,
+      abilityChoice,
+      skillProficiencies,
+      skillChoices,
+      weaponProficiencies: parseRecordProficiencyKeys(effectiveBase.weaponProficiencies),
+      armorProficiencies: parseRecordProficiencyKeys(effectiveBase.armorProficiencies),
+      traits: extractRaceTraits(effectiveBase.entries),
+      innateSpells: baseInnateSpells.length > 0 ? baseInnateSpells : undefined,
+      subOptionLabel,
+      subOptions,
+    });
+  }
+
+  return out.sort((a, b) => a.name.localeCompare(b.name) || a.edition.localeCompare(b.edition));
+}
+
+function mapItemType(rawType: unknown): {
+  category: ItemCategory;
+  armorCategory?: ArmorCategory;
+  maxDexBonus?: number | null;
+  weaponRangeType?: 'melee' | 'ranged';
+} {
+  const code = String(rawType ?? '').split('|')[0].toUpperCase();
+  switch (code) {
+    case 'LA':
+      return { category: 'armor', armorCategory: 'light', maxDexBonus: null };
+    case 'MA':
+      return { category: 'armor', armorCategory: 'medium', maxDexBonus: 2 };
+    case 'HA':
+      return { category: 'armor', armorCategory: 'heavy', maxDexBonus: 0 };
+    case 'S':
+      return { category: 'shield', armorCategory: 'shield', maxDexBonus: null };
+    case 'M':
+      return { category: 'weapon', weaponRangeType: 'melee' };
+    case 'R':
+      return { category: 'weapon', weaponRangeType: 'ranged' };
+    default:
+      return { category: 'gear' };
+  }
+}
+
+/** Transform raw 5etools items-base + non-magic items into lightweight CompendiumItem entries */
+export function transformItems(
+  rawBaseItems: RawRecord[],
+  rawItems: RawRecord[] = []
+): CompendiumItem[] {
+  const baseResolved = resolveCopyInheritance(
+    rawBaseItems,
+    (i) => `${String(i.name).toLowerCase()}|${String(i.source).toLowerCase()}`
+  );
+  const nonMagicRaw = rawItems.filter(
+    (i) => !i.rarity || i.rarity === 'none' || i.rarity === 'unknown'
+  );
+  const gearResolved = resolveCopyInheritance(
+    nonMagicRaw,
+    (i) => `${String(i.name).toLowerCase()}|${String(i.source).toLowerCase()}`
+  );
+
+  // Filter out firearms/futuristic/modern items unless core PHB/XPHB, keep standard fantasy gear
+  const EXCLUDED_TYPES = new Set(['AIR', 'SHP', 'VEH', 'SPC', 'MNT', 'TAH', 'TG', '$', '$A', '$C', '$G']);
+
+  const combined = [...baseResolved, ...gearResolved];
+  const out: CompendiumItem[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of combined) {
+    const name = String(item.name ?? '').trim();
+    if (!name) continue;
+    if (item.age && item.age !== 'renaissance' && !['PHB', 'XPHB'].includes(String(item.source ?? ''))) {
+      continue;
+    }
+
+    const rawTypeCode = String(item.type ?? '').split('|')[0].toUpperCase();
+    if (EXCLUDED_TYPES.has(rawTypeCode)) continue;
+
+    const edition = detectEdition(item);
+    const source = String(item.source ?? (edition === '2024' ? 'XPHB' : 'PHB'));
+    const id = `${slugify(name)}-${slugify(source)}`;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    const mapped = mapItemType(item.type);
+    const props: string[] = Array.isArray(item.property)
+      ? item.property
+          .map((p: unknown) => {
+            const pCode = String(p).split('|')[0].toUpperCase();
+            return WEAPON_PROPERTY_MAP[pCode] ?? pCode;
+          })
+          .filter(Boolean)
+      : [];
+
+    const weaponCategory =
+      item.weaponCategory === 'simple' || item.weaponCategory === 'martial'
+        ? item.weaponCategory
+        : undefined;
+
+    const strengthReq = item.strength ? Number(item.strength) || undefined : undefined;
+    const desc = flattenEntries(item.entries);
+
+    out.push({
+      id,
+      name,
+      source,
+      edition,
+      category: mapped.category,
+      armorCategory: mapped.armorCategory,
+      ac: typeof item.ac === 'number' ? item.ac : mapped.category === 'shield' ? 2 : undefined,
+      maxDexBonus: mapped.category === 'armor' ? mapped.maxDexBonus : undefined,
+      strengthReq,
+      stealthDisadvantage: item.stealth ? true : undefined,
+      weaponCategory,
+      weaponRangeType: mapped.weaponRangeType,
+      damage: typeof item.dmg1 === 'string' ? item.dmg1 : undefined,
+      versatileDamage: typeof item.dmg2 === 'string' ? item.dmg2 : undefined,
+      damageType: item.dmgType ? DAMAGE_TYPE_MAP[String(item.dmgType)] ?? String(item.dmgType) : undefined,
+      properties: props.length > 0 ? props : undefined,
+      range: typeof item.range === 'string' ? item.range : undefined,
+      weight: typeof item.weight === 'number' ? item.weight : undefined,
+      valueCp: typeof item.value === 'number' ? item.value : undefined,
+      description: desc || undefined,
+    });
+  }
+
+  return out.sort((a, b) => a.name.localeCompare(b.name) || a.edition.localeCompare(b.edition));
 }
 
 async function writeSplitOutput(
@@ -1266,7 +2085,6 @@ async function writeSplitOutput(
   return manifest;
 }
 
-/** Run the full ingestion pipeline from a 5etools `data/` directory into `public/data/` */
 export async function ingestFiveToolsData(
   dataDir: string,
   outputDir: string
@@ -1299,23 +2117,30 @@ export async function ingestFiveToolsData(
     rawSubclassFeatures
   );
 
-  // 2. Backgrounds
+  // 2. Races / Species (with 2014 subraces & 2024 lineages/ancestries + innateSpells)
+  const rawRacesJson = await readJsonFile<RawRecord>(path.join(dataDir, 'races.json'));
+  const races = transformRaces(
+    Array.isArray(rawRacesJson?.race) ? rawRacesJson.race : [],
+    Array.isArray(rawRacesJson?.subrace) ? rawRacesJson.subrace : []
+  );
+
+  // 3. Backgrounds
   const rawBackgroundJson = await readJsonFile<RawRecord>(path.join(dataDir, 'backgrounds.json'));
   const backgrounds = transformBackgrounds(
     Array.isArray(rawBackgroundJson?.background) ? rawBackgroundJson.background : []
   );
 
-  // 3. Feats
+  // 4. Feats
   const rawFeatsJson = await readJsonFile<RawRecord>(path.join(dataDir, 'feats.json'));
   const feats = transformFeats(Array.isArray(rawFeatsJson?.feat) ? rawFeatsJson.feat : []);
 
-  // 4. Optional features
+  // 5. Optional features (with additionalSpells extracted)
   const rawOptJson = await readJsonFile<RawRecord>(path.join(dataDir, 'optionalfeatures.json'));
   const optionalFeatures = transformOptionalFeatures(
     Array.isArray(rawOptJson?.optionalfeature) ? rawOptJson.optionalfeature : []
   );
 
-  // 5. Spells
+  // 6. Spells
   const spellIndex = await readJsonFile<Record<string, string>>(
     path.join(dataDir, 'spells', 'index.json')
   );
@@ -1334,25 +2159,37 @@ export async function ingestFiveToolsData(
   }
   const spells = transformSpells(rawSpells, spellSourcesLookup);
 
+  // 7. Standard Items & Equipment (items-base.json + non-magic items.json)
+  const rawItemsBaseJson = await readJsonFile<RawRecord>(path.join(dataDir, 'items-base.json'));
+  const rawItemsJson = await readJsonFile<RawRecord>(path.join(dataDir, 'items.json'));
+  const items = transformItems(
+    Array.isArray(rawItemsBaseJson?.baseitem) ? rawItemsBaseJson.baseitem : [],
+    Array.isArray(rawItemsJson?.item) ? rawItemsJson.item : []
+  );
+
   const subclassCount = classes.reduce((sum, c) => sum + c.subclasses.length, 0);
 
   return writeSplitOutput(
     outputDir,
     {
       'classes.json': classes,
+      'races.json': races,
       'backgrounds.json': backgrounds,
       'feats.json': feats,
       'spells.json': spells,
       'optionalfeatures.json': optionalFeatures,
+      'items.json': items,
     },
     '5etools-src',
     {
       classes: classes.length,
       subclasses: subclassCount,
+      races: races.length,
       backgrounds: backgrounds.length,
       feats: feats.length,
       spells: spells.length,
       optionalFeatures: optionalFeatures.length,
+      items: items.length,
     }
   );
 }

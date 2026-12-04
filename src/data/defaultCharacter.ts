@@ -1,11 +1,10 @@
 import type { CompendiumData, Ruleset } from '../types/compendium';
-import type { CharacterState } from '../types/character';
+import type { CharacterState, InventoryItemEntry } from '../types/character';
 
 export function generateCharacterId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
-  // RFC 4122 v4 fallback for environments without crypto.randomUUID
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
     const v = c === 'x' ? r : (r & 0x3) | 0x8;
@@ -22,17 +21,53 @@ export function createDefaultCharacter(
   const preferredClass =
     editionClasses.find((c) => c.name.toLowerCase() === 'fighter') ?? editionClasses[0];
 
+  const editionRaces = compendium.races.filter((r) => r.edition === ruleset);
+  const preferredRace =
+    editionRaces.find((r) => r.baseRaceName.toLowerCase() === 'human') ??
+    editionRaces[0] ??
+    null;
+
   const editionBackgrounds = compendium.backgrounds.filter((b) => b.edition === ruleset);
   const preferredBg =
-    editionBackgrounds.find((b) => b.name.toLowerCase() === 'soldier') ?? editionBackgrounds[0] ?? null;
+    editionBackgrounds.find((b) => b.name.toLowerCase() === 'soldier') ??
+    editionBackgrounds[0] ??
+    null;
+
+  // Starter equipped gear from compendium.items if available
+  const editionItems = compendium.items.filter((i) => i.edition === ruleset);
+  const chainMail = editionItems.find((i) => i.name.toLowerCase() === 'chain mail');
+  const longsword = editionItems.find((i) => i.name.toLowerCase() === 'longsword');
+  const starterInventory: InventoryItemEntry[] = [];
+  if (chainMail) {
+    starterInventory.push({
+      instanceId: generateCharacterId(),
+      itemId: chainMail.id,
+      quantity: 1,
+      equipped: true,
+    });
+  }
+  if (longsword) {
+    starterInventory.push({
+      instanceId: generateCharacterId(),
+      itemId: longsword.id,
+      quantity: 1,
+      equipped: true,
+    });
+  }
 
   return {
     id: generateCharacterId(),
     name,
     ruleset,
-    level: 1,
-    classId: preferredClass?.id ?? 'fighter-xphb',
-    subclassId: null,
+    speciesId: preferredRace?.id ?? null,
+    speciesSubOptionId: preferredRace?.subOptions?.[0]?.id ?? null,
+    classes: [
+      {
+        classId: preferredClass?.id ?? (ruleset === '2024' ? 'fighter-xphb' : 'fighter-phb'),
+        subclassId: null,
+        level: 1,
+      },
+    ],
     backgroundId: preferredBg?.id ?? null,
     baseAbilities: {
       str: 15,
@@ -42,9 +77,13 @@ export function createDefaultCharacter(
       wis: 12,
       cha: 8,
     },
-    armorId: 'chain-mail',
+    armorId: 'none',
     hasShield: false,
+    inventory: starterInventory,
+    currency: { cp: 0, sp: 0, ep: 0, gp: 15, pp: 0 },
     hpMethod: 'average',
+    hpRolls: [],
+    customBaseHp: null,
     notes: '',
     choices: {
       selections: {},

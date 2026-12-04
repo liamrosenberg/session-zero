@@ -4,8 +4,10 @@ import type {
   CompendiumBackground,
   CompendiumClass,
   CompendiumFeat,
+  CompendiumItem,
   CompendiumManifest,
   CompendiumOptionalFeature,
+  CompendiumRace,
   CompendiumSpell,
   Ruleset,
   SkillKey,
@@ -67,6 +69,7 @@ function buildClasses(): CompendiumClass[] {
         choose: 2,
         from: ['animal_handling', 'athletics', 'intimidation', 'nature', 'perception', 'survival'],
       },
+      multiclassProficiencies: { armor: ['shields'], weapons: ['simple', 'martial'], tools: [] },
       subclassTitle: ed === '2024' ? 'Barbarian Subclass' : 'Primal Path',
       subclassLevel: 3,
       casterProgression: 'none',
@@ -125,6 +128,7 @@ function buildClasses(): CompendiumClass[] {
       armorProficiencies: ['light'],
       weaponProficiencies: ed === '2024' ? ['simple'] : ['simple', 'hand crossbows', 'longswords', 'rapiers', 'shortswords'],
       skillChoices: { choose: 3, from: [...ALL_SKILLS] },
+      multiclassProficiencies: { armor: ['light'], weapons: [], tools: [], skills: { choose: 1, from: [...ALL_SKILLS] } },
       subclassTitle: 'Bard College',
       subclassLevel: 3,
       spellcastingAbility: 'cha',
@@ -188,6 +192,7 @@ function buildClasses(): CompendiumClass[] {
         choose: 2,
         from: ['history', 'insight', 'medicine', 'persuasion', 'religion'],
       },
+      multiclassProficiencies: { armor: ['light', 'medium', 'shields'], weapons: [], tools: [] },
       subclassTitle: 'Divine Domain',
       subclassLevel: ed === '2024' ? 3 : 1,
       spellcastingAbility: 'wis',
@@ -247,6 +252,7 @@ function buildClasses(): CompendiumClass[] {
         choose: 2,
         from: ['acrobatics', 'animal_handling', 'athletics', 'history', 'insight', 'intimidation', 'perception', 'survival'],
       },
+      multiclassProficiencies: { armor: ['light', 'medium', 'shields'], weapons: ['simple', 'martial'], tools: [] },
       subclassTitle: ed === '2024' ? 'Fighter Subclass' : 'Martial Archetype',
       subclassLevel: 3,
       casterProgression: 'none',
@@ -321,6 +327,7 @@ function buildClasses(): CompendiumClass[] {
         choose: 2,
         from: ['acrobatics', 'athletics', 'history', 'insight', 'religion', 'stealth'],
       },
+      multiclassProficiencies: { armor: [], weapons: ['simple', 'shortswords'], tools: [] },
       subclassTitle: ed === '2024' ? 'Monk Subclass' : 'Monastic Tradition',
       subclassLevel: 3,
       casterProgression: 'none',
@@ -366,6 +373,7 @@ function buildClasses(): CompendiumClass[] {
         choose: 2,
         from: ['athletics', 'insight', 'intimidation', 'medicine', 'persuasion', 'religion'],
       },
+      multiclassProficiencies: { armor: ['light', 'medium', 'shields'], weapons: ['simple', 'martial'], tools: [] },
       subclassTitle: 'Sacred Oath',
       subclassLevel: 3,
       spellcastingAbility: 'cha',
@@ -415,6 +423,12 @@ function buildClasses(): CompendiumClass[] {
         choose: 3,
         from: ['animal_handling', 'athletics', 'insight', 'investigation', 'nature', 'perception', 'stealth', 'survival'],
       },
+      multiclassProficiencies: {
+        armor: ['light', 'medium', 'shields'],
+        weapons: ['simple', 'martial'],
+        tools: [],
+        skills: { choose: 1, from: ['animal_handling', 'athletics', 'insight', 'investigation', 'nature', 'perception', 'stealth', 'survival'] },
+      },
       subclassTitle: ed === '2024' ? 'Ranger Subclass' : 'Ranger Archetype',
       subclassLevel: 3,
       spellcastingAbility: 'wis',
@@ -462,6 +476,12 @@ function buildClasses(): CompendiumClass[] {
       skillChoices: {
         choose: 4,
         from: ['acrobatics', 'athletics', 'deception', 'insight', 'intimidation', 'investigation', 'perception', 'performance', 'persuasion', 'sleight_of_hand', 'stealth'],
+      },
+      multiclassProficiencies: {
+        armor: ['light'],
+        weapons: [],
+        tools: ["thieves' tools"],
+        skills: { choose: 1, from: ['acrobatics', 'athletics', 'deception', 'insight', 'intimidation', 'investigation', 'perception', 'performance', 'persuasion', 'sleight_of_hand', 'stealth'] },
       },
       subclassTitle: ed === '2024' ? 'Rogue Subclass' : 'Roguish Archetype',
       subclassLevel: 3,
@@ -523,6 +543,7 @@ function buildClasses(): CompendiumClass[] {
         choose: 2,
         from: ['arcana', 'deception', 'insight', 'intimidation', 'persuasion', 'religion'],
       },
+      multiclassProficiencies: { armor: [], weapons: [], tools: [] },
       subclassTitle: ed === '2024' ? 'Sorcerer Subclass' : 'Sorcerous Origin',
       subclassLevel: ed === '2024' ? 3 : 1,
       spellcastingAbility: 'cha',
@@ -580,6 +601,7 @@ function buildClasses(): CompendiumClass[] {
         choose: 2,
         from: ['arcana', 'deception', 'history', 'intimidation', 'investigation', 'nature', 'religion'],
       },
+      multiclassProficiencies: { armor: ['light'], weapons: ['simple'], tools: [] },
       subclassTitle: ed === '2024' ? 'Warlock Subclass' : 'Otherworldly Patron',
       subclassLevel: ed === '2024' ? 3 : 1,
       spellcastingAbility: 'cha',
@@ -625,6 +647,7 @@ function buildClasses(): CompendiumClass[] {
         choose: 2,
         from: ['arcana', 'history', 'insight', 'investigation', 'medicine', 'religion'],
       },
+      multiclassProficiencies: { armor: [], weapons: [], tools: [] },
       subclassTitle: ed === '2024' ? 'Wizard Subclass' : 'Arcane Tradition',
       subclassLevel: ed === '2024' ? 3 : 2,
       spellcastingAbility: 'int',
@@ -1129,22 +1152,122 @@ function buildSpells(): CompendiumSpell[] {
   return spells;
 }
 
+function buildRaces(): CompendiumRace[] {
+  return [
+    {
+      id: 'human-phb',
+      name: 'Human',
+      baseRaceName: 'Human',
+      source: 'PHB',
+      edition: '2014',
+      size: 'Medium',
+      speed: { walk: 30 },
+      languages: ['Common', 'Any 1 language'],
+      abilityBonuses: { str: 1, dex: 1, con: 1, int: 1, wis: 1, cha: 1 },
+      skillProficiencies: [],
+      weaponProficiencies: [],
+      armorProficiencies: [],
+      traits: [{ name: 'Versatile', description: 'All ability scores increase by 1.' }],
+    },
+    {
+      id: 'elf-phb',
+      name: 'Elf',
+      baseRaceName: 'Elf',
+      source: 'PHB',
+      edition: '2014',
+      size: 'Medium',
+      speed: { walk: 30 },
+      darkvision: 60,
+      languages: ['Common', 'Elvish'],
+      abilityBonuses: { dex: 2 },
+      skillProficiencies: ['perception'],
+      weaponProficiencies: [],
+      armorProficiencies: [],
+      traits: [
+        { name: 'Fey Ancestry', description: 'Advantage on saving throws against being charmed, and magic cannot put you to sleep.' },
+        { name: 'Trance', description: 'Elves do not need to sleep; meditate deeply for 4 hours a day.' },
+      ],
+      subOptionLabel: 'Subrace',
+      subOptions: [
+        {
+          id: 'elf-high-phb',
+          name: 'High Elf',
+          source: 'PHB',
+          kind: 'subrace',
+          abilityBonuses: { int: 1 },
+          languages: ['Any 1 language'],
+          weaponProficiencies: ['longsword', 'shortsword', 'shortbow', 'longbow'],
+          traits: [{ name: 'Cantrip', description: 'You know one cantrip of your choice from the wizard spell list.' }],
+        },
+      ],
+    },
+    {
+      id: 'human-xphb',
+      name: 'Human',
+      baseRaceName: 'Human',
+      source: 'XPHB',
+      edition: '2024',
+      size: 'Small or Medium',
+      speed: { walk: 30 },
+      languages: ['Common'],
+      skillProficiencies: [],
+      weaponProficiencies: [],
+      armorProficiencies: [],
+      traits: [
+        { name: 'Resourceful', description: 'Gain Heroic Inspiration whenever you finish a Long Rest.' },
+        { name: 'Skillful', description: 'Gain proficiency in one skill of your choice.' },
+      ],
+    },
+    {
+      id: 'elf-xphb',
+      name: 'Elf',
+      baseRaceName: 'Elf',
+      source: 'XPHB',
+      edition: '2024',
+      size: 'Medium',
+      speed: { walk: 30 },
+      darkvision: 60,
+      languages: ['Common'],
+      skillProficiencies: [],
+      skillChoices: { choose: 1, from: ['insight', 'perception', 'survival'] },
+      weaponProficiencies: [],
+      armorProficiencies: [],
+      traits: [
+        { name: 'Fey Ancestry', description: 'Advantage on saving throws to avoid or end the Charmed condition.' },
+        { name: 'Trance', description: 'Finish a Long Rest in 4 hours of semiconscious meditation.' },
+      ],
+    },
+  ];
+}
+
+function buildItems(): CompendiumItem[] {
+  return [
+    { id: 'chain-mail-xphb', name: 'Chain Mail', source: 'XPHB', edition: '2024', category: 'armor', armorCategory: 'heavy', ac: 16, maxDexBonus: 0, strengthReq: 13, stealthDisadvantage: true, weight: 55, valueCp: 7500 },
+    { id: 'shield-xphb', name: 'Shield', source: 'XPHB', edition: '2024', category: 'shield', armorCategory: 'shield', ac: 2, weight: 6, valueCp: 1000 },
+    { id: 'longsword-xphb', name: 'Longsword', source: 'XPHB', edition: '2024', category: 'weapon', weaponCategory: 'martial', weaponRangeType: 'melee', damage: '1d8', versatileDamage: '1d10', damageType: 'Slashing', properties: ['Versatile'], weight: 3, valueCp: 1500 },
+  ];
+}
+
 async function seed() {
   const outputDir = path.resolve('public/data');
   await fs.mkdir(outputDir, { recursive: true });
 
   const classes = buildClasses();
+  const races = buildRaces();
   const backgrounds = buildBackgrounds();
   const feats = buildFeats();
   const spells = buildSpells();
   const optionalFeatures = buildOptionalFeatures();
+  const items = buildItems();
 
   const payloads: Record<string, unknown> = {
     'classes.json': classes,
+    'races.json': races,
     'backgrounds.json': backgrounds,
     'feats.json': feats,
     'spells.json': spells,
     'optionalfeatures.json': optionalFeatures,
+    'items.json': items,
   };
 
   const files: Record<string, { bytes: number }> = {};
@@ -1160,10 +1283,12 @@ async function seed() {
     counts: {
       classes: classes.length,
       subclasses: classes.reduce((sum, c) => sum + c.subclasses.length, 0),
+      races: races.length,
       backgrounds: backgrounds.length,
       feats: feats.length,
       spells: spells.length,
       optionalFeatures: optionalFeatures.length,
+      items: items.length,
     },
     files,
   };

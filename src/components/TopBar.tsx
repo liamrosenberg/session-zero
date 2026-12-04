@@ -1,4 +1,4 @@
-import { Cloud, Database, HardDrive, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { Cloud, HardDrive, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import type { CompendiumManifest } from '../types/compendium';
 import type { StorageBackendMode, StoredCharacterRecord } from '../persistence/storage';
 
@@ -16,6 +16,13 @@ interface TopBarProps {
   onSave: () => void;
   onReload: () => void;
   onDelete: () => void;
+}
+
+function getRecordTotalLevel(rec: StoredCharacterRecord): number {
+  if (Array.isArray(rec.data.classes) && rec.data.classes.length > 0) {
+    return rec.data.classes.reduce((sum, c) => sum + (c.level || 0), 0);
+  }
+  return 1;
 }
 
 export function TopBar({
@@ -36,33 +43,26 @@ export function TopBar({
   const hasActiveSaved = characters.some((c) => c.id === activeId);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-stone-800 bg-stone-950/95 backdrop-blur">
-      <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-3 px-4 py-3">
-        {/* Brand + Data Source Badge */}
+    <header className="sticky top-0 z-30 border-b border-zinc-800/90 bg-zinc-950/90 backdrop-blur-md">
+      <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-3 px-5 py-2.5">
+        {/* Wordmark */}
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/15 font-serif text-lg font-bold text-amber-400">
+          <div className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 font-mono text-xs font-semibold tracking-tight text-zinc-100">
             S0
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-base font-semibold tracking-tight text-stone-100">
-                Session Zero
-              </h1>
-              <span
-                title={`Loaded ${manifest.counts.classes} classes, ${manifest.counts.spells} spells, ${manifest.counts.feats} feats`}
-                className="inline-flex items-center gap-1 rounded-full border border-stone-700 bg-stone-900 px-2 py-0.5 text-[11px] font-medium text-stone-300"
-              >
-                <Database className="h-3 w-3 text-amber-400" />
-                {manifest.sourceType === '5etools-src' ? '5etools Data' : 'Core Starter Data'}
-              </span>
-            </div>
-            <p className="text-xs text-stone-400">
-              D&amp;D 5e (2014 &amp; 2024) Reactive Character Sheet
-            </p>
+          <div className="flex items-baseline gap-2.5">
+            <h1 className="text-sm font-semibold tracking-tight text-zinc-100">Session Zero</h1>
+            <span
+              title={`${manifest.counts.classes} classes · ${manifest.counts.races} species · ${manifest.counts.spells} spells · ${manifest.counts.feats} feats`}
+              className="hidden text-xs text-zinc-500 sm:inline"
+            >
+              5e Character Sheet ·{' '}
+              {manifest.sourceType === '5etools-src' ? '5etools' : 'Starter'}
+            </span>
           </div>
         </div>
 
-        {/* Character Switcher + Save/Load Controls */}
+        {/* Character Switcher + Actions */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5">
             <label htmlFor="character-switcher" className="sr-only">
@@ -76,14 +76,14 @@ export function TopBar({
                   onSelectCharacter(e.target.value);
                 }
               }}
-              className="h-9 min-w-[200px] max-w-[260px] rounded-lg border border-stone-700 bg-stone-900 px-3 text-sm text-stone-100 outline-none focus:border-amber-500"
+              className="h-8 min-w-[200px] max-w-[260px] rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
             >
               {!hasActiveSaved && (
                 <option value="__unsaved__">{activeName || 'New Adventurer'} (unsaved)</option>
               )}
               {characters.map((rec) => (
                 <option key={rec.id} value={rec.id}>
-                  {rec.name} (Lv {rec.data.level} · {rec.data.ruleset})
+                  {rec.name} · Lv {getRecordTotalLevel(rec)} ({rec.data.ruleset})
                 </option>
               ))}
             </select>
@@ -91,37 +91,39 @@ export function TopBar({
             <button
               type="button"
               onClick={onCreateNew}
-              title="Create new character"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 text-xs font-medium text-stone-200 transition hover:border-stone-500 hover:bg-stone-800"
+              title="New character"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
             >
               <Plus className="h-3.5 w-3.5" />
               New
             </button>
           </div>
 
+          <div className="h-4 w-px bg-zinc-800" />
+
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               disabled={isBusy}
               onClick={onSave}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition disabled:opacity-50 ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition disabled:opacity-50 ${
                 isDirty
-                  ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
-                  : 'border border-stone-700 bg-stone-800 text-stone-100 hover:bg-stone-700'
+                  ? 'bg-zinc-100 text-zinc-950 hover:bg-white'
+                  : 'border border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800'
               }`}
             >
               <Save className="h-3.5 w-3.5" />
-              {isDirty ? 'Save*' : 'Save'}
+              {isDirty ? 'Save' : 'Saved'}
             </button>
 
             <button
               type="button"
               disabled={isBusy}
               onClick={onReload}
-              title="Load / refresh saved characters"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 text-xs font-medium text-stone-200 transition hover:border-stone-500 hover:bg-stone-800 disabled:opacity-50"
+              title="Reload characters"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3 w-3 ${isBusy ? 'animate-spin' : ''}`} />
               Load
             </button>
 
@@ -130,36 +132,32 @@ export function TopBar({
                 type="button"
                 disabled={isBusy}
                 onClick={onDelete}
-                title="Delete current character"
-                className="inline-flex h-9 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 px-2.5 text-xs text-stone-400 transition hover:border-red-900/70 hover:bg-red-950/50 hover:text-red-300 disabled:opacity-50"
+                title="Delete character"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-500 transition hover:border-zinc-700 hover:text-zinc-200 disabled:opacity-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
 
-          {/* Backend Sync Badge */}
+          {/* Minimal Sync Indicator */}
           <div
             title={
               storageMode === 'supabase'
-                ? 'Synced with Supabase characters table'
-                : 'Using browser localStorage (set VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY for cloud sync)'
+                ? 'Synced with Supabase'
+                : 'Local storage mode (configure VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY for cloud sync)'
             }
-            className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium ${
-              storageMode === 'supabase'
-                ? 'border-emerald-700/60 bg-emerald-950/40 text-emerald-300'
-                : 'border-stone-700 bg-stone-900 text-stone-300'
-            }`}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-800/80 bg-zinc-950 px-2.5 text-[11px] font-medium text-zinc-400"
           >
             {storageMode === 'supabase' ? (
               <>
-                <Cloud className="h-3.5 w-3.5 text-emerald-400" />
-                Supabase
+                <Cloud className="h-3 w-3 text-zinc-200" />
+                <span>Supabase</span>
               </>
             ) : (
               <>
-                <HardDrive className="h-3.5 w-3.5 text-amber-400" />
-                Local
+                <HardDrive className="h-3 w-3 text-zinc-500" />
+                <span>Local</span>
               </>
             )}
           </div>
@@ -167,7 +165,7 @@ export function TopBar({
       </div>
 
       {statusMessage && (
-        <div className="border-t border-stone-800/80 bg-stone-900/80 px-4 py-1.5 text-center text-xs text-amber-300">
+        <div className="border-t border-zinc-800/70 bg-zinc-900/70 px-4 py-1 text-center text-[11px] text-zinc-300">
           {statusMessage}
         </div>
       )}

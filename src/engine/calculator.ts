@@ -6,15 +6,29 @@ import type {
   CompendiumData,
   CompendiumFeat,
   CompendiumFeature,
+  CompendiumItem,
+  CompendiumRace,
   CompendiumSubclass,
+  InnateSpellGrant,
   SkillKey,
+  SpeciesSpeed,
+  SpeciesSubOption,
 } from '../types/compendium';
 import type {
+  ArmorProficiencyFlags,
+  AsiChoiceValue,
+  CharacterClassEntry,
   CharacterSheet,
   CharacterState,
   ComputedAbility,
+  ComputedAttack,
+  ComputedClassSpellcasting,
+  ComputedClassSummary,
+  ComputedInnateSpell,
+  ComputedInventoryItem,
   ComputedSavingThrow,
   ComputedSkill,
+  ComputedSpeciesInfo,
   ComputedSpellcasting,
 } from '../types/character';
 import {
@@ -22,21 +36,44 @@ import {
   ABILITY_ORDER,
   ARMOR_PRESET_MAP,
   SKILLS,
+  computeMulticlassSpellSlots,
   computeSpellSlotProgression,
   formatSigned,
   getAbilityModifier,
   getProficiencyBonus,
 } from './constants';
-import { buildChoiceSlots } from './choiceSlots';
-import { evaluateMechanicsOverlays, normalizeOverlayFeatureId } from './mechanicsOverlay';
+import { buildChoiceSlots, type ResolvedClassSlotMeta } from './choiceSlots';
+import {
+  INVOCATION_SPELL_FALLBACKS,
+  evaluateMechanicsOverlays,
+  normalizeOverlayFeatureId,
+} from './mechanicsOverlay';
 
-function resolveClass(state: CharacterState, compendium: CompendiumData): CompendiumClass {
-  const editionClasses = compendium.classes.filter((c) => c.edition === state.ruleset);
-  const exact = editionClasses.find((c) => c.id === state.classId);
+interface ResolvedClassEntry {
+  cls: CompendiumClass;
+  subclass: CompendiumSubclass | null;
+  level: number;
+  isStarting: boolean;
+}
+
+function slugifyId(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function resolveSingleClass(
+  classId: string,
+  ruleset: '2014' | '2024',
+  compendium: CompendiumData
+): CompendiumClass {
+  const editionClasses = compendium.classes.filter((c) => c.edition === ruleset);
+  const exact = editionClasses.find((c) => c.id === classId);
   if (exact) return exact;
 
-  // Match by class name if the user toggled 2014 <-> 2024
-  const anyEditionExact = compendium.classes.find((c) => c.id === state.classId);
+  const anyEditionExact = compendium.classes.find((c) => c.id === classId);
   if (anyEditionExact) {
     const sameName = editionClasses.find(
       (c) => c.name.toLowerCase() === anyEditionExact.name.toLowerCase()
@@ -48,18 +85,84 @@ function resolveClass(state: CharacterState, compendium: CompendiumData): Compen
 }
 
 function resolveSubclass(
-  state: CharacterState,
+  subclassId: string | null | undefined,
+  level: number,
   cls: CompendiumClass
 ): CompendiumSubclass | null {
-  if (state.level < cls.subclassLevel || !state.subclassId) return null;
-  const exact = cls.subclasses.find((sc) => sc.id === state.subclassId);
+  if (level < cls.subclassLevel || !subclassId) return null;
+  const exact = cls.subclasses.find((sc) => sc.id === subclassId);
   if (exact) return exact;
 
-  // Cross-edition fallback by shortName when switching 2014 <-> 2024
   const bySlug = cls.subclasses.find((sc) =>
-    state.subclassId!.includes(sc.shortName.toLowerCase().replace(/[^a-z0-9]+/g, '-'))
+    subclassId.includes(sc.shortName.toLowerCase().replace(/[^a-z0-9]+/g, '-'))
   );
   return bySlug ?? null;
+}
+
+/**
+ * Resolves Species + optional Sub-Option (2014 subrace or 2024 lineage/ancestry).
+ * Backward compatible with legacy flattened subrace IDs like `"elf-drow-phb"`.
+ */
+function resolveSpeciesAndSubOption(
+  state: CharacterState,
+  compendium: CompendiumData
+): { species: CompendiumRace | null; subOption: SpeciesSubOption | null } {
+  if (!state.speciesId || compendium.races.length === 0) {
+    return { species: null, subOption: null };
+  }
+
+  const editionRaces = compendium.races.filter((r) => r.edition === state.ruleset);
+
+  // 1. Direct match on top-level race ID
+  let species = editionRaces.find((r) => r.id === state.speciesId) ?? null;
+  let subOption: SpeciesSubOption | null = null;
+
+  // 2. Legacy flattened subrace ID match (e.g. saved speciesId === "elf-drow-phb")
+  if (!species) {
+    for (const r of editionRaces) {
+      const matchedSub = r.subOptions?.find((so) => so.id === state.speciesId);
+      if (matchedSub) {
+        species = r;
+        subOption = matchedSub;
+        break;
+      }
+    }
+  }
+
+  // 3. Cross-edition fallback by name when toggling 2014 <-> 2024
+  if (!species) {
+    const anyRace =
+      compendium.races.find((r) => r.id === state.speciesId) ??
+      compendium.races.find((r) => r.subOptions?.some((so) => so.id === state.speciesId));
+    if (anyRace) {
+      species =
+        editionRaces.find((r) => r.name.toLowerCase() === anyRace.name.toLowerCase()) ??
+        editionRaces.find(
+          (r) => r.baseRaceName.toLowerCase() === anyRace.baseRaceName.toLowerCase()
+        ) ??
+        null;
+    }
+  }
+
+  if (!species) return { species: null, subOption: null };
+
+  // Resolve explicit subOptionId if not already matched via legacy ID
+  if (!subOption && species.subOptions && species.subOptions.length > 0) {
+    if (state.speciesSubOptionId) {
+      subOption =
+        species.subOptions.find((so) => so.id === state.speciesSubOptionId) ?? null;
+    }
+    // Auto-select first sub-option only if none selected yet? Keep null unless explicitly chosen or legacy matched,
+    // except if speciesSubOptionId matched by name across editions
+    if (!subOption && state.speciesSubOptionId) {
+      subOption =
+        species.subOptions.find((so) =>
+          state.speciesSubOptionId!.includes(slugifyId(so.name))
+        ) ?? null;
+    }
+  }
+
+  return { species, subOption };
 }
 
 function resolveBackground(
@@ -82,65 +185,208 @@ function resolveBackground(
   return null;
 }
 
+function resolveClassEntries(
+  state: CharacterState,
+  compendium: CompendiumData
+): ResolvedClassEntry[] {
+  const rawEntries: CharacterClassEntry[] =
+    Array.isArray(state.classes) && state.classes.length > 0
+      ? state.classes
+      : [{ classId: compendium.classes[0]?.id ?? 'fighter-xphb', subclassId: null, level: 1 }];
+
+  const resolved: ResolvedClassEntry[] = [];
+  let runningLevel = 0;
+
+  for (let i = 0; i < rawEntries.length; i++) {
+    const raw = rawEntries[i];
+    const remainingBudget = 20 - runningLevel;
+    if (remainingBudget <= 0) break;
+
+    const level = Math.max(1, Math.min(remainingBudget, Math.floor(raw.level || 1)));
+    const cls = resolveSingleClass(raw.classId, state.ruleset, compendium);
+    const subclass = resolveSubclass(raw.subclassId, level, cls);
+
+    resolved.push({
+      cls,
+      subclass,
+      level,
+      isStarting: i === 0,
+    });
+    runningLevel += level;
+  }
+
+  return resolved;
+}
+
 function computeSpellsLimit(
   cls: CompendiumClass,
   subclass: CompendiumSubclass | null,
-  level: number,
+  classLevel: number,
   spellMod: number,
-  maxSpellLevel: number
+  maxClassSpellLevel: number
 ): number {
-  if (maxSpellLevel === 0) return 0;
+  if (maxClassSpellLevel === 0) return 0;
 
-  // Third-casters (Eldritch Knight / Arcane Trickster) standard known spells progression
   if (cls.casterProgression === 'none' && subclass?.casterProgression === 'third') {
     const thirdTable = [0, 0, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 11, 11, 12, 13];
-    return thirdTable[Math.min(20, level) - 1] ?? 0;
+    return thirdTable[Math.min(20, classLevel) - 1] ?? 0;
   }
 
-  if (cls.spellsKnownProgression && cls.spellsKnownProgression.length >= level) {
-    return cls.spellsKnownProgression[level - 1] ?? 0;
+  if (cls.spellsKnownProgression && cls.spellsKnownProgression.length >= classLevel) {
+    return cls.spellsKnownProgression[classLevel - 1] ?? 0;
   }
 
-  if (cls.preparesSpells === 'full') {
-    return Math.max(1, level + spellMod);
-  }
-
-  if (cls.preparesSpells === 'half') {
-    return Math.max(1, Math.floor(level / 2) + spellMod);
-  }
-
-  return Math.max(1, level + spellMod);
+  if (cls.preparesSpells === 'full') return Math.max(1, classLevel + spellMod);
+  if (cls.preparesSpells === 'half') return Math.max(1, Math.floor(classLevel / 2) + spellMod);
+  return Math.max(1, classLevel + spellMod);
 }
 
 function computeCantripsLimit(
   cls: CompendiumClass,
   subclass: CompendiumSubclass | null,
-  level: number
+  classLevel: number
 ): number {
-  if (cls.cantripProgression && cls.cantripProgression.length >= level) {
-    return cls.cantripProgression[level - 1] ?? 0;
+  if (cls.cantripProgression && cls.cantripProgression.length >= classLevel) {
+    return cls.cantripProgression[classLevel - 1] ?? 0;
   }
-  if (cls.casterProgression === 'none' && subclass?.casterProgression === 'third' && level >= 3) {
-    return level >= 10 ? 3 : 2;
+  if (cls.casterProgression === 'none' && subclass?.casterProgression === 'third' && classLevel >= 3) {
+    return classLevel >= 10 ? 3 : 2;
   }
   return 0;
 }
 
-/**
- * Pure, deterministic character calculation pipeline.
- * Takes a `CharacterState` and `CompendiumData` and returns a complete `CharacterSheet`.
- */
+function readSelection(
+  selections: Record<string, string[]>,
+  primaryKey: string,
+  legacyKey?: string
+): string[] {
+  if (selections[primaryKey] !== undefined) return selections[primaryKey];
+  if (legacyKey && selections[legacyKey] !== undefined) return selections[legacyKey];
+  return [];
+}
+
+function readAsiChoice(
+  asiChoices: Record<string, AsiChoiceValue>,
+  primaryKey: string,
+  legacyKey?: string
+): AsiChoiceValue | undefined {
+  if (asiChoices[primaryKey] !== undefined) return asiChoices[primaryKey];
+  if (legacyKey && asiChoices[legacyKey] !== undefined) return asiChoices[legacyKey];
+  return undefined;
+}
+
+/** Parse normalized armor & shield proficiency flags from raw text arrays + subclass feature descriptions */
+function computeArmorProficiencies(
+  rawArmorStrings: string[],
+  activeFeatures: Array<CompendiumFeature & { className: string }>,
+  overlayGrants: Partial<ArmorProficiencyFlags>
+): ArmorProficiencyFlags {
+  const flags: ArmorProficiencyFlags = {
+    light: Boolean(overlayGrants.light),
+    medium: Boolean(overlayGrants.medium),
+    heavy: Boolean(overlayGrants.heavy),
+    shield: Boolean(overlayGrants.shield),
+  };
+
+  for (const raw of rawArmorStrings) {
+    const lower = raw.toLowerCase();
+    if (lower.includes('light')) flags.light = true;
+    if (lower.includes('medium')) flags.medium = true;
+    if (lower.includes('heavy')) flags.heavy = true;
+    if (lower.includes('shield')) flags.shield = true;
+  }
+
+  // Detect armor/shield proficiency grants from unlocked subclass features (e.g. Life Cleric, Valor Bard, Hexblade)
+  for (const feat of activeFeatures) {
+    if (!feat.isSubclassFeature && feat.id !== 'divine-order') continue;
+    const text = feat.description.toLowerCase();
+    if (/proficiency with[^.]*heavy armor|training with[^.]*heavy armor/i.test(text)) {
+      flags.heavy = true;
+    }
+    if (/proficiency with[^.]*medium armor|training with[^.]*medium armor/i.test(text)) {
+      flags.medium = true;
+    }
+    if (/proficiency with[^.]*light armor|training with[^.]*light armor/i.test(text)) {
+      flags.light = true;
+    }
+    if (/proficiency with[^.]*shields?|training with[^.]*shields?/i.test(text)) {
+      flags.shield = true;
+    }
+  }
+
+  return flags;
+}
+
+function isWeaponProficient(
+  item: CompendiumItem,
+  weaponProfStrings: string[]
+): boolean {
+  const lowerProfs = weaponProfStrings.map((s) => s.toLowerCase());
+  const itemName = item.name.toLowerCase();
+
+  for (const p of lowerProfs) {
+    if (item.weaponCategory === 'simple' && p.includes('simple')) return true;
+    if (item.weaponCategory === 'martial' && p.includes('martial')) return true;
+    if (p.includes(itemName) || itemName.includes(p.replace(/s$/, ''))) return true;
+  }
+  return false;
+}
+
+function summarizeItem(item: CompendiumItem): string {
+  if (item.category === 'armor') {
+    const cap =
+      item.maxDexBonus === 0 ? '' : item.maxDexBonus === 2 ? ' + DEX (max 2)' : ' + DEX';
+    return `AC ${item.ac ?? 10}${cap} · ${item.armorCategory ?? 'armor'}`;
+  }
+  if (item.category === 'shield') {
+    return `+${item.ac ?? 2} AC · Shield`;
+  }
+  if (item.category === 'weapon') {
+    const dmg = item.damage ? `${item.damage} ${item.damageType ?? ''}`.trim() : '';
+    const props = item.properties?.length ? ` · ${item.properties.join(', ')}` : '';
+    return `${dmg}${props}`;
+  }
+  return item.weight ? `${item.weight} lb` : 'Adventuring Gear';
+}
+
 export function computeCharacterSheet(
   state: CharacterState,
   compendium: CompendiumData
 ): CharacterSheet {
-  const level = Math.max(1, Math.min(20, Math.floor(state.level)));
-  const cls = resolveClass(state, compendium);
-  const subclass = resolveSubclass(state, cls);
+  const resolvedClasses = resolveClassEntries(state, compendium);
+  const startingClass = resolvedClasses[0];
+  const totalLevel = resolvedClasses.reduce((sum, e) => sum + e.level, 0);
+  const { species, subOption } = resolveSpeciesAndSubOption(state, compendium);
   const background = resolveBackground(state, compendium);
-  const proficiencyBonus = getProficiencyBonus(level);
+  const proficiencyBonus = getProficiencyBonus(totalLevel);
 
-  // 1. Collect Ability Score Bonuses (2024 Background + Unlocked ASIs + Half-Feats)
+  const classLevels: Record<string, number> = {};
+  for (const entry of resolvedClasses) {
+    const key = entry.cls.name.toLowerCase();
+    classLevels[key] = (classLevels[key] ?? 0) + entry.level;
+  }
+
+  // Merge Species + Sub-Option fields
+  const mergedSpeciesTraits = [
+    ...(species?.traits ?? []),
+    ...(subOption?.traits ?? []),
+  ];
+  const mergedSpeciesLanguages = [
+    ...new Set([...(species?.languages ?? []), ...(subOption?.languages ?? [])]),
+  ];
+  const mergedSpeciesDarkvision = Math.max(
+    species?.darkvision ?? 0,
+    subOption?.darkvision ?? 0
+  ) || undefined;
+
+  const mergedSpeciesSpeed: SpeciesSpeed = {
+    walk: subOption?.speed?.walk ?? species?.speed.walk ?? 30,
+    fly: subOption?.speed?.fly ?? species?.speed.fly,
+    swim: subOption?.speed?.swim ?? species?.speed.swim,
+    climb: subOption?.speed?.climb ?? species?.speed.climb,
+  };
+
+  // 1. Ability Score Bonuses
   const abilityBonuses: Record<AbilityKey, { total: number; sources: string[] }> = {
     str: { total: 0, sources: [] },
     dex: { total: 0, sources: [] },
@@ -149,6 +395,39 @@ export function computeCharacterSheet(
     wis: { total: 0, sources: [] },
     cha: { total: 0, sources: [] },
   };
+
+  if (state.ruleset === '2014' && species) {
+    if (species.abilityBonuses) {
+      for (const ab of ABILITY_ORDER) {
+        const inc = species.abilityBonuses[ab];
+        if (inc && inc !== 0) {
+          abilityBonuses[ab].total += inc;
+          abilityBonuses[ab].sources.push(`${species.name} (${formatSigned(inc)})`);
+        }
+      }
+    }
+    if (subOption?.abilityBonuses) {
+      for (const ab of ABILITY_ORDER) {
+        const inc = subOption.abilityBonuses[ab];
+        if (inc && inc !== 0) {
+          abilityBonuses[ab].total += inc;
+          abilityBonuses[ab].sources.push(`${subOption.name} (${formatSigned(inc)})`);
+        }
+      }
+    }
+    const activeChoice = subOption?.abilityChoice ?? species.abilityChoice;
+    if (activeChoice) {
+      const chosen = readSelection(state.choices.selections, 'species-ability')
+        .filter((k): k is AbilityKey => activeChoice.from.includes(k as AbilityKey))
+        .slice(0, activeChoice.count);
+      for (const ab of chosen) {
+        abilityBonuses[ab].total += activeChoice.amount;
+        abilityBonuses[ab].sources.push(
+          `${subOption?.name ?? species.name} (+${activeChoice.amount})`
+        );
+      }
+    }
+  }
 
   if (state.ruleset === '2024' && background && state.choices.backgroundAbilityBonus) {
     const bgChoice = state.choices.backgroundAbilityBonus;
@@ -176,73 +455,69 @@ export function computeCharacterSheet(
     }
   }
 
-  // Track active Feats & Resilient saving throw proficiencies
   const activeFeats: CompendiumFeat[] = [];
   const resilientSaves = new Set<AbilityKey>();
 
-  // 2024 Background Origin Feat
   if (state.ruleset === '2024' && background?.originFeat) {
     const originFeat = compendium.feats.find(
       (f) =>
         f.edition === '2024' &&
         f.name.toLowerCase() === background.originFeat!.toLowerCase()
     );
-    if (originFeat) {
-      activeFeats.push(originFeat);
-    }
+    if (originFeat) activeFeats.push(originFeat);
   }
 
-  // Unlocked ASI / Feat slots
-  for (const asiLevel of cls.asiLevels) {
-    if (level < asiLevel) continue;
-    const slotId = `asi-lv-${asiLevel}`;
-    const choice = state.choices.asiChoices[slotId];
-    if (!choice) continue;
+  for (const entry of resolvedClasses) {
+    for (const asiLevel of entry.cls.asiLevels) {
+      if (entry.level < asiLevel) continue;
+      const primaryKey = `asi-${entry.cls.id}-lv-${asiLevel}`;
+      const legacyKey = entry.isStarting ? `asi-lv-${asiLevel}` : undefined;
+      const choice = readAsiChoice(state.choices.asiChoices, primaryKey, legacyKey);
+      if (!choice) continue;
 
-    if (choice.mode === 'asi' && choice.asiIncreases) {
-      let spent = 0;
-      for (const ab of ABILITY_ORDER) {
-        const inc = Math.max(0, Math.min(2, Number(choice.asiIncreases[ab] ?? 0)));
-        if (inc > 0 && spent + inc <= 2) {
-          abilityBonuses[ab].total += inc;
-          abilityBonuses[ab].sources.push(`ASI Lv ${asiLevel} (+${inc})`);
-          spent += inc;
+      if (choice.mode === 'asi' && choice.asiIncreases) {
+        let spent = 0;
+        for (const ab of ABILITY_ORDER) {
+          const inc = Math.max(0, Math.min(2, Number(choice.asiIncreases[ab] ?? 0)));
+          if (inc > 0 && spent + inc <= 2) {
+            abilityBonuses[ab].total += inc;
+            abilityBonuses[ab].sources.push(`${entry.cls.name} ASI Lv ${asiLevel} (+${inc})`);
+            spent += inc;
+          }
         }
-      }
-    } else if (choice.mode === 'feat' && choice.featId) {
-      const feat =
-        compendium.feats.find((f) => f.id === choice.featId && f.edition === state.ruleset) ??
-        compendium.feats.find((f) => f.id === choice.featId);
-      if (feat) {
-        activeFeats.push(feat);
-        // Apply fixed feat ability bonuses
-        for (const abSpec of feat.abilityBonuses ?? []) {
-          if (abSpec.fixed) {
-            for (const [ab, amt] of Object.entries(abSpec.fixed)) {
-              const key = ab as AbilityKey;
-              if (amt) {
-                abilityBonuses[key].total += amt;
-                abilityBonuses[key].sources.push(`${feat.name} (+${amt})`);
+      } else if (choice.mode === 'feat' && choice.featId) {
+        const feat =
+          compendium.feats.find((f) => f.id === choice.featId && f.edition === state.ruleset) ??
+          compendium.feats.find((f) => f.id === choice.featId);
+        if (feat) {
+          activeFeats.push(feat);
+          for (const abSpec of feat.abilityBonuses ?? []) {
+            if (abSpec.fixed) {
+              for (const [ab, amt] of Object.entries(abSpec.fixed)) {
+                const key = ab as AbilityKey;
+                if (amt) {
+                  abilityBonuses[key].total += amt;
+                  abilityBonuses[key].sources.push(`${feat.name} (+${amt})`);
+                }
+              }
+            }
+            if (abSpec.choose && choice.featAbilityBonus) {
+              if (abSpec.choose.from.includes(choice.featAbilityBonus)) {
+                abilityBonuses[choice.featAbilityBonus].total += abSpec.choose.amount;
+                abilityBonuses[choice.featAbilityBonus].sources.push(
+                  `${feat.name} (+${abSpec.choose.amount})`
+                );
               }
             }
           }
-          if (abSpec.choose && choice.featAbilityBonus) {
-            if (abSpec.choose.from.includes(choice.featAbilityBonus)) {
-              abilityBonuses[choice.featAbilityBonus].total += abSpec.choose.amount;
-              abilityBonuses[choice.featAbilityBonus].sources.push(
-                `${feat.name} (+${abSpec.choose.amount})`
-              );
-            }
+          if (normalizeOverlayFeatureId(feat.id) === 'resilient' && choice.featAbilityBonus) {
+            resilientSaves.add(choice.featAbilityBonus);
           }
-        }
-        if (normalizeOverlayFeatureId(feat.id) === 'resilient' && choice.featAbilityBonus) {
-          resilientSaves.add(choice.featAbilityBonus);
         }
       }
     }
   }
 
-  // Final Computed Abilities (capped at 20 per standard 5e ASI rules)
   const abilities = {} as Record<AbilityKey, ComputedAbility>;
   for (const key of ABILITY_ORDER) {
     const base = Math.max(1, Math.min(30, Math.floor(state.baseAbilities[key] ?? 10)));
@@ -259,99 +534,286 @@ export function computeCharacterSheet(
     };
   }
 
-  // 2. Collect Active Features (Class + Subclass up to current level)
-  const activeFeatures: CompendiumFeature[] = [
-    ...cls.features.filter((f) => f.level <= level),
-    ...(subclass ? subclass.features.filter((f) => f.level <= level) : []),
-  ].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  // 2. Active Class & Subclass Features
+  const activeFeatures: Array<CompendiumFeature & { className: string }> = [];
+  for (const entry of resolvedClasses) {
+    for (const f of entry.cls.features) {
+      if (f.level <= entry.level) {
+        activeFeatures.push({ ...f, className: entry.cls.name });
+      }
+    }
+    if (entry.subclass) {
+      for (const f of entry.subclass.features) {
+        if (f.level <= entry.level) {
+          activeFeatures.push({
+            ...f,
+            className: `${entry.cls.name} (${entry.subclass.shortName})`,
+          });
+        }
+      }
+    }
+  }
+  activeFeatures.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
 
-  // 3. Collect Active Fighting Styles & Optional Features
+  // 3. Active Fighting Styles & Optional Features (Eldritch Invocations)
   const activeFightingStyles: Array<{ id: string; name: string; description: string }> = [];
-  const activeOptionalFeatureIds: string[] = [];
+  const activeOptionalFeatures: Array<{
+    id: string;
+    name: string;
+    source: string;
+    description: string;
+    innateSpells?: InnateSpellGrant[];
+  }> = [];
 
-  for (const fsLevel of cls.fightingStyleLevels) {
-    if (level < fsLevel) continue;
-    const selectedIds = state.choices.selections[`fighting-style-lv-${fsLevel}`] ?? [];
-    for (const id of selectedIds.slice(0, 1)) {
-      const opt = compendium.optionalFeatures.find((o) => o.id === id);
-      if (opt) {
-        activeFightingStyles.push({ id: opt.id, name: opt.name, description: opt.description });
-        activeOptionalFeatureIds.push(opt.id);
+  for (const entry of resolvedClasses) {
+    for (const fsLevel of entry.cls.fightingStyleLevels) {
+      if (entry.level < fsLevel) continue;
+      const selectedIds = readSelection(
+        state.choices.selections,
+        `fighting-style-${entry.cls.id}-lv-${fsLevel}`,
+        entry.isStarting ? `fighting-style-lv-${fsLevel}` : undefined
+      );
+      for (const id of selectedIds.slice(0, 1)) {
+        const opt =
+          compendium.optionalFeatures.find((o) => o.id === id) ??
+          compendium.feats.find((f) => f.id === id && f.category === 'FS');
+        if (opt) {
+          activeFightingStyles.push({ id: opt.id, name: opt.name, description: opt.description });
+        }
+      }
+    }
+
+    if (entry.cls.name.toLowerCase() === 'warlock') {
+      const invIds = readSelection(
+        state.choices.selections,
+        `eldritch-invocations-${entry.cls.id}`,
+        entry.isStarting ? 'eldritch-invocations' : undefined
+      );
+      for (const id of invIds) {
+        const opt = compendium.optionalFeatures.find((o) => o.id === id);
+        if (opt) {
+          activeOptionalFeatures.push({
+            id: opt.id,
+            name: opt.name,
+            source: opt.source,
+            description: opt.description,
+            innateSpells: opt.innateSpells,
+          });
+        }
       }
     }
   }
 
-  if (cls.name.toLowerCase() === 'warlock') {
-    const invIds = state.choices.selections['eldritch-invocations'] ?? [];
-    for (const id of invIds) {
-      const opt = compendium.optionalFeatures.find((o) => o.id === id);
-      if (opt) {
-        activeOptionalFeatureIds.push(opt.id);
-      }
-    }
+  // 4. Resolve Equipped Armor & Shield from Inventory (with legacy fallback)
+  const itemLookup = new Map<string, CompendiumItem>();
+  for (const it of compendium.items) {
+    itemLookup.set(it.id, it);
   }
 
-  // 4. Evaluate Mechanics Overlays (Unarmored Defense, Defense FS, Tough, Jack of All Trades, etc.)
-  const armor = ARMOR_PRESET_MAP[state.armorId] ?? ARMOR_PRESET_MAP.none;
+  const resolvedInventoryEntries = (state.inventory ?? [])
+    .map((entry) => ({ entry, item: itemLookup.get(entry.itemId) ?? null }))
+    .filter((x): x is { entry: typeof x.entry; item: CompendiumItem } => x.item !== null);
+
+  const equippedArmorItem =
+    resolvedInventoryEntries.find((x) => x.entry.equipped && x.item.category === 'armor')?.item ??
+    null;
+  const equippedShieldItem =
+    resolvedInventoryEntries.find((x) => x.entry.equipped && x.item.category === 'shield')?.item ??
+    null;
+
+  // Legacy preset fallback ONLY when inventory has no items at all
+  const useLegacyArmor = resolvedInventoryEntries.length === 0;
+  const legacyPreset = ARMOR_PRESET_MAP[state.armorId] ?? ARMOR_PRESET_MAP.none;
+
+  const effectiveArmorCategory: 'none' | 'light' | 'medium' | 'heavy' = equippedArmorItem
+    ? ((equippedArmorItem.armorCategory as 'light' | 'medium' | 'heavy') ?? 'light')
+    : useLegacyArmor
+      ? legacyPreset.category
+      : 'none';
+
+  const effectiveHasShield = equippedShieldItem
+    ? true
+    : useLegacyArmor
+      ? state.hasShield
+      : false;
+
+  const shieldBonus = equippedShieldItem ? equippedShieldItem.ac ?? 2 : 2;
+
+  // 5. Evaluate Mechanics Overlays (Features + Feats + Fighting Styles + Invocations + Species Traits)
   const overlayIds = [
     ...activeFeatures.map((f) => f.id),
     ...activeFeats.map((f) => f.id),
-    ...activeOptionalFeatureIds,
+    ...activeFightingStyles.map((f) => f.id),
+    ...activeOptionalFeatures.map((f) => f.id),
+    ...mergedSpeciesTraits.map((t) => slugifyId(t.name)),
   ];
 
   const overlays = evaluateMechanicsOverlays(overlayIds, {
     ruleset: state.ruleset,
-    level,
+    totalLevel,
+    classLevels,
     proficiencyBonus,
-    className: cls.name,
     abilities,
-    armorCategory: armor.category,
-    hasShield: state.hasShield,
+    armorCategory: effectiveArmorCategory,
+    hasShield: effectiveHasShield,
   });
 
-  // 5. Max Hit Points
-  const conMod = abilities.con.modifier;
-  const hitDie = cls.hitDie;
-  const perLevelRoll = state.hpMethod === 'max' ? hitDie : Math.floor(hitDie / 2) + 1;
-  const lv1Hp = Math.max(1, hitDie + conMod);
-  const laterLevelsHp =
-    level > 1 ? (level - 1) * Math.max(1, perLevelRoll + conMod) : 0;
-  const overlayHpTotal = overlays.hpBonuses.reduce((sum, b) => sum + b.bonus, 0);
-  const maxHp = lv1Hp + laterLevelsHp + overlayHpTotal;
-
-  const hpBreakdown: string[] = [
-    `Level 1: ${hitDie} (d${hitDie}) ${formatSigned(conMod)} CON = ${lv1Hp}`,
+  // 6. Proficiencies (Armor, Weapons, Tools, Languages) & Armor Proficiency Enforcement
+  const rawArmorProfs: string[] = [
+    ...startingClass.cls.armorProficiencies,
+    ...(species?.armorProficiencies ?? []),
+    ...(subOption?.armorProficiencies ?? []),
   ];
-  if (level > 1) {
-    hpBreakdown.push(
-      `Levels 2–${level}: ${level - 1} × (${perLevelRoll} ${formatSigned(conMod)} CON) = ${laterLevelsHp}`
-    );
+  const rawWeaponProfs: string[] = [
+    ...startingClass.cls.weaponProficiencies,
+    ...(species?.weaponProficiencies ?? []),
+    ...(subOption?.weaponProficiencies ?? []),
+  ];
+  const rawToolProfs: string[] = [...(background?.toolProficiencies ?? [])];
+
+  for (const entry of resolvedClasses) {
+    if (entry.isStarting) continue;
+    rawArmorProfs.push(...entry.cls.multiclassProficiencies.armor);
+    rawWeaponProfs.push(...entry.cls.multiclassProficiencies.weapons);
+    rawToolProfs.push(...entry.cls.multiclassProficiencies.tools);
   }
+
+  const armorProficiencies = computeArmorProficiencies(
+    rawArmorProfs,
+    activeFeatures,
+    overlays.armorProficiencyGrants
+  );
+
+  // Check if currently equipped armor/shield violates proficiency
+  const nonProficientEquippedNames: string[] = [];
+  if (equippedArmorItem && equippedArmorItem.armorCategory) {
+    if (!armorProficiencies[equippedArmorItem.armorCategory]) {
+      nonProficientEquippedNames.push(equippedArmorItem.name);
+    }
+  } else if (useLegacyArmor && legacyPreset.category !== 'none') {
+    if (!armorProficiencies[legacyPreset.category]) {
+      nonProficientEquippedNames.push(legacyPreset.name.split(' (')[0]);
+    }
+  }
+  if (effectiveHasShield && !armorProficiencies.shield) {
+    nonProficientEquippedNames.push(equippedShieldItem?.name ?? 'Shield');
+  }
+
+  const armorProficiencyWarning =
+    nonProficientEquippedNames.length > 0
+      ? `Not proficient with ${nonProficientEquippedNames.join(' & ')}: Disadvantage on STR and DEX ability checks, saving throws, and attack rolls, and you cannot cast spells.`
+      : null;
+
+  // 7. Max Hit Points (Average / Rolled / Custom)
+  const conMod = abilities.con.modifier;
+  const levelHitDice: CharacterSheet['levelHitDice'] = [];
+  for (const entry of resolvedClasses) {
+    const hd = entry.cls.hitDie;
+    for (let lv = 1; lv <= entry.level; lv++) {
+      const isCharLv1 = levelHitDice.length === 0;
+      levelHitDice.push({
+        level: levelHitDice.length + 1,
+        className: entry.cls.name,
+        hitDie: hd,
+        defaultRoll: isCharLv1 ? hd : Math.floor(hd / 2) + 1,
+      });
+    }
+  }
+
+  const hpBreakdown: string[] = [];
+  let baseHitDiceHp = 0;
+
+  if (state.hpMethod === 'custom') {
+    const defaultAvgBase = levelHitDice.reduce((s, d) => s + d.defaultRoll, 0);
+    baseHitDiceHp =
+      typeof state.customBaseHp === 'number' && !Number.isNaN(state.customBaseHp)
+        ? Math.max(1, Math.floor(state.customBaseHp))
+        : defaultAvgBase;
+    const conTotal = conMod * totalLevel;
+    hpBreakdown.push(`Custom Base HP: ${baseHitDiceHp}`);
+    hpBreakdown.push(`CON (${formatSigned(conMod)} × Lv ${totalLevel}): ${formatSigned(conTotal)}`);
+    baseHitDiceHp = Math.max(totalLevel, baseHitDiceHp + conTotal);
+  } else if (state.hpMethod === 'rolled') {
+    let rawRollsSum = 0;
+    for (let i = 0; i < levelHitDice.length; i++) {
+      const slot = levelHitDice[i];
+      const rawVal = state.hpRolls?.[i];
+      const roll =
+        typeof rawVal === 'number' && !Number.isNaN(rawVal)
+          ? Math.max(1, Math.min(slot.hitDie, Math.floor(rawVal)))
+          : slot.defaultRoll;
+      rawRollsSum += roll;
+      baseHitDiceHp += Math.max(1, roll + conMod);
+    }
+    hpBreakdown.push(`Rolled Hit Dice (${totalLevel} levels): ${rawRollsSum}`);
+    hpBreakdown.push(
+      `CON (${formatSigned(conMod)} × Lv ${totalLevel}): ${formatSigned(conMod * totalLevel)}`
+    );
+  } else {
+    // Fixed (Average)
+    for (const entry of resolvedClasses) {
+      const hd = entry.cls.hitDie;
+      const avg = Math.floor(hd / 2) + 1;
+      if (entry.isStarting) {
+        const lv1 = Math.max(1, hd + conMod);
+        baseHitDiceHp += lv1;
+        hpBreakdown.push(`${entry.cls.name} Lv 1: ${hd} (d${hd}) ${formatSigned(conMod)} CON = ${lv1}`);
+        if (entry.level > 1) {
+          const later = (entry.level - 1) * Math.max(1, avg + conMod);
+          baseHitDiceHp += later;
+          hpBreakdown.push(
+            `${entry.cls.name} Lv 2–${entry.level}: ${entry.level - 1} × (${avg} ${formatSigned(conMod)} CON) = ${later}`
+          );
+        }
+      } else {
+        const sec = entry.level * Math.max(1, avg + conMod);
+        baseHitDiceHp += sec;
+        hpBreakdown.push(
+          `${entry.cls.name} (${entry.level}d${hd}): ${entry.level} × (${avg} ${formatSigned(conMod)} CON) = ${sec}`
+        );
+      }
+    }
+  }
+
+  const overlayHpTotal = overlays.hpBonuses.reduce((sum, b) => sum + b.bonus, 0);
+  const maxHp = Math.max(1, baseHitDiceHp + overlayHpTotal);
   for (const b of overlays.hpBonuses) {
     hpBreakdown.push(`${b.label}: ${formatSigned(b.bonus)}`);
   }
 
-  // 6. Armor Class
+  // 8. Armor Class
   const dexMod = abilities.dex.modifier;
-  const cappedDex =
-    armor.maxDexBonus === null ? dexMod : Math.min(dexMod, armor.maxDexBonus);
-  const equippedBaseAc = armor.baseAc + cappedDex;
-  const equippedLabel =
-    armor.category === 'none'
-      ? `Unarmored (10 + DEX ${formatSigned(dexMod)})`
-      : armor.maxDexBonus === 0
-        ? `${armor.name.split(' (')[0]} (${armor.baseAc})`
-        : `${armor.name.split(' (')[0]} (${armor.baseAc} + DEX ${formatSigned(cappedDex)})`;
+  let equippedBaseAc = 10 + dexMod;
+  let equippedLabel = `Unarmored (10 + DEX ${formatSigned(dexMod)})`;
 
-  let bestAc = equippedBaseAc + (state.hasShield ? 2 : 0);
-  let bestFormula = `${equippedLabel}${state.hasShield ? ' + Shield (+2)' : ''}`;
+  if (equippedArmorItem) {
+    const base = equippedArmorItem.ac ?? 10;
+    const cap = equippedArmorItem.maxDexBonus;
+    const appliedDex = cap === null || cap === undefined ? dexMod : Math.min(dexMod, cap);
+    equippedBaseAc = base + appliedDex;
+    equippedLabel =
+      cap === 0
+        ? `${equippedArmorItem.name} (${base})`
+        : `${equippedArmorItem.name} (${base} + DEX ${formatSigned(appliedDex)})`;
+  } else if (useLegacyArmor && legacyPreset.category !== 'none') {
+    const cap = legacyPreset.maxDexBonus;
+    const appliedDex = cap === null ? dexMod : Math.min(dexMod, cap);
+    equippedBaseAc = legacyPreset.baseAc + appliedDex;
+    equippedLabel =
+      cap === 0
+        ? `${legacyPreset.name.split(' (')[0]} (${legacyPreset.baseAc})`
+        : `${legacyPreset.name.split(' (')[0]} (${legacyPreset.baseAc} + DEX ${formatSigned(appliedDex)})`;
+  }
+
+  let bestAc = equippedBaseAc + (effectiveHasShield ? shieldBonus : 0);
+  let bestFormula = `${equippedLabel}${effectiveHasShield ? ` + Shield (+${shieldBonus})` : ''}`;
 
   for (const formula of overlays.acFormulas) {
-    const shieldAdd = state.hasShield && formula.allowShield ? 2 : 0;
-    const candidate = formula.ac + shieldAdd;
+    const sAdd = effectiveHasShield && formula.allowShield ? shieldBonus : 0;
+    const candidate = formula.ac + sAdd;
     if (candidate > bestAc) {
       bestAc = candidate;
-      bestFormula = `${formula.label}${shieldAdd ? ' + Shield (+2)' : ''}`;
+      bestFormula = `${formula.label}${sAdd ? ` + Shield (+${shieldBonus})` : ''}`;
     }
   }
 
@@ -362,12 +824,91 @@ export function computeCharacterSheet(
       ? `${bestFormula} + ${overlays.acBonuses.map((b) => `${b.label} (${formatSigned(b.bonus)})`).join(' + ')}`
       : bestFormula;
 
-  // 7. Saving Throws
+  // 9. Attacks / Actions from Equipped Weapons
+  const equippedWeapons = resolvedInventoryEntries.filter(
+    (x) => x.entry.equipped && x.item.category === 'weapon'
+  );
+  const isMonkUnarmored = Boolean(classLevels['monk']) && effectiveArmorCategory === 'none' && !effectiveHasShield;
+  const duelingApplies =
+    overlays.duelingDamageBonus > 0 &&
+    equippedWeapons.filter((w) => w.item.weaponRangeType === 'melee').length === 1;
+
+  const attacks: ComputedAttack[] = equippedWeapons.map(({ entry, item }) => {
+    const props = item.properties ?? [];
+    const isFinesse = props.some((p) => p.toLowerCase() === 'finesse');
+    const isRanged = item.weaponRangeType === 'ranged';
+    const isTwoHanded = props.some((p) => p.toLowerCase() === 'two-handed');
+    const isMonkWeapon =
+      isMonkUnarmored &&
+      !isRanged &&
+      (item.weaponCategory === 'simple' || item.name.toLowerCase() === 'shortsword');
+
+    let abilityUsed: AbilityKey = 'str';
+    if (isRanged) {
+      abilityUsed = 'dex';
+    } else if (isFinesse || isMonkWeapon) {
+      abilityUsed = abilities.dex.modifier >= abilities.str.modifier ? 'dex' : 'str';
+    }
+
+    const abMod = abilities[abilityUsed].modifier;
+    const proficient = isWeaponProficient(item, rawWeaponProfs);
+    const attackBonus =
+      abMod + (proficient ? proficiencyBonus : 0) + (isRanged ? overlays.rangedAttackBonus : 0);
+
+    const dmgBonus =
+      abMod + (duelingApplies && !isRanged && !isTwoHanded ? overlays.duelingDamageBonus : 0);
+    const baseDmg = item.damage ?? '1';
+    const dmgSuffix = dmgBonus === 0 ? '' : dmgBonus > 0 ? ` + ${dmgBonus}` : ` - ${Math.abs(dmgBonus)}`;
+
+    return {
+      instanceId: entry.instanceId,
+      itemId: item.id,
+      name: item.name,
+      attackBonus,
+      damage: `${baseDmg}${dmgSuffix}`,
+      versatileDamage: item.versatileDamage ? `${item.versatileDamage}${dmgSuffix}` : undefined,
+      damageType: item.damageType ?? 'Bludgeoning',
+      abilityUsed,
+      proficient,
+      properties: props,
+      range: item.range,
+    };
+  });
+
+  // 10. Computed Inventory Display List & Total Weight
+  let totalWeight = 0;
+  const inventory: ComputedInventoryItem[] = resolvedInventoryEntries.map(({ entry, item }) => {
+    const weight = (item.weight ?? 0) * entry.quantity;
+    totalWeight += weight;
+
+    let proficient: boolean | null = null;
+    if (item.category === 'armor' && item.armorCategory) {
+      proficient = armorProficiencies[item.armorCategory];
+    } else if (item.category === 'shield') {
+      proficient = armorProficiencies.shield;
+    } else if (item.category === 'weapon') {
+      proficient = isWeaponProficient(item, rawWeaponProfs);
+    }
+
+    return {
+      instanceId: entry.instanceId,
+      itemId: item.id,
+      name: item.name,
+      category: item.category,
+      armorCategory: item.armorCategory,
+      quantity: entry.quantity,
+      equipped: entry.equipped,
+      proficient,
+      weight,
+      summary: summarizeItem(item),
+    };
+  });
+
+  // 11. Saving Throws
   const allSaveBonus = overlays.allSavesBonuses.reduce((sum, b) => sum + b.bonus, 0);
   const savingThrows = {} as Record<AbilityKey, ComputedSavingThrow>;
-
   for (const key of ABILITY_ORDER) {
-    const proficient = cls.savingThrows.includes(key) || resilientSaves.has(key);
+    const proficient = startingClass.cls.savingThrows.includes(key) || resilientSaves.has(key);
     const mod = abilities[key].modifier;
     const pbAdd = proficient ? proficiencyBonus : 0;
     const bonus = mod + pbAdd + allSaveBonus;
@@ -385,23 +926,58 @@ export function computeCharacterSheet(
     };
   }
 
-  // 8. Skills & Expertise
+  // 12. Skills & Expertise
   const backgroundSkills = new Set<SkillKey>(background?.skillProficiencies ?? []);
-  const classSelectedSkills = new Set<SkillKey>(
-    ((state.choices.selections['class-skills'] ?? []) as SkillKey[])
-      .filter((s) => cls.skillChoices.from.includes(s) && !backgroundSkills.has(s))
-      .slice(0, cls.skillChoices.choose)
+  const speciesFixedSkills = new Set<SkillKey>([
+    ...(species?.skillProficiencies ?? []),
+    ...(subOption?.skillProficiencies ?? []),
+  ]);
+  const fixedSkills = new Set<SkillKey>([...backgroundSkills, ...speciesFixedSkills]);
+
+  const activeSpeciesSkillChoice = subOption?.skillChoices ?? species?.skillChoices;
+  const speciesChosenSkills = new Set<SkillKey>(
+    activeSpeciesSkillChoice
+      ? (readSelection(state.choices.selections, 'species-skills') as SkillKey[])
+          .filter((s) => activeSpeciesSkillChoice.from.includes(s) && !fixedSkills.has(s))
+          .slice(0, activeSpeciesSkillChoice.choose)
+      : []
   );
 
-  const allProficientSkills = new Set<SkillKey>([...backgroundSkills, ...classSelectedSkills]);
+  const startingClassSkills = new Set<SkillKey>(
+    (readSelection(state.choices.selections, 'class-skills') as SkillKey[])
+      .filter((s) => startingClass.cls.skillChoices.from.includes(s) && !fixedSkills.has(s))
+      .slice(0, startingClass.cls.skillChoices.choose)
+  );
+
+  const multiclassChosenSkills = new Map<SkillKey, string>();
+  for (const entry of resolvedClasses) {
+    if (entry.isStarting || !entry.cls.multiclassProficiencies.skills) continue;
+    const mcSpec = entry.cls.multiclassProficiencies.skills;
+    const chosen = (readSelection(state.choices.selections, `mc-skills-${entry.cls.id}`) as SkillKey[])
+      .filter((s) => mcSpec.from.includes(s) && !fixedSkills.has(s))
+      .slice(0, mcSpec.choose);
+    for (const sk of chosen) multiclassChosenSkills.set(sk, entry.cls.name);
+  }
+
+  const allProficientSkills = new Set<SkillKey>([
+    ...backgroundSkills,
+    ...speciesFixedSkills,
+    ...speciesChosenSkills,
+    ...startingClassSkills,
+    ...multiclassChosenSkills.keys(),
+  ]);
 
   const expertiseSkills = new Set<SkillKey>();
-  for (const exp of cls.expertiseLevels) {
-    if (level < exp.level) continue;
-    const chosen = (state.choices.selections[`expertise-lv-${exp.level}`] ?? []) as SkillKey[];
-    for (const sk of chosen.slice(0, exp.count)) {
-      if (allProficientSkills.has(sk)) {
-        expertiseSkills.add(sk);
+  for (const entry of resolvedClasses) {
+    for (const exp of entry.cls.expertiseLevels) {
+      if (entry.level < exp.level) continue;
+      const chosen = readSelection(
+        state.choices.selections,
+        `expertise-${entry.cls.id}-lv-${exp.level}`,
+        entry.isStarting ? `expertise-lv-${exp.level}` : undefined
+      ) as SkillKey[];
+      for (const sk of chosen.slice(0, exp.count)) {
+        if (allProficientSkills.has(sk)) expertiseSkills.add(sk);
       }
     }
   }
@@ -420,9 +996,13 @@ export function computeCharacterSheet(
       proficiency = 'proficient';
       bonus += proficiencyBonus;
       if (backgroundSkills.has(def.key)) sources.push(background?.name ?? 'Background');
-      if (classSelectedSkills.has(def.key)) sources.push(cls.name);
+      if (speciesFixedSkills.has(def.key) || speciesChosenSkills.has(def.key)) {
+        sources.push(species?.name ?? 'Species');
+      }
+      if (startingClassSkills.has(def.key)) sources.push(startingClass.cls.name);
+      const mcSource = multiclassChosenSkills.get(def.key);
+      if (mcSource) sources.push(`${mcSource} (Multiclass)`);
     } else {
-      // Check non-proficient skill overlays (Jack of All Trades, Remarkable Athlete)
       const applicable = overlays.nonProficientSkillBonuses.filter(
         (b) => !b.abilities || b.abilities.includes(def.ability)
       );
@@ -444,7 +1024,7 @@ export function computeCharacterSheet(
     };
   });
 
-  // 9. Initiative, Speed, Passive Perception
+  // 13. Initiative, Speed, Passive Perception
   const initOverlayTotal = overlays.initiativeBonuses.reduce((sum, b) => sum + b.bonus, 0);
   const initiative = dexMod + initOverlayTotal;
   const initiativeBreakdown = [
@@ -452,11 +1032,13 @@ export function computeCharacterSheet(
     ...overlays.initiativeBonuses.map((b) => `${b.label} ${formatSigned(b.bonus)}`),
   ];
 
-  const baseSpeed = 30;
   const speedOverlayTotal = overlays.speedBonuses.reduce((sum, b) => sum + b.bonus, 0);
-  const speed = baseSpeed + speedOverlayTotal;
+  const speed: SpeciesSpeed = {
+    ...mergedSpeciesSpeed,
+    walk: mergedSpeciesSpeed.walk + speedOverlayTotal,
+  };
   const speedBreakdown = [
-    `Base ${baseSpeed} ft`,
+    `${species ? species.name : 'Base'} ${mergedSpeciesSpeed.walk} ft`,
     ...overlays.speedBonuses.map((b) => `${b.label} +${b.bonus} ft`),
   ];
 
@@ -464,104 +1046,285 @@ export function computeCharacterSheet(
   const passivePercBonus = overlays.passivePerceptionBonuses.reduce((s, b) => s + b.bonus, 0);
   const passivePerception = 10 + perceptionSkill.bonus + passivePercBonus;
 
-  // 10. Spellcasting (Class OR Subclass like Eldritch Knight / Arcane Trickster)
-  const effectiveProgression: CasterProgression =
-    cls.casterProgression !== 'none'
-      ? cls.casterProgression
-      : subclass?.casterProgression ?? 'none';
+  // 14. Spellcasting + Innate Species & Invocation Spells
+  const casterEntriesForSlots: Array<{ progression: CasterProgression; level: number }> = [];
+  const casters: ComputedClassSpellcasting[] = [];
+  const resolvedClassSlotMeta: ResolvedClassSlotMeta[] = [];
 
-  const effectiveSpellAbility: AbilityKey | null =
-    cls.spellcastingAbility ?? subclass?.spellcastingAbility ?? null;
+  for (const entry of resolvedClasses) {
+    const effectiveProgression: CasterProgression =
+      entry.cls.casterProgression !== 'none'
+        ? entry.cls.casterProgression
+        : entry.subclass?.casterProgression ?? 'none';
 
-  const { spellSlots, pactSlots, maxSpellLevel } = computeSpellSlotProgression(
-    effectiveProgression,
-    level,
-    state.ruleset
-  );
+    const effectiveSpellAbility: AbilityKey | null =
+      entry.cls.spellcastingAbility ?? entry.subclass?.spellcastingAbility ?? null;
 
-  const spellcastingEnabled =
-    effectiveSpellAbility !== null && (maxSpellLevel > 0 || computeCantripsLimit(cls, subclass, level) > 0);
+    const singleProg = computeSpellSlotProgression(
+      effectiveProgression,
+      entry.level,
+      state.ruleset
+    );
+    const cantripsLimit = effectiveSpellAbility
+      ? computeCantripsLimit(entry.cls, entry.subclass, entry.level)
+      : 0;
 
-  const spellMod = effectiveSpellAbility ? abilities[effectiveSpellAbility].modifier : 0;
-  const cantripsLimit = spellcastingEnabled ? computeCantripsLimit(cls, subclass, level) : 0;
-  const spellsLimit = spellcastingEnabled
-    ? computeSpellsLimit(cls, subclass, level, spellMod, maxSpellLevel)
-    : 0;
+    const classCastingActive =
+      effectiveSpellAbility !== null && (singleProg.maxSpellLevel > 0 || cantripsLimit > 0);
 
-  const spellListClass = spellcastingEnabled
-    ? cls.casterProgression === 'none' && subclass?.casterProgression === 'third'
-      ? 'wizard'
-      : cls.name.toLowerCase()
-    : null;
+    if (effectiveProgression !== 'none') {
+      casterEntriesForSlots.push({ progression: effectiveProgression, level: entry.level });
+    }
 
-  const selectedCantripIds = (state.choices.selections['cantrips'] ?? []).slice(0, cantripsLimit);
-  const selectedCantrips = selectedCantripIds
-    .map((id) => compendium.spells.find((sp) => sp.id === id))
-    .filter((sp): sp is NonNullable<typeof sp> => Boolean(sp && sp.level === 0))
-    .map((sp) => ({
-      id: sp.id,
-      name: sp.name,
-      school: sp.school,
-      castingTime: sp.castingTime,
-    }));
+    const spellMod = effectiveSpellAbility ? abilities[effectiveSpellAbility].modifier : 0;
+    const spellsLimit = classCastingActive
+      ? computeSpellsLimit(
+          entry.cls,
+          entry.subclass,
+          entry.level,
+          spellMod,
+          singleProg.maxSpellLevel
+        )
+      : 0;
 
-  const selectedSpellIds = (state.choices.selections['spells'] ?? []).slice(0, spellsLimit);
-  const selectedSpells = selectedSpellIds
-    .map((id) => compendium.spells.find((sp) => sp.id === id))
-    .filter((sp): sp is NonNullable<typeof sp> => Boolean(sp && sp.level >= 1 && sp.level <= maxSpellLevel))
-    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
-    .map((sp) => ({
-      id: sp.id,
-      name: sp.name,
-      level: sp.level,
-      school: sp.school,
-      castingTime: sp.castingTime,
-      concentration: sp.concentration,
-      ritual: sp.ritual,
-    }));
+    const spellListClass = classCastingActive
+      ? entry.cls.casterProgression === 'none' && entry.subclass?.casterProgression === 'third'
+        ? 'wizard'
+        : entry.cls.name.toLowerCase()
+      : null;
+
+    resolvedClassSlotMeta.push({
+      cls: entry.cls,
+      subclass: entry.subclass,
+      level: entry.level,
+      isStarting: entry.isStarting,
+      cantripsLimit: classCastingActive ? cantripsLimit : 0,
+      spellsLimit: classCastingActive ? spellsLimit : 0,
+      maxClassSpellLevel: classCastingActive ? singleProg.maxSpellLevel : 0,
+      spellListClass,
+    });
+
+    if (classCastingActive && effectiveSpellAbility) {
+      const selectedCantripIds = readSelection(
+        state.choices.selections,
+        `cantrips-${entry.cls.id}`,
+        entry.isStarting ? 'cantrips' : undefined
+      ).slice(0, cantripsLimit);
+
+      const selectedCantrips = selectedCantripIds
+        .map((id) => compendium.spells.find((sp) => sp.id === id))
+        .filter((sp): sp is NonNullable<typeof sp> => Boolean(sp && sp.level === 0))
+        .map((sp) => ({
+          id: sp.id,
+          name: sp.name,
+          school: sp.school,
+          castingTime: sp.castingTime,
+        }));
+
+      const selectedSpellIds = readSelection(
+        state.choices.selections,
+        `spells-${entry.cls.id}`,
+        entry.isStarting ? 'spells' : undefined
+      ).slice(0, spellsLimit);
+
+      const selectedSpells = selectedSpellIds
+        .map((id) => compendium.spells.find((sp) => sp.id === id))
+        .filter(
+          (sp): sp is NonNullable<typeof sp> =>
+            Boolean(sp && sp.level >= 1 && sp.level <= singleProg.maxSpellLevel)
+        )
+        .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
+        .map((sp) => ({
+          id: sp.id,
+          name: sp.name,
+          level: sp.level,
+          school: sp.school,
+          castingTime: sp.castingTime,
+          concentration: sp.concentration,
+          ritual: sp.ritual,
+        }));
+
+      casters.push({
+        classId: entry.cls.id,
+        className: entry.cls.name,
+        ability: effectiveSpellAbility,
+        abilityLabel: ABILITY_LABELS[effectiveSpellAbility],
+        spellSaveDC: 8 + proficiencyBonus + spellMod,
+        spellAttackBonus: proficiencyBonus + spellMod,
+        maxSpellLevel: singleProg.maxSpellLevel,
+        cantripsLimit,
+        spellsLimit,
+        isPactMagic: effectiveProgression === 'pact',
+        selectedCantrips,
+        selectedSpells,
+      });
+    }
+  }
+
+  // Collect unlocked Innate Spells from Species, Species Sub-Option, and Selected Invocations
+  const rawInnateGrants: Array<InnateSpellGrant & { sourceLabel: string }> = [];
+
+  if (species?.innateSpells) {
+    for (const g of species.innateSpells) {
+      if (g.unlockLevel <= totalLevel) {
+        rawInnateGrants.push({ ...g, sourceLabel: `Species (${species.name})` });
+      }
+    }
+  }
+  if (subOption?.innateSpells) {
+    for (const g of subOption.innateSpells) {
+      if (g.unlockLevel <= totalLevel) {
+        rawInnateGrants.push({
+          ...g,
+          sourceLabel: `Species (${species?.name ?? ''} — ${subOption.name})`,
+        });
+      }
+    }
+  }
+  for (const opt of activeOptionalFeatures) {
+    const normId = normalizeOverlayFeatureId(opt.id);
+    const grants =
+      opt.innateSpells && opt.innateSpells.length > 0
+        ? opt.innateSpells
+        : INVOCATION_SPELL_FALLBACKS[normId] ?? [];
+    for (const g of grants) {
+      if (g.unlockLevel <= totalLevel) {
+        rawInnateGrants.push({ ...g, sourceLabel: `Invocation (${opt.name})` });
+      }
+    }
+  }
+
+  const seenInnate = new Set<string>();
+  const innateSpells: ComputedInnateSpell[] = [];
+  for (const grant of rawInnateGrants) {
+    const key = `${grant.spellName.toLowerCase()}|${grant.sourceLabel}`;
+    if (seenInnate.has(key)) continue;
+    seenInnate.add(key);
+
+    const matchedSpell =
+      compendium.spells.find(
+        (sp) =>
+          sp.edition === state.ruleset &&
+          sp.name.toLowerCase() === grant.spellName.toLowerCase()
+      ) ??
+      compendium.spells.find(
+        (sp) => sp.name.toLowerCase() === grant.spellName.toLowerCase()
+      );
+
+    innateSpells.push({
+      id: matchedSpell?.id ?? `innate-${slugifyId(grant.spellName)}`,
+      name: matchedSpell?.name ?? grant.spellName,
+      level: matchedSpell?.level ?? (grant.usage === 'Cantrip' ? 0 : 1),
+      school: matchedSpell?.school,
+      castingTime: matchedSpell?.castingTime,
+      usage: grant.usage,
+      sourceLabel: grant.sourceLabel,
+    });
+  }
+  innateSpells.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+
+  const mcSlots = computeMulticlassSpellSlots(casterEntriesForSlots, state.ruleset);
+  const primaryCaster = casters[0] ?? null;
 
   const spellcasting: ComputedSpellcasting = {
-    enabled: spellcastingEnabled,
-    ability: spellcastingEnabled ? effectiveSpellAbility : null,
-    abilityLabel: spellcastingEnabled && effectiveSpellAbility ? ABILITY_LABELS[effectiveSpellAbility] : null,
-    spellSaveDC: spellcastingEnabled ? 8 + proficiencyBonus + spellMod : null,
-    spellAttackBonus: spellcastingEnabled ? proficiencyBonus + spellMod : null,
-    spellSlots,
-    pactSlots,
-    maxSpellLevel,
-    cantripsLimit,
-    spellsLimit,
-    selectedCantrips,
-    selectedSpells,
+    enabled: casters.length > 0 || innateSpells.length > 0,
+    isMulticlassCaster: mcSlots.isMulticlassCaster,
+    effectiveCasterLevel: mcSlots.effectiveCasterLevel,
+    ability: primaryCaster?.ability ?? null,
+    abilityLabel: primaryCaster?.abilityLabel ?? null,
+    spellSaveDC: primaryCaster?.spellSaveDC ?? null,
+    spellAttackBonus: primaryCaster?.spellAttackBonus ?? null,
+    casters,
+    spellSlots: mcSlots.spellSlots,
+    pactSlots: mcSlots.pactSlots,
+    maxSpellLevel: mcSlots.maxSlotLevel,
+    cantripsLimit: casters.reduce((s, c) => s + c.cantripsLimit, 0),
+    spellsLimit: casters.reduce((s, c) => s + c.spellsLimit, 0),
+    selectedCantrips: casters.flatMap((c) =>
+      c.selectedCantrips.map((sp) => ({ ...sp, className: c.className }))
+    ),
+    selectedSpells: casters.flatMap((c) =>
+      c.selectedSpells.map((sp) => ({ ...sp, className: c.className }))
+    ),
+    innateSpells,
   };
 
-  // 11. Build Dynamically Unlocked Choice Slots
+  // 15. Choice Slots
   const choiceSlots = buildChoiceSlots({
-    state: { ...state, level },
+    state,
     compendium,
-    cls,
-    subclass,
+    species,
+    speciesSubOption: subOption,
     background,
-    backgroundSkills,
+    resolvedClasses: resolvedClassSlotMeta,
+    fixedSkills,
     allProficientSkills,
-    cantripsLimit,
-    spellsLimit,
-    maxSpellLevel,
-    spellListClass,
   });
+
+  // 16. Summaries
+  const classSummaries: ComputedClassSummary[] = resolvedClasses.map((e) => ({
+    classId: e.cls.id,
+    className: e.cls.name,
+    subclassId: e.subclass?.id ?? null,
+    subclassName: e.subclass?.name ?? null,
+    level: e.level,
+    hitDie: e.cls.hitDie,
+    isStarting: e.isStarting,
+  }));
+
+  const classSummaryLabel = classSummaries
+    .map((c) => `${c.className} ${c.level}${c.subclassName ? ` (${c.subclassName})` : ''}`)
+    .join(' / ');
+
+  const hitDiceCounts = new Map<number, number>();
+  for (const c of classSummaries) {
+    hitDiceCounts.set(c.hitDie, (hitDiceCounts.get(c.hitDie) ?? 0) + c.level);
+  }
+  const hitDiceLabel = [...hitDiceCounts.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([die, count]) => `${count}d${die}`)
+    .join(' + ');
+
+  const speciesInfo: ComputedSpeciesInfo | null = species
+    ? {
+        id: species.id,
+        name: species.name,
+        subOptionId: subOption?.id ?? null,
+        subOptionName: subOption?.name ?? null,
+        source: species.source,
+        size: species.size,
+        speed: mergedSpeciesSpeed,
+        darkvision: mergedSpeciesDarkvision,
+        languages: mergedSpeciesLanguages.length > 0 ? mergedSpeciesLanguages : ['Common'],
+        traits: mergedSpeciesTraits,
+      }
+    : null;
+
+  const formattedArmorProfLabels: string[] = [];
+  if (armorProficiencies.light) formattedArmorProfLabels.push('light');
+  if (armorProficiencies.medium) formattedArmorProfLabels.push('medium');
+  if (armorProficiencies.heavy) formattedArmorProfLabels.push('heavy');
+  if (armorProficiencies.shield) formattedArmorProfLabels.push('shields');
 
   return {
     state: {
       ...state,
-      level,
-      classId: cls.id,
-      subclassId: subclass?.id ?? null,
+      speciesId: species?.id ?? null,
+      speciesSubOptionId: subOption?.id ?? null,
       backgroundId: background?.id ?? null,
+      classes: resolvedClasses.map((e) => ({
+        classId: e.cls.id,
+        subclassId: e.subclass?.id ?? null,
+        level: e.level,
+      })),
     },
-    className: cls.name,
-    subclassName: subclass?.name ?? null,
+    totalLevel,
+    classes: classSummaries,
+    classSummaryLabel,
+    hitDiceLabel,
+    levelHitDice,
+    species: speciesInfo,
     backgroundName: background?.name ?? null,
-    hitDie,
     proficiencyBonus,
     abilities,
     savingThrows,
@@ -570,21 +1333,33 @@ export function computeCharacterSheet(
     hpBreakdown,
     armorClass,
     acFormula,
+    armorProficiencies,
+    armorProficiencyWarning,
     initiative,
     initiativeBreakdown,
     speed,
     speedBreakdown,
     passivePerception,
+    attacks,
+    inventory,
+    totalWeight: Math.round(totalWeight * 100) / 100,
     spellcasting,
     choiceSlots,
     activeFeatures,
     activeFeats: activeFeats.map((f) => ({ id: f.id, name: f.name, description: f.description })),
     activeFightingStyles,
+    activeOptionalFeatures: activeOptionalFeatures.map((o) => ({
+      id: o.id,
+      name: o.name,
+      source: o.source,
+      description: o.description,
+    })),
     activeMechanics: overlays.activeNotes,
     proficiencies: {
-      armor: cls.armorProficiencies,
-      weapons: cls.weaponProficiencies,
-      tools: background?.toolProficiencies ?? [],
+      armor: formattedArmorProfLabels,
+      weapons: [...new Set(rawWeaponProfs)],
+      tools: [...new Set(rawToolProfs)],
+      languages: mergedSpeciesLanguages.length > 0 ? mergedSpeciesLanguages : ['Common'],
     },
   };
 }

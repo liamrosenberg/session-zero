@@ -1,8 +1,11 @@
 import type {
   AbilityKey,
+  ArmorCategory,
   CompendiumFeature,
   Ruleset,
   SkillKey,
+  SpeciesSpeed,
+  SpeciesTrait,
 } from './compendium';
 
 export type ArmorPresetId =
@@ -20,13 +23,33 @@ export type ArmorPresetId =
   | 'splint'
   | 'plate';
 
+export interface CharacterClassEntry {
+  classId: string;
+  subclassId?: string | null;
+  level: number;
+}
+
+export interface InventoryItemEntry {
+  instanceId: string;
+  itemId: string;
+  quantity: number;
+  equipped: boolean;
+}
+
+export interface CurrencyPouch {
+  cp: number;
+  sp: number;
+  ep: number;
+  gp: number;
+  pp: number;
+}
+
+export type HpMethod = 'average' | 'rolled' | 'custom';
+
 export interface AsiChoiceValue {
   mode: 'asi' | 'feat';
-  /** Ability score increases when mode === 'asi' (e.g. { str: 2 } or { str: 1, con: 1 }) */
   asiIncreases?: Partial<Record<AbilityKey, number>>;
-  /** Selected feat ID when mode === 'feat' */
   featId?: string;
-  /** Optional +1 ability bonus granted by a half-feat */
   featAbilityBonus?: AbilityKey;
 }
 
@@ -38,11 +61,8 @@ export interface BackgroundAbilityBonusChoice {
 }
 
 export interface CharacterChoices {
-  /** Map from ChoiceSlot.id -> selected option IDs (skills, expertise, fighting styles, spells, optional features) */
   selections: Record<string, string[]>;
-  /** Map from ASI ChoiceSlot.id -> ASI or Feat decision */
   asiChoices: Record<string, AsiChoiceValue>;
-  /** 2024 background ability score distribution (or 2014 custom lineage/race bonus) */
   backgroundAbilityBonus?: BackgroundAbilityBonusChoice;
 }
 
@@ -50,17 +70,23 @@ export interface CharacterState {
   id: string;
   name: string;
   ruleset: Ruleset;
-  level: number;
-  classId: string;
-  subclassId: string | null;
+  speciesId: string | null;
+  speciesSubOptionId?: string | null;
+  classes: CharacterClassEntry[];
   backgroundId: string | null;
-  /** Base ability scores before background/ASI/feat bonuses */
   baseAbilities: Record<AbilityKey, number>;
-  /** Equipment affecting AC calculations */
+  /** Legacy armor preset fields kept optional for backward-compatible saves */
   armorId: ArmorPresetId;
   hasShield: boolean;
-  /** Optional manual overrides / notes */
-  hpMethod: 'average' | 'max';
+  /** Equipment & inventory */
+  inventory: InventoryItemEntry[];
+  currency: CurrencyPouch;
+  /** HP calculation mode */
+  hpMethod: HpMethod;
+  /** Per-level die rolls when hpMethod === 'rolled' (index 0 = Level 1 max die, 1..N-1 = rolls) */
+  hpRolls?: number[];
+  /** Custom base HP override (before CON mod × level & overlays) when hpMethod === 'custom' */
+  customBaseHp?: number | null;
   notes: string;
   choices: CharacterChoices;
 }
@@ -73,6 +99,7 @@ export type ChoiceSlotKind =
   | 'cantrips'
   | 'spells'
   | 'background-ability'
+  | 'species-ability'
   | 'origin-feat'
   | 'optional-feature';
 
@@ -93,7 +120,6 @@ export interface ChoiceSlot {
   unlockLevel: number;
   maxSelections: number;
   options: ChoiceOption[];
-  /** Optional metadata for specialized slot UIs */
   meta?: {
     allowedAbilities?: AbilityKey[];
     maxSpellLevel?: number;
@@ -128,19 +154,37 @@ export interface ComputedSkill {
   sources: string[];
 }
 
-export interface ComputedSpellcasting {
-  enabled: boolean;
-  ability: AbilityKey | null;
-  abilityLabel: string | null;
-  spellSaveDC: number | null;
-  spellAttackBonus: number | null;
-  /** 9-element array of slot counts for spell levels 1..9 */
-  spellSlots: number[];
-  /** Warlock Pact Magic slots if applicable */
-  pactSlots: { count: number; slotLevel: number } | null;
+export interface ComputedClassSummary {
+  classId: string;
+  className: string;
+  subclassId: string | null;
+  subclassName: string | null;
+  level: number;
+  hitDie: number;
+  isStarting: boolean;
+}
+
+export interface ComputedInnateSpell {
+  id: string;
+  name: string;
+  level: number;
+  school?: string;
+  castingTime?: string;
+  usage: string;
+  sourceLabel: string;
+}
+
+export interface ComputedClassSpellcasting {
+  classId: string;
+  className: string;
+  ability: AbilityKey;
+  abilityLabel: string;
+  spellSaveDC: number;
+  spellAttackBonus: number;
   maxSpellLevel: number;
   cantripsLimit: number;
   spellsLimit: number;
+  isPactMagic: boolean;
   selectedCantrips: Array<{ id: string; name: string; school: string; castingTime: string }>;
   selectedSpells: Array<{
     id: string;
@@ -153,6 +197,88 @@ export interface ComputedSpellcasting {
   }>;
 }
 
+export interface ComputedSpellcasting {
+  enabled: boolean;
+  isMulticlassCaster: boolean;
+  effectiveCasterLevel: number;
+  ability: AbilityKey | null;
+  abilityLabel: string | null;
+  spellSaveDC: number | null;
+  spellAttackBonus: number | null;
+  casters: ComputedClassSpellcasting[];
+  spellSlots: number[];
+  pactSlots: { count: number; slotLevel: number } | null;
+  maxSpellLevel: number;
+  cantripsLimit: number;
+  spellsLimit: number;
+  selectedCantrips: Array<{
+    id: string;
+    name: string;
+    school: string;
+    castingTime: string;
+    className: string;
+  }>;
+  selectedSpells: Array<{
+    id: string;
+    name: string;
+    level: number;
+    school: string;
+    castingTime: string;
+    concentration: boolean;
+    ritual: boolean;
+    className: string;
+  }>;
+  /** Unlocked spells granted automatically by Species/Lineage or Eldritch Invocations */
+  innateSpells: ComputedInnateSpell[];
+}
+
+export interface ComputedAttack {
+  instanceId: string;
+  itemId: string;
+  name: string;
+  attackBonus: number;
+  damage: string;
+  versatileDamage?: string;
+  damageType: string;
+  abilityUsed: AbilityKey;
+  proficient: boolean;
+  properties: string[];
+  range?: string;
+}
+
+export interface ComputedInventoryItem {
+  instanceId: string;
+  itemId: string;
+  name: string;
+  category: 'armor' | 'shield' | 'weapon' | 'gear';
+  armorCategory?: ArmorCategory;
+  quantity: number;
+  equipped: boolean;
+  proficient: boolean | null; // null for general gear
+  weight: number;
+  summary: string;
+}
+
+export interface ArmorProficiencyFlags {
+  light: boolean;
+  medium: boolean;
+  heavy: boolean;
+  shield: boolean;
+}
+
+export interface ComputedSpeciesInfo {
+  id: string;
+  name: string;
+  subOptionId: string | null;
+  subOptionName: string | null;
+  source: string;
+  size: string;
+  speed: SpeciesSpeed;
+  darkvision?: number;
+  languages: string[];
+  traits: SpeciesTrait[];
+}
+
 export interface ActiveMechanicNote {
   featureId: string;
   label: string;
@@ -161,10 +287,14 @@ export interface ActiveMechanicNote {
 
 export interface CharacterSheet {
   state: CharacterState;
-  className: string;
-  subclassName: string | null;
+  totalLevel: number;
+  classes: ComputedClassSummary[];
+  classSummaryLabel: string;
+  hitDiceLabel: string;
+  /** Ordered hit die sizes for each character level 1..totalLevel (for Rolled HP UI) */
+  levelHitDice: Array<{ level: number; className: string; hitDie: number; defaultRoll: number }>;
+  species: ComputedSpeciesInfo | null;
   backgroundName: string | null;
-  hitDie: number;
   proficiencyBonus: number;
   abilities: Record<AbilityKey, ComputedAbility>;
   savingThrows: Record<AbilityKey, ComputedSavingThrow>;
@@ -173,20 +303,27 @@ export interface CharacterSheet {
   hpBreakdown: string[];
   armorClass: number;
   acFormula: string;
+  armorProficiencies: ArmorProficiencyFlags;
+  armorProficiencyWarning: string | null;
   initiative: number;
   initiativeBreakdown: string[];
-  speed: number;
+  speed: SpeciesSpeed;
   speedBreakdown: string[];
   passivePerception: number;
+  attacks: ComputedAttack[];
+  inventory: ComputedInventoryItem[];
+  totalWeight: number;
   spellcasting: ComputedSpellcasting;
   choiceSlots: ChoiceSlot[];
-  activeFeatures: CompendiumFeature[];
+  activeFeatures: Array<CompendiumFeature & { className: string }>;
   activeFeats: Array<{ id: string; name: string; description: string }>;
   activeFightingStyles: Array<{ id: string; name: string; description: string }>;
+  activeOptionalFeatures: Array<{ id: string; name: string; source: string; description: string }>;
   activeMechanics: ActiveMechanicNote[];
   proficiencies: {
     armor: string[];
     weapons: string[];
     tools: string[];
+    languages: string[];
   };
 }

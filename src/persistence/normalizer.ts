@@ -1,0 +1,225 @@
+import type { AbilityKey, Ruleset } from '../types/compendium';
+import type {
+  ArmorPresetId,
+  AsiChoiceValue,
+  CharacterClassEntry,
+  CharacterState,
+  CurrencyPouch,
+  HpMethod,
+  InventoryItemEntry,
+} from '../types/character';
+import { generateCharacterId } from '../data/defaultCharacter';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type RawAny = Record<string, any>;
+
+const DEFAULT_ABILITIES: Record<AbilityKey, number> = {
+  str: 10,
+  dex: 10,
+  con: 10,
+  int: 10,
+  wis: 10,
+  cha: 10,
+};
+
+const LEGACY_ARMOR_SLUG_MAP: Record<string, string> = {
+  padded: 'padded-armor',
+  leather: 'leather-armor',
+  'studded-leather': 'studded-leather-armor',
+  hide: 'hide-armor',
+  'chain-shirt': 'chain-shirt',
+  'scale-mail': 'scale-mail',
+  breastplate: 'breastplate',
+  'half-plate': 'half-plate-armor',
+  'ring-mail': 'ring-mail',
+  'chain-mail': 'chain-mail',
+  splint: 'splint-armor',
+  plate: 'plate-armor',
+};
+
+/**
+ * Backward-compatible normalizer for characters loaded from Supabase or localStorage.
+ * Automatically upgrades:
+ *  - legacy single-class saves (`classId`, `subclassId`, `level`) -> `classes[]`
+ *  - legacy un-namespaced choice slot IDs -> class-namespaced IDs
+ *  - legacy `armorId`/`hasShield` saves without `inventory` -> equipped inventory items
+ *  - legacy `hpMethod` -> `'average' | 'rolled' | 'custom'`
+ */
+export function normalizeCharacterState(rawInput: unknown, fallbackId?: string): CharacterState {
+  const raw: RawAny =
+    rawInput && typeof rawInput === 'object' ? (rawInput as RawAny) : {};
+
+  const ruleset: Ruleset = raw.ruleset === '2014' ? '2014' : '2024';
+  const suffix = ruleset === '2024' ? 'xphb' : 'phb';
+  const defaultClassId = `fighter-${suffix}`;
+
+  // 1. Normalize classes[]
+  let classes: CharacterClassEntry[] = [];
+  if (Array.isArray(raw.classes) && raw.classes.length > 0) {
+    let remaining = 20;
+    for (const item of raw.classes) {
+      if (!item || typeof item !== 'object' || remaining <= 0) continue;
+      const rec = item as RawAny;
+      const classId = typeof rec.classId === 'string' && rec.classId ? rec.classId : defaultClassId;
+      const level = Math.max(1, Math.min(remaining, Math.floor(Number(rec.level) || 1)));
+      const subclassId =
+        typeof rec.subclassId === 'string' && rec.subclassId ? rec.subclassId : null;
+      classes.push({ classId, subclassId, level });
+      remaining -= level;
+    }
+  }
+
+  if (classes.length === 0) {
+    const legacyClassId =
+      typeof raw.classId === 'string' && raw.classId ? raw.classId : defaultClassId;
+    const legacySubclassId =
+      typeof raw.subclassId === 'string' && raw.subclassId ? raw.subclassId : null;
+    const legacyLevel = Math.max(1, Math.min(20, Math.floor(Number(raw.level) || 1)));
+    classes = [{ classId: legacyClassId, subclassId: legacySubclassId, level: legacyLevel }];
+  }
+
+  // 2. Migrate legacy un-namespaced choice slot IDs to the starting class ID
+  const startClassId = classes[0].classId;
+  const rawChoices: RawAny =
+    raw.choices && typeof raw.choices === 'object' ? (raw.choices as RawAny) : {};
+
+  const selections: Record<string, string[]> = {};
+  if (rawChoices.selections && typeof rawChoices.selections === 'object') {
+    for (const [k, v] of Object.entries(rawChoices.selections as RawAny)) {
+      if (!Array.isArray(v)) continue;
+      const arr = v.filter((x): x is string => typeof x === 'string');
+      if (k === 'cantrips') {
+        selections[`cantrips-${startClassId}`] = arr;
+      } else if (k === 'spells') {
+        selections[`spells-${startClassId}`] = arr;
+      } else if (k === 'eldritch-invocations') {
+        selections[`eldritch-invocations-${startClassId}`] = arr;
+      } else if (/^fighting-style-lv-\d+$/.test(k)) {
+        const lv = k.replace('fighting-style-lv-', '');
+        selections[`fighting-style-${startClassId}-lv-${lv}`] = arr;
+      } else if (/^expertise-lv-\d+$/.test(k)) {
+        const lv = k.replace('expertise-lv-', '');
+        selections[`expertise-${startClassId}-lv-${lv}`] = arr;
+      } else {
+        selections[k] = arr;
+      }
+    }
+  }
+
+  const asiChoices: Record<string, AsiChoiceValue> = {};
+  if (rawChoices.asiChoices && typeof rawChoices.asiChoices === 'object') {
+    for (const [k, v] of Object.entries(rawChoices.asiChoices as RawAny)) {
+      if (!v || typeof v !== 'object') continue;
+      if (/^asi-lv-\d+$/.test(k)) {
+        const lv = k.replace('asi-lv-', '');
+        asiChoices[`asi-${startClassId}-lv-${lv}`] = v as AsiChoiceValue;
+      } else {
+        asiChoices[k] = v as AsiChoiceValue;
+      }
+    }
+  }
+
+  // 3. Base ability scores
+  const rawAbilities: RawAny =
+    raw.baseAbilities && typeof raw.baseAbilities === 'object' ? raw.baseAbilities : {};
+  const baseAbilities: Record<AbilityKey, number> = {
+    str: Number(rawAbilities.str) || DEFAULT_ABILITIES.str,
+    dex: Number(rawAbilities.dex) || DEFAULT_ABILITIES.dex,
+    con: Number(rawAbilities.con) || DEFAULT_ABILITIES.con,
+    int: Number(rawAbilities.int) || DEFAULT_ABILITIES.int,
+    wis: Number(rawAbilities.wis) || DEFAULT_ABILITIES.wis,
+    cha: Number(rawAbilities.cha) || DEFAULT_ABILITIES.cha,
+  };
+
+  // 4. Inventory & Currency (migrating legacy armorId / hasShield if inventory absent)
+  const legacyArmorId = (typeof raw.armorId === 'string' ? raw.armorId : 'none') as ArmorPresetId;
+  const legacyHasShield = Boolean(raw.hasShield);
+
+  let inventory: InventoryItemEntry[] = [];
+  if (Array.isArray(raw.inventory)) {
+    inventory = raw.inventory
+      .filter((x): x is RawAny => Boolean(x && typeof x === 'object' && typeof x.itemId === 'string'))
+      .map((x) => ({
+        instanceId:
+          typeof x.instanceId === 'string' && x.instanceId
+            ? x.instanceId
+            : generateCharacterId(),
+        itemId: String(x.itemId),
+        quantity: Math.max(1, Math.floor(Number(x.quantity) || 1)),
+        equipped: Boolean(x.equipped),
+      }));
+  } else {
+    if (legacyArmorId !== 'none' && LEGACY_ARMOR_SLUG_MAP[legacyArmorId]) {
+      inventory.push({
+        instanceId: `legacy-armor-${legacyArmorId}`,
+        itemId: `${LEGACY_ARMOR_SLUG_MAP[legacyArmorId]}-${suffix}`,
+        quantity: 1,
+        equipped: true,
+      });
+    }
+    if (legacyHasShield) {
+      inventory.push({
+        instanceId: 'legacy-shield',
+        itemId: `shield-${suffix}`,
+        quantity: 1,
+        equipped: true,
+      });
+    }
+  }
+
+  const rawCurrency: RawAny =
+    raw.currency && typeof raw.currency === 'object' ? raw.currency : {};
+  const currency: CurrencyPouch = {
+    cp: Math.max(0, Math.floor(Number(rawCurrency.cp) || 0)),
+    sp: Math.max(0, Math.floor(Number(rawCurrency.sp) || 0)),
+    ep: Math.max(0, Math.floor(Number(rawCurrency.ep) || 0)),
+    gp: Math.max(0, Math.floor(Number(rawCurrency.gp) || 0)),
+    pp: Math.max(0, Math.floor(Number(rawCurrency.pp) || 0)),
+  };
+
+  // 5. HP Method
+  let hpMethod: HpMethod = 'average';
+  if (raw.hpMethod === 'rolled' || raw.hpMethod === 'custom' || raw.hpMethod === 'average') {
+    hpMethod = raw.hpMethod;
+  }
+
+  const hpRolls = Array.isArray(raw.hpRolls)
+    ? raw.hpRolls.map((n: unknown) => Math.max(1, Math.floor(Number(n) || 1)))
+    : [];
+
+  const customBaseHp =
+    typeof raw.customBaseHp === 'number' && !Number.isNaN(raw.customBaseHp)
+      ? Math.max(1, Math.floor(raw.customBaseHp))
+      : null;
+
+  return {
+    id:
+      typeof raw.id === 'string' && raw.id
+        ? raw.id
+        : fallbackId || generateCharacterId(),
+    name: typeof raw.name === 'string' ? raw.name : 'Unnamed Adventurer',
+    ruleset,
+    speciesId: typeof raw.speciesId === 'string' && raw.speciesId ? raw.speciesId : null,
+    speciesSubOptionId:
+      typeof raw.speciesSubOptionId === 'string' && raw.speciesSubOptionId
+        ? raw.speciesSubOptionId
+        : null,
+    classes,
+    backgroundId:
+      typeof raw.backgroundId === 'string' && raw.backgroundId ? raw.backgroundId : null,
+    baseAbilities,
+    armorId: legacyArmorId,
+    hasShield: legacyHasShield,
+    inventory,
+    currency,
+    hpMethod,
+    hpRolls,
+    customBaseHp,
+    notes: typeof raw.notes === 'string' ? raw.notes : '',
+    choices: {
+      selections,
+      asiChoices,
+      backgroundAbilityBonus: rawChoices.backgroundAbilityBonus,
+    },
+  };
+}

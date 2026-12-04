@@ -24,6 +24,13 @@ export type SkillKey =
 
 export type CasterProgression = 'full' | 'half' | 'third' | 'pact' | 'artificer' | 'none';
 
+export interface InnateSpellGrant {
+  spellName: string;
+  unlockLevel: number;
+  usage: string; // e.g., "At-will", "Cantrip", "1/Long Rest", "PB/Long Rest"
+  sourceLabel?: string;
+}
+
 export interface CompendiumFeature {
   /** Stable normalized slug id used by mechanicsOverlay.ts (e.g. "unarmored-defense") */
   id: string;
@@ -49,6 +56,16 @@ export interface CompendiumSubclass {
   features: CompendiumFeature[];
 }
 
+export interface MulticlassProficiencies {
+  armor: string[];
+  weapons: string[];
+  tools: string[];
+  skills?: {
+    choose: number;
+    from: SkillKey[];
+  };
+}
+
 export interface CompendiumClass {
   id: string;
   name: string;
@@ -63,24 +80,87 @@ export interface CompendiumClass {
     choose: number;
     from: SkillKey[];
   };
+  multiclassProficiencies: MulticlassProficiencies;
   subclassTitle: string;
   subclassLevel: number;
   spellcastingAbility?: AbilityKey;
   casterProgression: CasterProgression;
-  /** Levels at which this class grants an ASI / Feat slot */
   asiLevels: number[];
-  /** Levels at which this class grants a Fighting Style choice */
   fightingStyleLevels: number[];
-  /** Levels at which this class grants Expertise choices and how many skills per unlock */
   expertiseLevels: Array<{ level: number; count: number }>;
-  /** Cantrips known by class level (index 0 = level 1, length 20) */
   cantripProgression?: number[];
-  /** Spells known or prepared count by class level (if fixed table) */
   spellsKnownProgression?: number[];
-  /** Whether the class prepares spells using Ability Mod + Level (or half level) in 2014 */
   preparesSpells?: 'full' | 'half' | 'table' | 'known' | 'none';
   features: CompendiumFeature[];
   subclasses: CompendiumSubclass[];
+}
+
+export interface SpeciesSpeed {
+  walk: number;
+  fly?: number;
+  swim?: number;
+  climb?: number;
+}
+
+export interface SpeciesTrait {
+  name: string;
+  description: string;
+}
+
+export interface SpeciesSubOption {
+  id: string;
+  name: string;
+  source: string;
+  kind: 'subrace' | 'lineage' | 'ancestry';
+  /** Overrides or adds to base species fields */
+  speed?: Partial<SpeciesSpeed>;
+  darkvision?: number;
+  languages?: string[];
+  abilityBonuses?: Partial<Record<AbilityKey, number>>;
+  abilityChoice?: {
+    from: AbilityKey[];
+    count: number;
+    amount: number;
+  };
+  skillProficiencies?: SkillKey[];
+  skillChoices?: {
+    choose: number;
+    from: SkillKey[];
+  };
+  weaponProficiencies?: string[];
+  armorProficiencies?: string[];
+  traits: SpeciesTrait[];
+  innateSpells?: InnateSpellGrant[];
+}
+
+export interface CompendiumRace {
+  id: string;
+  name: string;
+  baseRaceName: string;
+  source: string;
+  edition: Ruleset;
+  size: string;
+  speed: SpeciesSpeed;
+  darkvision?: number;
+  languages: string[];
+  abilityBonuses?: Partial<Record<AbilityKey, number>>;
+  abilityChoice?: {
+    from: AbilityKey[];
+    count: number;
+    amount: number;
+  };
+  skillProficiencies: SkillKey[];
+  skillChoices?: {
+    choose: number;
+    from: SkillKey[];
+  };
+  weaponProficiencies: string[];
+  armorProficiencies: string[];
+  traits: SpeciesTrait[];
+  innateSpells?: InnateSpellGrant[];
+  /** Label for sub-option selector, e.g. "Subrace", "Fiendish Legacy", "Elven Lineage", "Draconic Ancestry" */
+  subOptionLabel?: string;
+  subOptions?: SpeciesSubOption[];
 }
 
 export interface CompendiumBackground {
@@ -90,9 +170,7 @@ export interface CompendiumBackground {
   edition: Ruleset;
   skillProficiencies: SkillKey[];
   toolProficiencies: string[];
-  /** 2024 backgrounds list 3 allowed abilities for +2/+1 or +1/+1/+1 */
   abilityOptions?: AbilityKey[];
-  /** 2024 backgrounds grant an Origin Feat by name */
   originFeat?: string;
   featureName?: string;
   description: string;
@@ -103,7 +181,7 @@ export interface CompendiumFeat {
   name: string;
   source: string;
   edition: Ruleset;
-  category?: 'O' | 'G' | 'FS' | 'EB' | string; // Origin, General, Fighting Style, Epic Boon
+  category?: 'O' | 'G' | 'FS' | 'EB' | string;
   prerequisite?: string;
   abilityBonuses?: Array<{
     choose?: { from: AbilityKey[]; count: number; amount: number };
@@ -117,7 +195,7 @@ export interface CompendiumSpell {
   name: string;
   source: string;
   edition: Ruleset;
-  level: number; // 0 = cantrip, 1..9
+  level: number;
   school: string;
   castingTime: string;
   range: string;
@@ -125,7 +203,6 @@ export interface CompendiumSpell {
   duration: string;
   concentration: boolean;
   ritual: boolean;
-  /** Normalized lowercase class names that can cast this spell */
   classes: string[];
   description: string;
 }
@@ -135,10 +212,36 @@ export interface CompendiumOptionalFeature {
   name: string;
   source: string;
   edition: Ruleset;
-  /** 5etools featureType codes such as ["FS:F"], ["EI"], ["MM"], ["MV:B"] */
   featureTypes: string[];
   prerequisite?: string;
+  innateSpells?: InnateSpellGrant[];
   description: string;
+}
+
+export type ItemCategory = 'armor' | 'shield' | 'weapon' | 'gear';
+export type ArmorCategory = 'light' | 'medium' | 'heavy' | 'shield';
+
+export interface CompendiumItem {
+  id: string;
+  name: string;
+  source: string;
+  edition: Ruleset;
+  category: ItemCategory;
+  armorCategory?: ArmorCategory;
+  ac?: number;
+  maxDexBonus?: number | null; // null = uncapped, 2 = medium, 0 = heavy
+  strengthReq?: number;
+  stealthDisadvantage?: boolean;
+  weaponCategory?: 'simple' | 'martial';
+  weaponRangeType?: 'melee' | 'ranged';
+  damage?: string;
+  versatileDamage?: string;
+  damageType?: string;
+  properties?: string[];
+  range?: string;
+  weight?: number;
+  valueCp?: number;
+  description?: string;
 }
 
 export interface CompendiumManifest {
@@ -147,10 +250,12 @@ export interface CompendiumManifest {
   counts: {
     classes: number;
     subclasses: number;
+    races: number;
     backgrounds: number;
     feats: number;
     spells: number;
     optionalFeatures: number;
+    items: number;
   };
   files: Record<string, { bytes: number }>;
 }
@@ -158,8 +263,10 @@ export interface CompendiumManifest {
 export interface CompendiumData {
   manifest: CompendiumManifest;
   classes: CompendiumClass[];
+  races: CompendiumRace[];
   backgrounds: CompendiumBackground[];
   feats: CompendiumFeat[];
   spells: CompendiumSpell[];
   optionalFeatures: CompendiumOptionalFeature[];
+  items: CompendiumItem[];
 }

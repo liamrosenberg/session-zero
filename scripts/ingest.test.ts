@@ -145,6 +145,45 @@ describe('scripts/ingest.ts', () => {
     );
 
     await fs.writeFile(
+      path.join(dataDir, 'races.json'),
+      JSON.stringify({
+        race: [
+          {
+            name: 'Elf',
+            source: 'PHB',
+            size: ['M'],
+            speed: 30,
+            darkvision: 60,
+            ability: [{ dex: 2 }],
+            skillProficiencies: [{ perception: true }],
+            languageProficiencies: [{ common: true, elvish: true }],
+            entries: [{ name: 'Fey Ancestry', entries: ['Advantage vs {@condition charmed|phb}.'] }],
+          },
+          {
+            name: 'Elf',
+            source: 'XPHB',
+            edition: 'one',
+            size: ['M'],
+            speed: { walk: 30, fly: true },
+            darkvision: 60,
+            entries: [{ name: 'Trance', entries: ['Meditate for 4 hours.'] }],
+          },
+        ],
+        subrace: [
+          {
+            name: 'Drow',
+            source: 'PHB',
+            raceName: 'Elf',
+            raceSource: 'PHB',
+            ability: [{ cha: 1 }],
+            darkvision: 120,
+            entries: [{ name: 'Superior Darkvision', entries: ['120 ft darkvision.'] }],
+          },
+        ],
+      })
+    );
+
+    await fs.writeFile(
       path.join(dataDir, 'backgrounds.json'),
       JSON.stringify({
         background: [
@@ -224,11 +263,25 @@ describe('scripts/ingest.ts', () => {
     expect(manifest.counts).toEqual({
       classes: 2,
       subclasses: 1,
+      races: 2,
       backgrounds: 1,
       feats: 1,
       spells: 1,
       optionalFeatures: 1,
+      items: 0,
     });
+
+    const races = JSON.parse(await fs.readFile(path.join(outDir, 'races.json'), 'utf-8'));
+    const phbElf = races.find((r: { id: string }) => r.id === 'elf-phb');
+    expect(phbElf.edition).toBe('2014');
+    expect(phbElf.abilityBonuses).toEqual({ dex: 2 });
+    expect(phbElf.skillProficiencies).toEqual(['perception']);
+    expect(phbElf.subOptions[0].id).toBe('elf-drow-phb');
+    expect(phbElf.subOptions[0].darkvision).toBe(120);
+    expect(phbElf.subOptions[0].abilityBonuses).toEqual({ cha: 1 });
+    const xphbElf = races.find((r: { id: string }) => r.id === 'elf-xphb');
+    expect(xphbElf.edition).toBe('2024');
+    expect(xphbElf.speed).toEqual({ walk: 30, fly: 30 });
 
     const classes = JSON.parse(await fs.readFile(path.join(outDir, 'classes.json'), 'utf-8'));
     expect(classes.map((c: { edition: string }) => c.edition).sort()).toEqual(['2014', '2024']);

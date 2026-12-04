@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { AbilityKey, CompendiumData, Ruleset } from './types/compendium';
+import type { AbilityKey, CompendiumData, CompendiumItem, Ruleset } from './types/compendium';
 import type {
   AsiChoiceValue,
   BackgroundAbilityBonusChoice,
+  CharacterClassEntry,
   CharacterState,
+  CurrencyPouch,
+  HpMethod,
 } from './types/character';
 import { computeCharacterSheet } from './engine';
 import { loadCompendiumData } from './data/loader';
-import { createDefaultCharacter } from './data/defaultCharacter';
+import { createDefaultCharacter, generateCharacterId } from './data/defaultCharacter';
 import {
   deleteCharacter,
   getStorageMode,
@@ -40,7 +43,6 @@ export default function App() {
     }, 3500);
   }, []);
 
-  // Load split compendium JSON + saved characters on initial boot
   useEffect(() => {
     let cancelled = false;
 
@@ -74,7 +76,6 @@ export default function App() {
     };
   }, [flashStatus]);
 
-  // Pure, reactive sheet calculation
   const sheet = useMemo(() => {
     if (!compendium || !character) return null;
     return computeCharacterSheet(character, compendium);
@@ -91,12 +92,32 @@ export default function App() {
       updateCharacter((prev) => {
         if (prev.ruleset === nextRuleset) return prev;
 
-        const prevClass = compendium.classes.find((c) => c.id === prev.classId);
         const nextClasses = compendium.classes.filter((c) => c.edition === nextRuleset);
-        const matchedClass =
-          nextClasses.find(
-            (c) => prevClass && c.name.toLowerCase() === prevClass.name.toLowerCase()
-          ) ?? nextClasses[0];
+        const mappedClasses: CharacterClassEntry[] = prev.classes.map((entry) => {
+          const prevClass = compendium.classes.find((c) => c.id === entry.classId);
+          const matched =
+            nextClasses.find(
+              (c) => prevClass && c.name.toLowerCase() === prevClass.name.toLowerCase()
+            ) ?? nextClasses[0];
+          return {
+            classId: matched?.id ?? entry.classId,
+            subclassId: null,
+            level: entry.level,
+          };
+        });
+
+        const prevRace = compendium.races.find((r) => r.id === prev.speciesId);
+        const nextRaces = compendium.races.filter((r) => r.edition === nextRuleset);
+        const matchedRace =
+          nextRaces.find(
+            (r) =>
+              prevRace &&
+              (r.name.toLowerCase() === prevRace.name.toLowerCase() ||
+                r.baseRaceName.toLowerCase() === prevRace.baseRaceName.toLowerCase())
+          ) ??
+          nextRaces.find((r) => r.baseRaceName.toLowerCase() === 'human') ??
+          nextRaces[0] ??
+          null;
 
         const prevBg = compendium.backgrounds.find((b) => b.id === prev.backgroundId);
         const nextBgs = compendium.backgrounds.filter((b) => b.edition === nextRuleset);
@@ -119,8 +140,9 @@ export default function App() {
         return {
           ...prev,
           ruleset: nextRuleset,
-          classId: matchedClass?.id ?? prev.classId,
-          subclassId: null,
+          speciesId: matchedRace?.id ?? null,
+          speciesSubOptionId: matchedRace?.subOptions?.[0]?.id ?? null,
+          classes: mappedClasses,
           backgroundId: matchedBg?.id ?? null,
           choices: {
             selections: {},
@@ -133,16 +155,33 @@ export default function App() {
     [compendium, updateCharacter]
   );
 
-  const handleChangeClass = useCallback(
-    (classId: string) => {
+  const handleChangeSpecies = useCallback(
+    (speciesId: string | null) => {
+      if (!compendium) return;
+      const race = speciesId ? compendium.races.find((r) => r.id === speciesId) : null;
+      updateCharacter((prev) => {
+        const nextSelections = { ...prev.choices.selections };
+        delete nextSelections['species-ability'];
+        delete nextSelections['species-skills'];
+        return {
+          ...prev,
+          speciesId,
+          speciesSubOptionId: race?.subOptions?.[0]?.id ?? null,
+          choices: {
+            ...prev.choices,
+            selections: nextSelections,
+          },
+        };
+      });
+    },
+    [compendium, updateCharacter]
+  );
+
+  const handleChangeSpeciesSubOption = useCallback(
+    (speciesSubOptionId: string | null) => {
       updateCharacter((prev) => ({
         ...prev,
-        classId,
-        subclassId: null,
-        choices: {
-          ...prev.choices,
-          selections: {},
-        },
+        speciesSubOptionId,
       }));
     },
     [updateCharacter]
@@ -173,6 +212,70 @@ export default function App() {
     [compendium, updateCharacter]
   );
 
+  const handleUpdateClassEntry = useCallback(
+    (
+      index: number,
+      patch: { classId?: string; subclassId?: string | null; level?: number }
+    ) => {
+      updateCharacter((prev) => {
+        const otherTotal = prev.classes.reduce(
+          (sum, c, i) => (i === index ? sum : sum + c.level),
+          0
+        );
+        const maxAllowed = Math.max(1, 20 - otherTotal);
+
+        const nextClasses = prev.classes.map((entry, i) => {
+          if (i !== index) return entry;
+          const nextLevel =
+            patch.level !== undefined
+              ? Math.max(1, Math.min(maxAllowed, patch.level))
+              : entry.level;
+          return {
+            classId: patch.classId ?? entry.classId,
+            subclassId: patch.subclassId !== undefined ? patch.subclassId : entry.subclassId,
+            level: nextLevel,
+          };
+        });
+
+        return {
+          ...prev,
+          classes: nextClasses,
+        };
+      });
+    },
+    [updateCharacter]
+  );
+
+  const handleAddClass = useCallback(() => {
+    if (!compendium) return;
+    updateCharacter((prev) => {
+      const total = prev.classes.reduce((sum, c) => sum + c.level, 0);
+      if (total >= 20) return prev;
+
+      const editionClasses = compendium.classes.filter((c) => c.edition === prev.ruleset);
+      const usedIds = new Set(prev.classes.map((c) => c.classId));
+      const candidate =
+        editionClasses.find((c) => !usedIds.has(c.id)) ?? editionClasses[0];
+      if (!candidate) return prev;
+
+      return {
+        ...prev,
+        classes: [...prev.classes, { classId: candidate.id, subclassId: null, level: 1 }],
+      };
+    });
+  }, [compendium, updateCharacter]);
+
+  const handleRemoveClass = useCallback(
+    (index: number) => {
+      if (index === 0) return;
+      updateCharacter((prev) => ({
+        ...prev,
+        classes: prev.classes.filter((_, i) => i !== index),
+      }));
+    },
+    [updateCharacter]
+  );
+
   const handleChangeAbility = useCallback(
     (ability: AbilityKey, value: number) => {
       updateCharacter((prev) => ({
@@ -188,7 +291,8 @@ export default function App() {
 
   const handleApplyStandardArray = useCallback(() => {
     if (!compendium || !character) return;
-    const cls = compendium.classes.find((c) => c.id === character.classId);
+    const primaryClassId = character.classes[0]?.classId;
+    const cls = compendium.classes.find((c) => c.id === primaryClassId);
     const priority: AbilityKey[] = [...(cls?.primaryAbilities ?? ['str'])];
     for (const fallback of ['con', 'dex', 'wis', 'cha', 'int', 'str'] as AbilityKey[]) {
       if (!priority.includes(fallback)) priority.push(fallback);
@@ -204,6 +308,144 @@ export default function App() {
       baseAbilities: assigned,
     }));
   }, [compendium, character, updateCharacter]);
+
+  const handleUpdateHpMethod = useCallback(
+    (hpMethod: HpMethod) => {
+      updateCharacter((prev) => ({ ...prev, hpMethod }));
+    },
+    [updateCharacter]
+  );
+
+  const handleUpdateHpRoll = useCallback(
+    (levelIndex: number, roll: number) => {
+      updateCharacter((prev) => {
+        const nextRolls = [...(prev.hpRolls ?? [])];
+        if (sheet) {
+          for (let i = 0; i < sheet.levelHitDice.length; i++) {
+            if (nextRolls[i] === undefined) nextRolls[i] = sheet.levelHitDice[i].defaultRoll;
+          }
+        }
+        nextRolls[levelIndex] = roll;
+        return { ...prev, hpRolls: nextRolls };
+      });
+    },
+    [sheet, updateCharacter]
+  );
+
+  const handleRollAllHp = useCallback(() => {
+    if (!sheet) return;
+    const rolled = sheet.levelHitDice.map((slot, idx) =>
+      idx === 0 ? slot.hitDie : Math.floor(Math.random() * slot.hitDie) + 1
+    );
+    updateCharacter((prev) => ({ ...prev, hpMethod: 'rolled', hpRolls: rolled }));
+  }, [sheet, updateCharacter]);
+
+  const handleUpdateCustomBaseHp = useCallback(
+    (customBaseHp: number | null) => {
+      updateCharacter((prev) => ({ ...prev, customBaseHp }));
+    },
+    [updateCharacter]
+  );
+
+  // Inventory Handlers
+  const handleAddItem = useCallback(
+    (item: CompendiumItem) => {
+      updateCharacter((prev) => {
+        // Stack non-equippable gear if already in inventory
+        if (item.category === 'gear') {
+          const existingIdx = prev.inventory.findIndex((i) => i.itemId === item.id);
+          if (existingIdx >= 0) {
+            return {
+              ...prev,
+              inventory: prev.inventory.map((entry, idx) =>
+                idx === existingIdx ? { ...entry, quantity: entry.quantity + 1 } : entry
+              ),
+            };
+          }
+        }
+
+        return {
+          ...prev,
+          inventory: [
+            ...prev.inventory,
+            {
+              instanceId: generateCharacterId(),
+              itemId: item.id,
+              quantity: 1,
+              equipped: false,
+            },
+          ],
+        };
+      });
+    },
+    [updateCharacter]
+  );
+
+  const handleToggleEquip = useCallback(
+    (instanceId: string, item: CompendiumItem | undefined) => {
+      if (!compendium) return;
+      updateCharacter((prev) => {
+        const target = prev.inventory.find((e) => e.instanceId === instanceId);
+        if (!target) return prev;
+        const willEquip = !target.equipped;
+
+        return {
+          ...prev,
+          inventory: prev.inventory.map((entry) => {
+            if (entry.instanceId === instanceId) {
+              return { ...entry, equipped: willEquip };
+            }
+            // Only one armor and one shield may be equipped at once
+            if (willEquip && item && (item.category === 'armor' || item.category === 'shield')) {
+              const otherItem = compendium.items.find((i) => i.id === entry.itemId);
+              if (otherItem && otherItem.category === item.category) {
+                return { ...entry, equipped: false };
+              }
+            }
+            return entry;
+          }),
+        };
+      });
+    },
+    [compendium, updateCharacter]
+  );
+
+  const handleUpdateQuantity = useCallback(
+    (instanceId: string, delta: number) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        inventory: prev.inventory
+          .map((e) =>
+            e.instanceId === instanceId ? { ...e, quantity: e.quantity + delta } : e
+          )
+          .filter((e) => e.quantity > 0),
+      }));
+    },
+    [updateCharacter]
+  );
+
+  const handleRemoveItem = useCallback(
+    (instanceId: string) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        inventory: prev.inventory.filter((e) => e.instanceId !== instanceId),
+      }));
+    },
+    [updateCharacter]
+  );
+
+  const handleUpdateCurrency = useCallback(
+    (key: keyof CurrencyPouch, value: number) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        currency: {
+          ...prev.currency,
+          [key]: value,
+        },
+      }));
+    },
+    [updateCharacter]
+  );
 
   const handleToggleSelection = useCallback(
     (slotId: string, optionId: string, maxSelections: number) => {
@@ -354,12 +596,13 @@ export default function App() {
 
   if (loadError) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-stone-950 p-6">
-        <div className="max-w-md rounded-2xl border border-red-900/60 bg-stone-900 p-6 text-center">
-          <h1 className="text-lg font-semibold text-red-300">Failed to Load Compendium</h1>
-          <p className="mt-2 text-sm text-stone-300">{loadError}</p>
-          <p className="mt-3 text-xs text-stone-400">
-            Ensure <code>public/data/*.json</code> exists by running <code>npm run ingest</code>.
+      <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-6">
+        <div className="max-w-md rounded-xl border border-zinc-800 bg-zinc-900/50 p-6 text-center">
+          <h1 className="text-sm font-semibold text-zinc-100">Failed to Load Compendium</h1>
+          <p className="mt-2 text-xs text-zinc-400">{loadError}</p>
+          <p className="mt-3 text-[11px] text-zinc-500">
+            Run <code className="font-mono text-zinc-300">npm run ingest</code> to generate{' '}
+            <code className="font-mono text-zinc-300">public/data/*.json</code>.
           </p>
         </div>
       </div>
@@ -368,14 +611,14 @@ export default function App() {
 
   if (!compendium || !character || !sheet) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-stone-950 text-sm text-stone-400">
-        Loading Session Zero compendium...
+      <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-xs text-zinc-500">
+        Loading compendium...
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-stone-950 text-stone-100">
+    <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <TopBar
         characters={savedCharacters}
         activeId={character.id}
@@ -392,28 +635,39 @@ export default function App() {
         onDelete={handleDelete}
       />
 
-      <main className="mx-auto grid max-w-[1680px] grid-cols-1 gap-5 px-4 py-5 lg:grid-cols-12">
-        {/* Left Pane: Core Inputs + Dynamically Unlocked Choice Slots */}
-        <div className="lg:col-span-5 xl:col-span-5">
+      <main className="mx-auto grid max-w-[1640px] grid-cols-1 gap-5 px-5 py-5 lg:grid-cols-12">
+        <div className="lg:col-span-5">
           <BuilderPane
             state={character}
             sheet={sheet}
             compendium={compendium}
             onChangeRuleset={handleChangeRuleset}
             onPatchState={(patch) => updateCharacter((prev) => ({ ...prev, ...patch }))}
-            onChangeClass={handleChangeClass}
+            onChangeSpecies={handleChangeSpecies}
+            onChangeSpeciesSubOption={handleChangeSpeciesSubOption}
             onChangeBackground={handleChangeBackground}
+            onUpdateClassEntry={handleUpdateClassEntry}
+            onAddClass={handleAddClass}
+            onRemoveClass={handleRemoveClass}
             onChangeAbility={handleChangeAbility}
             onApplyStandardArray={handleApplyStandardArray}
+            onUpdateHpMethod={handleUpdateHpMethod}
+            onUpdateHpRoll={handleUpdateHpRoll}
+            onRollAllHp={handleRollAllHp}
+            onUpdateCustomBaseHp={handleUpdateCustomBaseHp}
+            onAddItem={handleAddItem}
+            onToggleEquip={handleToggleEquip}
+            onUpdateQuantity={handleUpdateQuantity}
+            onRemoveItem={handleRemoveItem}
+            onUpdateCurrency={handleUpdateCurrency}
             onToggleSelection={handleToggleSelection}
             onUpdateAsi={handleUpdateAsi}
             onUpdateBackgroundAbility={handleUpdateBackgroundAbility}
           />
         </div>
 
-        {/* Right Pane: Live-Updating Character Sheet */}
-        <div className="lg:col-span-7 xl:col-span-7">
-          <div className="lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto lg:pr-1">
+        <div className="lg:col-span-7">
+          <div className="lg:sticky lg:top-[68px] lg:max-h-[calc(100vh-84px)] lg:overflow-y-auto lg:pr-1">
             <SheetPane sheet={sheet} />
           </div>
         </div>
