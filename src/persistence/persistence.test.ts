@@ -34,15 +34,27 @@ vi.mock('./supabaseClient', () => ({
 }));
 
 import {
+  canEditCharacter,
+  canManageCharacterEditors,
   isCampaignForeignKeyError,
+  isEditingViaCharacterShare,
+  isVisibleStandaloneCharacter,
   normalizeCampaignId,
+  normalizeCharacterEditors,
   saveCharacter,
+  updateCharacterEditors,
+  type StoredCharacterRecord,
 } from './storage';
 import {
+  canEditCampaign,
   createCampaign,
+  isCampaignEditor,
+  isPrimaryDm,
   listUserCampaigns,
+  normalizeEditorUsernames,
   readJoinedCampaignIds,
   rememberJoinedCampaign,
+  updateCampaignEditors,
 } from './campaigns';
 
 function makeTestCharacter(overrides: Partial<CharacterState> = {}): CharacterState {
@@ -305,5 +317,197 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     );
     expect(cachedChars[0].campaign_id).toBeNull();
     expect(cachedChars[0].data.campaignId).toBeNull();
+  });
+
+  it('evaluates case-insensitive DM/Editor permissions and normalizes editor_usernames', () => {
+    const campaign = {
+      dm_username: 'LiamDM',
+      editor_usernames: ['Alex', 'CoDM_Sam'],
+    };
+
+    expect(isPrimaryDm(campaign, 'liamdm')).toBe(true);
+    expect(isPrimaryDm(campaign, 'Alex')).toBe(false);
+    expect(isCampaignEditor(campaign, 'liamdm')).toBe(false);
+    expect(isCampaignEditor(campaign, 'alex')).toBe(true);
+    expect(isCampaignEditor(campaign, 'codm_sam')).toBe(true);
+    expect(isCampaignEditor(campaign, 'randomPlayer')).toBe(false);
+
+    expect(canEditCampaign(campaign, 'LIAMDM')).toBe(true);
+    expect(canEditCampaign(campaign, 'ALEX')).toBe(true);
+    expect(canEditCampaign(campaign, 'randomPlayer')).toBe(false);
+
+    expect(
+      normalizeEditorUsernames([' @Alex ', 'alex', 'LiamDM', '', '  @Jordan  '], 'LiamDM')
+    ).toEqual(['Alex', 'Jordan']);
+  });
+
+  it('persists editor_usernames via updateCampaignEditors and shows editor campaigns in listUserCampaigns', async () => {
+    const campId = '33333333-3333-4333-8333-333333333333';
+    const baseCampaign = {
+      id: campId,
+      name: 'Co-DM Table',
+      join_code: 'CODM99',
+      dm_username: 'Liam',
+      editor_usernames: [] as string[],
+      initiative_state: { round: 1, activeIndex: 0, combatants: [] },
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+
+    let updatedPayload: Record<string, unknown> | null = null;
+    mockFrom.mockReturnValue({
+      update: (payload: Record<string, unknown>) => {
+        updatedPayload = payload;
+        return {
+          eq: () => ({
+            select: () => ({
+              single: async () => ({
+                data: { ...baseCampaign, ...payload },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      },
+    });
+
+    const editRes = await updateCampaignEditors(baseCampaign, [' @Alice ', 'alice', 'Liam']);
+    expect(editRes.backend).toBe('supabase');
+    expect(editRes.campaign?.editor_usernames).toEqual(['Alice']);
+    expect((updatedPayload as Record<string, unknown> | null)?.editor_usernames).toEqual(['Alice']);
+
+    // Now simulate "alice" (lowercase, no characters, no localStorage joined IDs) loading campaigns
+    window.localStorage.clear();
+    mockFrom.mockReturnValue({
+      select: () => ({
+        ilike: () => ({
+          order: async () => ({ data: [], error: null }),
+        }),
+        neq: () => ({
+          order: async () => ({
+            data: [
+              { ...baseCampaign, editor_usernames: ['Alice'] },
+              {
+                ...baseCampaign,
+                id: '44444444-4444-4444-8444-444444444444',
+                name: 'Other Table',
+                editor_usernames: ['SomeoneElse'],
+              },
+            ],
+            error: null,
+          }),
+        }),
+        in: () => ({
+          order: async () => ({ data: [], error: null }),
+        }),
+      }),
+    });
+
+    const listRes = await listUserCampaigns('alice', []);
+    expect(listRes.campaigns.map((c) => c.id)).toEqual([campId]);
+    expect(listRes.campaigns[0].editor_usernames).toEqual(['Alice']);
+  });
+
+  it('enforces per-character editor_usernames permissions without granting campaign-wide rights', () => {
+    const campaign = {
+      dm_username: 'LiamDM',
+      editor_usernames: ['CoDM'],
+    };
+
+    const charRec: StoredCharacterRecord = {
+      id: 'char-shared-1',
+      name: 'Bram',
+      campaign_id: 'camp-1',
+      username: 'PlayerOne',
+      editor_usernames: ['HelperTwo'],
+      data: makeTestCharacter({
+        id: 'char-shared-1',
+        name: 'Bram',
+        campaignId: 'camp-1',
+        ownerUsername: 'PlayerOne',
+        editorUsernames: ['HelperTwo'],
+      }),
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+
+    // Owner, per-character editor, DM, and Co-DM can edit the sheet; unrelated player cannot
+    expect(canEditCharacter(charRec, campaign, 'playerone')).toBe(true);
+    expect(canEditCharacter(charRec, campaign, 'helpertwo')).toBe(true);
+    expect(canEditCharacter(charRec, campaign, 'liamdm')).toBe(true);
+    expect(canEditCharacter(charRec, campaign, 'codm')).toBe(true);
+    expect(canEditCharacter(charRec, campaign, 'otherplayer')).toBe(false);
+
+    // Per-character editor does NOT gain campaign-wide (Initiative / Co-DM) rights
+    expect(canEditCampaign(campaign, 'helpertwo')).toBe(false);
+
+    // Only owner and DM/Co-DM manage per-character editors; per-character editor sees Shared badge
+    expect(canManageCharacterEditors(charRec, campaign, 'playerone')).toBe(true);
+    expect(canManageCharacterEditors(charRec, campaign, 'liamdm')).toBe(true);
+    expect(canManageCharacterEditors(charRec, campaign, 'codm')).toBe(true);
+    expect(canManageCharacterEditors(charRec, campaign, 'helpertwo')).toBe(false);
+
+    expect(isEditingViaCharacterShare(charRec, campaign, 'helpertwo')).toBe(true);
+    expect(isEditingViaCharacterShare(charRec, campaign, 'playerone')).toBe(false);
+    expect(isEditingViaCharacterShare(charRec, campaign, 'liamdm')).toBe(false);
+    expect(isEditingViaCharacterShare(charRec, campaign, 'codm')).toBe(false);
+
+    expect(
+      normalizeCharacterEditors([' @HelperTwo ', 'helpertwo', 'PlayerOne', ''], 'PlayerOne')
+    ).toEqual(['HelperTwo']);
+  });
+
+  it('shows shared standalone characters in granted user list and persists updateCharacterEditors', async () => {
+    const standaloneRec: StoredCharacterRecord = {
+      id: 'char-standalone-1',
+      name: 'Shared Hero',
+      campaign_id: null,
+      username: 'Liam',
+      editor_usernames: ['Alex'],
+      data: makeTestCharacter({
+        id: 'char-standalone-1',
+        name: 'Shared Hero',
+        campaignId: null,
+        ownerUsername: 'Liam',
+        editorUsernames: ['Alex'],
+      }),
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+    const legacyRec: StoredCharacterRecord = {
+      ...standaloneRec,
+      id: 'char-legacy-1',
+      username: null,
+      editor_usernames: [],
+      data: makeTestCharacter({ id: 'char-legacy-1', ownerUsername: null, editorUsernames: [] }),
+    };
+
+    expect(isVisibleStandaloneCharacter(standaloneRec, 'liam')).toBe(true);
+    expect(isVisibleStandaloneCharacter(standaloneRec, 'alex')).toBe(true);
+    expect(isVisibleStandaloneCharacter(standaloneRec, 'stranger')).toBe(false);
+    expect(isVisibleStandaloneCharacter(legacyRec, 'stranger')).toBe(true);
+
+    let updatePayload: Record<string, unknown> | null = null;
+    mockFrom.mockReturnValue({
+      update: (payload: Record<string, unknown>) => {
+        updatePayload = payload;
+        return {
+          eq: () => ({
+            select: () => ({
+              single: async () => ({
+                data: { ...standaloneRec, ...payload },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      },
+    });
+
+    const res = await updateCharacterEditors(standaloneRec, [' @Alex ', 'alex', 'Sam', 'Liam']);
+    expect(res.backend).toBe('supabase');
+    expect(res.record?.editor_usernames).toEqual(['Alex', 'Sam']);
+    expect((updatePayload as Record<string, unknown> | null)?.editor_usernames).toEqual([
+      'Alex',
+      'Sam',
+    ]);
   });
 });

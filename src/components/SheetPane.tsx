@@ -27,10 +27,16 @@ import {
 } from '../engine/constants';
 
 import type { ConcentrationPromptState } from '../App';
+import { CharacterEditorsPopover } from './CharacterEditorsPopover';
 
 interface SheetPaneProps {
   sheet: CharacterSheet;
   concentrationPrompt: ConcentrationPromptState | null;
+  canManageEditors?: boolean;
+  isSharedEditor?: boolean;
+  suggestedEditorPlayers?: string[];
+  isShareBusy?: boolean;
+  onUpdateCharacterEditors?: (editorUsernames: string[]) => Promise<boolean>;
   onToggleHeroicInspiration: () => void;
   onToggleBuff: (buffId: string) => void;
   onToggleConcentration: (spellName: string) => void;
@@ -281,6 +287,11 @@ function ExpandableSpellRow({
 export function SheetPane({
   sheet,
   concentrationPrompt,
+  canManageEditors = false,
+  isSharedEditor = false,
+  suggestedEditorPlayers = [],
+  isShareBusy = false,
+  onUpdateCharacterEditors,
   onToggleHeroicInspiration,
   onToggleBuff,
   onToggleConcentration,
@@ -409,6 +420,26 @@ export function SheetPane({
               <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
                 {sheet.state.ruleset}
               </span>
+              {isSharedEditor && (
+                <span
+                  title="Shared with you — you have edit access to this character sheet"
+                  className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase text-zinc-300"
+                >
+                  Shared
+                </span>
+              )}
+              {canManageEditors && onUpdateCharacterEditors && (
+                <CharacterEditorsPopover
+                  characterName={sheet.state.name.trim() || 'Character'}
+                  ownerUsername={sheet.state.ownerUsername ?? null}
+                  editors={sheet.state.editorUsernames ?? []}
+                  suggestedPlayers={suggestedEditorPlayers}
+                  isBusy={isShareBusy}
+                  align="left"
+                  compact
+                  onUpdateEditors={onUpdateCharacterEditors}
+                />
+              )}
             </div>
             <p className="mt-1 text-xs text-zinc-400">
               {speciesDisplay ? `${speciesDisplay} · ` : ''}

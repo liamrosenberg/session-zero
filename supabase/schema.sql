@@ -8,6 +8,7 @@ create table if not exists public.campaigns (
   name text not null,
   join_code text not null unique,
   dm_username text not null,
+  editor_usernames text[] not null default '{}',
   initiative_state jsonb not null default '{"round":1,"activeIndex":0,"combatants":[]}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -17,6 +18,7 @@ create table if not exists public.characters (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   campaign_id uuid null references public.campaigns(id) on delete set null,
+  editor_usernames text[] not null default '{}',
   data jsonb not null,
   updated_at timestamptz not null default now()
 );

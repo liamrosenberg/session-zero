@@ -13,7 +13,11 @@ import {
 } from 'lucide-react';
 import type { CompendiumManifest } from '../types/compendium';
 import type { CampaignRecord } from '../types/campaign';
-import type { StorageBackendMode, StoredCharacterRecord } from '../persistence/storage';
+import {
+  isCharacterEditor,
+  type StorageBackendMode,
+  type StoredCharacterRecord,
+} from '../persistence/storage';
 
 export type AppViewMode = 'standalone' | 'campaigns';
 
@@ -29,6 +33,7 @@ interface TopBarProps {
   activeName: string;
   showSheetActions: boolean;
   canEditActiveSheet: boolean;
+  canDeleteActiveSheet?: boolean;
   isDirty: boolean;
   isBusy: boolean;
   storageMode: StorageBackendMode;
@@ -61,6 +66,7 @@ export function TopBar({
   activeName,
   showSheetActions,
   canEditActiveSheet,
+  canDeleteActiveSheet = canEditActiveSheet,
   isDirty,
   isBusy,
   storageMode,
@@ -152,11 +158,15 @@ export function TopBar({
                 {!hasActiveSavedStandalone && (
                   <option value="__unsaved__">{activeName || 'New Adventurer'} (unsaved)</option>
                 )}
-                {standaloneCharacters.map((rec) => (
-                  <option key={rec.id} value={rec.id}>
-                    {rec.name} · Lv {getRecordTotalLevel(rec)} ({rec.data.ruleset})
-                  </option>
-                ))}
+                {standaloneCharacters.map((rec) => {
+                  const isShared = isCharacterEditor(rec, currentUsername);
+                  return (
+                    <option key={rec.id} value={rec.id}>
+                      {rec.name} · Lv {getRecordTotalLevel(rec)} ({rec.data.ruleset})
+                      {isShared ? ' · Shared' : ''}
+                    </option>
+                  );
+                })}
               </select>
 
               <button
@@ -169,7 +179,10 @@ export function TopBar({
                 New
               </button>
 
-              {campaigns.length > 0 && hasActiveSavedStandalone && onAssignCurrentToCampaign && (
+              {campaigns.length > 0 &&
+                hasActiveSavedStandalone &&
+                canDeleteActiveSheet &&
+                onAssignCurrentToCampaign && (
                 <select
                   aria-label="Move character to campaign"
                   value=""
@@ -229,7 +242,7 @@ export function TopBar({
                   Load
                 </button>
 
-                {canEditActiveSheet && (
+                {canDeleteActiveSheet && (
                   <button
                     type="button"
                     disabled={isBusy}

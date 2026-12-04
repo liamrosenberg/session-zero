@@ -116,6 +116,8 @@ export interface CharacterState {
   campaignId?: string | null;
   /** Username of the player who owns this character */
   ownerUsername?: string | null;
+  /** Usernames granted edit access to this individual character sheet */
+  editorUsernames?: string[];
   ruleset: Ruleset;
   speciesId: string | null;
   speciesSubOptionId?: string | null;

@@ -2,11 +2,14 @@ import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Eye,
   LogOut,
   Pencil,
   Plus,
+  Shield,
   Swords,
   Trash2,
   UserMinus,
@@ -16,8 +19,21 @@ import {
 } from 'lucide-react';
 import type { CampaignRecord, InitiativeState } from '../types/campaign';
 import type { CompendiumData } from '../types/compendium';
-import type { StoredCharacterRecord } from '../persistence/storage';
+import {
+  canEditCharacter,
+  canManageCharacterEditors,
+  isEditingViaCharacterShare,
+  isVisibleStandaloneCharacter,
+  type StoredCharacterRecord,
+} from '../persistence/storage';
+import {
+  canEditCampaign,
+  isCampaignEditor,
+  isPrimaryDm,
+  normalizeEditorUsernames,
+} from '../persistence/campaigns';
 import { computeCharacterSheet, formatSigned } from '../engine';
+import { CharacterEditorsPopover } from './CharacterEditorsPopover';
 import { InitiativeTracker } from './InitiativeTracker';
 
 export type CampaignSubTab = 'roster' | 'initiative' | 'sheet';
@@ -35,11 +51,13 @@ interface CampaignViewProps {
   activeSheetName?: string;
   onBackToHub: () => void;
   onRenameCampaign: (newName: string) => Promise<void>;
+  onUpdateEditors: (editorUsernames: string[]) => Promise<boolean>;
   onDeleteCampaign: () => Promise<void>;
   onLeaveCampaign: () => void;
   onCreateCharacterInCampaign: () => void;
   onAssignStandaloneToCampaign: (characterId: string) => Promise<void>;
   onDetachCharacterToStandalone: (characterId: string) => Promise<void>;
+  onUpdateCharacterEditors: (characterId: string, editorUsernames: string[]) => Promise<boolean>;
   onOpenCharacter: (characterId: string) => void;
   onUpdateInitiative: (next: InitiativeState) => void;
   onRefreshCampaign: () => void;
@@ -59,11 +77,13 @@ export function CampaignView({
   activeSheetName,
   onBackToHub,
   onRenameCampaign,
+  onUpdateEditors,
   onDeleteCampaign,
   onLeaveCampaign,
   onCreateCharacterInCampaign,
   onAssignStandaloneToCampaign,
   onDetachCharacterToStandalone,
+  onUpdateCharacterEditors,
   onOpenCharacter,
   onUpdateInitiative,
   onRefreshCampaign,
@@ -73,8 +93,14 @@ export function CampaignView({
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(campaign.name);
   const [assignCharId, setAssignCharId] = useState('');
+  const [showPermissions, setShowPermissions] = useState(false);
+  const [newEditorInput, setNewEditorInput] = useState('');
+  const [editorHint, setEditorHint] = useState<string | null>(null);
 
-  const isDm = campaign.dm_username.toLowerCase() === currentUsername.trim().toLowerCase();
+  const primaryDm = isPrimaryDm(campaign, currentUsername);
+  const editorRole = isCampaignEditor(campaign, currentUsername);
+  const canManage = canEditCampaign(campaign, currentUsername);
+  const editors = campaign.editor_usernames ?? [];
 
   const rosterEntries = useMemo(() => {
     return allCharacters
@@ -85,10 +111,71 @@ export function CampaignView({
       }));
   }, [allCharacters, campaign.id, compendium]);
 
+  const promotableRosterPlayers = useMemo(() => {
+    const dmLower = campaign.dm_username.trim().toLowerCase();
+    const editorSet = new Set(editors.map((u) => u.trim().toLowerCase()));
+    const seen = new Set<string>();
+    const players: string[] = [];
+    for (const { record } of rosterEntries) {
+      const rawUser = (record.username ?? record.data.ownerUsername ?? '').trim();
+      if (!rawUser) continue;
+      const lower = rawUser.toLowerCase();
+      if (lower === dmLower || editorSet.has(lower) || seen.has(lower)) continue;
+      seen.add(lower);
+      players.push(rawUser);
+    }
+    return players.sort((a, b) => a.localeCompare(b));
+  }, [rosterEntries, campaign.dm_username, editors]);
+
+  const handleAddEditor = async (rawUsername: string) => {
+    setEditorHint(null);
+    const cleaned = rawUsername.trim().replace(/^@+/, '').trim();
+    if (!cleaned) return;
+    if (cleaned.toLowerCase() === campaign.dm_username.trim().toLowerCase()) {
+      setEditorHint(`@${cleaned} is already the primary DM.`);
+      return;
+    }
+    if (editors.some((u) => u.toLowerCase() === cleaned.toLowerCase())) {
+      setEditorHint(`@${cleaned} already has Editor permissions.`);
+      return;
+    }
+    const next = normalizeEditorUsernames([...editors, cleaned], campaign.dm_username);
+    const ok = await onUpdateEditors(next);
+    if (ok) {
+      setNewEditorInput('');
+    }
+  };
+
+  const handleRemoveEditor = async (targetUsername: string) => {
+    setEditorHint(null);
+    const targetLower = targetUsername.trim().toLowerCase();
+    const next = editors.filter((u) => u.trim().toLowerCase() !== targetLower);
+    await onUpdateEditors(next);
+  };
+
   const standaloneCharacters = useMemo(
-    () => allCharacters.filter((rec) => !rec.campaign_id),
-    [allCharacters]
+    () =>
+      allCharacters.filter(
+        (rec) =>
+          isVisibleStandaloneCharacter(rec, currentUsername) &&
+          canManageCharacterEditors(rec, null, currentUsername)
+      ),
+    [allCharacters, currentUsername]
   );
+
+  const rosterPlayerUsernames = useMemo(() => {
+    const seen = new Set<string>();
+    const players: string[] = [];
+    for (const { record } of rosterEntries) {
+      const u = (record.username ?? record.data.ownerUsername ?? '').trim();
+      if (!u) continue;
+      const lower = u.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      players.push(u);
+    }
+    return players;
+  }, [rosterEntries]);
 
   const handleCopyCode = async () => {
     try {
@@ -154,7 +241,7 @@ export function CampaignView({
                 <h2 className="text-lg font-semibold tracking-tight text-zinc-50">
                   {campaign.name}
                 </h2>
-                {isDm && (
+                {primaryDm ? (
                   <>
                     <span className="rounded border border-zinc-600 bg-zinc-800 px-1.5 py-0.2 font-mono text-[9px] font-semibold uppercase text-zinc-100">
                       DM
@@ -171,7 +258,11 @@ export function CampaignView({
                       <Pencil className="h-3 w-3" />
                     </button>
                   </>
-                )}
+                ) : editorRole ? (
+                  <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] font-semibold uppercase text-zinc-300">
+                    Editor
+                  </span>
+                ) : null}
                 <span className="text-xs text-zinc-500">
                   DM: <span className="font-mono text-zinc-400">@{campaign.dm_username}</span>
                 </span>
@@ -195,17 +286,46 @@ export function CampaignView({
               )}
             </button>
 
-            {isDm ? (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={onDeleteCampaign}
-                title="Delete campaign (characters will become Standalone, not deleted)"
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete
-              </button>
+            {primaryDm ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditorHint(null);
+                    setShowPermissions((prev) => !prev);
+                  }}
+                  aria-expanded={showPermissions}
+                  title="Manage campaign editor permissions (Co-DMs)"
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                    showPermissions
+                      ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
+                      : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                  }`}
+                >
+                  <Shield className="h-3.5 w-3.5" />
+                  <span>Permissions</span>
+                  {editors.length > 0 && (
+                    <span className="rounded bg-zinc-800 px-1 font-mono text-[10px] text-zinc-200">
+                      {editors.length}
+                    </span>
+                  )}
+                  {showPermissions ? (
+                    <ChevronUp className="h-3 w-3 text-zinc-400" />
+                  ) : (
+                    <ChevronDown className="h-3 w-3 text-zinc-400" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={onDeleteCampaign}
+                  title="Delete campaign (characters will become Standalone, not deleted)"
+                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -219,6 +339,124 @@ export function CampaignView({
             )}
           </div>
         </div>
+
+        {/* Collapsible Campaign Settings / Permissions Panel (Primary DM Only) */}
+        {primaryDm && showPermissions && (
+          <div className="mt-3 rounded-lg border border-zinc-800 bg-zinc-950/75 p-3.5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
+                  Campaign Settings · Editors
+                </h3>
+                <p className="mt-0.5 text-[11px] text-zinc-500">
+                  Editors (Co-DMs) can edit any character sheet in this campaign and control the
+                  Initiative Tracker, but cannot delete the campaign or change permissions.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPermissions(false)}
+                aria-label="Close permissions panel"
+                className="rounded p-1 text-zinc-500 transition hover:text-zinc-200"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+              {/* Grant Permission Input + Roster Quick-Add Chips */}
+              <div className="space-y-2.5">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!newEditorInput.trim() || isBusy) return;
+                    await handleAddEditor(newEditorInput);
+                  }}
+                  className="flex items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    value={newEditorInput}
+                    onChange={(e) => {
+                      setNewEditorInput(e.target.value);
+                      if (editorHint) setEditorHint(null);
+                    }}
+                    placeholder="Grant edit access to username..."
+                    aria-label="Add editor username"
+                    className="flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newEditorInput.trim() || isBusy}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add
+                  </button>
+                </form>
+
+                {editorHint && <p className="text-[11px] text-zinc-400">{editorHint}</p>}
+
+                {promotableRosterPlayers.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] uppercase tracking-wider text-zinc-500">
+                      Promote player:
+                    </span>
+                    {promotableRosterPlayers.map((playerName) => (
+                      <button
+                        key={playerName}
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleAddEditor(playerName)}
+                        title={`Grant Editor permissions to @${playerName}`}
+                        className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
+                      >
+                        <Plus className="h-2.5 w-2.5 text-zinc-500" />@{playerName}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Current Editors List */}
+              <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                    Current Editors ({editors.length})
+                  </span>
+                </div>
+                {editors.length === 0 ? (
+                  <p className="text-[11px] text-zinc-500">
+                    No editors assigned. Only you (
+                    <span className="font-mono text-zinc-400">@{campaign.dm_username}</span>) have
+                    campaign-wide edit access.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {editors.map((editorName) => (
+                      <span
+                        key={editorName}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-200"
+                      >
+                        <span>@{editorName}</span>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleRemoveEditor(editorName)}
+                          title={`Remove Editor permissions from @${editorName}`}
+                          aria-label={`Remove editor ${editorName}`}
+                          className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-40"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Sub-Navigation Tabs */}
         <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-zinc-800/70 pt-3">
@@ -328,10 +566,10 @@ export function CampaignView({
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
               {rosterEntries.map(({ record, sheet }) => {
                 const owner = record.username ?? record.data.ownerUsername ?? 'Unknown';
-                const isOwner =
-                  !record.username ||
-                  owner.toLowerCase() === currentUsername.trim().toLowerCase();
-                const canEdit = isDm || isOwner;
+                const canEdit = canEditCharacter(record, campaign, currentUsername);
+                const canManageChar = canManageCharacterEditors(record, campaign, currentUsername);
+                const sharedWithMe = isEditingViaCharacterShare(record, campaign, currentUsername);
+                const ownerIsEditor = isCampaignEditor(campaign, owner);
 
                 return (
                   <div
@@ -348,15 +586,28 @@ export function CampaignView({
                             <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-500">
                               {sheet.state.ruleset}
                             </span>
+                            {sharedWithMe && (
+                              <span
+                                title="Shared with you — you can edit this character sheet"
+                                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] font-medium uppercase text-zinc-300"
+                              >
+                                Shared
+                              </span>
+                            )}
                           </div>
                           <p className="mt-0.5 text-[11px] text-zinc-400">
                             {sheet.species?.name ? `${sheet.species.name} · ` : ''}
                             <span className="text-zinc-200">{sheet.classSummaryLabel}</span>
                           </p>
                         </div>
-                        <span className="shrink-0 font-mono text-[10px] text-zinc-500">
-                          @{owner}
-                        </span>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {ownerIsEditor && (
+                            <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] uppercase text-zinc-400">
+                              Editor
+                            </span>
+                          )}
+                          <span className="font-mono text-[10px] text-zinc-500">@{owner}</span>
+                        </div>
                       </div>
 
                       {/* At-a-glance combat stats */}
@@ -427,17 +678,31 @@ export function CampaignView({
                         )}
                       </button>
 
-                      {canEdit && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => onDetachCharacterToStandalone(record.id)}
-                          title="Move character back to Standalone Characters"
-                          className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
-                        >
-                          <UserMinus className="h-3 w-3" />
-                          Standalone
-                        </button>
+                      {canManageChar && (
+                        <div className="flex items-center gap-1.5">
+                          <CharacterEditorsPopover
+                            characterName={record.name}
+                            ownerUsername={record.username ?? record.data.ownerUsername ?? null}
+                            editors={record.editor_usernames ?? []}
+                            suggestedPlayers={rosterPlayerUsernames}
+                            isBusy={isBusy}
+                            align="right"
+                            compact
+                            onUpdateEditors={(nextEditors) =>
+                              onUpdateCharacterEditors(record.id, nextEditors)
+                            }
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => onDetachCharacterToStandalone(record.id)}
+                            title="Move character back to Standalone Characters"
+                            className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                          >
+                            <UserMinus className="h-3 w-3" />
+                            Standalone
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -453,7 +718,7 @@ export function CampaignView({
         <InitiativeTracker
           campaign={campaign}
           rosterEntries={rosterEntries}
-          isDm={isDm}
+          canEdit={canManage}
           isSupabaseMode={isSupabaseMode}
           isSyncing={isBusy}
           onUpdateInitiative={onUpdateInitiative}

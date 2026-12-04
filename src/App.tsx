@@ -15,20 +15,27 @@ import { computeCharacterSheet, computeHitDiceAfterLongRest } from './engine';
 import { loadCompendiumData } from './data/loader';
 import { createDefaultCharacter, generateCharacterId } from './data/defaultCharacter';
 import {
+  canEditCharacter,
+  canManageCharacterEditors,
   deleteCharacter,
   getStorageMode,
+  isEditingViaCharacterShare,
+  isVisibleStandaloneCharacter,
   listCharacters,
   saveCharacter,
   updateCharacterCampaign,
+  updateCharacterEditors,
   type StorageBackendMode,
   type StoredCharacterRecord,
 } from './persistence/storage';
 import {
+  canEditCampaign,
   createCampaign,
   deleteCampaign,
   fetchCampaignById,
   forgetJoinedCampaign,
   getStoredUsername,
+  isPrimaryDm,
   joinCampaignByCode,
   listUserCampaigns,
   pruneLocalCampaignIds,
@@ -36,6 +43,7 @@ import {
   saveCampaignInitiative,
   setStoredUsername,
   subscribeToCampaign,
+  updateCampaignEditors,
 } from './persistence/campaigns';
 import { TopBar, type AppViewMode } from './components/TopBar';
 import { BuilderPane } from './components/BuilderPane';
@@ -85,21 +93,82 @@ export default function App() {
   );
 
   const standaloneCharacters = useMemo(
-    () => savedCharacters.filter((r) => !r.campaign_id),
-    [savedCharacters]
+    () => savedCharacters.filter((r) => isVisibleStandaloneCharacter(r, currentUsername)),
+    [savedCharacters, currentUsername]
   );
 
+  const activeCharacterCampaign = useMemo(() => {
+    if (!character?.campaignId) return null;
+    return campaigns.find((c) => c.id === character.campaignId) ?? activeCampaign ?? null;
+  }, [character?.campaignId, campaigns, activeCampaign]);
+
   const isReadOnlySheet = useMemo(() => {
-    if (viewMode !== 'campaigns' || campaignSubTab !== 'sheet' || !activeCampaign || !character) {
-      return false;
+    if (!character) return false;
+    const contextCampaign =
+      viewMode === 'campaigns' && campaignSubTab === 'sheet'
+        ? activeCampaign ?? activeCharacterCampaign
+        : activeCharacterCampaign;
+    return !canEditCharacter(character, contextCampaign, currentUsername);
+  }, [
+    viewMode,
+    campaignSubTab,
+    activeCampaign,
+    activeCharacterCampaign,
+    character,
+    currentUsername,
+  ]);
+
+  const canManageActiveCharacter = useMemo(() => {
+    if (!character) return false;
+    const contextCampaign =
+      viewMode === 'campaigns' && campaignSubTab === 'sheet'
+        ? activeCampaign ?? activeCharacterCampaign
+        : activeCharacterCampaign;
+    return canManageCharacterEditors(character, contextCampaign, currentUsername);
+  }, [
+    viewMode,
+    campaignSubTab,
+    activeCampaign,
+    activeCharacterCampaign,
+    character,
+    currentUsername,
+  ]);
+
+  const isActiveSheetShared = useMemo(() => {
+    if (!character) return false;
+    const contextCampaign =
+      viewMode === 'campaigns' && campaignSubTab === 'sheet'
+        ? activeCampaign ?? activeCharacterCampaign
+        : activeCharacterCampaign;
+    return isEditingViaCharacterShare(character, contextCampaign, currentUsername);
+  }, [
+    viewMode,
+    campaignSubTab,
+    activeCampaign,
+    activeCharacterCampaign,
+    character,
+    currentUsername,
+  ]);
+
+  const activeCampaignRosterPlayers = useMemo(() => {
+    const campId =
+      viewMode === 'campaigns' && activeCampaign
+        ? activeCampaign.id
+        : character?.campaignId ?? null;
+    if (!campId) return [];
+    const seen = new Set<string>();
+    const players: string[] = [];
+    for (const rec of savedCharacters) {
+      if (rec.campaign_id !== campId) continue;
+      const u = (rec.username ?? rec.data.ownerUsername ?? '').trim();
+      if (!u) continue;
+      const lower = u.toLowerCase();
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      players.push(u);
     }
-    const userLower = currentUsername.trim().toLowerCase();
-    const isDm = activeCampaign.dm_username.toLowerCase() === userLower;
-    if (isDm) return false;
-    const owner = character.ownerUsername?.trim().toLowerCase();
-    if (!owner) return false;
-    return owner !== userLower;
-  }, [viewMode, campaignSubTab, activeCampaign, character, currentUsername]);
+    return players;
+  }, [viewMode, activeCampaign, character?.campaignId, savedCharacters]);
 
   const hasUnsavedChanges = useMemo(() => {
     if (isReadOnlySheet) return false;
@@ -163,14 +232,19 @@ export default function App() {
         setStorageMode(res.backend);
         if (res.warning) flashStatus(res.warning);
 
-        if (res.records.length > 0) {
-          const firstStandalone = res.records.find((r) => !r.campaign_id) ?? res.records[0];
+        const bootUser = getStoredUsername();
+        const visibleStandalone = res.records.filter((r) =>
+          isVisibleStandaloneCharacter(r, bootUser)
+        );
+        if (visibleStandalone.length > 0) {
+          const firstStandalone = visibleStandalone[0];
           setCharacter(firstStandalone.data);
           setSavedSnapshotJson(JSON.stringify(firstStandalone.data));
         } else {
           const starter = {
             ...createDefaultCharacter(data, '2024', 'Aelindra Vance'),
-            ownerUsername: getStoredUsername(),
+            ownerUsername: bootUser,
+            editorUsernames: [],
           };
           setCharacter(starter);
           setSavedSnapshotJson(JSON.stringify(starter));
@@ -179,7 +253,7 @@ export default function App() {
         const charCampIds = res.records
           .map((r) => r.campaign_id)
           .filter((id): id is string => Boolean(id));
-        const campRes = await listUserCampaigns(getStoredUsername(), charCampIds);
+        const campRes = await listUserCampaigns(bootUser, charCampIds);
         if (!cancelled) {
           setCampaigns(campRes.campaigns);
           if (campRes.prunedCampaignIds.length > 0) {
@@ -1458,7 +1532,7 @@ export default function App() {
   }, [compendium, character?.ruleset, currentUsername, hasUnsavedChanges, standaloneCharacters.length]);
 
   const handleDelete = useCallback(async () => {
-    if (!character || !compendium || isReadOnlySheet) return;
+    if (!character || !compendium || !canManageActiveCharacter) return;
     if (!window.confirm(`Delete "${character.name}" permanently?`)) return;
     setIsBusy(true);
     try {
@@ -1472,7 +1546,7 @@ export default function App() {
         setCampaignSubTab('roster');
       }
 
-      const fallback = remaining.find((r) => !r.campaign_id) ?? remaining[0];
+      const fallback = remaining.find((r) => isVisibleStandaloneCharacter(r, currentUsername));
       if (fallback) {
         setCharacter(fallback.data);
         setSavedSnapshotJson(JSON.stringify(fallback.data));
@@ -1481,6 +1555,7 @@ export default function App() {
           ...createDefaultCharacter(compendium, '2024', 'New Adventurer'),
           campaignId: null,
           ownerUsername: currentUsername,
+          editorUsernames: [],
         };
         setCharacter(fresh);
         setSavedSnapshotJson(JSON.stringify(fresh));
@@ -1492,7 +1567,7 @@ export default function App() {
   }, [
     character,
     compendium,
-    isReadOnlySheet,
+    canManageActiveCharacter,
     savedCharacters,
     viewMode,
     activeCampaignId,
@@ -1522,12 +1597,48 @@ export default function App() {
         if (campRes.prunedCampaignIds.length > 0) {
           detachPrunedCampaignsInMemory(campRes.prunedCampaignIds);
         }
+
+        // In Standalone mode, ensure the loaded character is visible to the switched user
+        if (viewMode === 'standalone' && compendium) {
+          const currentSaved = character
+            ? savedCharacters.find((r) => r.id === character.id)
+            : null;
+          if (!currentSaved || !isVisibleStandaloneCharacter(currentSaved, savedUser)) {
+            const nextVisible = savedCharacters.find((r) =>
+              isVisibleStandaloneCharacter(r, savedUser)
+            );
+            if (nextVisible) {
+              setCharacter(nextVisible.data);
+              setSavedSnapshotJson(JSON.stringify(nextVisible.data));
+            } else {
+              const fresh: CharacterState = {
+                ...createDefaultCharacter(compendium, '2024', 'New Adventurer'),
+                campaignId: null,
+                ownerUsername: savedUser,
+                editorUsernames: [],
+              };
+              setCharacter(fresh);
+              setSavedSnapshotJson(JSON.stringify(fresh));
+            }
+            setConcentrationPrompt(null);
+          }
+        }
+
         flashStatus(`Switched active user to @${savedUser}.`);
       } finally {
         setIsBusy(false);
       }
     },
-    [currentUsername, hasUnsavedChanges, savedCharacters, detachPrunedCampaignsInMemory, flashStatus]
+    [
+      currentUsername,
+      hasUnsavedChanges,
+      savedCharacters,
+      viewMode,
+      compendium,
+      character,
+      detachPrunedCampaignsInMemory,
+      flashStatus,
+    ]
   );
 
   const handleChangeViewMode = useCallback(
@@ -1551,7 +1662,9 @@ export default function App() {
         return;
       }
       if (nextMode === 'standalone' && compendium) {
-        const standalone = savedCharacters.find((r) => !r.campaign_id);
+        const standalone = savedCharacters.find((r) =>
+          isVisibleStandaloneCharacter(r, currentUsername)
+        );
         if (standalone) {
           setCharacter(standalone.data);
           setSavedSnapshotJson(JSON.stringify(standalone.data));
@@ -1560,6 +1673,7 @@ export default function App() {
             ...createDefaultCharacter(compendium, '2024', 'New Adventurer'),
             campaignId: null,
             ownerUsername: currentUsername,
+            editorUsernames: [],
           };
           setCharacter(fresh);
           setSavedSnapshotJson(JSON.stringify(fresh));
@@ -1633,7 +1747,7 @@ export default function App() {
 
   const handleRenameCampaign = useCallback(
     async (newName: string) => {
-      if (!activeCampaign) return;
+      if (!activeCampaign || !isPrimaryDm(activeCampaign, currentUsername)) return;
       setIsBusy(true);
       try {
         const res = await renameCampaign(activeCampaign, newName);
@@ -1643,11 +1757,31 @@ export default function App() {
         setIsBusy(false);
       }
     },
-    [activeCampaign, flashStatus]
+    [activeCampaign, currentUsername, flashStatus]
+  );
+
+  const handleUpdateCampaignEditors = useCallback(
+    async (editorUsernames: string[]): Promise<boolean> => {
+      if (!activeCampaign || !isPrimaryDm(activeCampaign, currentUsername)) return false;
+      setIsBusy(true);
+      try {
+        const res = await updateCampaignEditors(activeCampaign, editorUsernames);
+        if (!res.campaign) {
+          flashStatus(res.error ?? 'Failed to update campaign editors.', 6500);
+          return false;
+        }
+        setCampaigns((prev) => prev.map((c) => (c.id === res.campaign!.id ? res.campaign! : c)));
+        flashStatus('Updated campaign editor permissions.');
+        return true;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [activeCampaign, currentUsername, flashStatus]
   );
 
   const handleDeleteCampaign = useCallback(async () => {
-    if (!activeCampaign) return;
+    if (!activeCampaign || !isPrimaryDm(activeCampaign, currentUsername)) return;
     if (
       !window.confirm(
         `Delete campaign "${activeCampaign.name}"? Characters in this campaign will NOT be deleted—they will move to Standalone Characters.`
@@ -1674,7 +1808,7 @@ export default function App() {
     } finally {
       setIsBusy(false);
     }
-  }, [activeCampaign, flashStatus]);
+  }, [activeCampaign, currentUsername, flashStatus]);
 
   const handleLeaveCampaign = useCallback(() => {
     if (!activeCampaign) return;
@@ -1739,6 +1873,81 @@ export default function App() {
     [savedCharacters, character?.id, campaigns, detachPrunedCampaignsInMemory, flashStatus]
   );
 
+  const handleUpdateCharacterEditors = useCallback(
+    async (characterId: string, editorUsernames: string[]): Promise<boolean> => {
+      const existingRec = savedCharacters.find((r) => r.id === characterId) ?? null;
+      const targetCampaignId = existingRec?.campaign_id ?? character?.campaignId ?? null;
+      const targetCampaign = targetCampaignId
+        ? campaigns.find((c) => c.id === targetCampaignId) ?? activeCampaign
+        : null;
+
+      if (existingRec) {
+        if (!canManageCharacterEditors(existingRec, targetCampaign, currentUsername)) {
+          return false;
+        }
+        setIsBusy(true);
+        try {
+          const res = await updateCharacterEditors(existingRec, editorUsernames);
+          if (!res.record) {
+            flashStatus(res.error ?? 'Failed to update character editors.', 6500);
+            return false;
+          }
+          const updatedRecord = res.record;
+          setSavedCharacters((prev) =>
+            prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r))
+          );
+          if (character?.id === updatedRecord.id) {
+            setCharacter((prev) => {
+              if (!prev) return prev;
+              const nextChar = { ...prev, editorUsernames: updatedRecord.editor_usernames };
+              setSavedSnapshotJson((snap) =>
+                snap === JSON.stringify(prev) ? JSON.stringify(nextChar) : snap
+              );
+              return nextChar;
+            });
+          }
+          flashStatus(`Updated share permissions for "${updatedRecord.name}".`);
+          return true;
+        } finally {
+          setIsBusy(false);
+        }
+      }
+
+      // Unsaved draft character: save it first with the requested editor list
+      if (character && character.id === characterId) {
+        if (!canManageCharacterEditors(character, targetCampaign, currentUsername)) {
+          return false;
+        }
+        setIsBusy(true);
+        try {
+          const res = await saveCharacter(
+            { ...character, editorUsernames },
+            currentUsername
+          );
+          setStorageMode(res.backend);
+          setSavedCharacters((prev) => [
+            res.record,
+            ...prev.filter((r) => r.id !== res.record.id),
+          ]);
+          setCharacter(res.record.data);
+          setSavedSnapshotJson(JSON.stringify(res.record.data));
+          flashStatus(
+            res.notice ??
+              res.warning ??
+              `Saved & updated share permissions for "${res.record.name}".`,
+            res.notice || res.warning ? 6500 : 3500
+          );
+          return !res.warning;
+        } finally {
+          setIsBusy(false);
+        }
+      }
+
+      return false;
+    },
+    [savedCharacters, character, campaigns, activeCampaign, currentUsername, flashStatus]
+  );
+
   const handleOpenCampaignCharacter = useCallback(
     (charId: string) => {
       if (
@@ -1759,7 +1968,7 @@ export default function App() {
 
   const handleUpdateInitiative = useCallback(
     async (nextInit: InitiativeState) => {
-      if (!activeCampaign) return;
+      if (!activeCampaign || !canEditCampaign(activeCampaign, currentUsername)) return;
       // Optimistic local update for responsive turns
       const optimistic: CampaignRecord = {
         ...activeCampaign,
@@ -1771,7 +1980,7 @@ export default function App() {
       setCampaigns((prev) => prev.map((c) => (c.id === res.campaign.id ? res.campaign : c)));
       if (res.warning) flashStatus(res.warning);
     },
-    [activeCampaign, flashStatus]
+    [activeCampaign, currentUsername, flashStatus]
   );
 
   const handleRefreshActiveCampaign = useCallback(async () => {
@@ -1828,9 +2037,17 @@ export default function App() {
           <div className="rounded-lg border border-zinc-700 bg-zinc-900/70 px-4 py-2.5 text-xs text-zinc-300">
             Viewing <strong className="text-zinc-100">@{character.ownerUsername}</strong>&apos;s
             character sheet (Read-only — only{' '}
-            <span className="font-mono text-zinc-100">@{character.ownerUsername}</span> or DM{' '}
-            <span className="font-mono text-zinc-100">@{activeCampaign?.dm_username}</span> can
-            edit).
+            <span className="font-mono text-zinc-100">@{character.ownerUsername}</span>
+            {activeCampaign
+              ? (
+                  <>
+                    , DM{' '}
+                    <span className="font-mono text-zinc-100">@{activeCampaign.dm_username}</span>,
+                    campaign editors,
+                  </>
+                )
+              : ''}
+            {' '}or shared sheet editors can edit).
           </div>
           <SheetPane
             sheet={sheet}
@@ -1911,6 +2128,13 @@ export default function App() {
             <SheetPane
               sheet={sheet}
               concentrationPrompt={concentrationPrompt}
+              canManageEditors={canManageActiveCharacter}
+              isSharedEditor={isActiveSheetShared}
+              suggestedEditorPlayers={activeCampaignRosterPlayers}
+              isShareBusy={isBusy}
+              onUpdateCharacterEditors={(nextEditors) =>
+                handleUpdateCharacterEditors(character.id, nextEditors)
+              }
               onToggleHeroicInspiration={handleToggleHeroicInspiration}
               onToggleBuff={handleToggleBuff}
               onToggleConcentration={handleToggleConcentration}
@@ -1960,6 +2184,7 @@ export default function App() {
         activeName={character.name}
         showSheetActions={showingSheet}
         canEditActiveSheet={!isReadOnlySheet}
+        canDeleteActiveSheet={canManageActiveCharacter}
         isDirty={hasUnsavedChanges}
         isBusy={isBusy}
         storageMode={storageMode}
@@ -1977,7 +2202,7 @@ export default function App() {
 
       {viewMode === 'standalone' ? (
         <main className="mx-auto max-w-[1640px] px-5 py-5">
-          {renderCharacterWorkspace(false)}
+          {renderCharacterWorkspace(isReadOnlySheet)}
         </main>
       ) : activeCampaign ? (
         <CampaignView
@@ -2011,6 +2236,7 @@ export default function App() {
             setActiveCampaignId(null);
           }}
           onRenameCampaign={handleRenameCampaign}
+          onUpdateEditors={handleUpdateCampaignEditors}
           onDeleteCampaign={handleDeleteCampaign}
           onLeaveCampaign={handleLeaveCampaign}
           onCreateCharacterInCampaign={handleCreateCharacterInCampaign}
@@ -2020,6 +2246,7 @@ export default function App() {
           onDetachCharacterToStandalone={(charId) =>
             handleAssignCharacterToCampaign(charId, null)
           }
+          onUpdateCharacterEditors={handleUpdateCharacterEditors}
           onOpenCharacter={handleOpenCampaignCharacter}
           onUpdateInitiative={handleUpdateInitiative}
           onRefreshCampaign={handleRefreshActiveCampaign}

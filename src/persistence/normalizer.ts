@@ -317,6 +317,28 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
       typeof raw.ownerUsername === 'string' && raw.ownerUsername.trim()
         ? raw.ownerUsername.trim()
         : null,
+    editorUsernames: (() => {
+      const source = Array.isArray(raw.editorUsernames)
+        ? raw.editorUsernames
+        : Array.isArray(raw.editor_usernames)
+          ? raw.editor_usernames
+          : [];
+      const ownerLower =
+        typeof raw.ownerUsername === 'string' ? raw.ownerUsername.trim().toLowerCase() : '';
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const item of source) {
+        if (typeof item !== 'string') continue;
+        const cleaned = item.trim().replace(/^@+/, '').trim();
+        if (!cleaned) continue;
+        const lower = cleaned.toLowerCase();
+        if (ownerLower && lower === ownerLower) continue;
+        if (seen.has(lower)) continue;
+        seen.add(lower);
+        out.push(cleaned);
+      }
+      return out;
+    })(),
     ruleset,
     speciesId: typeof raw.speciesId === 'string' && raw.speciesId ? raw.speciesId : null,
     speciesSubOptionId:

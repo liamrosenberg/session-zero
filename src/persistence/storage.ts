@@ -1,4 +1,5 @@
 import type { CharacterState } from '../types/character';
+import type { CampaignRecord } from '../types/campaign';
 import { isSupabaseConfigured, supabase } from './supabaseClient';
 import { normalizeCharacterState } from './normalizer';
 
@@ -9,9 +10,19 @@ export interface StoredCharacterRecord {
   name: string;
   campaign_id: string | null;
   username: string | null;
+  editor_usernames: string[];
   data: CharacterState;
   updated_at: string;
 }
+
+export type CharacterPermissionTarget =
+  | Pick<StoredCharacterRecord, 'username' | 'editor_usernames' | 'data'>
+  | Pick<CharacterState, 'ownerUsername' | 'editorUsernames'>;
+
+export type CampaignPermissionTarget =
+  | Pick<CampaignRecord, 'dm_username' | 'editor_usernames'>
+  | null
+  | undefined;
 
 export type StorageBackendMode = 'supabase' | 'local';
 
@@ -29,6 +40,138 @@ export function normalizeCampaignId(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+/** Clean, trim, strip optional leading `@`, deduplicate case-insensitively, and exclude owner */
+export function normalizeCharacterEditors(
+  raw: unknown,
+  ownerUsername?: string | null
+): string[] {
+  if (!Array.isArray(raw)) return [];
+  const ownerLower = ownerUsername?.trim().toLowerCase() ?? '';
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const cleaned = item.trim().replace(/^@+/, '').trim();
+    if (!cleaned) continue;
+    const lower = cleaned.toLowerCase();
+    if (ownerLower && lower === ownerLower) continue;
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    result.push(cleaned);
+  }
+  return result;
+}
+
+export function getCharacterOwner(character: CharacterPermissionTarget): string | null {
+  if ('data' in character) {
+    const top = character.username?.trim();
+    if (top) return top;
+    const nested = character.data.ownerUsername?.trim();
+    return nested || null;
+  }
+  const nested = character.ownerUsername?.trim();
+  return nested || null;
+}
+
+export function getCharacterEditors(character: CharacterPermissionTarget): string[] {
+  const owner = getCharacterOwner(character);
+  if ('data' in character) {
+    const raw = Array.isArray(character.editor_usernames)
+      ? character.editor_usernames
+      : character.data.editorUsernames ?? [];
+    return normalizeCharacterEditors(raw, owner);
+  }
+  return normalizeCharacterEditors(character.editorUsernames ?? [], owner);
+}
+
+function hasCampaignEditAccess(
+  campaign: CampaignPermissionTarget,
+  currentUsername: string
+): boolean {
+  const userLower = currentUsername.trim().toLowerCase();
+  if (!campaign || !userLower) return false;
+  if (campaign.dm_username.trim().toLowerCase() === userLower) return true;
+  return (campaign.editor_usernames ?? []).some(
+    (entry) => entry.trim().toLowerCase() === userLower
+  );
+}
+
+/** True if currentUsername matches the character's owner (case-insensitive) */
+export function isCharacterOwner(
+  character: CharacterPermissionTarget,
+  currentUsername: string
+): boolean {
+  const userLower = currentUsername.trim().toLowerCase();
+  const owner = getCharacterOwner(character);
+  if (!userLower || !owner) return false;
+  return owner.toLowerCase() === userLower;
+}
+
+/** True if currentUsername is explicitly in character.editor_usernames (case-insensitive) and not the owner */
+export function isCharacterEditor(
+  character: CharacterPermissionTarget,
+  currentUsername: string
+): boolean {
+  const userLower = currentUsername.trim().toLowerCase();
+  if (!userLower || isCharacterOwner(character, currentUsername)) return false;
+  return getCharacterEditors(character).some((entry) => entry.toLowerCase() === userLower);
+}
+
+/** True if currentUsername can edit this character sheet:
+ *  - character owner (or legacy unowned character), OR
+ *  - listed in character.editor_usernames, OR
+ *  - campaign DM / Co-DM (`canEditCampaign`) */
+export function canEditCharacter(
+  character: CharacterPermissionTarget,
+  campaign: CampaignPermissionTarget,
+  currentUsername: string
+): boolean {
+  const owner = getCharacterOwner(character);
+  if (!owner) return true; // Backward compatibility for legacy characters without ownerUsername
+  if (isCharacterOwner(character, currentUsername)) return true;
+  if (isCharacterEditor(character, currentUsername)) return true;
+  if (hasCampaignEditAccess(campaign, currentUsername)) return true;
+  return false;
+}
+
+/** True if currentUsername can manage per-character editor_usernames (owner or campaign DM/Co-DM) */
+export function canManageCharacterEditors(
+  character: CharacterPermissionTarget,
+  campaign: CampaignPermissionTarget,
+  currentUsername: string
+): boolean {
+  const owner = getCharacterOwner(character);
+  if (!owner) return true;
+  if (isCharacterOwner(character, currentUsername)) return true;
+  if (hasCampaignEditAccess(campaign, currentUsername)) return true;
+  return false;
+}
+
+/** True when the user's edit access comes strictly from per-character sharing (`character.editor_usernames`) */
+export function isEditingViaCharacterShare(
+  character: CharacterPermissionTarget,
+  campaign: CampaignPermissionTarget,
+  currentUsername: string
+): boolean {
+  if (!isCharacterEditor(character, currentUsername)) return false;
+  if (isCharacterOwner(character, currentUsername)) return false;
+  if (hasCampaignEditAccess(campaign, currentUsername)) return false;
+  return true;
+}
+
+/** True when a standalone (campaign_id === null) character should appear in currentUsername's Standalone list */
+export function isVisibleStandaloneCharacter(
+  record: StoredCharacterRecord,
+  currentUsername: string
+): boolean {
+  if (record.campaign_id) return false;
+  const owner = getCharacterOwner(record);
+  if (!owner) return true; // Legacy standalone characters remain visible
+  return (
+    isCharacterOwner(record, currentUsername) || isCharacterEditor(record, currentUsername)
+  );
 }
 
 /** Detect Postgres foreign key violation (23503) on characters.campaign_id */
@@ -73,17 +216,24 @@ function normalizeRecord(raw: unknown): StoredCharacterRecord | null {
       ? rec.username.trim()
       : normalizedData.ownerUsername ?? null;
 
+  const editor_usernames =
+    'editor_usernames' in rec
+      ? normalizeCharacterEditors(rec.editor_usernames, username)
+      : normalizeCharacterEditors(normalizedData.editorUsernames, username);
+
   return {
     id: rec.id,
     name,
     campaign_id,
     username,
+    editor_usernames,
     data: {
       ...normalizedData,
       id: rec.id,
       name,
       campaignId: campaign_id,
       ownerUsername: username,
+      editorUsernames: editor_usernames,
     },
     updated_at:
       typeof rec.updated_at === 'string' ? rec.updated_at : new Date().toISOString(),
@@ -118,12 +268,19 @@ function upsertLocalRecord(character: CharacterState): StoredCharacterRecord {
   const normalized = normalizeCharacterState(character, character.id);
   const campaign_id = normalizeCampaignId(normalized.campaignId);
   const username = normalized.ownerUsername ?? null;
+  const editor_usernames = normalizeCharacterEditors(normalized.editorUsernames, username);
   const record: StoredCharacterRecord = {
     id: normalized.id,
     name: normalized.name.trim() || 'Unnamed Character',
     campaign_id,
     username,
-    data: { ...normalized, campaignId: campaign_id, ownerUsername: username },
+    editor_usernames,
+    data: {
+      ...normalized,
+      campaignId: campaign_id,
+      ownerUsername: username,
+      editorUsernames: editor_usernames,
+    },
     updated_at: now,
   };
   const existing = readLocalRecords().filter((r) => r.id !== normalized.id);
@@ -202,8 +359,15 @@ export async function saveCharacter(
   const ownerUsername =
     character.ownerUsername?.trim() || currentUsername?.trim() || null;
   const campaignId = normalizeCampaignId(character.campaignId);
+  const editorUsernames = normalizeCharacterEditors(character.editorUsernames, ownerUsername);
   const normalized = normalizeCharacterState(
-    { ...character, name: cleanName, campaignId, ownerUsername },
+    {
+      ...character,
+      name: cleanName,
+      campaignId,
+      ownerUsername,
+      editorUsernames,
+    },
     character.id
   );
   const localRecord = upsertLocalRecord(normalized);
@@ -214,11 +378,20 @@ export async function saveCharacter(
       targetCampaignId: string | null
     ) => {
       const normalizedCampaignId = normalizeCampaignId(targetCampaignId);
+      const normalizedEditors = normalizeCharacterEditors(
+        targetState.editorUsernames,
+        ownerUsername
+      );
       const basePayload = {
         id: targetState.id,
         name: cleanName,
         campaign_id: normalizedCampaignId,
-        data: { ...targetState, campaignId: normalizedCampaignId },
+        editor_usernames: normalizedEditors,
+        data: {
+          ...targetState,
+          campaignId: normalizedCampaignId,
+          editorUsernames: normalizedEditors,
+        },
         updated_at: new Date().toISOString(),
       };
 
@@ -238,7 +411,8 @@ export async function saveCharacter(
       if (
         result.error &&
         supabaseHasUsernameColumn !== false &&
-        /username/i.test(result.error.message)
+        /\busername\b/i.test(result.error.message) &&
+        !/editor_usernames/i.test(result.error.message)
       ) {
         supabaseHasUsernameColumn = false;
         result = await tryUpsert(false);
@@ -304,6 +478,54 @@ export async function updateCharacterCampaign(
     campaignId: normalizeCampaignId(campaignId),
   };
   return saveCharacter(updatedState, record.username ?? undefined);
+}
+
+/** Immediately update per-character editor_usernames on a saved character row */
+export async function updateCharacterEditors(
+  record: StoredCharacterRecord,
+  editorUsernames: string[]
+): Promise<{
+  record: StoredCharacterRecord | null;
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  const owner = getCharacterOwner(record);
+  const normalizedEditors = normalizeCharacterEditors(editorUsernames, owner);
+  const now = new Date().toISOString();
+  const updatedData: CharacterState = {
+    ...record.data,
+    editorUsernames: normalizedEditors,
+  };
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('characters')
+      .update({
+        editor_usernames: normalizedEditors,
+        data: updatedData,
+        updated_at: now,
+      })
+      .eq('id', record.id)
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      const msg = error?.message ?? 'Unknown Supabase error';
+      const suffix = error?.code ? ` (code: ${error.code})` : '';
+      return {
+        record: null,
+        backend: 'supabase',
+        error: `Failed to update character editors in Supabase: ${msg}${suffix}`,
+      };
+    }
+
+    const saved = normalizeRecord(data) ?? upsertLocalRecord(updatedData);
+    upsertLocalRecord(saved.data);
+    return { record: saved, backend: 'supabase' };
+  }
+
+  const localSaved = upsertLocalRecord(updatedData);
+  return { record: localSaved, backend: 'local' };
 }
 
 /** Detach all characters linked to a campaign (sets campaign_id = null without deleting characters) */

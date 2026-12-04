@@ -122,11 +122,64 @@ export function normalizeInitiativeState(raw: unknown): InitiativeState {
   return { round, activeIndex, combatants };
 }
 
+/** Clean, deduplicate (case-insensitive), and strip optional leading `@` from editor usernames */
+export function normalizeEditorUsernames(raw: unknown, dmUsername?: string): string[] {
+  if (!Array.isArray(raw)) return [];
+  const dmLower = dmUsername?.trim().toLowerCase() ?? '';
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const cleaned = item.trim().replace(/^@+/, '').trim();
+    if (!cleaned) continue;
+    const lower = cleaned.toLowerCase();
+    if (dmLower && lower === dmLower) continue;
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    result.push(cleaned);
+  }
+  return result;
+}
+
+/** True if username matches the campaign's primary DM (case-insensitive) */
+export function isPrimaryDm(
+  campaign: Pick<CampaignRecord, 'dm_username'>,
+  username: string
+): boolean {
+  const userLower = username.trim().toLowerCase();
+  if (!userLower) return false;
+  return campaign.dm_username.trim().toLowerCase() === userLower;
+}
+
+/** True if username is listed in campaign.editor_usernames (case-insensitive) and is not the primary DM */
+export function isCampaignEditor(
+  campaign: Pick<CampaignRecord, 'dm_username' | 'editor_usernames'>,
+  username: string
+): boolean {
+  const userLower = username.trim().toLowerCase();
+  if (!userLower || isPrimaryDm(campaign, username)) return false;
+  return (campaign.editor_usernames ?? []).some(
+    (entry) => entry.trim().toLowerCase() === userLower
+  );
+}
+
+/** True if username is the primary DM OR listed in campaign.editor_usernames (case-insensitive) */
+export function canEditCampaign(
+  campaign: Pick<CampaignRecord, 'dm_username' | 'editor_usernames'>,
+  username: string
+): boolean {
+  return isPrimaryDm(campaign, username) || isCampaignEditor(campaign, username);
+}
+
 function normalizeCampaignRecord(raw: unknown): CampaignRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const rec = raw as Record<string, unknown>;
   if (typeof rec.id !== 'string' || !rec.id) return null;
   const now = new Date().toISOString();
+  const dmUsername =
+    typeof rec.dm_username === 'string' && rec.dm_username.trim()
+      ? rec.dm_username.trim()
+      : 'DM';
   return {
     id: rec.id,
     name: typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim() : 'Untitled Campaign',
@@ -134,10 +187,8 @@ function normalizeCampaignRecord(raw: unknown): CampaignRecord | null {
       typeof rec.join_code === 'string' && rec.join_code.trim()
         ? rec.join_code.trim().toUpperCase()
         : generateJoinCode(),
-    dm_username:
-      typeof rec.dm_username === 'string' && rec.dm_username.trim()
-        ? rec.dm_username.trim()
-        : 'DM',
+    dm_username: dmUsername,
+    editor_usernames: normalizeEditorUsernames(rec.editor_usernames, dmUsername),
     initiative_state: normalizeInitiativeState(rec.initiative_state),
     created_at: typeof rec.created_at === 'string' ? rec.created_at : now,
     updated_at: typeof rec.updated_at === 'string' ? rec.updated_at : now,
@@ -237,7 +288,6 @@ export async function listUserCampaigns(
   const localCampaignIds = localCampaigns.map((c) => c.id);
   const knownIds = [...new Set([...joinedIds, ...characterCampaignIds].filter(Boolean))];
   const allCandidateIds = [...new Set([...knownIds, ...localCampaignIds].filter(Boolean))];
-  const lowerUser = currentUsername.trim().toLowerCase();
 
   if (supabase) {
     const existingMap = new Map<string, CampaignRecord>();
@@ -251,7 +301,7 @@ export async function listUserCampaigns(
 
     if (dmRes.error) {
       const local = localCampaigns.filter(
-        (c) => c.dm_username.toLowerCase() === lowerUser || knownIds.includes(c.id)
+        (c) => canEditCampaign(c, currentUsername) || knownIds.includes(c.id)
       );
       return {
         campaigns: local,
@@ -264,6 +314,24 @@ export async function listUserCampaigns(
     for (const row of dmRes.data ?? []) {
       const norm = normalizeCampaignRecord(row);
       if (norm) existingMap.set(norm.id, norm);
+    }
+
+    // Fetch campaigns where this user is listed in `editor_usernames` (case-insensitive)
+    if (currentUsername.trim()) {
+      const editorSelect = supabase.from('campaigns').select('*');
+      if (typeof editorSelect.neq === 'function') {
+        const editorRes = await editorSelect
+          .neq('editor_usernames', '{}')
+          .order('updated_at', { ascending: false });
+        if (!editorRes.error && Array.isArray(editorRes.data)) {
+          for (const row of editorRes.data) {
+            const norm = normalizeCampaignRecord(row);
+            if (norm && isCampaignEditor(norm, currentUsername)) {
+              existingMap.set(norm.id, norm);
+            }
+          }
+        }
+      }
     }
 
     // Verify all locally cached / joined / character-referenced campaign IDs against Supabase
@@ -327,7 +395,7 @@ export async function listUserCampaigns(
 
     const validKnownSet = new Set(knownIds.filter((id) => existingMap.has(id)));
     const userList = [...existingMap.values()]
-      .filter((c) => c.dm_username.toLowerCase() === lowerUser || validKnownSet.has(c.id))
+      .filter((c) => canEditCampaign(c, currentUsername) || validKnownSet.has(c.id))
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 
     return {
@@ -339,7 +407,7 @@ export async function listUserCampaigns(
   }
 
   const local = localCampaigns.filter(
-    (c) => c.dm_username.toLowerCase() === lowerUser || knownIds.includes(c.id)
+    (c) => canEditCampaign(c, currentUsername) || knownIds.includes(c.id)
   );
   return { campaigns: local, backend: 'local', prunedCampaignIds: [] };
 }
@@ -362,6 +430,7 @@ export async function createCampaign(
     name: cleanName,
     join_code: generateJoinCode(6),
     dm_username: cleanDm,
+    editor_usernames: [],
     initiative_state: createEmptyInitiativeState(),
     created_at: now,
     updated_at: now,
@@ -375,6 +444,7 @@ export async function createCampaign(
         name: initial.name,
         join_code: initial.join_code,
         dm_username: initial.dm_username,
+        editor_usernames: [],
         initiative_state: initial.initiative_state,
       })
       .select('*')
@@ -451,7 +521,7 @@ export async function joinCampaignByCode(joinCode: string): Promise<{
   };
 }
 
-/** Rename a campaign (DM only) */
+/** Rename a campaign (Primary DM only) */
 export async function renameCampaign(
   campaign: CampaignRecord,
   newName: string
@@ -485,6 +555,51 @@ export async function renameCampaign(
     };
   }
 
+  return { campaign: updated, backend: 'local' };
+}
+
+/** Update campaign editor_usernames (Primary DM only) */
+export async function updateCampaignEditors(
+  campaign: CampaignRecord,
+  editorUsernames: string[]
+): Promise<{
+  campaign: CampaignRecord | null;
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  const normalizedEditors = normalizeEditorUsernames(editorUsernames, campaign.dm_username);
+  const now = new Date().toISOString();
+  const updated: CampaignRecord = {
+    ...campaign,
+    editor_usernames: normalizedEditors,
+    updated_at: now,
+  };
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('campaigns')
+      .update({
+        editor_usernames: normalizedEditors,
+        updated_at: now,
+      })
+      .eq('id', campaign.id)
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      return {
+        campaign: null,
+        backend: 'supabase',
+        error: `Failed to update campaign editors in Supabase: ${formatSupabaseError(error)}`,
+      };
+    }
+
+    const saved = normalizeCampaignRecord(data) ?? updated;
+    upsertLocalCampaign(saved);
+    return { campaign: saved, backend: 'supabase' };
+  }
+
+  upsertLocalCampaign(updated);
   return { campaign: updated, backend: 'local' };
 }
 

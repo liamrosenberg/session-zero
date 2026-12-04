@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { CampaignRecord } from '../types/campaign';
 import type { StoredCharacterRecord } from '../persistence/storage';
+import { isCampaignEditor, isPrimaryDm } from '../persistence/campaigns';
 
 interface CampaignHubProps {
   campaigns: CampaignRecord[];
@@ -186,10 +187,11 @@ export function CampaignHub({
         ) : (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {campaigns.map((camp) => {
-              const isDm =
-                camp.dm_username.toLowerCase() === currentUsername.trim().toLowerCase();
+              const isDm = isPrimaryDm(camp, currentUsername);
+              const isEditor = isCampaignEditor(camp, currentUsername);
               const memberCount = allCharacters.filter((c) => c.campaign_id === camp.id).length;
               const combatCount = camp.initiative_state.combatants.length;
+              const editorCount = camp.editor_usernames?.length ?? 0;
 
               return (
                 <div
@@ -202,15 +204,22 @@ export function CampaignHub({
                         <h4 className="truncate text-sm font-semibold text-zinc-100">
                           {camp.name}
                         </h4>
-                        {isDm && (
+                        {isDm ? (
                           <span className="rounded border border-zinc-600 bg-zinc-800 px-1.5 py-0.2 font-mono text-[9px] font-medium uppercase text-zinc-100">
                             DM
                           </span>
-                        )}
+                        ) : isEditor ? (
+                          <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] font-medium uppercase text-zinc-300">
+                            Editor
+                          </span>
+                        ) : null}
                       </div>
                       <p className="mt-0.5 text-[11px] text-zinc-500">
-                        DM: <span className="font-mono text-zinc-400">@{camp.dm_username}</span> ·{' '}
-                        {memberCount} character{memberCount === 1 ? '' : 's'}
+                        DM: <span className="font-mono text-zinc-400">@{camp.dm_username}</span>
+                        {editorCount > 0
+                          ? ` · ${editorCount} editor${editorCount === 1 ? '' : 's'}`
+                          : ''}{' '}
+                        · {memberCount} character{memberCount === 1 ? '' : 's'}
                         {combatCount > 0
                           ? ` · Combat Rd ${camp.initiative_state.round} (${combatCount})`
                           : ''}
