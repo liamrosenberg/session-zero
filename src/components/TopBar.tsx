@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Check,
   Cloud,
@@ -7,6 +7,7 @@ import {
   RefreshCw,
   Save,
   Trash2,
+  Upload,
   User,
   Users,
   X,
@@ -41,6 +42,7 @@ interface TopBarProps {
   manifest: CompendiumManifest;
   onSelectCharacter: (id: string) => void;
   onCreateNew: () => void;
+  onImportStandaloneCharacter: (file: File) => void;
   onAssignCurrentToCampaign?: (campaignId: string) => void;
   onSave: () => void;
   onReload: () => void;
@@ -74,6 +76,7 @@ export function TopBar({
   manifest,
   onSelectCharacter,
   onCreateNew,
+  onImportStandaloneCharacter,
   onAssignCurrentToCampaign,
   onSave,
   onReload,
@@ -81,6 +84,7 @@ export function TopBar({
 }: TopBarProps) {
   const [editingUser, setEditingUser] = useState(false);
   const [draftUser, setDraftUser] = useState(currentUsername);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const hasActiveSavedStandalone = standaloneCharacters.some((c) => c.id === activeId);
 
@@ -177,6 +181,28 @@ export function TopBar({
               >
                 <Plus className="h-3.5 w-3.5" />
                 New
+              </button>
+
+              <input
+                ref={importInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) onImportStandaloneCharacter(file);
+                }}
+              />
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => importInputRef.current?.click()}
+                title="Import a character JSON file as a Standalone Character"
+                className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Import JSON
               </button>
 
               {campaigns.length > 0 &&

@@ -9,6 +9,7 @@ create table if not exists public.campaigns (
   join_code text not null unique,
   dm_username text not null,
   editor_usernames text[] not null default '{}',
+  member_usernames text[] not null default '{}',
   initiative_state jsonb not null default '{"round":1,"activeIndex":0,"combatants":[]}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

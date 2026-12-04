@@ -174,6 +174,24 @@ export function isVisibleStandaloneCharacter(
   );
 }
 
+/** Return unique campaign IDs for campaigns where currentUsername owns or is an editor on at least one character */
+export function getUserCharacterCampaignIds(
+  records: StoredCharacterRecord[],
+  currentUsername: string
+): string[] {
+  const ids = new Set<string>();
+  for (const rec of records) {
+    if (!rec.campaign_id) continue;
+    if (
+      isCharacterOwner(rec, currentUsername) ||
+      isCharacterEditor(rec, currentUsername)
+    ) {
+      ids.add(rec.campaign_id);
+    }
+  }
+  return [...ids];
+}
+
 /** Detect Postgres foreign key violation (23503) on characters.campaign_id */
 export function isCampaignForeignKeyError(
   error: { code?: string | null; message?: string | null; details?: string | null } | null | undefined

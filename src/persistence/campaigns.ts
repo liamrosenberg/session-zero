@@ -12,8 +12,22 @@ import {
 } from './storage';
 
 const LOCAL_CAMPAIGNS_KEY = 'session-zero.campaigns.v1';
-const LOCAL_JOINED_IDS_KEY = 'session-zero.joined-campaigns.v1';
+const LEGACY_JOINED_IDS_KEY = 'session-zero.joined-campaigns.v1';
+const JOINED_KEY_PREFIX = 'joined_campaigns_';
 const LOCAL_USERNAME_KEY = 'session-zero.username.v1';
+
+function getJoinedCampaignsKey(username: string): string {
+  const clean = username.trim().toLowerCase() || 'adventurer';
+  return `${JOINED_KEY_PREFIX}${clean}`;
+}
+
+function clearLegacyGlobalJoinedKey(): void {
+  try {
+    window.localStorage.removeItem(LEGACY_JOINED_IDS_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 const JOIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const UUID_PATTERN =
@@ -171,6 +185,31 @@ export function canEditCampaign(
   return isPrimaryDm(campaign, username) || isCampaignEditor(campaign, username);
 }
 
+/** True ONLY if username is an active member of this campaign (case-insensitive):
+ *  - primary DM (`dm_username`), OR
+ *  - Co-DM (`editor_usernames`), OR
+ *  - joined member (`member_usernames`), OR
+ *  - owns or edits at least one character in the campaign (`userCampaignIds`). */
+export function isCampaignMember(
+  campaign: Pick<CampaignRecord, 'id' | 'dm_username' | 'editor_usernames' | 'member_usernames'>,
+  username: string,
+  userCampaignIds: Iterable<string> = []
+): boolean {
+  const userLower = username.trim().toLowerCase();
+  if (!userLower) return false;
+  if (isPrimaryDm(campaign, username)) return true;
+  if (isCampaignEditor(campaign, username)) return true;
+  if (
+    (campaign.member_usernames ?? []).some(
+      (entry) => entry.trim().toLowerCase() === userLower
+    )
+  ) {
+    return true;
+  }
+  const idSet = userCampaignIds instanceof Set ? userCampaignIds : new Set(userCampaignIds);
+  return idSet.has(campaign.id);
+}
+
 function normalizeCampaignRecord(raw: unknown): CampaignRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const rec = raw as Record<string, unknown>;
@@ -189,6 +228,7 @@ function normalizeCampaignRecord(raw: unknown): CampaignRecord | null {
         : generateJoinCode(),
     dm_username: dmUsername,
     editor_usernames: normalizeEditorUsernames(rec.editor_usernames, dmUsername),
+    member_usernames: normalizeEditorUsernames(rec.member_usernames, dmUsername),
     initiative_state: normalizeInitiativeState(rec.initiative_state),
     created_at: typeof rec.created_at === 'string' ? rec.created_at : now,
     updated_at: typeof rec.updated_at === 'string' ? rec.updated_at : now,
@@ -223,9 +263,10 @@ function upsertLocalCampaign(campaign: CampaignRecord): void {
   writeLocalCampaigns([campaign, ...existing]);
 }
 
-export function readJoinedCampaignIds(): string[] {
+export function readJoinedCampaignIds(username?: string): string[] {
+  const user = username?.trim() || getStoredUsername();
   try {
-    const raw = window.localStorage.getItem(LOCAL_JOINED_IDS_KEY);
+    const raw = window.localStorage.getItem(getJoinedCampaignsKey(user));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -235,64 +276,95 @@ export function readJoinedCampaignIds(): string[] {
   }
 }
 
-export function rememberJoinedCampaign(campaignId: string): void {
-  const existing = readJoinedCampaignIds();
+export function rememberJoinedCampaign(campaignId: string, username?: string): void {
+  const user = username?.trim() || getStoredUsername();
+  const existing = readJoinedCampaignIds(user);
   if (existing.includes(campaignId)) return;
   try {
-    window.localStorage.setItem(LOCAL_JOINED_IDS_KEY, JSON.stringify([campaignId, ...existing]));
+    window.localStorage.setItem(
+      getJoinedCampaignsKey(user),
+      JSON.stringify([campaignId, ...existing])
+    );
   } catch {
     // ignore
   }
 }
 
-export function forgetJoinedCampaign(campaignId: string): void {
-  const next = readJoinedCampaignIds().filter((id) => id !== campaignId);
+export function forgetJoinedCampaign(campaignId: string, username?: string): void {
+  const user = username?.trim() || getStoredUsername();
+  const next = readJoinedCampaignIds(user).filter((id) => id !== campaignId);
   try {
-    window.localStorage.setItem(LOCAL_JOINED_IDS_KEY, JSON.stringify(next));
+    window.localStorage.setItem(getJoinedCampaignsKey(user), JSON.stringify(next));
   } catch {
     // ignore
   }
 }
 
-function writeJoinedCampaignIds(ids: string[]): void {
+function writeJoinedCampaignIds(ids: string[], username: string): void {
   try {
     const deduped = [...new Set(ids.filter((id) => typeof id === 'string' && id.trim().length > 0))];
-    window.localStorage.setItem(LOCAL_JOINED_IDS_KEY, JSON.stringify(deduped));
+    window.localStorage.setItem(getJoinedCampaignsKey(username), JSON.stringify(deduped));
   } catch {
     // ignore
   }
 }
 
-/** Remove non-existent/deleted campaign IDs from all localStorage caches */
+/** Remove non-existent/deleted campaign IDs from all per-user localStorage caches */
 export function pruneLocalCampaignIds(invalidCampaignIds: string[]): void {
   if (invalidCampaignIds.length === 0) return;
   const invalidSet = new Set(invalidCampaignIds);
-  writeJoinedCampaignIds(readJoinedCampaignIds().filter((id) => !invalidSet.has(id)));
+  clearLegacyGlobalJoinedKey();
+  try {
+    const keysToUpdate: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(JOINED_KEY_PREFIX)) {
+        keysToUpdate.push(k);
+      }
+    }
+    for (const key of keysToUpdate) {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const next = parsed.filter(
+          (id): id is string => typeof id === 'string' && id.length > 0 && !invalidSet.has(id)
+        );
+        window.localStorage.setItem(key, JSON.stringify(next));
+      }
+    }
+  } catch {
+    // ignore
+  }
   writeLocalCampaigns(readLocalCampaigns().filter((c) => !invalidSet.has(c.id)));
   pruneLocalCharacterCampaignIds(invalidCampaignIds);
 }
 
-/** List all campaigns the current user DMs, joined via code, or has a character in.
+/** List ONLY campaigns where currentUsername is an active member (DM, Editor, Member, or owns/edits a character).
  *  When connected to Supabase, prunes any localStorage campaign IDs that no longer exist in `campaigns`. */
 export async function listUserCampaigns(
   currentUsername: string,
-  characterCampaignIds: string[]
+  userCampaignIds: string[]
 ): Promise<{
   campaigns: CampaignRecord[];
   backend: StorageBackendMode;
   prunedCampaignIds: string[];
   warning?: string;
 }> {
-  const joinedIds = readJoinedCampaignIds();
+  clearLegacyGlobalJoinedKey();
+  const joinedIds = readJoinedCampaignIds(currentUsername);
   const localCampaigns = readLocalCampaigns();
   const localCampaignIds = localCampaigns.map((c) => c.id);
-  const knownIds = [...new Set([...joinedIds, ...characterCampaignIds].filter(Boolean))];
-  const allCandidateIds = [...new Set([...knownIds, ...localCampaignIds].filter(Boolean))];
+  const userCharCampSet = new Set(userCampaignIds.filter(Boolean));
+  const allCandidateIds = [
+    ...new Set([...joinedIds, ...userCharCampSet, ...localCampaignIds].filter(Boolean)),
+  ];
+  const lowerUser = currentUsername.trim().toLowerCase();
 
   if (supabase) {
     const existingMap = new Map<string, CampaignRecord>();
 
-    // Fetch campaigns DM'd by this user
+    // 1. Fetch campaigns DM'd by this user
     const dmRes = await supabase
       .from('campaigns')
       .select('*')
@@ -300,8 +372,8 @@ export async function listUserCampaigns(
       .order('updated_at', { ascending: false });
 
     if (dmRes.error) {
-      const local = localCampaigns.filter(
-        (c) => canEditCampaign(c, currentUsername) || knownIds.includes(c.id)
+      const local = localCampaigns.filter((c) =>
+        isCampaignMember(c, currentUsername, userCharCampSet)
       );
       return {
         campaigns: local,
@@ -316,8 +388,8 @@ export async function listUserCampaigns(
       if (norm) existingMap.set(norm.id, norm);
     }
 
-    // Fetch campaigns where this user is listed in `editor_usernames` (case-insensitive)
-    if (currentUsername.trim()) {
+    // 2. Fetch campaigns where this user is listed in `editor_usernames` (case-insensitive)
+    if (lowerUser) {
       const editorSelect = supabase.from('campaigns').select('*');
       if (typeof editorSelect.neq === 'function') {
         const editorRes = await editorSelect
@@ -332,9 +404,28 @@ export async function listUserCampaigns(
           }
         }
       }
+
+      // 3. Fetch campaigns where this user is listed in `member_usernames` (case-insensitive)
+      const memberSelect = supabase.from('campaigns').select('*');
+      if (typeof memberSelect.neq === 'function') {
+        const memberRes = await memberSelect
+          .neq('member_usernames', '{}')
+          .order('updated_at', { ascending: false });
+        if (!memberRes.error && Array.isArray(memberRes.data)) {
+          for (const row of memberRes.data) {
+            const norm = normalizeCampaignRecord(row);
+            if (
+              norm &&
+              norm.member_usernames.some((u) => u.trim().toLowerCase() === lowerUser)
+            ) {
+              existingMap.set(norm.id, norm);
+            }
+          }
+        }
+      }
     }
 
-    // Verify all locally cached / joined / character-referenced campaign IDs against Supabase
+    // 4. Verify candidate IDs (user's characters, per-user joined cache, local cache) against Supabase for pruning
     let candidateSyncSucceeded = true;
     let candidateWarning: string | undefined;
 
@@ -377,11 +468,20 @@ export async function listUserCampaigns(
       }
     }
 
+    // Strict visibility filtering: NEVER expose campaigns where currentUsername is not a member
+    const userList = [...existingMap.values()]
+      .filter((c) => isCampaignMember(c, currentUsername, userCharCampSet))
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    const visibleIdSet = new Set(userList.map((c) => c.id));
+
     let prunedCampaignIds: string[] = [];
     if (candidateSyncSucceeded) {
       prunedCampaignIds = allCandidateIds.filter((id) => !existingMap.has(id));
-      // Prune joined IDs, cached campaigns, and cached character links for missing campaigns
-      writeJoinedCampaignIds(joinedIds.filter((id) => existingMap.has(id)));
+      // Keep only valid member campaigns in this user's joined cache
+      writeJoinedCampaignIds(
+        joinedIds.filter((id) => visibleIdSet.has(id)),
+        currentUsername
+      );
       const allValidList = [...existingMap.values()].sort((a, b) =>
         b.updated_at.localeCompare(a.updated_at)
       );
@@ -390,13 +490,8 @@ export async function listUserCampaigns(
         pruneLocalCharacterCampaignIds(prunedCampaignIds);
       }
     } else {
-      for (const c of existingMap.values()) upsertLocalCampaign(c);
+      for (const c of userList) upsertLocalCampaign(c);
     }
-
-    const validKnownSet = new Set(knownIds.filter((id) => existingMap.has(id)));
-    const userList = [...existingMap.values()]
-      .filter((c) => canEditCampaign(c, currentUsername) || validKnownSet.has(c.id))
-      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 
     return {
       campaigns: userList,
@@ -406,8 +501,8 @@ export async function listUserCampaigns(
     };
   }
 
-  const local = localCampaigns.filter(
-    (c) => canEditCampaign(c, currentUsername) || knownIds.includes(c.id)
+  const local = localCampaigns.filter((c) =>
+    isCampaignMember(c, currentUsername, userCharCampSet)
   );
   return { campaigns: local, backend: 'local', prunedCampaignIds: [] };
 }
@@ -431,6 +526,7 @@ export async function createCampaign(
     join_code: generateJoinCode(6),
     dm_username: cleanDm,
     editor_usernames: [],
+    member_usernames: [],
     initiative_state: createEmptyInitiativeState(),
     created_at: now,
     updated_at: now,
@@ -445,6 +541,7 @@ export async function createCampaign(
         join_code: initial.join_code,
         dm_username: initial.dm_username,
         editor_usernames: [],
+        member_usernames: [],
         initiative_state: initial.initiative_state,
       })
       .select('*')
@@ -460,23 +557,40 @@ export async function createCampaign(
 
     const saved = normalizeCampaignRecord(data) ?? initial;
     upsertLocalCampaign(saved);
-    rememberJoinedCampaign(saved.id);
+    rememberJoinedCampaign(saved.id, cleanDm);
     return { campaign: saved, backend: 'supabase' };
   }
 
   upsertLocalCampaign(initial);
-  rememberJoinedCampaign(initial.id);
+  rememberJoinedCampaign(initial.id, cleanDm);
   return { campaign: initial, backend: 'local' };
 }
 
-/** Join an existing campaign by its 6-char Join Code */
-export async function joinCampaignByCode(joinCode: string): Promise<{
+/** Join an existing campaign by exact Join Code (case-insensitive) and persist username to `member_usernames` */
+export async function joinCampaignByCode(
+  joinCode: string,
+  currentUsername: string
+): Promise<{
   campaign: CampaignRecord | null;
   backend: StorageBackendMode;
   error?: string;
 }> {
-  const code = joinCode.trim().toUpperCase();
-  if (!code) return { campaign: null, backend: supabase ? 'supabase' : 'local', error: 'Enter a join code.' };
+  const code = joinCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const cleanUser = currentUsername.trim();
+  if (!code) {
+    return {
+      campaign: null,
+      backend: supabase ? 'supabase' : 'local',
+      error: 'Enter a valid alphanumeric join code.',
+    };
+  }
+  if (!cleanUser) {
+    return {
+      campaign: null,
+      backend: supabase ? 'supabase' : 'local',
+      error: 'Set a username before joining a campaign.',
+    };
+  }
 
   if (supabase) {
     const { data, error } = await supabase
@@ -489,15 +603,53 @@ export async function joinCampaignByCode(joinCode: string): Promise<{
       return {
         campaign: null,
         backend: 'supabase',
-        error: `Lookup failed: ${error.message}`,
+        error: `Lookup failed: ${formatSupabaseError(error)}`,
       };
     }
 
     if (data) {
       const norm = normalizeCampaignRecord(data);
       if (norm) {
+        const alreadyMember =
+          isPrimaryDm(norm, cleanUser) ||
+          norm.member_usernames.some((u) => u.trim().toLowerCase() === cleanUser.toLowerCase());
+
+        if (!alreadyMember) {
+          const nextMembers = normalizeEditorUsernames(
+            [...norm.member_usernames, cleanUser],
+            norm.dm_username
+          );
+          const now = new Date().toISOString();
+          const updateRes = await supabase
+            .from('campaigns')
+            .update({
+              member_usernames: nextMembers,
+              updated_at: now,
+            })
+            .eq('id', norm.id)
+            .select('*')
+            .single();
+
+          if (updateRes.error || !updateRes.data) {
+            return {
+              campaign: null,
+              backend: 'supabase',
+              error: `Found "${norm.name}", but failed to save membership: ${formatSupabaseError(updateRes.error)}`,
+            };
+          }
+
+          const saved = normalizeCampaignRecord(updateRes.data) ?? {
+            ...norm,
+            member_usernames: nextMembers,
+            updated_at: now,
+          };
+          upsertLocalCampaign(saved);
+          rememberJoinedCampaign(saved.id, cleanUser);
+          return { campaign: saved, backend: 'supabase' };
+        }
+
         upsertLocalCampaign(norm);
-        rememberJoinedCampaign(norm.id);
+        rememberJoinedCampaign(norm.id, cleanUser);
         return { campaign: norm, backend: 'supabase' };
       }
     }
@@ -510,8 +662,18 @@ export async function joinCampaignByCode(joinCode: string): Promise<{
 
   const localMatch = readLocalCampaigns().find((c) => c.join_code.toUpperCase() === code) ?? null;
   if (localMatch) {
-    rememberJoinedCampaign(localMatch.id);
-    return { campaign: localMatch, backend: 'local' };
+    const nextMembers = normalizeEditorUsernames(
+      [...localMatch.member_usernames, cleanUser],
+      localMatch.dm_username
+    );
+    const updated: CampaignRecord = {
+      ...localMatch,
+      member_usernames: nextMembers,
+      updated_at: new Date().toISOString(),
+    };
+    upsertLocalCampaign(updated);
+    rememberJoinedCampaign(updated.id, cleanUser);
+    return { campaign: updated, backend: 'local' };
   }
 
   return {
@@ -519,6 +681,56 @@ export async function joinCampaignByCode(joinCode: string): Promise<{
     backend: 'local',
     error: `No local campaign found with join code "${code}".`,
   };
+}
+
+/** Leave a campaign (non-DM): removes currentUsername from `member_usernames` in Supabase & localStorage */
+export async function leaveCampaign(
+  campaign: CampaignRecord,
+  currentUsername: string
+): Promise<{
+  campaign: CampaignRecord | null;
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  const userLower = currentUsername.trim().toLowerCase();
+  const nextMembers = (campaign.member_usernames ?? []).filter(
+    (u) => u.trim().toLowerCase() !== userLower
+  );
+  const now = new Date().toISOString();
+  const updated: CampaignRecord = {
+    ...campaign,
+    member_usernames: nextMembers,
+    updated_at: now,
+  };
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('campaigns')
+      .update({
+        member_usernames: nextMembers,
+        updated_at: now,
+      })
+      .eq('id', campaign.id)
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      return {
+        campaign: null,
+        backend: 'supabase',
+        error: `Failed to leave campaign in Supabase: ${formatSupabaseError(error)}`,
+      };
+    }
+
+    const saved = normalizeCampaignRecord(data) ?? updated;
+    upsertLocalCampaign(saved);
+    forgetJoinedCampaign(campaign.id, currentUsername);
+    return { campaign: saved, backend: 'supabase' };
+  }
+
+  upsertLocalCampaign(updated);
+  forgetJoinedCampaign(campaign.id, currentUsername);
+  return { campaign: updated, backend: 'local' };
 }
 
 /** Rename a campaign (Primary DM only) */
@@ -609,8 +821,7 @@ export async function deleteCampaign(campaignId: string): Promise<{
   warning?: string;
 }> {
   await detachCampaignCharacters(campaignId);
-  forgetJoinedCampaign(campaignId);
-  writeLocalCampaigns(readLocalCampaigns().filter((c) => c.id !== campaignId));
+  pruneLocalCampaignIds([campaignId]);
 
   if (supabase) {
     const { error } = await supabase.from('campaigns').delete().eq('id', campaignId);

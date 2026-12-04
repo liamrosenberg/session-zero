@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Dices,
+  Download,
   Moon,
   Pencil,
   Plus,
@@ -37,6 +38,7 @@ interface SheetPaneProps {
   suggestedEditorPlayers?: string[];
   isShareBusy?: boolean;
   onUpdateCharacterEditors?: (editorUsernames: string[]) => Promise<boolean>;
+  onExportCharacter?: () => void;
   onToggleHeroicInspiration: () => void;
   onToggleBuff: (buffId: string) => void;
   onToggleConcentration: (spellName: string) => void;
@@ -292,6 +294,7 @@ export function SheetPane({
   suggestedEditorPlayers = [],
   isShareBusy = false,
   onUpdateCharacterEditors,
+  onExportCharacter,
   onToggleHeroicInspiration,
   onToggleBuff,
   onToggleConcentration,
@@ -439,6 +442,17 @@ export function SheetPane({
                   compact
                   onUpdateEditors={onUpdateCharacterEditors}
                 />
+              )}
+              {onExportCharacter && (
+                <button
+                  type="button"
+                  onClick={onExportCharacter}
+                  title="Export character as JSON"
+                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                >
+                  <Download className="h-3 w-3" />
+                  <span>Export</span>
+                </button>
               )}
             </div>
             <p className="mt-1 text-xs text-zinc-400">

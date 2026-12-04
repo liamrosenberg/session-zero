@@ -36,6 +36,7 @@ vi.mock('./supabaseClient', () => ({
 import {
   canEditCharacter,
   canManageCharacterEditors,
+  getUserCharacterCampaignIds,
   isCampaignForeignKeyError,
   isEditingViaCharacterShare,
   isVisibleStandaloneCharacter,
@@ -46,10 +47,19 @@ import {
   type StoredCharacterRecord,
 } from './storage';
 import {
+  CHARACTER_EXPORT_FORMAT,
+  buildCharacterExportPayload,
+  parseImportedCharacterJson,
+  sanitizeCharacterFilename,
+} from './exportImport';
+import {
   canEditCampaign,
   createCampaign,
   isCampaignEditor,
+  isCampaignMember,
   isPrimaryDm,
+  joinCampaignByCode,
+  leaveCampaign,
   listUserCampaigns,
   normalizeEditorUsernames,
   readJoinedCampaignIds,
@@ -239,8 +249,8 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     const validId = '11111111-1111-4111-8111-111111111111';
     const staleId = '22222222-2222-4222-8222-222222222222';
 
-    rememberJoinedCampaign(validId);
-    rememberJoinedCampaign(staleId);
+    rememberJoinedCampaign(validId, 'liam');
+    rememberJoinedCampaign(staleId, 'liam');
     window.localStorage.setItem(
       'session-zero.campaigns.v1',
       JSON.stringify([
@@ -249,6 +259,8 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
           name: 'Active Table',
           join_code: 'ABC123',
           dm_username: 'otherdm',
+          editor_usernames: [],
+          member_usernames: ['liam'],
           initiative_state: { round: 1, activeIndex: 0, combatants: [] },
           created_at: '2026-01-01T00:00:00.000Z',
           updated_at: '2026-01-01T00:00:00.000Z',
@@ -258,6 +270,8 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
           name: 'Ghost Campaign',
           join_code: 'GHOST1',
           dm_username: 'liam',
+          editor_usernames: [],
+          member_usernames: [],
           initiative_state: { round: 1, activeIndex: 0, combatants: [] },
           created_at: '2026-01-01T00:00:00.000Z',
           updated_at: '2026-01-01T00:00:00.000Z',
@@ -272,6 +286,7 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
           name: 'Orphan Hero',
           campaign_id: staleId,
           username: 'liam',
+          editor_usernames: [],
           data: makeTestCharacter({ id: 'char-stale', name: 'Orphan Hero', campaignId: staleId }),
           updated_at: '2026-01-01T00:00:00.000Z',
         },
@@ -283,6 +298,9 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
         ilike: () => ({
           order: async () => ({ data: [], error: null }),
         }),
+        neq: () => ({
+          order: async () => ({ data: [], error: null }),
+        }),
         in: () => ({
           order: async () => ({
             data: [
@@ -291,6 +309,8 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
                 name: 'Active Table',
                 join_code: 'ABC123',
                 dm_username: 'otherdm',
+                editor_usernames: [],
+                member_usernames: ['liam'],
                 initiative_state: { round: 1, activeIndex: 0, combatants: [] },
                 created_at: '2026-01-01T00:00:00.000Z',
                 updated_at: '2026-01-02T00:00:00.000Z',
@@ -309,7 +329,7 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     expect(res.prunedCampaignIds).toEqual([staleId]);
 
     // Verify all 3 localStorage stores pruned the missing campaign ID
-    expect(readJoinedCampaignIds()).toEqual([validId]);
+    expect(readJoinedCampaignIds('liam')).toEqual([validId]);
     const cachedCamps = JSON.parse(window.localStorage.getItem('session-zero.campaigns.v1') || '[]');
     expect(cachedCamps.map((c: { id: string }) => c.id)).toEqual([validId]);
     const cachedChars = JSON.parse(
@@ -349,6 +369,7 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
       join_code: 'CODM99',
       dm_username: 'Liam',
       editor_usernames: [] as string[],
+      member_usernames: [] as string[],
       initiative_state: { round: 1, activeIndex: 0, combatants: [] },
       created_at: '2026-01-01T00:00:00.000Z',
       updated_at: '2026-01-01T00:00:00.000Z',
@@ -509,5 +530,160 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
       'Alex',
       'Sam',
     ]);
+  });
+
+  it('strictly restricts campaign visibility via isCampaignMember, per-user storage, and persists Join/Leave', async () => {
+    const campA = {
+      id: 'aaaa1111-1111-4111-8111-111111111111',
+      name: 'Liam Secret Game',
+      join_code: 'SECR3T',
+      dm_username: 'Liam',
+      editor_usernames: ['CoDM'],
+      member_usernames: ['JoinedPlayer'],
+      initiative_state: { round: 1, activeIndex: 0, combatants: [] },
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+
+    // isCampaignMember checks
+    expect(isCampaignMember(campA, 'liam', [])).toBe(true);
+    expect(isCampaignMember(campA, 'codm', [])).toBe(true);
+    expect(isCampaignMember(campA, 'joinedplayer', [])).toBe(true);
+    expect(isCampaignMember(campA, 'outsider', [campA.id])).toBe(true);
+    expect(isCampaignMember(campA, 'outsider', [])).toBe(false);
+
+    // getUserCharacterCampaignIds only returns campaigns where user owns or edits a character
+    const allChars: StoredCharacterRecord[] = [
+      {
+        id: 'c1',
+        name: 'Liam PC',
+        campaign_id: campA.id,
+        username: 'Liam',
+        editor_usernames: ['SharedHelper'],
+        data: makeTestCharacter({ id: 'c1', campaignId: campA.id, ownerUsername: 'Liam' }),
+        updated_at: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+    expect(getUserCharacterCampaignIds(allChars, 'liam')).toEqual([campA.id]);
+    expect(getUserCharacterCampaignIds(allChars, 'sharedhelper')).toEqual([campA.id]);
+    expect(getUserCharacterCampaignIds(allChars, 'outsider')).toEqual([]);
+
+    // Per-user localStorage isolation: Liam's joined cache and legacy global key must NOT leak to outsider
+    window.localStorage.setItem('session-zero.joined-campaigns.v1', JSON.stringify([campA.id]));
+    rememberJoinedCampaign(campA.id, 'Liam');
+    window.localStorage.setItem('session-zero.campaigns.v1', JSON.stringify([campA]));
+
+    mockFrom.mockReturnValue({
+      select: () => ({
+        ilike: () => ({ order: async () => ({ data: [], error: null }) }),
+        neq: () => ({ order: async () => ({ data: [campA], error: null }) }),
+        in: () => ({ order: async () => ({ data: [campA], error: null }) }),
+      }),
+    });
+
+    const outsiderRes = await listUserCampaigns('outsider', []);
+    expect(outsiderRes.campaigns).toEqual([]);
+    expect(window.localStorage.getItem('session-zero.joined-campaigns.v1')).toBeNull();
+
+    // Join Campaign appends username to member_usernames in Supabase and scopes localStorage per user
+    let lastMemberUpdate: string[] | null = null;
+    mockFrom.mockReturnValue({
+      select: () => ({
+        ilike: () => ({
+          maybeSingle: async () => ({ data: campA, error: null }),
+        }),
+      }),
+      update: (payload: { member_usernames?: string[] }) => {
+        lastMemberUpdate = payload.member_usernames ?? null;
+        return {
+          eq: () => ({
+            select: () => ({
+              single: async () => ({
+                data: { ...campA, member_usernames: payload.member_usernames ?? [] },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      },
+    });
+
+    const joinRes = await joinCampaignByCode('secr3t', 'NewPlayer');
+    expect(joinRes.campaign).not.toBeNull();
+    expect(lastMemberUpdate).toEqual(['JoinedPlayer', 'NewPlayer']);
+    expect(readJoinedCampaignIds('NewPlayer')).toEqual([campA.id]);
+    expect(readJoinedCampaignIds('outsider')).toEqual([]);
+
+    // Leave Campaign removes username from member_usernames in Supabase and user's localStorage
+    const leaveRes = await leaveCampaign(joinRes.campaign!, 'newplayer');
+    expect(leaveRes.campaign?.member_usernames).toEqual(['JoinedPlayer']);
+    expect(lastMemberUpdate).toEqual(['JoinedPlayer']);
+    expect(readJoinedCampaignIds('NewPlayer')).toEqual([]);
+  });
+
+  it('builds formatted JSON export envelopes and imports wrapped, raw, and legacy character JSON safely', () => {
+    expect(sanitizeCharacterFilename('Aelindra "Star" Vance / Lv 5!')).toBe(
+      'aelindra-star-vance-lv-5.json'
+    );
+    expect(sanitizeCharacterFilename('   !!!   ')).toBe('character.json');
+
+    const original = makeTestCharacter({
+      id: 'orig-id-1234',
+      name: 'Aelindra Vance',
+      ownerUsername: 'OldOwner',
+      editorUsernames: ['OldHelper'],
+      campaignId: 'old-campaign-id',
+      classes: [{ classId: 'wizard-xphb', subclassId: null, level: 5 }],
+    });
+
+    const envelope = buildCharacterExportPayload(original);
+    expect(envelope.format).toBe(CHARACTER_EXPORT_FORMAT);
+    expect(envelope.name).toBe('Aelindra Vance');
+    expect(typeof envelope.exportedAt).toBe('string');
+    expect(envelope.data.classes[0].classId).toBe('wizard-xphb');
+
+    // 1. Import wrapped export into a campaign -> fresh UUID, current user owner, reset editors, target campaign
+    const wrappedRes = parseImportedCharacterJson(JSON.stringify(envelope), {
+      currentUsername: 'NewPlayer',
+      campaignId: 'target-camp-99',
+    });
+    expect('character' in wrappedRes).toBe(true);
+    if ('character' in wrappedRes) {
+      expect(wrappedRes.character.id).not.toBe('orig-id-1234');
+      expect(wrappedRes.character.name).toBe('Aelindra Vance');
+      expect(wrappedRes.character.ownerUsername).toBe('NewPlayer');
+      expect(wrappedRes.character.editorUsernames).toEqual([]);
+      expect(wrappedRes.character.campaignId).toBe('target-camp-99');
+      expect(wrappedRes.character.classes[0].level).toBe(5);
+    }
+
+    // 2. Import raw legacy single-class CharacterState into Standalone -> normalizes cleanly
+    const legacyRaw = JSON.stringify({
+      id: 'legacy-1',
+      name: 'Old Fighter',
+      ruleset: '2014',
+      classId: 'fighter-phb',
+      level: 3,
+      baseAbilities: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 8 },
+    });
+    const rawRes = parseImportedCharacterJson(legacyRaw, {
+      currentUsername: 'SoloUser',
+      campaignId: null,
+    });
+    expect('character' in rawRes).toBe(true);
+    if ('character' in rawRes) {
+      expect(rawRes.character.id).not.toBe('legacy-1');
+      expect(rawRes.character.classes).toEqual([
+        { classId: 'fighter-phb', subclassId: null, level: 3 },
+      ]);
+      expect(rawRes.character.ownerUsername).toBe('SoloUser');
+      expect(rawRes.character.campaignId).toBeNull();
+      expect(rawRes.character.editorUsernames).toEqual([]);
+    }
+
+    // 3. Invalid inputs return clear non-crashing errors
+    expect('error' in parseImportedCharacterJson('{not valid json', { currentUsername: 'a', campaignId: null })).toBe(true);
+    expect('error' in parseImportedCharacterJson('{"foo":"bar"}', { currentUsername: 'a', campaignId: null })).toBe(true);
+    expect('error' in parseImportedCharacterJson('[]', { currentUsername: 'a', campaignId: null })).toBe(true);
   });
 });

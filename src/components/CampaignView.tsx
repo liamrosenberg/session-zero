@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   Eye,
   LogOut,
   Pencil,
@@ -12,6 +13,7 @@ import {
   Shield,
   Swords,
   Trash2,
+  Upload,
   UserMinus,
   UserPlus,
   Users,
@@ -55,6 +57,8 @@ interface CampaignViewProps {
   onDeleteCampaign: () => Promise<void>;
   onLeaveCampaign: () => void;
   onCreateCharacterInCampaign: () => void;
+  onImportCharacterInCampaign: (file: File) => void;
+  onExportCharacter: (record: StoredCharacterRecord) => void;
   onAssignStandaloneToCampaign: (characterId: string) => Promise<void>;
   onDetachCharacterToStandalone: (characterId: string) => Promise<void>;
   onUpdateCharacterEditors: (characterId: string, editorUsernames: string[]) => Promise<boolean>;
@@ -81,6 +85,8 @@ export function CampaignView({
   onDeleteCampaign,
   onLeaveCampaign,
   onCreateCharacterInCampaign,
+  onImportCharacterInCampaign,
+  onExportCharacter,
   onAssignStandaloneToCampaign,
   onDetachCharacterToStandalone,
   onUpdateCharacterEditors,
@@ -96,6 +102,7 @@ export function CampaignView({
   const [showPermissions, setShowPermissions] = useState(false);
   const [newEditorInput, setNewEditorInput] = useState('');
   const [editorHint, setEditorHint] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const primaryDm = isPrimaryDm(campaign, currentUsername);
   const editorRole = isCampaignEditor(campaign, currentUsername);
@@ -512,14 +519,38 @@ export function CampaignView({
       {subTab === 'roster' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-            <button
-              type="button"
-              onClick={onCreateCharacterInCampaign}
-              className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New Character in Campaign
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onCreateCharacterInCampaign}
+                className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New Character in Campaign
+              </button>
+
+              <input
+                ref={importInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) onImportCharacterInCampaign(file);
+                }}
+              />
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => importInputRef.current?.click()}
+                title="Import a character JSON file directly into this campaign"
+                className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Import JSON
+              </button>
+            </div>
 
             {standaloneCharacters.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -678,32 +709,43 @@ export function CampaignView({
                         )}
                       </button>
 
-                      {canManageChar && (
-                        <div className="flex items-center gap-1.5">
-                          <CharacterEditorsPopover
-                            characterName={record.name}
-                            ownerUsername={record.username ?? record.data.ownerUsername ?? null}
-                            editors={record.editor_usernames ?? []}
-                            suggestedPlayers={rosterPlayerUsernames}
-                            isBusy={isBusy}
-                            align="right"
-                            compact
-                            onUpdateEditors={(nextEditors) =>
-                              onUpdateCharacterEditors(record.id, nextEditors)
-                            }
-                          />
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => onDetachCharacterToStandalone(record.id)}
-                            title="Move character back to Standalone Characters"
-                            className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
-                          >
-                            <UserMinus className="h-3 w-3" />
-                            Standalone
-                          </button>
-                        </div>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onExportCharacter(record)}
+                          title={`Export ${record.name} as JSON`}
+                          className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+                        >
+                          <Download className="h-3 w-3" />
+                          Export
+                        </button>
+                        {canManageChar && (
+                          <>
+                            <CharacterEditorsPopover
+                              characterName={record.name}
+                              ownerUsername={record.username ?? record.data.ownerUsername ?? null}
+                              editors={record.editor_usernames ?? []}
+                              suggestedPlayers={rosterPlayerUsernames}
+                              isBusy={isBusy}
+                              align="right"
+                              compact
+                              onUpdateEditors={(nextEditors) =>
+                                onUpdateCharacterEditors(record.id, nextEditors)
+                              }
+                            />
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => onDetachCharacterToStandalone(record.id)}
+                              title="Move character back to Standalone Characters"
+                              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                            >
+                              <UserMinus className="h-3 w-3" />
+                              Standalone
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );

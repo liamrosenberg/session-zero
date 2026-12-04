@@ -19,6 +19,7 @@ import {
   canManageCharacterEditors,
   deleteCharacter,
   getStorageMode,
+  getUserCharacterCampaignIds,
   isEditingViaCharacterShare,
   isVisibleStandaloneCharacter,
   listCharacters,
@@ -33,10 +34,11 @@ import {
   createCampaign,
   deleteCampaign,
   fetchCampaignById,
-  forgetJoinedCampaign,
   getStoredUsername,
+  isCampaignMember,
   isPrimaryDm,
   joinCampaignByCode,
+  leaveCampaign,
   listUserCampaigns,
   pruneLocalCampaignIds,
   renameCampaign,
@@ -45,6 +47,10 @@ import {
   subscribeToCampaign,
   updateCampaignEditors,
 } from './persistence/campaigns';
+import {
+  downloadCharacterJson,
+  parseImportedCharacterJson,
+} from './persistence/exportImport';
 import { TopBar, type AppViewMode } from './components/TopBar';
 import { BuilderPane } from './components/BuilderPane';
 import { SheetPane } from './components/SheetPane';
@@ -87,10 +93,32 @@ export default function App() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [campaignError, setCampaignError] = useState<string | null>(null);
 
-  const activeCampaign = useMemo(
-    () => campaigns.find((c) => c.id === activeCampaignId) ?? null,
-    [campaigns, activeCampaignId]
+  const userCharacterCampaignIds = useMemo(
+    () => getUserCharacterCampaignIds(savedCharacters, currentUsername),
+    [savedCharacters, currentUsername]
   );
+
+  const visibleCampaigns = useMemo(
+    () =>
+      campaigns.filter((c) =>
+        isCampaignMember(c, currentUsername, userCharacterCampaignIds)
+      ),
+    [campaigns, currentUsername, userCharacterCampaignIds]
+  );
+
+  const activeCampaign = useMemo(
+    () => visibleCampaigns.find((c) => c.id === activeCampaignId) ?? null,
+    [visibleCampaigns, activeCampaignId]
+  );
+
+  // Guard activeCampaignId: if user switches usernames or loses membership, return to Hub
+  useEffect(() => {
+    if (!activeCampaignId) return;
+    if (!visibleCampaigns.some((c) => c.id === activeCampaignId)) {
+      setActiveCampaignId(null);
+      setCampaignSubTab('roster');
+    }
+  }, [activeCampaignId, visibleCampaigns]);
 
   const standaloneCharacters = useMemo(
     () => savedCharacters.filter((r) => isVisibleStandaloneCharacter(r, currentUsername)),
@@ -99,8 +127,8 @@ export default function App() {
 
   const activeCharacterCampaign = useMemo(() => {
     if (!character?.campaignId) return null;
-    return campaigns.find((c) => c.id === character.campaignId) ?? activeCampaign ?? null;
-  }, [character?.campaignId, campaigns, activeCampaign]);
+    return visibleCampaigns.find((c) => c.id === character.campaignId) ?? activeCampaign ?? null;
+  }, [character?.campaignId, visibleCampaigns, activeCampaign]);
 
   const isReadOnlySheet = useMemo(() => {
     if (!character) return false;
@@ -250,10 +278,8 @@ export default function App() {
           setSavedSnapshotJson(JSON.stringify(starter));
         }
 
-        const charCampIds = res.records
-          .map((r) => r.campaign_id)
-          .filter((id): id is string => Boolean(id));
-        const campRes = await listUserCampaigns(bootUser, charCampIds);
+        const userCampIds = getUserCharacterCampaignIds(res.records, bootUser);
+        const campRes = await listUserCampaigns(bootUser, userCampIds);
         if (!cancelled) {
           setCampaigns(campRes.campaigns);
           if (campRes.prunedCampaignIds.length > 0) {
@@ -1469,13 +1495,15 @@ export default function App() {
           setConcentrationPrompt(null);
         }
       }
-      const charCampIds = res.records
-        .map((r) => r.campaign_id)
-        .filter((id): id is string => Boolean(id));
-      const campRes = await listUserCampaigns(currentUsername, charCampIds);
+      const userCampIds = getUserCharacterCampaignIds(res.records, currentUsername);
+      const campRes = await listUserCampaigns(currentUsername, userCampIds);
       setCampaigns(campRes.campaigns);
       if (campRes.prunedCampaignIds.length > 0) {
         detachPrunedCampaignsInMemory(campRes.prunedCampaignIds);
+      }
+      if (activeCampaignId && !campRes.campaigns.some((c) => c.id === activeCampaignId)) {
+        setActiveCampaignId(null);
+        setCampaignSubTab('roster');
       }
 
       flashStatus(
@@ -1589,21 +1617,32 @@ export default function App() {
       setCurrentUsername(savedUser);
       setIsBusy(true);
       try {
-        const charCampIds = savedCharacters
-          .map((r) => r.campaign_id)
-          .filter((id): id is string => Boolean(id));
-        const campRes = await listUserCampaigns(savedUser, charCampIds);
+        const userCampIds = getUserCharacterCampaignIds(savedCharacters, savedUser);
+        const campRes = await listUserCampaigns(savedUser, userCampIds);
         setCampaigns(campRes.campaigns);
         if (campRes.prunedCampaignIds.length > 0) {
           detachPrunedCampaignsInMemory(campRes.prunedCampaignIds);
         }
 
-        // In Standalone mode, ensure the loaded character is visible to the switched user
-        if (viewMode === 'standalone' && compendium) {
+        // Guard active campaign selection: clear if the switched user is not a member
+        const stillInActiveCampaign =
+          activeCampaignId !== null && campRes.campaigns.some((c) => c.id === activeCampaignId);
+        if (activeCampaignId && !stillInActiveCampaign) {
+          setActiveCampaignId(null);
+          setCampaignSubTab('roster');
+        }
+
+        // Ensure the loaded character is visible to the switched user
+        if (compendium && (viewMode === 'standalone' || !stillInActiveCampaign)) {
           const currentSaved = character
             ? savedCharacters.find((r) => r.id === character.id)
             : null;
-          if (!currentSaved || !isVisibleStandaloneCharacter(currentSaved, savedUser)) {
+          const keepCurrent =
+            currentSaved &&
+            (!currentSaved.campaign_id
+              ? isVisibleStandaloneCharacter(currentSaved, savedUser)
+              : stillInActiveCampaign);
+          if (!keepCurrent) {
             const nextVisible = savedCharacters.find((r) =>
               isVisibleStandaloneCharacter(r, savedUser)
             );
@@ -1633,6 +1672,7 @@ export default function App() {
       currentUsername,
       hasUnsavedChanges,
       savedCharacters,
+      activeCampaignId,
       viewMode,
       compendium,
       character,
@@ -1724,7 +1764,7 @@ export default function App() {
       setCampaignError(null);
       setIsBusy(true);
       try {
-        const res = await joinCampaignByCode(code);
+        const res = await joinCampaignByCode(code, currentUsername);
         if (!res.campaign) {
           const errMsg = res.error ?? 'Could not find campaign.';
           setCampaignError(errMsg);
@@ -1742,7 +1782,7 @@ export default function App() {
         setIsBusy(false);
       }
     },
-    [flashStatus]
+    [currentUsername, flashStatus]
   );
 
   const handleRenameCampaign = useCallback(
@@ -1810,14 +1850,40 @@ export default function App() {
     }
   }, [activeCampaign, currentUsername, flashStatus]);
 
-  const handleLeaveCampaign = useCallback(() => {
-    if (!activeCampaign) return;
+  const handleLeaveCampaign = useCallback(async () => {
+    if (!activeCampaign || isPrimaryDm(activeCampaign, currentUsername)) return;
     if (!window.confirm(`Leave campaign "${activeCampaign.name}"?`)) return;
-    forgetJoinedCampaign(activeCampaign.id);
-    setCampaigns((prev) => prev.filter((c) => c.id !== activeCampaign.id));
-    setActiveCampaignId(null);
-    flashStatus(`Left "${activeCampaign.name}".`);
-  }, [activeCampaign, flashStatus]);
+    setIsBusy(true);
+    try {
+      const target = activeCampaign;
+      const res = await leaveCampaign(target, currentUsername);
+      if (!res.campaign) {
+        flashStatus(res.error ?? `Failed to leave "${target.name}".`, 6500);
+        return;
+      }
+      const updatedCamp = res.campaign;
+      const stillHasLink = isCampaignMember(
+        updatedCamp,
+        currentUsername,
+        userCharacterCampaignIds
+      );
+      if (stillHasLink) {
+        setCampaigns((prev) => prev.map((c) => (c.id === updatedCamp.id ? updatedCamp : c)));
+      } else {
+        setCampaigns((prev) => prev.filter((c) => c.id !== target.id));
+      }
+      setActiveCampaignId(null);
+      setCampaignSubTab('roster');
+      flashStatus(
+        stillHasLink
+          ? `Removed from "${target.name}" members (still listed while you have a character or editor role in it).`
+          : `Left "${target.name}".`,
+        stillHasLink ? 6000 : 3500
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  }, [activeCampaign, currentUsername, userCharacterCampaignIds, flashStatus]);
 
   const handleCreateCharacterInCampaign = useCallback(() => {
     if (!compendium || !activeCampaign) return;
@@ -1948,6 +2014,80 @@ export default function App() {
     [savedCharacters, character, campaigns, activeCampaign, currentUsername, flashStatus]
   );
 
+  const handleExportCharacter = useCallback(
+    (target: CharacterState) => {
+      try {
+        const filename = downloadCharacterJson(target);
+        flashStatus(`Exported "${target.name.trim() || 'Character'}" to ${filename}.`);
+      } catch (err) {
+        flashStatus(
+          `Failed to export character: ${err instanceof Error ? err.message : 'unknown error'}`,
+          6000
+        );
+      }
+    },
+    [flashStatus]
+  );
+
+  const handleImportCharacterFile = useCallback(
+    async (file: File, targetCampaignId: string | null) => {
+      if (
+        hasUnsavedChanges &&
+        !window.confirm('You have unsaved changes. Import character and discard them?')
+      ) {
+        return;
+      }
+
+      let rawText: string;
+      try {
+        rawText = await file.text();
+      } catch {
+        flashStatus('Import failed: could not read the selected file.', 6000);
+        return;
+      }
+
+      const parsed = parseImportedCharacterJson(rawText, {
+        currentUsername,
+        campaignId: targetCampaignId,
+      });
+
+      if ('error' in parsed) {
+        flashStatus(parsed.error, 6500);
+        return;
+      }
+
+      setIsBusy(true);
+      try {
+        const res = await saveCharacter(parsed.character, currentUsername);
+        setStorageMode(res.backend);
+        setSavedCharacters((prev) => [
+          res.record,
+          ...prev.filter((r) => r.id !== res.record.id),
+        ]);
+        setCharacter(res.record.data);
+        setSavedSnapshotJson(JSON.stringify(res.record.data));
+        setConcentrationPrompt(null);
+
+        if (targetCampaignId && res.record.campaign_id === targetCampaignId) {
+          setCampaignSubTab('sheet');
+        }
+
+        const destLabel = targetCampaignId
+          ? visibleCampaigns.find((c) => c.id === targetCampaignId)?.name ?? 'campaign'
+          : 'Standalone Characters';
+        flashStatus(
+          res.notice ??
+            res.warning ??
+            `Imported "${res.record.name}" into ${destLabel}.`,
+          res.notice || res.warning ? 6500 : 4000
+        );
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [hasUnsavedChanges, currentUsername, visibleCampaigns, flashStatus]
+  );
+
   const handleOpenCampaignCharacter = useCallback(
     (charId: string) => {
       if (
@@ -2052,6 +2192,7 @@ export default function App() {
           <SheetPane
             sheet={sheet}
             concentrationPrompt={null}
+            onExportCharacter={() => handleExportCharacter(character)}
             onToggleHeroicInspiration={noop}
             onToggleBuff={noop}
             onToggleConcentration={noop}
@@ -2135,6 +2276,7 @@ export default function App() {
               onUpdateCharacterEditors={(nextEditors) =>
                 handleUpdateCharacterEditors(character.id, nextEditors)
               }
+              onExportCharacter={() => handleExportCharacter(character)}
               onToggleHeroicInspiration={handleToggleHeroicInspiration}
               onToggleBuff={handleToggleBuff}
               onToggleConcentration={handleToggleConcentration}
@@ -2177,7 +2319,7 @@ export default function App() {
         onChangeViewMode={handleChangeViewMode}
         currentUsername={currentUsername}
         onChangeUsername={handleChangeUsername}
-        campaigns={campaigns}
+        campaigns={visibleCampaigns}
         activeCampaignName={activeCampaign?.name ?? null}
         standaloneCharacters={standaloneCharacters}
         activeId={character.id}
@@ -2192,6 +2334,7 @@ export default function App() {
         manifest={compendium.manifest}
         onSelectCharacter={handleSelectCharacter}
         onCreateNew={handleCreateNew}
+        onImportStandaloneCharacter={(file) => handleImportCharacterFile(file, null)}
         onAssignCurrentToCampaign={(targetCampId) =>
           handleAssignCharacterToCampaign(character.id, targetCampId)
         }
@@ -2240,6 +2383,10 @@ export default function App() {
           onDeleteCampaign={handleDeleteCampaign}
           onLeaveCampaign={handleLeaveCampaign}
           onCreateCharacterInCampaign={handleCreateCharacterInCampaign}
+          onImportCharacterInCampaign={(file) =>
+            handleImportCharacterFile(file, activeCampaign.id)
+          }
+          onExportCharacter={(record) => handleExportCharacter(record.data)}
           onAssignStandaloneToCampaign={(charId) =>
             handleAssignCharacterToCampaign(charId, activeCampaign.id)
           }
@@ -2254,7 +2401,7 @@ export default function App() {
         />
       ) : (
         <CampaignHub
-          campaigns={campaigns}
+          campaigns={visibleCampaigns}
           allCharacters={savedCharacters}
           currentUsername={currentUsername}
           isBusy={isBusy}

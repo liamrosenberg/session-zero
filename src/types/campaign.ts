@@ -25,6 +25,7 @@ export interface CampaignRecord {
   join_code: string;
   dm_username: string;
   editor_usernames: string[];
+  member_usernames: string[];
   initiative_state: InitiativeState;
   created_at: string;
   updated_at: string;
