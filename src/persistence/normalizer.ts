@@ -309,6 +309,14 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
         ? raw.id
         : fallbackId || generateCharacterId(),
     name: typeof raw.name === 'string' ? raw.name : 'Unnamed Adventurer',
+    campaignId:
+      typeof raw.campaignId === 'string' && raw.campaignId.trim()
+        ? raw.campaignId.trim()
+        : null,
+    ownerUsername:
+      typeof raw.ownerUsername === 'string' && raw.ownerUsername.trim()
+        ? raw.ownerUsername.trim()
+        : null,
     ruleset,
     speciesId: typeof raw.speciesId === 'string' && raw.speciesId ? raw.speciesId : null,
     speciesSubOptionId:

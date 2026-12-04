@@ -7,11 +7,16 @@ const LOCAL_STORAGE_KEY = 'session-zero.characters.v1';
 export interface StoredCharacterRecord {
   id: string;
   name: string;
+  campaign_id: string | null;
+  username: string | null;
   data: CharacterState;
   updated_at: string;
 }
 
 export type StorageBackendMode = 'supabase' | 'local';
+
+/** Tracks whether the Supabase `characters` table exposes a top-level `username` column */
+let supabaseHasUsernameColumn: boolean | null = null;
 
 export function getStorageMode(): StorageBackendMode {
   return isSupabaseConfigured && supabase ? 'supabase' : 'local';
@@ -21,15 +26,39 @@ function normalizeRecord(raw: unknown): StoredCharacterRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const rec = raw as Record<string, unknown>;
   if (typeof rec.id !== 'string' || !rec.data || typeof rec.data !== 'object') return null;
+
+  if ('username' in rec) {
+    supabaseHasUsernameColumn = true;
+  }
+
   const normalizedData = normalizeCharacterState(rec.data, rec.id);
   const name =
     typeof rec.name === 'string' && rec.name.trim()
       ? rec.name.trim()
       : normalizedData.name || 'Unnamed Character';
+
+  const campaign_id =
+    typeof rec.campaign_id === 'string' && rec.campaign_id.trim()
+      ? rec.campaign_id.trim()
+      : normalizedData.campaignId ?? null;
+
+  const username =
+    typeof rec.username === 'string' && rec.username.trim()
+      ? rec.username.trim()
+      : normalizedData.ownerUsername ?? null;
+
   return {
     id: rec.id,
     name,
-    data: { ...normalizedData, id: rec.id, name },
+    campaign_id,
+    username,
+    data: {
+      ...normalizedData,
+      id: rec.id,
+      name,
+      campaignId: campaign_id,
+      ownerUsername: username,
+    },
     updated_at:
       typeof rec.updated_at === 'string' ? rec.updated_at : new Date().toISOString(),
   };
@@ -61,10 +90,14 @@ function writeLocalRecords(records: StoredCharacterRecord[]): void {
 function upsertLocalRecord(character: CharacterState): StoredCharacterRecord {
   const now = new Date().toISOString();
   const normalized = normalizeCharacterState(character, character.id);
+  const campaign_id = normalized.campaignId ?? null;
+  const username = normalized.ownerUsername ?? null;
   const record: StoredCharacterRecord = {
     id: normalized.id,
     name: normalized.name.trim() || 'Unnamed Character',
-    data: normalized,
+    campaign_id,
+    username,
+    data: { ...normalized, campaignId: campaign_id, ownerUsername: username },
     updated_at: now,
   };
   const existing = readLocalRecords().filter((r) => r.id !== normalized.id);
@@ -86,7 +119,7 @@ export async function listCharacters(): Promise<{
   if (supabase) {
     const { data, error } = await supabase
       .from('characters')
-      .select('id, name, data, updated_at')
+      .select('*')
       .order('updated_at', { ascending: false });
 
     if (!error && Array.isArray(data)) {
@@ -108,31 +141,57 @@ export async function listCharacters(): Promise<{
 }
 
 /** Save (upsert) a character to Supabase `characters` table or localStorage */
-export async function saveCharacter(character: CharacterState): Promise<{
+export async function saveCharacter(
+  character: CharacterState,
+  currentUsername?: string
+): Promise<{
   record: StoredCharacterRecord;
   backend: StorageBackendMode;
   warning?: string;
 }> {
   const cleanName = character.name.trim() || 'Unnamed Character';
-  const normalized = normalizeCharacterState({ ...character, name: cleanName }, character.id);
+  const ownerUsername =
+    character.ownerUsername?.trim() || currentUsername?.trim() || null;
+  const campaignId = character.campaignId ?? null;
+  const normalized = normalizeCharacterState(
+    { ...character, name: cleanName, campaignId, ownerUsername },
+    character.id
+  );
   const localRecord = upsertLocalRecord(normalized);
 
   if (supabase) {
-    const payload = {
+    const basePayload = {
       id: normalized.id,
       name: cleanName,
+      campaign_id: campaignId,
       data: normalized,
       updated_at: new Date().toISOString(),
     };
 
-    const { data, error } = await supabase
-      .from('characters')
-      .upsert(payload, { onConflict: 'id' })
-      .select('id, name, data, updated_at')
-      .single();
+    const tryUpsert = async (includeUsername: boolean) => {
+      const payload =
+        includeUsername && ownerUsername
+          ? { ...basePayload, username: ownerUsername }
+          : basePayload;
+      return supabase!
+        .from('characters')
+        .upsert(payload, { onConflict: 'id' })
+        .select('*')
+        .single();
+    };
 
-    if (!error && data) {
-      const saved = normalizeRecord(data) ?? localRecord;
+    let res = await tryUpsert(supabaseHasUsernameColumn !== false);
+    if (
+      res.error &&
+      supabaseHasUsernameColumn !== false &&
+      /username/i.test(res.error.message)
+    ) {
+      supabaseHasUsernameColumn = false;
+      res = await tryUpsert(false);
+    }
+
+    if (!res.error && res.data) {
+      const saved = normalizeRecord(res.data) ?? localRecord;
       upsertLocalRecord(saved.data);
       return { record: saved, backend: 'supabase' };
     }
@@ -140,11 +199,63 @@ export async function saveCharacter(character: CharacterState): Promise<{
     return {
       record: localRecord,
       backend: 'local',
-      warning: `Supabase save failed (${error?.message ?? 'unknown error'}). Saved locally instead.`,
+      warning: `Supabase save failed (${res.error?.message ?? 'unknown error'}). Saved locally instead.`,
     };
   }
 
   return { record: localRecord, backend: 'local' };
+}
+
+/** Assign or move a saved character into a campaign (or pass null to make Standalone) */
+export async function updateCharacterCampaign(
+  record: StoredCharacterRecord,
+  campaignId: string | null
+): Promise<{
+  record: StoredCharacterRecord;
+  backend: StorageBackendMode;
+  warning?: string;
+}> {
+  const updatedState: CharacterState = {
+    ...record.data,
+    campaignId,
+  };
+  return saveCharacter(updatedState, record.username ?? undefined);
+}
+
+/** Detach all characters linked to a campaign (sets campaign_id = null without deleting characters) */
+export async function detachCampaignCharacters(campaignId: string): Promise<void> {
+  // Update local cache first
+  const local = readLocalRecords();
+  const updatedLocal = local.map((rec) =>
+    rec.campaign_id === campaignId
+      ? {
+          ...rec,
+          campaign_id: null,
+          data: { ...rec.data, campaignId: null },
+        }
+      : rec
+  );
+  writeLocalRecords(updatedLocal);
+
+  if (supabase) {
+    const linked = local.filter((r) => r.campaign_id === campaignId);
+    await supabase
+      .from('characters')
+      .update({ campaign_id: null, updated_at: new Date().toISOString() })
+      .eq('campaign_id', campaignId);
+
+    // Also keep jsonb data.campaignId in sync for any cached rows
+    for (const rec of linked) {
+      await supabase
+        .from('characters')
+        .update({
+          campaign_id: null,
+          data: { ...rec.data, campaignId: null },
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', rec.id);
+    }
+  }
 }
 
 /** Delete a saved character from Supabase and localStorage */

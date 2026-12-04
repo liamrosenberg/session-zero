@@ -112,6 +112,10 @@ export interface DeathSavesState {
 export interface CharacterState {
   id: string;
   name: string;
+  /** Optional campaign linkage (null/undefined = Standalone Character) */
+  campaignId?: string | null;
+  /** Username of the player who owns this character */
+  ownerUsername?: string | null;
   ruleset: Ruleset;
   speciesId: string | null;
   speciesSubOptionId?: string | null;

@@ -6,6 +6,11 @@ import type { CharacterState } from '../types/character';
 import { computeCharacterSheet } from './calculator';
 import { computeHitDiceAfterLongRest } from './resources';
 import { normalizeCharacterState } from '../persistence/normalizer';
+import {
+  generateJoinCode,
+  normalizeInitiativeState,
+  sortCombatants,
+} from '../persistence/campaigns';
 
 let compendium: CompendiumData;
 
@@ -1376,5 +1381,30 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(bs.concentrationMeta.bonusNotes).toEqual(
       expect.arrayContaining(['Bladesong (+4)', 'Bless (+1d4)'])
     );
+  });
+
+  it('generates valid campaign join codes, normalizes initiative state, and sorts combatants with tie-breakers', () => {
+    const code = generateJoinCode(6);
+    expect(code).toMatch(/^[A-Z0-9]{6}$/);
+
+    const sorted = sortCombatants([
+      { id: '1', name: 'Goblin 1', initiative: 14, initModifier: 2, type: 'monster' },
+      { id: '2', name: 'Aelindra', initiative: 14, initModifier: 4, type: 'pc' },
+      { id: '3', name: 'Owlbear', initiative: 19, initModifier: 1, type: 'monster' },
+    ]);
+    expect(sorted.map((c) => c.name)).toEqual(['Owlbear', 'Aelindra', 'Goblin 1']);
+
+    const normInit = normalizeInitiativeState({
+      round: 0,
+      activeIndex: 99,
+      combatants: sorted,
+    });
+    expect(normInit.round).toBe(1);
+    expect(normInit.activeIndex).toBe(2); // Clamped to last valid index
+    expect(normInit.combatants).toHaveLength(3);
+
+    const legacyChar = normalizeCharacterState({ id: 'c1', name: 'Legacy Hero', ruleset: '2024' });
+    expect(legacyChar.campaignId).toBeNull();
+    expect(legacyChar.ownerUsername).toBeNull();
   });
 });
