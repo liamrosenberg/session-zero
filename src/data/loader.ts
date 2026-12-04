@@ -27,17 +27,27 @@ export async function loadCompendiumData(): Promise<CompendiumData> {
   const base = import.meta.env.BASE_URL ?? '/';
   const prefix = `${base.endsWith('/') ? base : `${base}/`}data`;
 
-  const [manifest, classes, races, backgrounds, feats, spells, optionalFeatures, items] =
-    await Promise.all([
-      fetchJson<CompendiumManifest>(`${prefix}/manifest.json`),
-      fetchJson<CompendiumClass[]>(`${prefix}/classes.json`),
-      fetchJson<CompendiumRace[]>(`${prefix}/races.json`),
-      fetchJson<CompendiumBackground[]>(`${prefix}/backgrounds.json`),
-      fetchJson<CompendiumFeat[]>(`${prefix}/feats.json`),
-      fetchJson<CompendiumSpell[]>(`${prefix}/spells.json`),
-      fetchJson<CompendiumOptionalFeature[]>(`${prefix}/optionalfeatures.json`),
-      fetchJson<CompendiumItem[]>(`${prefix}/items.json`),
-    ]);
+  const [
+    manifest,
+    classes,
+    races,
+    backgrounds,
+    feats,
+    spells,
+    optionalFeatures,
+    items,
+    magicItems,
+  ] = await Promise.all([
+    fetchJson<CompendiumManifest>(`${prefix}/manifest.json`),
+    fetchJson<CompendiumClass[]>(`${prefix}/classes.json`),
+    fetchJson<CompendiumRace[]>(`${prefix}/races.json`),
+    fetchJson<CompendiumBackground[]>(`${prefix}/backgrounds.json`),
+    fetchJson<CompendiumFeat[]>(`${prefix}/feats.json`),
+    fetchJson<CompendiumSpell[]>(`${prefix}/spells.json`),
+    fetchJson<CompendiumOptionalFeature[]>(`${prefix}/optionalfeatures.json`),
+    fetchJson<CompendiumItem[]>(`${prefix}/items.json`),
+    fetchJson<CompendiumItem[]>(`${prefix}/magic-items.json`).catch(() => [] as CompendiumItem[]),
+  ]);
 
   cachedCompendium = {
     manifest,
@@ -47,7 +57,7 @@ export async function loadCompendiumData(): Promise<CompendiumData> {
     feats,
     spells,
     optionalFeatures,
-    items,
+    items: [...items, ...magicItems],
   };
 
   return cachedCompendium;

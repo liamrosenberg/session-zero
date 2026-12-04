@@ -11,18 +11,37 @@ let compendium: CompendiumData;
 
 beforeAll(async () => {
   const dir = path.resolve('public/data');
-  const [manifest, classes, races, backgrounds, feats, spells, optionalFeatures, items] =
-    await Promise.all([
-      fs.readFile(path.join(dir, 'manifest.json'), 'utf-8').then(JSON.parse),
-      fs.readFile(path.join(dir, 'classes.json'), 'utf-8').then(JSON.parse),
-      fs.readFile(path.join(dir, 'races.json'), 'utf-8').then(JSON.parse),
-      fs.readFile(path.join(dir, 'backgrounds.json'), 'utf-8').then(JSON.parse),
-      fs.readFile(path.join(dir, 'feats.json'), 'utf-8').then(JSON.parse),
-      fs.readFile(path.join(dir, 'spells.json'), 'utf-8').then(JSON.parse),
-      fs.readFile(path.join(dir, 'optionalfeatures.json'), 'utf-8').then(JSON.parse),
-      fs.readFile(path.join(dir, 'items.json'), 'utf-8').then(JSON.parse),
-    ]);
-  compendium = { manifest, classes, races, backgrounds, feats, spells, optionalFeatures, items };
+  const [
+    manifest,
+    classes,
+    races,
+    backgrounds,
+    feats,
+    spells,
+    optionalFeatures,
+    items,
+    magicItems,
+  ] = await Promise.all([
+    fs.readFile(path.join(dir, 'manifest.json'), 'utf-8').then(JSON.parse),
+    fs.readFile(path.join(dir, 'classes.json'), 'utf-8').then(JSON.parse),
+    fs.readFile(path.join(dir, 'races.json'), 'utf-8').then(JSON.parse),
+    fs.readFile(path.join(dir, 'backgrounds.json'), 'utf-8').then(JSON.parse),
+    fs.readFile(path.join(dir, 'feats.json'), 'utf-8').then(JSON.parse),
+    fs.readFile(path.join(dir, 'spells.json'), 'utf-8').then(JSON.parse),
+    fs.readFile(path.join(dir, 'optionalfeatures.json'), 'utf-8').then(JSON.parse),
+    fs.readFile(path.join(dir, 'items.json'), 'utf-8').then(JSON.parse),
+    fs.readFile(path.join(dir, 'magic-items.json'), 'utf-8').then(JSON.parse),
+  ]);
+  compendium = {
+    manifest,
+    classes,
+    races,
+    backgrounds,
+    feats,
+    spells,
+    optionalFeatures,
+    items: [...items, ...magicItems],
+  };
 });
 
 function makeBaseState(overrides: Partial<CharacterState> = {}): CharacterState {
@@ -48,10 +67,14 @@ function makeBaseState(overrides: Partial<CharacterState> = {}): CharacterState 
     deathSaves: { successes: 0, failures: 0 },
     conditions: [],
     exhaustion: 0,
+    heroicInspiration: false,
     expendedSpellSlots: {},
     expendedPactSlots: 0,
+    expendedMysticArcanum: {},
     expendedResources: {},
     expendedHitDice: {},
+    wizardSpellbook: [],
+    customResources: [],
     notes: '',
     choices: {
       selections: {},
@@ -139,7 +162,7 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     );
     expect(fighter.armorClass).toBe(19); // 16 + 2 + 1 Defense
     expect(fighter.armorProficiencyWarning).toBeNull();
-    expect(fighter.attacks).toHaveLength(1);
+    expect(fighter.attacks).toHaveLength(2); // Longsword + built-in Unarmed Strike
     expect(fighter.attacks[0].attackBonus).toBe(5); // STR +3 + PB +2
     expect(fighter.attacks[0].damage).toBe('1d8 + 3');
 
@@ -775,5 +798,276 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     const slot2014 = variantHuman2014.choiceSlots.find((s) => s.id === 'species-bonus-feat');
     expect(slot2014).toBeDefined();
     expect(slot2014?.options.length).toBeGreaterThan(20);
+  });
+
+  it('supports Sorcerer Metamagic choices (2024 vs 2014 scaling & SP costs) and Warlock Mystic Arcanum', () => {
+    const quickened = compendium.optionalFeatures.find(
+      (o) => o.edition === '2024' && o.name === 'Quickened Spell'
+    )!;
+    const sorc2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'sorcerer-xphb', subclassId: null, level: 10 }],
+        choices: {
+          selections: { 'metamagic-sorcerer-xphb': [quickened.id] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    const mmSlot2024 = sorc2024.choiceSlots.find((s) => s.id === 'metamagic-sorcerer-xphb');
+    expect(mmSlot2024?.maxSelections).toBe(4); // 2024 Sorcerer Lv 10 gets 4 Metamagics
+    expect(sorc2024.activeOptionalFeatures[0].costLabel).toBe('2 SP');
+    expect(sorc2024.activeOptionalFeatures[0].categoryLabel).toBe('Metamagic');
+
+    const sorc2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'sorcerer-phb', subclassId: null, level: 10 }],
+      }),
+      compendium
+    );
+    const mmSlot2014 = sorc2014.choiceSlots.find((s) => s.id === 'metamagic-sorcerer-phb');
+    expect(mmSlot2014?.maxSelections).toBe(3); // 2014 Sorcerer Lv 10 gets 3 Metamagics
+
+    // Warlock Mystic Arcanum at Lv 17 unlocks 6th/7th/8th/9th slots and tracks expenditure
+    const lv6WarlockSpell = compendium.spells.find(
+      (s) => s.edition === '2024' && s.level === 6 && s.classes.includes('warlock')
+    )!;
+    const warlock17 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: null, level: 17 }],
+        expendedMysticArcanum: { 6: true },
+        choices: {
+          selections: { 'mystic-arcanum-warlock-xphb-lv-6': [lv6WarlockSpell.id] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(warlock17.choiceSlots.some((s) => s.id === 'mystic-arcanum-warlock-xphb-lv-6')).toBe(true);
+    expect(warlock17.choiceSlots.some((s) => s.id === 'mystic-arcanum-warlock-xphb-lv-9')).toBe(true);
+    expect(warlock17.spellcasting.mysticArcanum).toHaveLength(1);
+    expect(warlock17.spellcasting.mysticArcanum[0].expended).toBe(true);
+  });
+
+  it('supports all Fighter subclasses (Battle Master, Champion, Eldritch Knight, Psi Warrior, Rune Knight, Arcane Archer, Samurai, Echo Knight, Cavalier)', () => {
+    const longsword = compendium.items.find((i) => i.edition === '2024' && i.name === 'Longsword')!;
+
+    // Battle Master: Maneuvers + Superiority Dice
+    const bm = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: 'fighter-battle-master-xphb', level: 7 }],
+      }),
+      compendium
+    );
+    expect(bm.choiceSlots.find((s) => s.id === 'maneuvers-fighter-xphb')?.maxSelections).toBe(5);
+    expect(bm.resources.find((r) => r.id === 'fighter-superiority-dice')?.max).toBe(5);
+
+    // Champion Lv 15: Superior Critical 18-20 on attacks
+    const champ = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: 'fighter-champion-xphb', level: 15 }],
+        inventory: [{ instanceId: 'w1', itemId: longsword.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(champ.attacks[0].critRange).toBe(18);
+    expect(champ.attacks[0].notes).toContain('Crit 18–20');
+
+    // Eldritch Knight: 1/3 casting + Weapon Bond
+    const ek = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: 'fighter-eldritch-knight-xphb', level: 3 }],
+        inventory: [
+          {
+            instanceId: 'w1',
+            itemId: longsword.id,
+            quantity: 1,
+            equipped: true,
+            isBondedWeapon: true,
+          },
+        ],
+      }),
+      compendium
+    );
+    expect(ek.hasWeaponBond).toBe(true);
+    expect(ek.spellcasting.enabled).toBe(true);
+    expect(ek.attacks[0].isBondedWeapon).toBe(true);
+
+    // Psi Warrior, Rune Knight, Arcane Archer, Samurai, Echo Knight, Cavalier resources & pickers
+    const psi = computeCharacterSheet(
+      makeBaseState({
+        classes: [{ classId: 'fighter-xphb', subclassId: 'fighter-psi-warrior-xphb', level: 5 }],
+      }),
+      compendium
+    );
+    expect(psi.resources.find((r) => r.id === 'fighter-psionic-energy-dice')?.max).toBe(6);
+
+    const rk = computeCharacterSheet(
+      makeBaseState({
+        classes: [{ classId: 'fighter-xphb', subclassId: 'fighter-rune-knight-tce', level: 7 }],
+      }),
+      compendium
+    );
+    expect(rk.resources.some((r) => r.id === 'fighter-giants-might')).toBe(true);
+    expect(rk.choiceSlots.find((s) => s.id === 'runes-fighter-xphb')?.maxSelections).toBe(3);
+
+    const aa = computeCharacterSheet(
+      makeBaseState({
+        classes: [{ classId: 'fighter-xphb', subclassId: 'fighter-arcane-archer-xge', level: 3 }],
+      }),
+      compendium
+    );
+    expect(aa.resources.find((r) => r.id === 'fighter-arcane-shots')?.max).toBe(2);
+    expect(aa.choiceSlots.find((s) => s.id === 'arcane-shots-fighter-xphb')?.maxSelections).toBe(2);
+
+    const sam = computeCharacterSheet(
+      makeBaseState({
+        classes: [{ classId: 'fighter-xphb', subclassId: 'fighter-samurai-xge', level: 3 }],
+      }),
+      compendium
+    );
+    expect(sam.resources.find((r) => r.id === 'fighter-fighting-spirit')?.max).toBe(3);
+
+    const echo = computeCharacterSheet(
+      makeBaseState({
+        classes: [{ classId: 'fighter-xphb', subclassId: 'fighter-echo-knight-egw', level: 3 }],
+      }),
+      compendium
+    );
+    expect(echo.resources.some((r) => r.id === 'fighter-unleash-incarnation')).toBe(true);
+  });
+
+  it('implements 2024 Cleric Divine Order (Protector & Thaumaturge), Multiclass Prerequisites, and Wizard Spellbook', () => {
+    const protector = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'cleric-xphb', subclassId: null, level: 1 }],
+        choices: {
+          selections: { 'cleric-divine-order': ['protector'] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(protector.armorProficiencies.heavy).toBe(true);
+    expect(protector.proficiencies.weapons).toContain('martial');
+
+    const guidance = compendium.spells.find((s) => s.edition === '2024' && s.name === 'Guidance')!;
+    const thaumaturge = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'cleric-xphb', subclassId: null, level: 1 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 10, wis: 16, cha: 10 },
+        choices: {
+          selections: {
+            'cleric-divine-order': ['thaumaturge'],
+            'cleric-thaumaturge-cantrip': [guidance.id],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(thaumaturge.armorProficiencies.heavy).toBe(false);
+    expect(thaumaturge.skills.find((s) => s.key === 'arcana')?.bonus).toBe(3); // +0 INT +3 WIS
+    expect(thaumaturge.skills.find((s) => s.key === 'religion')?.bonus).toBe(3);
+    expect(thaumaturge.spellcasting.innateSpells.map((s) => s.name)).toContain('Guidance');
+
+    // Multiclass Prerequisite Validation (non-blocking warning)
+    const badMc = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'fighter-xphb', subclassId: null, level: 2 },
+          { classId: 'paladin-xphb', subclassId: null, level: 1 },
+        ],
+        baseAbilities: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 8 }, // CHA 8 < 13!
+      }),
+      compendium
+    );
+    expect(badMc.classes[0].prerequisiteWarning).toBeNull();
+    expect(badMc.classes[1].prerequisiteWarning).toContain('CHA 13');
+    expect(badMc.multiclassWarnings.length).toBe(1);
+
+    // Wizard Spellbook vs Prepared Spells (with Ritual badge on unprepared rituals)
+    const detectMagic = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Detect Magic'
+    )!;
+    const shieldSpell = compendium.spells.find((s) => s.edition === '2024' && s.name === 'Shield')!;
+    const wizard = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 1 }],
+        wizardSpellbook: [detectMagic.id, shieldSpell.id],
+        choices: {
+          selections: { 'spells-wizard-xphb': [shieldSpell.id] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(wizard.spellcasting.wizardSpellbook).toHaveLength(2);
+    expect(wizard.spellcasting.wizardSpellbookExpectedCount).toBe(6);
+    expect(wizard.spellcasting.wizardPreparedLimit).toBe(4); // 2024 Wizard Lv 1 table = 4
+    const dmEntry = wizard.spellcasting.wizardSpellbook.find((s) => s.id === detectMagic.id)!;
+    expect(dmEntry.prepared).toBe(false);
+    expect(dmEntry.ritual).toBe(true);
+    expect(wizard.spellcasting.selectedSpells.map((s) => s.id)).toEqual([shieldSpell.id]);
+  });
+
+  it('applies Magic Item bonuses, enforces Attunement limits, and calculates Monk/Unarmed Strike attacks', () => {
+    const cloak = compendium.items.find(
+      (i) => i.edition === '2024' && i.name === 'Cloak of Protection'
+    )!;
+    const ring = compendium.items.find(
+      (i) => i.edition === '2024' && i.name === 'Ring of Protection'
+    )!;
+    const wand = compendium.items.find(
+      (i) => i.edition === '2024' && i.name === '+1 Wand of the War Mage'
+    )!;
+    const sunBlade = compendium.items.find((i) => i.edition === '2024' && i.name === 'Sun Blade')!;
+
+    const mage = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 5 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 18, wis: 10, cha: 10 },
+        inventory: [
+          { instanceId: 'm1', itemId: cloak.id, quantity: 1, equipped: true, attuned: true },
+          { instanceId: 'm2', itemId: ring.id, quantity: 1, equipped: true, attuned: true },
+          { instanceId: 'm3', itemId: wand.id, quantity: 1, equipped: true, attuned: true },
+          { instanceId: 'm4', itemId: sunBlade.id, quantity: 1, equipped: true, attuned: true },
+        ],
+      }),
+      compendium
+    );
+    // Cloak (+1 AC, +1 saves) + Ring (+1 AC, +1 saves) = +2 AC (10 + 2 DEX + 2 = 14)
+    expect(mage.armorClass).toBe(14);
+    expect(mage.savingThrows.con.bonus).toBe(4); // +2 CON +2 Cloak/Ring
+    // Wand of the War Mage (+1 spell attack): PB 3 + INT 4 + 1 = +8
+    expect(mage.spellcasting.spellAttackBonus).toBe(8);
+    // 4 attuned items > limit 3
+    expect(mage.attunement).toEqual({ count: 4, limit: 3, exceeded: true });
+
+    // Monk Unarmed Strike scales with Martial Arts die and uses max(STR, DEX)
+    const monk2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'monk-xphb', subclassId: null, level: 5 }],
+        baseAbilities: { str: 10, dex: 18, con: 14, int: 10, wis: 16, cha: 8 },
+      }),
+      compendium
+    );
+    const unarmed = monk2024.attacks.find((a) => a.isUnarmedStrike)!;
+    expect(unarmed).toBeDefined();
+    expect(unarmed.abilityUsed).toBe('dex');
+    expect(unarmed.attackBonus).toBe(7); // DEX +4 + PB +3
+    expect(unarmed.damage).toBe('1d8 + 4'); // 2024 Monk Lv 5 = 1d8
   });
 });

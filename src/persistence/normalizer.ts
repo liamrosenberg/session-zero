@@ -6,6 +6,7 @@ import type {
   CharacterState,
   CurrencyPouch,
   CustomItemDefinition,
+  CustomResourceEntry,
   HpMethod,
   InventoryItemEntry,
 } from '../types/character';
@@ -150,6 +151,7 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
         equipped: Boolean(x.equipped),
         attuned: typeof x.attuned === 'boolean' ? x.attuned : undefined,
         isPactWeapon: Boolean(x.isPactWeapon) || undefined,
+        isBondedWeapon: Boolean(x.isBondedWeapon) || undefined,
       }));
   } else {
     if (legacyArmorId !== 'none' && LEGACY_ARMOR_SLUG_MAP[legacyArmorId]) {
@@ -258,6 +260,40 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
     }
   }
 
+  const heroicInspiration = Boolean(raw.heroicInspiration);
+
+  const expendedMysticArcanum: Record<number, boolean> = {};
+  if (raw.expendedMysticArcanum && typeof raw.expendedMysticArcanum === 'object') {
+    for (const [k, v] of Object.entries(raw.expendedMysticArcanum as RawAny)) {
+      const lv = Number(k);
+      if (lv >= 6 && lv <= 9 && Boolean(v)) expendedMysticArcanum[lv] = true;
+    }
+  }
+
+  const wizardSpellbook: string[] = Array.isArray(raw.wizardSpellbook)
+    ? [...new Set(raw.wizardSpellbook.filter((s): s is string => typeof s === 'string' && s.length > 0))]
+    : [];
+
+  const customResources: CustomResourceEntry[] = Array.isArray(raw.customResources)
+    ? raw.customResources
+        .filter((x): x is RawAny => Boolean(x && typeof x === 'object' && typeof x.name === 'string'))
+        .map((x) => {
+          const max = Math.max(1, Math.floor(Number(x.max) || 1));
+          const current = Math.max(0, Math.min(max, Math.floor(Number(x.current ?? max))));
+          const recharge: CustomResourceEntry['recharge'] =
+            x.recharge === 'short' || x.recharge === 'long' || x.recharge === 'none'
+              ? x.recharge
+              : 'long';
+          return {
+            id: typeof x.id === 'string' && x.id ? x.id : generateCharacterId(),
+            name: String(x.name).trim() || 'Resource',
+            max,
+            current,
+            recharge,
+          };
+        })
+    : [];
+
   return {
     id:
       typeof raw.id === 'string' && raw.id
@@ -287,10 +323,14 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
     deathSaves,
     conditions,
     exhaustion,
+    heroicInspiration,
     expendedSpellSlots,
     expendedPactSlots,
+    expendedMysticArcanum,
     expendedResources,
     expendedHitDice,
+    wizardSpellbook,
+    customResources,
     notes: typeof raw.notes === 'string' ? raw.notes : '',
     choices: {
       selections,

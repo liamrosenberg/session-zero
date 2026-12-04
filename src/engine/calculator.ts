@@ -43,10 +43,12 @@ import {
   ARMOR_PRESET_MAP,
   SKILLS,
   WEAPON_MASTERY_DESCRIPTIONS,
+  checkMulticlassPrerequisite,
   computeMulticlassSpellSlots,
   computeSpellSlotProgression,
   formatSigned,
   getAbilityModifier,
+  getMonkMartialArtsDie,
   getProficiencyBonus,
 } from './constants';
 import { computeClassResources } from './resources';
@@ -66,10 +68,6 @@ interface ResolvedClassEntry {
 
 interface UnifiedItemRecord extends CompendiumItem {
   isCustom?: boolean;
-  magicBonus?: number;
-  acBonus?: number;
-  savingThrowBonus?: number;
-  requiresAttunement?: boolean;
 }
 
 function slugifyId(input: string): string {
@@ -292,7 +290,7 @@ function computeArmorProficiencies(
   }
 
   for (const feat of activeFeatures) {
-    if (!feat.isSubclassFeature && feat.id !== 'divine-order') continue;
+    if (!feat.isSubclassFeature) continue;
     const text = feat.description.toLowerCase();
     if (/proficiency with[^.]*heavy armor|training with[^.]*heavy armor/i.test(text)) {
       flags.heavy = true;
@@ -381,12 +379,23 @@ function summarizeItem(item: UnifiedItemRecord): string {
   } else {
     if (item.acBonus) parts.push(`+${item.acBonus} AC`);
     if (item.savingThrowBonus) parts.push(`+${item.savingThrowBonus} Saves`);
+    if (item.spellAttackBonus) parts.push(`+${item.spellAttackBonus} Spell Atk`);
+    if (item.spellSaveDcBonus) parts.push(`+${item.spellSaveDcBonus} Spell DC`);
     if (parts.length === 0) parts.push(item.weight ? `${item.weight} lb` : 'Gear');
   }
 
   if (item.category !== 'gear') {
     if (item.acBonus) parts.push(`+${item.acBonus} AC`);
     if (item.savingThrowBonus) parts.push(`+${item.savingThrowBonus} Saves`);
+    if (item.spellAttackBonus) parts.push(`+${item.spellAttackBonus} Spell Atk`);
+    if (item.spellSaveDcBonus) parts.push(`+${item.spellSaveDcBonus} Spell DC`);
+  }
+
+  if (item.isMagic && item.rarity) {
+    parts.push(item.rarity);
+  }
+  if (item.requiresAttunement) {
+    parts.push('Attune');
   }
 
   return parts.join(' · ');
@@ -617,17 +626,44 @@ export function computeCharacterSheet(
   }
   activeFeatures.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
 
-  // 3. Active Fighting Styles & Optional Features
+  // 3. Active Fighting Styles & Optional Features (Invocations, Metamagic, Maneuvers, Runes, Arcane Shots)
   const activeFightingStyles: Array<{ id: string; name: string; description: string }> = [];
   const activeOptionalFeatures: Array<{
     id: string;
     name: string;
     source: string;
     description: string;
+    costLabel?: string;
+    categoryLabel?: string;
     innateSpells?: InnateSpellGrant[];
   }> = [];
 
+  const pushOptFeature = (id: string, categoryLabel: string) => {
+    const opt = compendium.optionalFeatures.find((o) => o.id === id);
+    if (opt) {
+      activeOptionalFeatures.push({
+        id: opt.id,
+        name: opt.name,
+        source: opt.source,
+        description: opt.description,
+        costLabel: opt.costLabel,
+        categoryLabel,
+        innateSpells: opt.innateSpells,
+      });
+    }
+  };
+
+  let hasWeaponBond = false;
+  let hasCleric2024 = false;
+
   for (const entry of resolvedClasses) {
+    const clsLower = entry.cls.name.toLowerCase();
+    const subLower = (entry.subclass?.shortName ?? entry.subclass?.name ?? '').toLowerCase();
+
+    if (clsLower === 'cleric' && state.ruleset === '2024') {
+      hasCleric2024 = true;
+    }
+
     for (const fsLevel of entry.cls.fightingStyleLevels) {
       if (entry.level < fsLevel) continue;
       const selectedIds = readSelection(
@@ -647,42 +683,50 @@ export function computeCharacterSheet(
       }
     }
 
-    if (entry.cls.name.toLowerCase() === 'warlock') {
+    if (clsLower === 'warlock') {
       const invIds = readSelection(
         state.choices.selections,
         `eldritch-invocations-${entry.cls.id}`,
         entry.isStarting ? 'eldritch-invocations' : undefined
       );
-      for (const id of invIds) {
-        const opt = compendium.optionalFeatures.find((o) => o.id === id);
-        if (opt) {
-          activeOptionalFeatures.push({
-            id: opt.id,
-            name: opt.name,
-            source: opt.source,
-            description: opt.description,
-            innateSpells: opt.innateSpells,
-          });
-        }
-      }
+      for (const id of invIds) pushOptFeature(id, 'Invocation');
 
       if (state.ruleset === '2014' && entry.level >= 3) {
         const boonIds = readSelection(state.choices.selections, `pact-boon-${entry.cls.id}`);
-        for (const id of boonIds.slice(0, 1)) {
-          const opt = compendium.optionalFeatures.find((o) => o.id === id);
-          if (opt) {
-            activeOptionalFeatures.push({
-              id: opt.id,
-              name: opt.name,
-              source: opt.source,
-              description: opt.description,
-              innateSpells: opt.innateSpells,
-            });
-          }
+        for (const id of boonIds.slice(0, 1)) pushOptFeature(id, 'Pact Boon');
+      }
+    }
+
+    if (clsLower === 'sorcerer') {
+      const mmIds = readSelection(state.choices.selections, `metamagic-${entry.cls.id}`);
+      for (const id of mmIds) pushOptFeature(id, 'Metamagic');
+    }
+
+    if (clsLower === 'fighter' && entry.subclass && entry.level >= 3) {
+      if (subLower.includes('eldritch knight')) {
+        hasWeaponBond = true;
+      }
+      if (subLower.includes('battle master')) {
+        for (const id of readSelection(state.choices.selections, `maneuvers-${entry.cls.id}`)) {
+          pushOptFeature(id, 'Maneuver');
+        }
+      }
+      if (subLower.includes('rune knight')) {
+        for (const id of readSelection(state.choices.selections, `runes-${entry.cls.id}`)) {
+          pushOptFeature(id, 'Rune');
+        }
+      }
+      if (subLower.includes('arcane archer')) {
+        for (const id of readSelection(state.choices.selections, `arcane-shots-${entry.cls.id}`)) {
+          pushOptFeature(id, 'Arcane Shot');
         }
       }
     }
   }
+
+  const clericDivineOrder = hasCleric2024
+    ? readSelection(state.choices.selections, 'cleric-divine-order')[0] ?? null
+    : null;
 
   const normalizedOptIds = new Set(
     activeOptionalFeatures.map((o) => normalizeOverlayFeatureId(o.id || o.name))
@@ -761,22 +805,49 @@ export function computeCharacterSheet(
     hasShield: effectiveHasShield,
   });
 
-  // Collect custom equipped item flat AC & Saving Throw bonuses (e.g., Ring of Protection / Cloak of Protection)
+  // Collect equipped (+ attuned if required) magic & custom item bonuses and track attunement limit
+  const artificerLevel = classLevels['artificer'] ?? 0;
+  const attunementLimit =
+    artificerLevel >= 18 ? 6 : artificerLevel >= 14 ? 5 : artificerLevel >= 10 ? 4 : 3;
+  let attunedCount = 0;
+
   const customAcBonuses: Array<{ bonus: number; label: string }> = [];
   const customSaveBonuses: Array<{ bonus: number; label: string }> = [];
+  const itemSpellAttackBonuses: Array<{ bonus: number; label: string }> = [];
+  const itemSpellSaveDcBonuses: Array<{ bonus: number; label: string }> = [];
   const customMechanicNotes: ActiveMechanicNote[] = [];
 
+  const isItemEffectivelyAttuned = (
+    entry: CharacterState['inventory'][number],
+    item: UnifiedItemRecord
+  ): boolean => {
+    if (!item.requiresAttunement) return true;
+    if (item.isMagic) return entry.attuned === true;
+    // Backward compatibility for custom items created before explicit attune toggle
+    return entry.attuned !== false;
+  };
+
   for (const { entry, item } of resolvedInventoryEntries) {
+    if (item.requiresAttunement) {
+      const countedAttuned = item.isMagic
+        ? entry.attuned === true
+        : entry.attuned === true || (entry.equipped && entry.attuned === undefined);
+      if (countedAttuned) attunedCount += 1;
+    }
+
     if (!entry.equipped) continue;
-    if (item.requiresAttunement && entry.attuned === false) continue;
+    if (!isItemEffectivelyAttuned(entry, item)) continue;
 
     if (item.acBonus && item.acBonus !== 0) {
-      customAcBonuses.push({ bonus: item.acBonus, label: item.name });
-      customMechanicNotes.push({
-        featureId: `item-ac-${item.id}`,
-        label: item.name,
-        effect: `${formatSigned(item.acBonus)} AC while equipped`,
-      });
+      const isBracersOfDefense = item.name.toLowerCase().includes('bracers of defense');
+      if (!isBracersOfDefense || (effectiveArmorCategory === 'none' && !effectiveHasShield)) {
+        customAcBonuses.push({ bonus: item.acBonus, label: item.name });
+        customMechanicNotes.push({
+          featureId: `item-ac-${item.id}`,
+          label: item.name,
+          effect: `${formatSigned(item.acBonus)} AC while equipped`,
+        });
+      }
     }
     if (item.savingThrowBonus && item.savingThrowBonus !== 0) {
       customSaveBonuses.push({ bonus: item.savingThrowBonus, label: item.name });
@@ -786,6 +857,40 @@ export function computeCharacterSheet(
         effect: `${formatSigned(item.savingThrowBonus)} to all saving throws while equipped`,
       });
     }
+    if (item.spellAttackBonus && item.spellAttackBonus !== 0) {
+      itemSpellAttackBonuses.push({ bonus: item.spellAttackBonus, label: item.name });
+      customMechanicNotes.push({
+        featureId: `item-spatk-${item.id}`,
+        label: item.name,
+        effect: `${formatSigned(item.spellAttackBonus)} to spell attack rolls`,
+      });
+    }
+    if (item.spellSaveDcBonus && item.spellSaveDcBonus !== 0) {
+      itemSpellSaveDcBonuses.push({ bonus: item.spellSaveDcBonus, label: item.name });
+      customMechanicNotes.push({
+        featureId: `item-spdc-${item.id}`,
+        label: item.name,
+        effect: `${formatSigned(item.spellSaveDcBonus)} to spell save DC`,
+      });
+    }
+  }
+
+  const totalItemSpellAttackBonus = itemSpellAttackBonuses.reduce((s, b) => s + b.bonus, 0);
+  const totalItemSpellSaveDcBonus = itemSpellSaveDcBonuses.reduce((s, b) => s + b.bonus, 0);
+
+  if (clericDivineOrder === 'protector') {
+    customMechanicNotes.push({
+      featureId: 'divine-order-protector',
+      label: 'Divine Order (Protector)',
+      effect: 'Proficiency with Heavy Armor and Martial Weapons',
+    });
+  } else if (clericDivineOrder === 'thaumaturge') {
+    const thaumBonus = Math.max(1, abilities.wis.modifier);
+    customMechanicNotes.push({
+      featureId: 'divine-order-thaumaturge',
+      label: 'Divine Order (Thaumaturge)',
+      effect: `+${thaumBonus} (WIS mod, min +1) to Arcana & Religion; +1 Cleric cantrip`,
+    });
   }
 
   // 6. Proficiencies & Armor Proficiency Enforcement
@@ -793,11 +898,13 @@ export function computeCharacterSheet(
     ...startingClass.cls.armorProficiencies,
     ...(species?.armorProficiencies ?? []),
     ...(subOption?.armorProficiencies ?? []),
+    ...(clericDivineOrder === 'protector' ? ['heavy'] : []),
   ];
   const rawWeaponProfs: string[] = [
     ...startingClass.cls.weaponProficiencies,
     ...(species?.weaponProficiencies ?? []),
     ...(subOption?.weaponProficiencies ?? []),
+    ...(clericDivineOrder === 'protector' ? ['martial'] : []),
   ];
   const rawToolProfs: string[] = [...(background?.toolProficiencies ?? [])];
 
@@ -1009,7 +1116,11 @@ export function computeCharacterSheet(
 
     const abMod = abilities[abilityUsed].modifier;
     const proficient = isPactWeapon || isWeaponProficient(item, rawWeaponProfs);
-    const magicBonus = item.magicBonus ?? 0;
+    const magicApplies = !item.requiresAttunement || isItemEffectivelyAttuned(entry, item);
+    const magicBonus = magicApplies ? item.magicBonus ?? 0 : 0;
+
+    const isBondedWeapon = hasWeaponBond && Boolean(entry.isBondedWeapon);
+    if (isBondedWeapon) notes.push('Weapon Bond');
 
     const archeryBonus = isRanged ? overlays.rangedAttackBonus : 0;
     if (archeryBonus > 0) notes.push(`Archery ${formatSigned(archeryBonus)}`);
@@ -1025,9 +1136,22 @@ export function computeCharacterSheet(
       notes.push('Two-Weapon (+mod off-hand)');
     }
 
+    if (overlays.critRange < 20) {
+      notes.push(`Crit ${overlays.critRange}–20`);
+    }
+
     const attackBonus = abMod + (proficient ? proficiencyBonus : 0) + magicBonus + archeryBonus;
     const dmgBonus = abMod + magicBonus + duelingBonus + thrownBonus;
-    const baseDmg = item.damage ?? '1';
+    let baseDmg = item.damage ?? '1';
+    if (isMonkWeapon && classLevels['monk']) {
+      const maDie = getMonkMartialArtsDie(classLevels['monk'], state.ruleset);
+      const maFaces = Number(maDie.split('d')[1] ?? 4);
+      const weaponDieMatch = baseDmg.match(/^1d(\d+)$/i);
+      if (weaponDieMatch && maFaces > Number(weaponDieMatch[1])) {
+        baseDmg = maDie;
+        notes.push(`Martial Arts (${maDie})`);
+      }
+    }
     const dmgSuffix =
       dmgBonus === 0 ? '' : dmgBonus > 0 ? ` + ${dmgBonus}` : ` - ${Math.abs(dmgBonus)}`;
 
@@ -1058,9 +1182,73 @@ export function computeCharacterSheet(
       masteryName,
       masteryDescription,
       isPactWeapon,
+      isBondedWeapon: isBondedWeapon || undefined,
+      critRange: overlays.critRange < 20 ? overlays.critRange : undefined,
       notes: notes.length > 0 ? notes : undefined,
     };
   });
+
+  // Always include Unarmed Strike (scales with Monk Martial Arts, Unarmed Fighting Style, or Tavern Brawler)
+  {
+    const monkLevel = classLevels['monk'] ?? 0;
+    const unarmedAbility: AbilityKey =
+      isMonkUnarmored && abilities.dex.modifier > abilities.str.modifier ? 'dex' : 'str';
+    const unarmedMod = abilities[unarmedAbility].modifier;
+    const unarmedNotes: string[] = [];
+
+    let bestDie = '1';
+    let bestMax = 1;
+
+    if (isMonkUnarmored && monkLevel > 0) {
+      const maDie = getMonkMartialArtsDie(monkLevel, state.ruleset);
+      const maMax = Number(maDie.split('d')[1] ?? 4);
+      if (maMax > bestMax) {
+        bestDie = maDie;
+        bestMax = maMax;
+      }
+      unarmedNotes.push(`Martial Arts (${maDie})`);
+    }
+    if (overlays.unarmedFighting) {
+      const handsFree = equippedWeapons.length === 0 && !effectiveHasShield;
+      const ufDie = handsFree ? '1d8' : '1d6';
+      const ufMax = handsFree ? 8 : 6;
+      if (ufMax > bestMax) {
+        bestDie = ufDie;
+        bestMax = ufMax;
+      }
+      unarmedNotes.push(handsFree ? 'Unarmed Fighting (1d8)' : 'Unarmed Fighting (1d6)');
+    }
+    if (overlays.tavernBrawler) {
+      if (4 > bestMax) {
+        bestDie = '1d4';
+        bestMax = 4;
+      }
+      unarmedNotes.push(state.ruleset === '2024' ? 'Tavern Brawler (reroll 1s, push 5 ft)' : 'Tavern Brawler');
+    }
+    if (overlays.critRange < 20) {
+      unarmedNotes.push(`Crit ${overlays.critRange}–20`);
+    }
+
+    const unarmedDamage =
+      bestDie === '1'
+        ? String(Math.max(1, 1 + unarmedMod))
+        : `${bestDie}${unarmedMod === 0 ? '' : unarmedMod > 0 ? ` + ${unarmedMod}` : ` - ${Math.abs(unarmedMod)}`}`;
+
+    attacks.push({
+      instanceId: 'builtin-unarmed-strike',
+      itemId: 'unarmed-strike',
+      name: 'Unarmed Strike',
+      attackBonus: unarmedMod + proficiencyBonus,
+      damage: unarmedDamage,
+      damageType: 'Bludgeoning',
+      abilityUsed: unarmedAbility,
+      proficient: true,
+      properties: ['Melee'],
+      isUnarmedStrike: true,
+      critRange: overlays.critRange < 20 ? overlays.critRange : undefined,
+      notes: unarmedNotes.length > 0 ? unarmedNotes : undefined,
+    });
+  }
 
   // Agonizing Blast / Repelling Blast Spell Attack entry
   const hasAgonizingBlast = normalizedOptIds.has('agonizing-blast');
@@ -1068,7 +1256,7 @@ export function computeCharacterSheet(
   if (hasAgonizingBlast || hasRepellingBlast) {
     const cantripTier = totalLevel >= 17 ? 4 : totalLevel >= 11 ? 3 : totalLevel >= 5 ? 2 : 1;
     const chaMod = abilities.cha.modifier;
-    const warlockSpellAttack = proficiencyBonus + chaMod;
+    const warlockSpellAttack = proficiencyBonus + chaMod + totalItemSpellAttackBonus;
 
     const findSpellByIdOrName = (idOrName: string | undefined, fallbackName: string) => {
       if (idOrName) {
@@ -1182,6 +1370,9 @@ export function computeCharacterSheet(
       proficient = itemIsPact || isWeaponProficient(item, rawWeaponProfs);
     }
 
+    const itemIsBonded =
+      hasWeaponBond && item.category === 'weapon' && Boolean(entry.isBondedWeapon);
+
     return {
       instanceId: entry.instanceId,
       itemId: item.id,
@@ -1192,7 +1383,11 @@ export function computeCharacterSheet(
       equipped: entry.equipped,
       attuned: entry.attuned,
       isPactWeapon: itemIsPact || undefined,
+      isBondedWeapon: itemIsBonded || undefined,
+      isMagic: item.isMagic || undefined,
+      rarity: item.rarity,
       requiresAttunement: item.requiresAttunement,
+      attunementRequirement: item.attunementRequirement,
       isCustom: item.isCustom,
       proficient,
       weight,
@@ -1313,6 +1508,15 @@ export function computeCharacterSheet(
       }
     }
 
+    if (
+      clericDivineOrder === 'thaumaturge' &&
+      (def.key === 'arcana' || def.key === 'religion')
+    ) {
+      const thaumBonus = Math.max(1, abilities.wis.modifier);
+      bonus += thaumBonus;
+      sources.push(`Divine Order (Thaumaturge +${thaumBonus})`);
+    }
+
     return {
       key: def.key,
       label: def.label,
@@ -1352,6 +1556,11 @@ export function computeCharacterSheet(
 
   const subclassSpells: ComputedSpellcasting['subclassSpells'] = [];
   const expandedPatronSpells: ComputedSpellcasting['expandedPatronSpells'] = [];
+  const mysticArcanum: ComputedSpellcasting['mysticArcanum'] = [];
+  const wizardSpellbook: ComputedSpellcasting['wizardSpellbook'] = [];
+  let wizardClassId: string | null = null;
+  let wizardSpellbookExpectedCount: number | undefined;
+  let wizardPreparedLimit: number | undefined;
   const rawInnateGrants: Array<InnateSpellGrant & { sourceLabel: string }> = [];
 
   const toSpellEntry = (sp: CompendiumSpell): ComputedSpellEntry => ({
@@ -1496,13 +1705,62 @@ export function computeCharacterSheet(
         .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
         .map(toSpellEntry);
 
+      // Wizard Spellbook vs Prepared Spells tracking
+      if (entry.cls.name.toLowerCase() === 'wizard') {
+        wizardClassId = entry.cls.id;
+        wizardSpellbookExpectedCount = 6 + Math.max(0, entry.level - 1) * 2;
+        wizardPreparedLimit = spellsLimit;
+        const preparedIdSet = new Set(selectedSpellIds);
+        const effectiveBookIds = [
+          ...new Set([...(state.wizardSpellbook ?? []), ...selectedSpellIds]),
+        ];
+        const bookEntries = effectiveBookIds
+          .map((id) => compendium.spells.find((sp) => sp.id === id))
+          .filter((sp): sp is CompendiumSpell => Boolean(sp && sp.level >= 1))
+          .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+        for (const sp of bookEntries) {
+          wizardSpellbook.push({
+            ...toSpellEntry(sp),
+            prepared: preparedIdSet.has(sp.id),
+            classId: entry.cls.id,
+          });
+        }
+      }
+
+      // Warlock Mystic Arcanum (Lv 11/13/15/17 -> 6th/7th/8th/9th level spells)
+      if (entry.cls.name.toLowerCase() === 'warlock') {
+        const arcanumTiers: Array<{ classLv: number; spellLv: number }> = [
+          { classLv: 11, spellLv: 6 },
+          { classLv: 13, spellLv: 7 },
+          { classLv: 15, spellLv: 8 },
+          { classLv: 17, spellLv: 9 },
+        ];
+        for (const tier of arcanumTiers) {
+          if (entry.level < tier.classLv) continue;
+          const chosenId = readSelection(
+            state.choices.selections,
+            `mystic-arcanum-${entry.cls.id}-lv-${tier.spellLv}`
+          )[0];
+          if (chosenId) {
+            const matched = compendium.spells.find((sp) => sp.id === chosenId);
+            if (matched) {
+              mysticArcanum.push({
+                ...toSpellEntry(matched),
+                arcanumLevel: tier.spellLv,
+                expended: Boolean(state.expendedMysticArcanum?.[tier.spellLv]),
+              });
+            }
+          }
+        }
+      }
+
       casters.push({
         classId: entry.cls.id,
         className: entry.cls.name,
         ability: effectiveSpellAbility,
         abilityLabel: ABILITY_LABELS[effectiveSpellAbility],
-        spellSaveDC: 8 + proficiencyBonus + spellMod,
-        spellAttackBonus: proficiencyBonus + spellMod,
+        spellSaveDC: 8 + proficiencyBonus + spellMod + totalItemSpellSaveDcBonus,
+        spellAttackBonus: proficiencyBonus + spellMod + totalItemSpellAttackBonus,
         maxSpellLevel: singleProg.maxSpellLevel,
         cantripsLimit,
         spellsLimit,
@@ -1606,6 +1864,14 @@ export function computeCharacterSheet(
     pushCrossListSpells('magic-initiate-cantrips', 2, 'Magic Initiate', 'Cantrip');
     pushCrossListSpells('magic-initiate-spell', 1, 'Magic Initiate', '1/Long Rest');
   }
+  if (clericDivineOrder === 'thaumaturge') {
+    pushCrossListSpells(
+      'cleric-thaumaturge-cantrip',
+      1,
+      'Divine Order (Thaumaturge)',
+      'Cantrip'
+    );
+  }
 
   const seenInnate = new Set<string>();
   const innateSpells: ComputedInnateSpell[] = [];
@@ -1637,7 +1903,9 @@ export function computeCharacterSheet(
       casters.length > 0 ||
       innateSpells.length > 0 ||
       uniqueSubclassSpells.length > 0 ||
-      uniqueExpandedSpells.length > 0,
+      uniqueExpandedSpells.length > 0 ||
+      mysticArcanum.length > 0 ||
+      wizardSpellbook.length > 0,
     isMulticlassCaster: mcSlots.isMulticlassCaster,
     effectiveCasterLevel: mcSlots.effectiveCasterLevel,
     ability: primaryCaster?.ability ?? null,
@@ -1659,6 +1927,11 @@ export function computeCharacterSheet(
     innateSpells,
     subclassSpells: uniqueSubclassSpells,
     expandedPatronSpells: uniqueExpandedSpells,
+    mysticArcanum,
+    wizardSpellbook,
+    wizardClassId,
+    wizardSpellbookExpectedCount,
+    wizardPreparedLimit,
   };
 
   // 15. Choice Slots
@@ -1730,16 +2003,27 @@ export function computeCharacterSheet(
     overlays.senses
   );
 
-  // 17. Summaries
-  const classSummaries: ComputedClassSummary[] = resolvedClasses.map((e) => ({
-    classId: e.cls.id,
-    className: e.cls.name,
-    subclassId: e.subclass?.id ?? null,
-    subclassName: e.subclass?.name ?? null,
-    level: e.level,
-    hitDie: e.cls.hitDie,
-    isStarting: e.isStarting,
-  }));
+  // 17. Summaries & Multiclass Prerequisite Validation
+  const isMulticlassed = resolvedClasses.length > 1;
+  const multiclassWarnings: string[] = [];
+  const classSummaries: ComputedClassSummary[] = resolvedClasses.map((e) => {
+    const prereqWarn = isMulticlassed
+      ? checkMulticlassPrerequisite(e.cls.name, abilities)
+      : null;
+    if (prereqWarn) {
+      multiclassWarnings.push(`${e.cls.name}: ${prereqWarn}`);
+    }
+    return {
+      classId: e.cls.id,
+      className: e.cls.name,
+      subclassId: e.subclass?.id ?? null,
+      subclassName: e.subclass?.name ?? null,
+      level: e.level,
+      hitDie: e.cls.hitDie,
+      isStarting: e.isStarting,
+      prerequisiteWarning: prereqWarn,
+    };
+  });
 
   const classSummaryLabel = classSummaries
     .map((c) => `${c.className} ${c.level}${c.subclassName ? ` (${c.subclassName})` : ''}`)
@@ -1826,6 +2110,13 @@ export function computeCharacterSheet(
     senses,
     defenses,
     hasPactOfTheBlade,
+    hasWeaponBond,
+    attunement: {
+      count: attunedCount,
+      limit: attunementLimit,
+      exceeded: attunedCount > attunementLimit,
+    },
+    multiclassWarnings,
     attacks,
     inventory,
     totalWeight: Math.round(totalWeight * 100) / 100,
@@ -1839,6 +2130,8 @@ export function computeCharacterSheet(
       name: o.name,
       source: o.source,
       description: o.description,
+      costLabel: o.costLabel,
+      categoryLabel: o.categoryLabel,
     })),
     activeMechanics: [...overlays.activeNotes, ...customMechanicNotes],
     proficiencies: {

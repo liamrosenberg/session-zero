@@ -269,6 +269,7 @@ describe('scripts/ingest.ts', () => {
       spells: 1,
       optionalFeatures: 1,
       items: 0,
+      magicItems: 0,
     });
 
     const races = JSON.parse(await fs.readFile(path.join(outDir, 'races.json'), 'utf-8'));

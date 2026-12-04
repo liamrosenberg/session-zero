@@ -31,6 +31,7 @@ interface InventoryPanelProps {
   onToggleEquip: (instanceId: string, item: CompendiumItem | undefined) => void;
   onToggleAttune: (instanceId: string) => void;
   onTogglePactWeapon: (instanceId: string) => void;
+  onToggleWeaponBond: (instanceId: string) => void;
   onUpdateQuantity: (instanceId: string, delta: number) => void;
   onRemoveItem: (instanceId: string) => void;
   onUpdateCurrency: (key: keyof CurrencyPouch, value: number) => void;
@@ -72,6 +73,7 @@ export function InventoryPanel({
   onToggleEquip,
   onToggleAttune,
   onTogglePactWeapon,
+  onToggleWeaponBond,
   onUpdateQuantity,
   onRemoveItem,
   onUpdateCurrency,
@@ -83,6 +85,8 @@ export function InventoryPanel({
 }: InventoryPanelProps) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'all' | ItemCategory>('all');
+  const [itemSourceFilter, setItemSourceFilter] = useState<'standard' | 'magic' | 'all'>('standard');
+  const [rarityFilter, setRarityFilter] = useState<string>('all');
   const [proficientOnly, setProficientOnly] = useState(false);
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [showStartingGear, setShowStartingGear] = useState(false);
@@ -147,6 +151,12 @@ export function InventoryPanel({
     const q = search.trim().toLowerCase();
     return items
       .filter((item) => {
+        const isMagic = Boolean(item.isMagic);
+        if (itemSourceFilter === 'standard' && isMagic) return false;
+        if (itemSourceFilter === 'magic' && !isMagic) return false;
+        if (rarityFilter !== 'all' && (item.rarity ?? '').toLowerCase() !== rarityFilter) {
+          return false;
+        }
         if (category !== 'all' && item.category !== category) return false;
         if (proficientOnly) {
           const prof = isItemProficient(item);
@@ -155,9 +165,11 @@ export function InventoryPanel({
         if (q && !item.name.toLowerCase().includes(q)) return false;
         return true;
       })
-      .slice(0, 40);
+      .slice(0, 50);
   }, [
     items,
+    itemSourceFilter,
+    rarityFilter,
     category,
     proficientOnly,
     search,
@@ -168,12 +180,22 @@ export function InventoryPanel({
   return (
     <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
             Inventory &amp; Equipment
           </h2>
           <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
             {sheet.inventory.length} · {sheet.totalWeight} lb
+          </span>
+          <span
+            title={`Attuned magic items (limit ${sheet.attunement.limit})`}
+            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+              sheet.attunement.exceeded
+                ? 'border-zinc-400 bg-zinc-800 font-semibold text-zinc-50'
+                : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+            }`}
+          >
+            Attuned: {sheet.attunement.count} / {sheet.attunement.limit}
           </span>
         </div>
 
@@ -292,6 +314,17 @@ export function InventoryPanel({
         </div>
       )}
 
+      {sheet.attunement.exceeded && (
+        <div className="mb-3 flex items-start gap-2 rounded-md border border-zinc-500 bg-zinc-900 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-200" />
+          <span>
+            Attunement limit exceeded ({sheet.attunement.count} / {sheet.attunement.limit}). Standard
+            5e rules allow at most {sheet.attunement.limit} attuned items at once (manual override
+            active).
+          </span>
+        </div>
+      )}
+
       {sheet.armorProficiencyWarning && (
         <div className="mb-3 flex items-start gap-2 rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-300" />
@@ -334,7 +367,8 @@ export function InventoryPanel({
               entry.category === 'armor' ||
               entry.category === 'shield' ||
               entry.category === 'weapon' ||
-              entry.isCustom;
+              entry.isCustom ||
+              entry.isMagic;
 
             const itemMeta = itemMap.get(entry.itemId) ?? customMap.get(entry.itemId);
             const canBePactWeapon =
@@ -342,6 +376,10 @@ export function InventoryPanel({
               entry.equipped &&
               entry.category === 'weapon' &&
               itemMeta?.weaponRangeType !== 'ranged';
+            const canBeBondedWeapon = sheet.hasWeaponBond && entry.category === 'weapon';
+            const isAttuned = entry.isMagic
+              ? entry.attuned === true
+              : entry.attuned !== false;
 
             return (
               <div
@@ -354,9 +392,19 @@ export function InventoryPanel({
                     <span className="truncate text-xs font-medium text-zinc-100">
                       {entry.name}
                     </span>
+                    {entry.isMagic && entry.rarity && (
+                      <span className="rounded border border-zinc-700/80 bg-zinc-900/90 px-1 font-mono text-[9px] capitalize text-zinc-400">
+                        {entry.rarity}
+                      </span>
+                    )}
                     {entry.isPactWeapon && (
                       <span className="rounded border border-zinc-500 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100">
                         Pact
+                      </span>
+                    )}
+                    {entry.isBondedWeapon && (
+                      <span className="rounded border border-zinc-500 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100">
+                        Bonded
                       </span>
                     )}
                     {entry.isCustom && (
@@ -393,18 +441,36 @@ export function InventoryPanel({
                       Pact
                     </button>
                   )}
+                  {canBeBondedWeapon && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleWeaponBond(entry.instanceId)}
+                      title="Eldritch Knight Weapon Bond (up to 2 bonded weapons; cannot be disarmed & summon as Bonus Action)"
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                        entry.isBondedWeapon
+                          ? 'border-zinc-300 bg-zinc-800 text-zinc-100'
+                          : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200'
+                      }`}
+                    >
+                      Bond
+                    </button>
+                  )}
                   {entry.requiresAttunement && (
                     <button
                       type="button"
                       onClick={() => onToggleAttune(entry.instanceId)}
-                      title="Toggle attunement"
+                      title={
+                        entry.attunementRequirement
+                          ? `Requires attunement (${entry.attunementRequirement})`
+                          : 'Toggle attunement'
+                      }
                       className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
-                        entry.attuned !== false
-                          ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
+                        isAttuned
+                          ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
                           : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:text-zinc-300'
                       }`}
                     >
-                      {entry.attuned !== false ? 'Attuned' : 'Attune'}
+                      {isAttuned ? 'Attuned' : 'Attune'}
                     </button>
                   )}
 
@@ -477,8 +543,53 @@ export function InventoryPanel({
         </div>
       )}
 
-      {/* Add Item Search Picker */}
+      {/* Add Item Search Picker (Standard Gear + Magic Items Compendium) */}
       <div className="space-y-2 rounded-lg border border-zinc-800/80 bg-zinc-950/50 p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5 text-[10px]">
+            {(
+              [
+                { id: 'standard', label: 'Standard Gear' },
+                { id: 'magic', label: 'Magic Items' },
+                { id: 'all', label: 'All' },
+              ] as const
+            ).map((src) => (
+              <button
+                key={src.id}
+                type="button"
+                onClick={() => {
+                  setItemSourceFilter(src.id);
+                  if (src.id === 'standard') setRarityFilter('all');
+                }}
+                className={`rounded px-2 py-0.5 font-medium transition ${
+                  itemSourceFilter === src.id
+                    ? 'bg-zinc-100 text-zinc-950'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {src.label}
+              </button>
+            ))}
+          </div>
+
+          {itemSourceFilter !== 'standard' && (
+            <select
+              aria-label="Filter by rarity"
+              value={rarityFilter}
+              onChange={(e) => setRarityFilter(e.target.value)}
+              className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-200 outline-none focus:border-zinc-600"
+            >
+              <option value="all">All Rarities</option>
+              <option value="common">Common</option>
+              <option value="uncommon">Uncommon</option>
+              <option value="rare">Rare</option>
+              <option value="very rare">Very Rare</option>
+              <option value="legendary">Legendary</option>
+              <option value="artifact">Artifact</option>
+            </select>
+          )}
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-1">
             {CATEGORIES.map((cat) => (
@@ -514,31 +625,45 @@ export function InventoryPanel({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search armor, shields, weapons, gear..."
+            placeholder={
+              itemSourceFilter === 'magic'
+                ? 'Search magic items (Cloak of Protection, Sun Blade, Wand...)'
+                : 'Search armor, shields, weapons, gear...'
+            }
             className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
           />
         </div>
 
-        <div className="max-h-40 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
+        <div className="max-h-44 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
           {filteredCatalog.length === 0 ? (
             <p className="py-2 text-center text-[11px] text-zinc-500">No matching items.</p>
           ) : (
             filteredCatalog.map((item) => {
               const prof = isItemProficient(item);
-              const meta =
-                item.category === 'armor'
-                  ? `AC ${item.ac ?? 10} · ${item.armorCategory}`
-                  : item.category === 'shield'
-                    ? `+${item.ac ?? 2} AC`
-                    : item.category === 'weapon'
-                      ? `${item.damage ?? '1'} ${item.damageType ?? ''}`
-                      : item.weight
-                        ? `${item.weight} lb`
-                        : 'Gear';
+              const metaParts: string[] = [];
+              if (item.category === 'armor') {
+                metaParts.push(`AC ${item.ac ?? 10}${item.magicBonus ? ` +${item.magicBonus}` : ''} · ${item.armorCategory}`);
+              } else if (item.category === 'shield') {
+                metaParts.push(`+${(item.ac ?? 2) + (item.magicBonus ?? 0)} AC`);
+              } else if (item.category === 'weapon') {
+                metaParts.push(
+                  `${item.damage ?? '1'} ${item.damageType ?? ''}${item.magicBonus ? ` (+${item.magicBonus})` : ''}`.trim()
+                );
+              }
+              if (item.acBonus) metaParts.push(`+${item.acBonus} AC`);
+              if (item.savingThrowBonus) metaParts.push(`+${item.savingThrowBonus} Saves`);
+              if (item.spellAttackBonus) metaParts.push(`+${item.spellAttackBonus} Spell Atk`);
+              if (item.spellSaveDcBonus) metaParts.push(`+${item.spellSaveDcBonus} Spell DC`);
+              if (item.isMagic && item.rarity) metaParts.push(item.rarity);
+              if (item.requiresAttunement) metaParts.push('Attune');
+              if (metaParts.length === 0) {
+                metaParts.push(item.weight ? `${item.weight} lb` : 'Gear');
+              }
 
               return (
                 <div
                   key={item.id}
+                  title={item.description}
                   className="flex items-center justify-between gap-2 py-1.5 text-xs"
                 >
                   <div className="min-w-0">
@@ -549,7 +674,9 @@ export function InventoryPanel({
                         <span className="font-mono text-[9px] text-zinc-500">(Non-Prof)</span>
                       )}
                     </div>
-                    <div className="text-[10px] text-zinc-500">{meta}</div>
+                    <div className="truncate text-[10px] text-zinc-500">
+                      {metaParts.join(' · ')}
+                    </div>
                   </div>
                   <button
                     type="button"

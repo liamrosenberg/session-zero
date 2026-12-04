@@ -395,6 +395,214 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           });
         }
       }
+
+      // 4d-ii. Warlock Mystic Arcanum (Lv 11 -> 6th, Lv 13 -> 7th, Lv 15 -> 8th, Lv 17 -> 9th)
+      const arcanumTiers: Array<{ classLv: number; spellLv: number }> = [
+        { classLv: 11, spellLv: 6 },
+        { classLv: 13, spellLv: 7 },
+        { classLv: 15, spellLv: 8 },
+        { classLv: 17, spellLv: 9 },
+      ];
+      for (const tier of arcanumTiers) {
+        if (level < tier.classLv) continue;
+        const tierSpells = compendium.spells.filter(
+          (sp) =>
+            sp.edition === state.ruleset &&
+            sp.level === tier.spellLv &&
+            (sp.classes.length === 0 || sp.classes.includes('warlock'))
+        );
+        if (tierSpells.length > 0) {
+          slots.push({
+            id: `mystic-arcanum-${cls.id}-lv-${tier.spellLv}`,
+            kind: 'spells',
+            title: `Mystic Arcanum — Level ${tier.spellLv} Spell (Choose 1)`,
+            sourceLabel: `Warlock Lv ${tier.classLv} (1/Long Rest)`,
+            unlockLevel: tier.classLv,
+            maxSelections: 1,
+            options: tierSpells.map((sp) => ({
+              id: sp.id,
+              label: sp.name,
+              subtitle: `${sp.school} · ${sp.castingTime}`,
+              description: sp.description,
+            })),
+            meta: { maxSpellLevel: tier.spellLv, spellListLabel: 'warlock' },
+          });
+        }
+      }
+    }
+
+    // 4d-iii. Sorcerer Metamagic Choices (2024: 2@L2, 4@L10, 6@L17; 2014: 2@L3, 3@L10, 4@L17)
+    if (cls.name.toLowerCase() === 'sorcerer') {
+      const mmCount =
+        state.ruleset === '2024'
+          ? level >= 17
+            ? 6
+            : level >= 10
+              ? 4
+              : level >= 2
+                ? 2
+                : 0
+          : level >= 17
+            ? 4
+            : level >= 10
+              ? 3
+              : level >= 3
+                ? 2
+                : 0;
+      if (mmCount > 0) {
+        const mmOptions = compendium.optionalFeatures.filter(
+          (opt) => opt.edition === state.ruleset && opt.featureTypes.includes('MM')
+        );
+        if (mmOptions.length > 0) {
+          slots.push({
+            id: `metamagic-${cls.id}`,
+            kind: 'optional-feature',
+            title: `Metamagic Options (Choose ${mmCount})`,
+            sourceLabel: `Sorcerer Lv ${level}`,
+            unlockLevel: state.ruleset === '2024' ? 2 : 3,
+            maxSelections: mmCount,
+            options: mmOptions.map((mm) => ({
+              id: mm.id,
+              label: mm.name,
+              subtitle: mm.costLabel ? `${mm.costLabel} · ${mm.source}` : mm.source,
+              description: mm.description,
+            })),
+          });
+        }
+      }
+    }
+
+    // 4d-iv. 2024 Cleric Divine Order (Protector vs. Thaumaturge)
+    if (cls.name.toLowerCase() === 'cleric' && state.ruleset === '2024') {
+      slots.push({
+        id: 'cleric-divine-order',
+        kind: 'optional-feature',
+        title: 'Divine Order (Choose 1)',
+        sourceLabel: 'Cleric Lv 1 (2024)',
+        unlockLevel: 1,
+        maxSelections: 1,
+        options: [
+          {
+            id: 'protector',
+            label: 'Protector',
+            subtitle: 'Heavy Armor & Martial Weapons',
+            description:
+              'Trained for battle, you gain proficiency with Martial weapons and training with Heavy armor.',
+          },
+          {
+            id: 'thaumaturge',
+            label: 'Thaumaturge',
+            subtitle: '+1 Cantrip & +WIS to Arcana/Religion',
+            description:
+              'You know one extra cantrip from the Cleric spell list and add your Wisdom modifier (minimum +1) to Intelligence (Arcana) and Intelligence (Religion) checks.',
+          },
+        ],
+      });
+
+      const chosenOrder = state.choices.selections['cleric-divine-order']?.[0];
+      if (chosenOrder === 'thaumaturge') {
+        const clericCantrips = compendium.spells.filter(
+          (sp) =>
+            sp.edition === '2024' && sp.level === 0 && sp.classes.includes('cleric')
+        );
+        slots.push({
+          id: 'cleric-thaumaturge-cantrip',
+          kind: 'cantrips',
+          title: 'Divine Order (Thaumaturge) — Bonus Cleric Cantrip',
+          sourceLabel: 'Cleric Lv 1',
+          unlockLevel: 1,
+          maxSelections: 1,
+          options: clericCantrips.map((sp) => ({
+            id: sp.id,
+            label: sp.name,
+            subtitle: `${sp.school} · ${sp.castingTime}`,
+            description: sp.description,
+          })),
+        });
+      }
+    }
+
+    // 4d-v. Fighter Subclass Pickers (Battle Master Maneuvers, Rune Knight Runes, Arcane Archer Shots)
+    if (cls.name.toLowerCase() === 'fighter' && entry.subclass && level >= 3) {
+      const subNameLower = (entry.subclass.shortName ?? entry.subclass.name).toLowerCase();
+
+      if (subNameLower.includes('battle master')) {
+        const mvCount = level >= 15 ? 9 : level >= 10 ? 7 : level >= 7 ? 5 : 3;
+        const editionMv = compendium.optionalFeatures.filter(
+          (opt) => opt.edition === state.ruleset && opt.featureTypes.includes('MV:B')
+        );
+        const mvPool =
+          editionMv.length > 0
+            ? editionMv
+            : compendium.optionalFeatures.filter((opt) => opt.featureTypes.includes('MV:B'));
+        if (mvPool.length > 0) {
+          slots.push({
+            id: `maneuvers-${cls.id}`,
+            kind: 'optional-feature',
+            title: `Battle Master Maneuvers (Choose ${mvCount})`,
+            sourceLabel: `Battle Master Lv ${level}`,
+            unlockLevel: 3,
+            maxSelections: mvCount,
+            options: mvPool.map((mv) => ({
+              id: mv.id,
+              label: mv.name,
+              subtitle: mv.source,
+              description: mv.description,
+            })),
+          });
+        }
+      }
+
+      if (subNameLower.includes('rune knight')) {
+        const runeCount = level >= 15 ? 5 : level >= 10 ? 4 : level >= 7 ? 3 : 2;
+        const runes = compendium.optionalFeatures.filter((opt) =>
+          opt.featureTypes.includes('RN')
+        );
+        if (runes.length > 0) {
+          slots.push({
+            id: `runes-${cls.id}`,
+            kind: 'optional-feature',
+            title: `Rune Knight Runes (Choose ${runeCount})`,
+            sourceLabel: `Rune Knight Lv ${level}`,
+            unlockLevel: 3,
+            maxSelections: runeCount,
+            options: runes.map((rn) => ({
+              id: rn.id,
+              label: rn.name,
+              subtitle: rn.prerequisite ?? rn.source,
+              description: rn.description,
+            })),
+          });
+        }
+      }
+
+      if (subNameLower.includes('arcane archer')) {
+        const shotCount =
+          level >= 18 ? 6 : level >= 15 ? 5 : level >= 10 ? 4 : level >= 7 ? 3 : 2;
+        const allShots = compendium.optionalFeatures.filter((opt) =>
+          opt.featureTypes.includes('AS')
+        );
+        const matchedSourceShots = allShots.filter(
+          (opt) => opt.source.toLowerCase() === entry.subclass!.source.toLowerCase()
+        );
+        const shotPool = matchedSourceShots.length > 0 ? matchedSourceShots : allShots;
+        if (shotPool.length > 0) {
+          slots.push({
+            id: `arcane-shots-${cls.id}`,
+            kind: 'optional-feature',
+            title: `Arcane Shot Options (Choose ${shotCount})`,
+            sourceLabel: `Arcane Archer Lv ${level}`,
+            unlockLevel: 3,
+            maxSelections: shotCount,
+            options: shotPool.map((sh) => ({
+              id: sh.id,
+              label: sh.name,
+              subtitle: sh.source,
+              description: sh.description,
+            })),
+          });
+        }
+      }
     }
 
     // 4e. ASIs / Feats
@@ -443,8 +651,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       });
     }
 
-    // 4g. Prepared / Known Spells (including 2014 Warlock Patron Expanded Spell List options!)
+    // 4g. Prepared / Known Spells (Wizard prepares from Spellbook; 2014 Warlock includes Patron Expanded List)
     if (spellsLimit > 0 && maxClassSpellLevel >= 1 && spellListClass) {
+      const isWizard = cls.name.toLowerCase() === 'wizard';
       const expandedPatronSpellNames = new Set<string>();
       if (entry.subclass?.additionalSpells) {
         for (const grant of entry.subclass.additionalSpells) {
@@ -454,34 +663,58 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         }
       }
 
-      const availableSpells = compendium.spells.filter((sp) => {
-        if (sp.edition !== state.ruleset) return false;
-        if (sp.level < 1 || sp.level > maxClassSpellLevel) return false;
-        const onClassList = sp.classes.length === 0 || sp.classes.includes(spellListClass);
-        const onPatronList = expandedPatronSpellNames.has(sp.name.toLowerCase());
-        return onClassList || onPatronList;
-      });
-
-      const prepWord = cls.preparesSpells === 'known' ? 'Spells Known' : 'Prepared Spells';
-
-      slots.push({
-        id: `spells-${cls.id}`,
-        kind: 'spells',
-        title: `${cls.name} ${prepWord} (Choose ${spellsLimit}, up to Lv ${maxClassSpellLevel})`,
-        sourceLabel: `${cls.name} Lv ${level}`,
-        unlockLevel: 1,
-        maxSelections: spellsLimit,
-        options: availableSpells.map((sp) => {
-          const isPatron = expandedPatronSpellNames.has(sp.name.toLowerCase());
-          return {
+      if (isWizard) {
+        const legacyPreparedIds = state.choices.selections[`spells-${cls.id}`] ?? [];
+        const spellbookIds = new Set([...(state.wizardSpellbook ?? []), ...legacyPreparedIds]);
+        const bookSpells = compendium.spells.filter(
+          (sp) =>
+            spellbookIds.has(sp.id) && sp.level >= 1 && sp.level <= maxClassSpellLevel
+        );
+        slots.push({
+          id: `spells-${cls.id}`,
+          kind: 'spells',
+          title: `Wizard Prepared Spells (Choose up to ${spellsLimit} from Spellbook)`,
+          sourceLabel: `Wizard Lv ${level} · ${bookSpells.length} in Spellbook`,
+          unlockLevel: 1,
+          maxSelections: spellsLimit,
+          options: bookSpells.map((sp) => ({
             id: sp.id,
-            label: `${sp.name} (Lv ${sp.level})${isPatron ? ' · Patron' : ''}`,
+            label: `${sp.name} (Lv ${sp.level})${sp.ritual ? ' · Ritual' : ''}`,
             subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
             description: sp.description,
-          };
-        }),
-        meta: { maxSpellLevel: maxClassSpellLevel, spellListLabel: spellListClass },
-      });
+          })),
+          meta: { maxSpellLevel: maxClassSpellLevel, spellListLabel: 'wizard' },
+        });
+      } else {
+        const availableSpells = compendium.spells.filter((sp) => {
+          if (sp.edition !== state.ruleset) return false;
+          if (sp.level < 1 || sp.level > maxClassSpellLevel) return false;
+          const onClassList = sp.classes.length === 0 || sp.classes.includes(spellListClass);
+          const onPatronList = expandedPatronSpellNames.has(sp.name.toLowerCase());
+          return onClassList || onPatronList;
+        });
+
+        const prepWord = cls.preparesSpells === 'known' ? 'Spells Known' : 'Prepared Spells';
+
+        slots.push({
+          id: `spells-${cls.id}`,
+          kind: 'spells',
+          title: `${cls.name} ${prepWord} (Choose ${spellsLimit}, up to Lv ${maxClassSpellLevel})`,
+          sourceLabel: `${cls.name} Lv ${level}`,
+          unlockLevel: 1,
+          maxSelections: spellsLimit,
+          options: availableSpells.map((sp) => {
+            const isPatron = expandedPatronSpellNames.has(sp.name.toLowerCase());
+            return {
+              id: sp.id,
+              label: `${sp.name} (Lv ${sp.level})${isPatron ? ' · Patron' : ''}`,
+              subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
+              description: sp.description,
+            };
+          }),
+          meta: { maxSpellLevel: maxClassSpellLevel, spellListLabel: spellListClass },
+        });
+      }
     }
   }
 

@@ -120,6 +120,106 @@ export function computeClassResources(
           note: supDie,
         });
       }
+
+      if (subName.includes('psi warrior') && level >= 3) {
+        const psiCount = proficiencyBonus * 2;
+        const psiDie = level >= 17 ? 'd12' : level >= 11 ? 'd10' : level >= 5 ? 'd8' : 'd6';
+        push({
+          id: 'fighter-psionic-energy-dice',
+          name: 'Psionic Energy Dice',
+          sourceLabel: 'Psi Warrior',
+          max: psiCount,
+          recharge: 'short-1-long-all',
+          note: `${psiDie} (INT mod ${abilities.int.modifier >= 0 ? '+' : ''}${abilities.int.modifier})`,
+        });
+      }
+
+      if (subName.includes('rune knight') && level >= 3) {
+        const gmDie = level >= 18 ? '1d10' : level >= 10 ? '1d8' : '1d6';
+        push({
+          id: 'fighter-giants-might',
+          name: "Giant's Might",
+          sourceLabel: 'Rune Knight',
+          max: proficiencyBonus,
+          recharge: 'long',
+          note: `Large · +${gmDie} dmg`,
+        });
+        if (level >= 7) {
+          push({
+            id: 'fighter-runic-shield',
+            name: 'Runic Shield',
+            sourceLabel: 'Rune Knight',
+            max: proficiencyBonus,
+            recharge: 'long',
+            note: 'Reaction reroll',
+          });
+        }
+      }
+
+      if (subName.includes('arcane archer') && level >= 3) {
+        const saveDc = 8 + proficiencyBonus + abilities.int.modifier;
+        push({
+          id: 'fighter-arcane-shots',
+          name: 'Arcane Shot',
+          sourceLabel: 'Arcane Archer',
+          max: 2,
+          recharge: 'short',
+          note: `Save DC ${saveDc}`,
+        });
+      }
+
+      if (subName.includes('samurai') && level >= 3) {
+        const tempHp = level >= 15 ? 15 : level >= 10 ? 10 : 5;
+        push({
+          id: 'fighter-fighting-spirit',
+          name: 'Fighting Spirit',
+          sourceLabel: 'Samurai',
+          max: 3,
+          recharge: 'long',
+          note: `Adv. + ${tempHp} Temp HP`,
+        });
+      }
+
+      if (subName.includes('echo knight') && level >= 3) {
+        push({
+          id: 'fighter-unleash-incarnation',
+          name: 'Unleash Incarnation',
+          sourceLabel: 'Echo Knight',
+          max: Math.max(1, abilities.con.modifier),
+          recharge: 'long',
+          note: 'Extra attack via Echo',
+        });
+        if (level >= 10) {
+          push({
+            id: 'fighter-shadow-martyr',
+            name: 'Shadow Martyr',
+            sourceLabel: 'Echo Knight',
+            max: 1,
+            recharge: 'short',
+            note: 'Redirect attack to Echo',
+          });
+        }
+      }
+
+      if (subName.includes('cavalier') && level >= 3) {
+        push({
+          id: 'fighter-unwavering-mark',
+          name: 'Unwavering Mark (Special Attack)',
+          sourceLabel: 'Cavalier',
+          max: Math.max(1, abilities.str.modifier),
+          recharge: 'long',
+        });
+        if (level >= 7) {
+          push({
+            id: 'fighter-warding-maneuver',
+            name: 'Warding Maneuver',
+            sourceLabel: 'Cavalier',
+            max: Math.max(1, abilities.con.modifier),
+            recharge: 'long',
+            note: '+1d8 AC (Reaction)',
+          });
+        }
+      }
     }
 
     // 3. Monk
@@ -267,17 +367,6 @@ export function computeClassResources(
           max: 1,
           recharge: 'long',
           note: 'Recover half Pact slots',
-        });
-      }
-      if (level >= 11) {
-        const arcanumLevels = [11, 13, 15, 17].filter((req) => level >= req).length;
-        push({
-          id: 'warlock-mystic-arcanum',
-          name: 'Mystic Arcanum',
-          sourceLabel: `Warlock Lv ${level}`,
-          max: arcanumLevels,
-          recharge: 'long',
-          note: '1/LR per Arcanum',
         });
       }
     }

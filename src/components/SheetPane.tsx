@@ -5,11 +5,18 @@ import {
   ChevronRight,
   Dices,
   Moon,
+  Pencil,
+  Plus,
   RotateCcw,
+  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
-import type { CharacterSheet, ComputedSpellEntry } from '../types/character';
+import type {
+  CharacterSheet,
+  ComputedSpellEntry,
+  CustomResourceEntry,
+} from '../types/character';
 import {
   ABILITY_ORDER,
   ABILITY_SHORT,
@@ -21,6 +28,7 @@ import {
 
 interface SheetPaneProps {
   sheet: CharacterSheet;
+  onToggleHeroicInspiration: () => void;
   onSetCurrentHp: (hp: number) => void;
   onSetTempHp: (tempHp: number) => void;
   onApplyDamage: (amount: number) => void;
@@ -31,9 +39,17 @@ interface SheetPaneProps {
   onRemoveCondition: (condition: string) => void;
   onSetExhaustion: (level: number) => void;
   onSetResourceExpended: (resourceId: string, expended: number) => void;
+  onAddCustomResource: (res: Omit<CustomResourceEntry, 'id'>) => void;
+  onUpdateCustomResource: (
+    id: string,
+    patch: Partial<Omit<CustomResourceEntry, 'id'>>
+  ) => void;
+  onDeleteCustomResource: (id: string) => void;
   onSpendHitDie: (die: string, rolledValue: number) => void;
   onToggleSpellSlot: (spellLevel: number, slotIndex: number) => void;
   onTogglePactSlot: (slotIndex: number) => void;
+  onToggleMysticArcanum: (spellLevel: number) => void;
+  onToggleWizardPrepared: (spellId: string) => void;
   onShortRest: () => void;
   onLongRest: () => void;
 }
@@ -228,6 +244,7 @@ function ExpandableSpellRow({
 
 export function SheetPane({
   sheet,
+  onToggleHeroicInspiration,
   onSetCurrentHp,
   onSetTempHp,
   onApplyDamage,
@@ -238,9 +255,14 @@ export function SheetPane({
   onRemoveCondition,
   onSetExhaustion,
   onSetResourceExpended,
+  onAddCustomResource,
+  onUpdateCustomResource,
+  onDeleteCustomResource,
   onSpendHitDie,
   onToggleSpellSlot,
   onTogglePactSlot,
+  onToggleMysticArcanum,
+  onToggleWizardPrepared,
   onShortRest,
   onLongRest,
 }: SheetPaneProps) {
@@ -252,6 +274,14 @@ export function SheetPane({
   );
   const [manualHitDieRoll, setManualHitDieRoll] = useState('');
   const [expandedMasteries, setExpandedMasteries] = useState<Set<string>>(new Set());
+  const [showAddResource, setShowAddResource] = useState(false);
+  const [newResName, setNewResName] = useState('');
+  const [newResMax, setNewResMax] = useState('3');
+  const [newResRecharge, setNewResRecharge] = useState<'short' | 'long' | 'none'>('long');
+  const [editingCustomResId, setEditingCustomResId] = useState<string | null>(null);
+  const [editResName, setEditResName] = useState('');
+  const [editResMax, setEditResMax] = useState('3');
+  const [editResRecharge, setEditResRecharge] = useState<'short' | 'long' | 'none'>('long');
 
   const activeSpellSlotLevels = sheet.spellcasting.spellSlots
     .map((count, idx) => ({ level: idx + 1, count }))
@@ -278,7 +308,9 @@ export function SheetPane({
     ...sheet.activeOptionalFeatures.map((opt) => ({
       key: `opt-${opt.id}`,
       title: opt.name,
-      meta: `Invocation · ${opt.source}`,
+      meta: [opt.categoryLabel ?? 'Feature', opt.costLabel, opt.source]
+        .filter(Boolean)
+        .join(' · '),
       description: opt.description,
     })),
     ...sheet.activeFeats.map((feat) => ({
@@ -345,11 +377,24 @@ export function SheetPane({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onToggleHeroicInspiration}
+                title="Toggle Heroic Inspiration (reroll any die / gain Advantage)"
+                className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                  sheet.state.heroicInspiration
+                    ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                }`}
+              >
+                <Sparkles className="h-3 w-3" />
+                Heroic Inspiration
+              </button>
               <button
                 type="button"
                 onClick={onShortRest}
-                title="Reset Pact Magic slots and short-rest class resources"
+                title="Reset Pact Magic slots and short-rest class/custom resources"
                 className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
               >
                 <Sun className="h-3 w-3" />
@@ -358,7 +403,7 @@ export function SheetPane({
               <button
                 type="button"
                 onClick={onLongRest}
-                title="Restore HP, spell slots, class resources, Death Saves, and Hit Dice"
+                title="Restore HP, spell slots, Mystic Arcanum, class/custom resources, Death Saves, and Hit Dice"
                 className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
               >
                 <Moon className="h-3 w-3" />
@@ -906,13 +951,86 @@ export function SheetPane({
         </div>
       </div>
 
-      {/* Class Resources Panel */}
-      {sheet.resources.length > 0 && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-          <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+      {/* Class, Feat & Custom Resources Panel */}
+      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
             Resources
           </h3>
+          <button
+            type="button"
+            onClick={() => setShowAddResource((v) => !v)}
+            className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+          >
+            <Plus className="h-3 w-3" />
+            Add Resource
+          </button>
+        </div>
 
+        {showAddResource && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = newResName.trim();
+              if (!trimmed) return;
+              const maxVal = Math.max(1, Math.floor(Number(newResMax) || 1));
+              onAddCustomResource({
+                name: trimmed,
+                max: maxVal,
+                current: maxVal,
+                recharge: newResRecharge,
+              });
+              setNewResName('');
+              setNewResMax('3');
+              setNewResRecharge('long');
+              setShowAddResource(false);
+            }}
+            className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs"
+          >
+            <input
+              type="text"
+              value={newResName}
+              onChange={(e) => setNewResName(e.target.value)}
+              placeholder="Resource name (e.g. Wand Charges)"
+              className="min-w-[160px] flex-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+            />
+            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+              <span>Max</span>
+              <input
+                type="number"
+                min={1}
+                max={999}
+                value={newResMax}
+                onChange={(e) => setNewResMax(e.target.value)}
+                className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+              />
+            </label>
+            <select
+              value={newResRecharge}
+              onChange={(e) =>
+                setNewResRecharge(e.target.value as 'short' | 'long' | 'none')
+              }
+              className="rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 outline-none"
+            >
+              <option value="short">Short Rest</option>
+              <option value="long">Long Rest</option>
+              <option value="none">Manual Only</option>
+            </select>
+            <button
+              type="submit"
+              className="rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 hover:bg-white"
+            >
+              Add
+            </button>
+          </form>
+        )}
+
+        {sheet.resources.length === 0 && sheet.state.customResources.length === 0 ? (
+          <p className="text-xs text-zinc-500">
+            No active class or custom resources yet. Use &ldquo;+ Add Resource&rdquo; to track item
+            charges or homebrew pools.
+          </p>
+        ) : (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {sheet.resources.map((res) => {
               const rechargeLabel =
@@ -1004,9 +1122,179 @@ export function SheetPane({
                 </div>
               );
             })}
+
+            {sheet.state.customResources.map((cres) => {
+              const isEditing = editingCustomResId === cres.id;
+              const rechargeLabel =
+                cres.recharge === 'short'
+                  ? 'Short Rest'
+                  : cres.recharge === 'long'
+                    ? 'Long Rest'
+                    : 'Manual';
+              const expendedCount = Math.max(0, cres.max - cres.current);
+
+              if (isEditing) {
+                return (
+                  <form
+                    key={cres.id}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const nextMax = Math.max(1, Math.floor(Number(editResMax) || 1));
+                      onUpdateCustomResource(cres.id, {
+                        name: editResName.trim() || cres.name,
+                        max: nextMax,
+                        current: Math.min(cres.current, nextMax),
+                        recharge: editResRecharge,
+                      });
+                      setEditingCustomResId(null);
+                    }}
+                    className="flex flex-wrap items-center gap-1.5 rounded-lg border border-zinc-600 bg-zinc-950 px-2.5 py-2 text-xs"
+                  >
+                    <input
+                      type="text"
+                      value={editResName}
+                      onChange={(e) => setEditResName(e.target.value)}
+                      className="min-w-[100px] flex-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-xs text-zinc-100 outline-none"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={999}
+                      value={editResMax}
+                      onChange={(e) => setEditResMax(e.target.value)}
+                      className="w-12 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-center font-mono text-xs text-zinc-100"
+                    />
+                    <select
+                      value={editResRecharge}
+                      onChange={(e) =>
+                        setEditResRecharge(e.target.value as 'short' | 'long' | 'none')
+                      }
+                      className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-200"
+                    >
+                      <option value="short">SR</option>
+                      <option value="long">LR</option>
+                      <option value="none">Manual</option>
+                    </select>
+                    <button
+                      type="submit"
+                      className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingCustomResId(null)}
+                      className="text-zinc-500 hover:text-zinc-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </form>
+                );
+              }
+
+              return (
+                <div
+                  key={cres.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-medium text-zinc-100">
+                        {cres.name}
+                      </span>
+                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-400">
+                        Custom
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-zinc-500">{rechargeLabel}</div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {cres.max > 10 ? (
+                      <div className="flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-xs">
+                        <button
+                          type="button"
+                          disabled={cres.current <= 0}
+                          onClick={() =>
+                            onUpdateCustomResource(cres.id, {
+                              current: Math.max(0, cres.current - 1),
+                            })
+                          }
+                          className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                        >
+                          −
+                        </button>
+                        <span className="min-w-[24px] text-center font-mono text-xs text-zinc-100 tabular-nums">
+                          {cres.current}
+                        </span>
+                        <span className="font-mono text-[10px] text-zinc-500">/{cres.max}</span>
+                        <button
+                          type="button"
+                          disabled={cres.current >= cres.max}
+                          onClick={() =>
+                            onUpdateCustomResource(cres.id, {
+                              current: Math.min(cres.max, cres.current + 1),
+                            })
+                          }
+                          className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                        >
+                          +
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1">
+                        {Array.from({ length: cres.max }).map((_, i) => {
+                          const isExpended = i < expendedCount;
+                          return (
+                            <button
+                              key={i}
+                              type="button"
+                              onClick={() => {
+                                const nextExpended = isExpended ? i : i + 1;
+                                onUpdateCustomResource(cres.id, {
+                                  current: Math.max(0, cres.max - nextExpended),
+                                });
+                              }}
+                              title={isExpended ? 'Expended — click to restore' : 'Available — click to expend'}
+                              className={`h-3.5 w-3.5 rounded-[3px] border transition ${
+                                isExpended
+                                  ? 'border-zinc-700 bg-zinc-800/80'
+                                  : 'border-zinc-300 bg-zinc-100 hover:bg-white'
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingCustomResId(cres.id);
+                        setEditResName(cres.name);
+                        setEditResMax(String(cres.max));
+                        setEditResRecharge(cres.recharge);
+                      }}
+                      title="Edit custom resource"
+                      className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteCustomResource(cres.id)}
+                      title="Delete custom resource"
+                      className="rounded p-0.5 text-zinc-600 hover:bg-zinc-800 hover:text-zinc-200"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Attacks & Actions (with 2024 Weapon Mastery Badges) */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
@@ -1033,9 +1321,19 @@ export function SheetPane({
                             Pact
                           </span>
                         )}
+                        {atk.isBondedWeapon && (
+                          <span className="rounded border border-zinc-600 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100">
+                            Bonded
+                          </span>
+                        )}
                         {atk.isSpellAttack && (
                           <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-300">
                             Spell
+                          </span>
+                        )}
+                        {atk.isUnarmedStrike && (
+                          <span className="rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-400">
+                            Unarmed
                           </span>
                         )}
                         {!atk.proficient && (
@@ -1459,6 +1757,108 @@ export function SheetPane({
               </div>
             )}
           </div>
+
+          {/* Warlock Mystic Arcanum (6th–9th level 1/Long Rest spells) */}
+          {sheet.spellcasting.mysticArcanum.length > 0 && (
+            <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+              <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
+                <span>Mystic Arcanum (1/Long Rest Each)</span>
+                <span className="font-mono text-zinc-500">
+                  {sheet.spellcasting.mysticArcanum.filter((a) => !a.expended).length}/
+                  {sheet.spellcasting.mysticArcanum.length} available
+                </span>
+              </div>
+              <div className="divide-y divide-zinc-800/50">
+                {sheet.spellcasting.mysticArcanum.map((arc) => (
+                  <div
+                    key={`arc-${arc.arcanumLevel}`}
+                    className="flex items-start justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
+                  >
+                    <ul className="min-w-0 flex-1">
+                      <ExpandableSpellRow
+                        spell={arc}
+                        badge={`Arcanum Lv ${arc.arcanumLevel}`}
+                      />
+                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => onToggleMysticArcanum(arc.arcanumLevel)}
+                      title={
+                        arc.expended
+                          ? 'Expended — click to restore'
+                          : 'Available (1/Long Rest) — click to mark expended'
+                      }
+                      className={`mt-0.5 inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                        arc.expended
+                          ? 'border-zinc-800 bg-zinc-900 text-zinc-500 line-through'
+                          : 'border-zinc-300 bg-zinc-100 text-zinc-950 hover:bg-white'
+                      }`}
+                    >
+                      {arc.expended ? 'Expended' : '1/LR Ready'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Wizard Spellbook (Toggle Prepared & Ritual Castable Unprepared) */}
+          {sheet.spellcasting.wizardClassId && (
+            <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-zinc-400">
+                <span>
+                  Wizard Spellbook{' '}
+                  <span className="font-normal text-zinc-500">
+                    (Prepared {sheet.spellcasting.wizardSpellbook.filter((s) => s.prepared).length}/
+                    {sheet.spellcasting.wizardPreparedLimit ?? 0})
+                  </span>
+                </span>
+                <span className="font-mono text-[10px] text-zinc-500">
+                  {sheet.spellcasting.wizardSpellbook.length} copied
+                  {sheet.spellcasting.wizardSpellbookExpectedCount
+                    ? ` · baseline ${sheet.spellcasting.wizardSpellbookExpectedCount}`
+                    : ''}
+                </span>
+              </div>
+              {sheet.spellcasting.wizardSpellbook.length === 0 ? (
+                <p className="text-[11px] text-zinc-600">
+                  Copy spells into your Spellbook from the Wizard Spellbook card in the Builder
+                  pane.
+                </p>
+              ) : (
+                <div className="divide-y divide-zinc-800/50">
+                  {sheet.spellcasting.wizardSpellbook.map((sp) => (
+                    <div
+                      key={`wb-${sp.id}`}
+                      className="flex items-start justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
+                    >
+                      <ul className="min-w-0 flex-1">
+                        <ExpandableSpellRow
+                          spell={sp}
+                          badge={
+                            !sp.prepared && sp.ritual
+                              ? 'Ritual · Unprepared'
+                              : undefined
+                          }
+                        />
+                      </ul>
+                      <button
+                        type="button"
+                        onClick={() => onToggleWizardPrepared(sp.id)}
+                        className={`mt-0.5 shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                          sp.prepared
+                            ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                            : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                        }`}
+                      >
+                        {sp.prepared ? 'Prepared' : 'Prepare'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Always-Prepared Subclass Spells */}
           {sheet.spellcasting.subclassSpells.length > 0 && (

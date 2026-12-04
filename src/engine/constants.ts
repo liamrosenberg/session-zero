@@ -412,3 +412,64 @@ export const WEAPON_MASTERY_DESCRIPTIONS: Record<string, string> = {
     'On a hit that deals damage, you have Advantage on your next attack roll against that creature before the end of your next turn.',
 };
 
+export function getMonkMartialArtsDie(monkLevel: number, ruleset: Ruleset): string {
+  if (ruleset === '2024') {
+    if (monkLevel >= 17) return '1d12';
+    if (monkLevel >= 11) return '1d10';
+    if (monkLevel >= 5) return '1d8';
+    return '1d6';
+  }
+  if (monkLevel >= 17) return '1d10';
+  if (monkLevel >= 11) return '1d8';
+  if (monkLevel >= 5) return '1d6';
+  return '1d4';
+}
+
+interface MulticlassPrereqRule {
+  mode: 'all' | 'any';
+  abilities: AbilityKey[];
+  min: number;
+}
+
+const MULTICLASS_PREREQS: Record<string, MulticlassPrereqRule> = {
+  artificer: { mode: 'all', abilities: ['int'], min: 13 },
+  barbarian: { mode: 'all', abilities: ['str'], min: 13 },
+  bard: { mode: 'all', abilities: ['cha'], min: 13 },
+  cleric: { mode: 'all', abilities: ['wis'], min: 13 },
+  druid: { mode: 'all', abilities: ['wis'], min: 13 },
+  fighter: { mode: 'any', abilities: ['str', 'dex'], min: 13 },
+  monk: { mode: 'all', abilities: ['dex', 'wis'], min: 13 },
+  paladin: { mode: 'all', abilities: ['str', 'cha'], min: 13 },
+  ranger: { mode: 'all', abilities: ['dex', 'wis'], min: 13 },
+  rogue: { mode: 'all', abilities: ['dex'], min: 13 },
+  sorcerer: { mode: 'all', abilities: ['cha'], min: 13 },
+  warlock: { mode: 'all', abilities: ['cha'], min: 13 },
+  wizard: { mode: 'all', abilities: ['int'], min: 13 },
+};
+
+/**
+ * Validates standard 5e multiclass ability score prerequisites (score >= 13).
+ * Returns null if met, or a concise warning message if unmet.
+ */
+export function checkMulticlassPrerequisite(
+  className: string,
+  abilities: Record<AbilityKey, { total: number }>
+): string | null {
+  const rule = MULTICLASS_PREREQS[className.toLowerCase()];
+  if (!rule) return null;
+
+  const met =
+    rule.mode === 'any'
+      ? rule.abilities.some((ab) => abilities[ab].total >= rule.min)
+      : rule.abilities.every((ab) => abilities[ab].total >= rule.min);
+
+  if (met) return null;
+
+  const joinWord = rule.mode === 'any' ? ' or ' : ' & ';
+  const reqText = rule.abilities.map((ab) => `${ABILITY_SHORT[ab]} ${rule.min}`).join(joinWord);
+  const curText = rule.abilities
+    .map((ab) => `${ABILITY_SHORT[ab]} ${abilities[ab].total}`)
+    .join(', ');
+  return `Requires ${reqText} (currently ${curText})`;
+}
+

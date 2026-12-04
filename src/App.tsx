@@ -7,6 +7,7 @@ import type {
   CharacterState,
   CurrencyPouch,
   CustomItemDefinition,
+  CustomResourceEntry,
   HpMethod,
 } from './types/character';
 import { computeCharacterSheet, computeHitDiceAfterLongRest } from './engine';
@@ -383,6 +384,7 @@ export default function App() {
               itemId: item.id,
               quantity: 1,
               equipped: false,
+              attuned: item.requiresAttunement ? false : undefined,
             },
           ],
         };
@@ -454,9 +456,167 @@ export default function App() {
     (instanceId: string) => {
       updateCharacter((prev) => ({
         ...prev,
-        inventory: prev.inventory.map((e) =>
-          e.instanceId === instanceId ? { ...e, attuned: e.attuned === false ? true : false } : e
+        inventory: prev.inventory.map((e) => {
+          if (e.instanceId !== instanceId) return e;
+          const compItem = compendium?.items.find((i) => i.id === e.itemId);
+          const currentlyAttuned = compItem?.isMagic
+            ? e.attuned === true
+            : e.attuned !== false;
+          return { ...e, attuned: !currentlyAttuned };
+        }),
+      }));
+    },
+    [compendium, updateCharacter]
+  );
+
+  const handleToggleWeaponBond = useCallback(
+    (instanceId: string) => {
+      updateCharacter((prev) => {
+        const target = prev.inventory.find((e) => e.instanceId === instanceId);
+        if (!target) return prev;
+        const willBond = !target.isBondedWeapon;
+        if (!willBond) {
+          return {
+            ...prev,
+            inventory: prev.inventory.map((e) =>
+              e.instanceId === instanceId ? { ...e, isBondedWeapon: undefined } : e
+            ),
+          };
+        }
+        // Eldritch Knight can have up to 2 bonded weapons; if 2 already bonded, replace the oldest
+        const bondedIds = prev.inventory
+          .filter((e) => e.isBondedWeapon)
+          .map((e) => e.instanceId);
+        const dropId = bondedIds.length >= 2 ? bondedIds[0] : null;
+        return {
+          ...prev,
+          inventory: prev.inventory.map((e) => {
+            if (e.instanceId === instanceId) return { ...e, isBondedWeapon: true };
+            if (dropId && e.instanceId === dropId) return { ...e, isBondedWeapon: undefined };
+            return e;
+          }),
+        };
+      });
+    },
+    [updateCharacter]
+  );
+
+  const handleToggleHeroicInspiration = useCallback(() => {
+    updateCharacter((prev) => ({
+      ...prev,
+      heroicInspiration: !prev.heroicInspiration,
+    }));
+  }, [updateCharacter]);
+
+  const handleToggleMysticArcanum = useCallback(
+    (spellLevel: number) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        expendedMysticArcanum: {
+          ...prev.expendedMysticArcanum,
+          [spellLevel]: !prev.expendedMysticArcanum[spellLevel],
+        },
+      }));
+    },
+    [updateCharacter]
+  );
+
+  const handleAddWizardSpellbook = useCallback(
+    (spellId: string) => {
+      updateCharacter((prev) => {
+        if (prev.wizardSpellbook.includes(spellId)) return prev;
+        return {
+          ...prev,
+          wizardSpellbook: [...prev.wizardSpellbook, spellId],
+        };
+      });
+    },
+    [updateCharacter]
+  );
+
+  const handleRemoveWizardSpellbook = useCallback(
+    (spellId: string) => {
+      updateCharacter((prev) => {
+        const nextSelections = { ...prev.choices.selections };
+        for (const key of Object.keys(nextSelections)) {
+          if (key.startsWith('spells-wizard')) {
+            nextSelections[key] = nextSelections[key].filter((id) => id !== spellId);
+          }
+        }
+        return {
+          ...prev,
+          wizardSpellbook: prev.wizardSpellbook.filter((id) => id !== spellId),
+          choices: {
+            ...prev.choices,
+            selections: nextSelections,
+          },
+        };
+      });
+    },
+    [updateCharacter]
+  );
+
+  const handleToggleWizardPrepared = useCallback(
+    (spellId: string) => {
+      if (!sheet?.spellcasting.wizardClassId) return;
+      const slotId = `spells-${sheet.spellcasting.wizardClassId}`;
+      const limit = sheet.spellcasting.wizardPreparedLimit ?? 1;
+      updateCharacter((prev) => {
+        const existing = prev.choices.selections[slotId] ?? [];
+        let next: string[];
+        if (existing.includes(spellId)) {
+          next = existing.filter((id) => id !== spellId);
+        } else if (existing.length < limit) {
+          next = [...existing, spellId];
+        } else {
+          flashStatus(`Prepared spell limit reached (${limit}). Unprepare a spell first.`);
+          return prev;
+        }
+        return {
+          ...prev,
+          choices: {
+            ...prev.choices,
+            selections: {
+              ...prev.choices.selections,
+              [slotId]: next,
+            },
+          },
+        };
+      });
+    },
+    [sheet, updateCharacter, flashStatus]
+  );
+
+  const handleAddCustomResource = useCallback(
+    (res: Omit<CustomResourceEntry, 'id'>) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        customResources: [
+          ...prev.customResources,
+          { ...res, id: generateCharacterId() },
+        ],
+      }));
+    },
+    [updateCharacter]
+  );
+
+  const handleUpdateCustomResource = useCallback(
+    (id: string, patch: Partial<Omit<CustomResourceEntry, 'id'>>) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        customResources: prev.customResources.map((r) =>
+          r.id === id ? { ...r, ...patch } : r
         ),
+      }));
+    },
+    [updateCharacter]
+  );
+
+  const handleDeleteCustomResource = useCallback(
+    (id: string) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        customResources: prev.customResources.filter((r) => r.id !== id),
       }));
     },
     [updateCharacter]
@@ -786,6 +946,9 @@ export default function App() {
         ...prev,
         expendedPactSlots: 0,
         expendedResources: nextResources,
+        customResources: prev.customResources.map((r) =>
+          r.recharge === 'short' ? { ...r, current: r.max } : r
+        ),
       };
     });
     flashStatus('Short Rest completed: Pact Magic and short-rest resources restored.');
@@ -803,8 +966,12 @@ export default function App() {
       deathSaves: { successes: 0, failures: 0 },
       expendedSpellSlots: {},
       expendedPactSlots: 0,
+      expendedMysticArcanum: {},
       expendedResources: {},
       expendedHitDice: recoveredHitDice,
+      customResources: prev.customResources.map((r) =>
+        r.recharge === 'short' || r.recharge === 'long' ? { ...r, current: r.max } : r
+      ),
     }));
     flashStatus(
       sheet.state.ruleset === '2024'
@@ -1100,6 +1267,7 @@ export default function App() {
             onToggleEquip={handleToggleEquip}
             onToggleAttune={handleToggleAttune}
             onTogglePactWeapon={handleTogglePactWeapon}
+            onToggleWeaponBond={handleToggleWeaponBond}
             onImportStartingEquipment={handleImportStartingEquipment}
             onUpdateQuantity={handleUpdateQuantity}
             onRemoveItem={handleRemoveItem}
@@ -1107,6 +1275,8 @@ export default function App() {
             onToggleSelection={handleToggleSelection}
             onUpdateAsi={handleUpdateAsi}
             onUpdateBackgroundAbility={handleUpdateBackgroundAbility}
+            onAddWizardSpellbook={handleAddWizardSpellbook}
+            onRemoveWizardSpellbook={handleRemoveWizardSpellbook}
           />
         </div>
 
@@ -1114,6 +1284,7 @@ export default function App() {
           <div className="lg:sticky lg:top-[68px] lg:max-h-[calc(100vh-84px)] lg:overflow-y-auto lg:pr-1">
             <SheetPane
               sheet={sheet}
+              onToggleHeroicInspiration={handleToggleHeroicInspiration}
               onSetCurrentHp={handleSetCurrentHp}
               onSetTempHp={handleSetTempHp}
               onApplyDamage={handleApplyDamage}
@@ -1124,9 +1295,14 @@ export default function App() {
               onRemoveCondition={handleRemoveCondition}
               onSetExhaustion={handleSetExhaustion}
               onSetResourceExpended={handleSetResourceExpended}
+              onAddCustomResource={handleAddCustomResource}
+              onUpdateCustomResource={handleUpdateCustomResource}
+              onDeleteCustomResource={handleDeleteCustomResource}
               onSpendHitDie={handleSpendHitDie}
               onToggleSpellSlot={handleToggleSpellSlot}
               onTogglePactSlot={handleTogglePactSlot}
+              onToggleMysticArcanum={handleToggleMysticArcanum}
+              onToggleWizardPrepared={handleToggleWizardPrepared}
               onShortRest={handleShortRest}
               onLongRest={handleLongRest}
             />

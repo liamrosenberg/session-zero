@@ -30,6 +30,9 @@ export interface MechanicsAccumulator {
   duelingDamageBonus: number;
   thrownDamageBonus: number;
   twoWeaponFighting: boolean;
+  critRange: number;
+  unarmedFighting: boolean;
+  tavernBrawler: boolean;
   senses: string[];
   defenses: DefenseProfile;
   activeNotes: ActiveMechanicNote[];
@@ -491,6 +494,47 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
     }
   },
 
+  // Fighter Champion Critical Range
+  'improved-critical': (_ctx, acc) => {
+    acc.critRange = Math.min(acc.critRange, 19);
+    acc.activeNotes.push({
+      featureId: 'improved-critical',
+      label: 'Improved Critical',
+      effect: 'Weapon attacks score a Critical Hit on a roll of 19–20',
+    });
+  },
+
+  'superior-critical': (_ctx, acc) => {
+    acc.critRange = Math.min(acc.critRange, 18);
+    acc.activeNotes.push({
+      featureId: 'superior-critical',
+      label: 'Superior Critical',
+      effect: 'Weapon attacks score a Critical Hit on a roll of 18–20',
+    });
+  },
+
+  // Unarmed Strike Enhancements
+  'unarmed-fighting': (_ctx, acc) => {
+    acc.unarmedFighting = true;
+    acc.activeNotes.push({
+      featureId: 'unarmed-fighting',
+      label: 'Unarmed Fighting',
+      effect: 'Unarmed strikes deal 1d6 + STR (or 1d8 + STR with no weapons or shield)',
+    });
+  },
+
+  'tavern-brawler': (ctx, acc) => {
+    acc.tavernBrawler = true;
+    acc.activeNotes.push({
+      featureId: 'tavern-brawler',
+      label: 'Tavern Brawler',
+      effect:
+        ctx.ruleset === '2024'
+          ? 'Unarmed strikes deal 1d4 + STR, reroll 1s on damage, and push 5 ft once/turn'
+          : 'Unarmed strikes deal 1d4 + STR; proficient with improvised weapons; BA grapple on hit',
+    });
+  },
+
   // Fighting Style aliases
   'fighting-style-defense': (ctx, acc) => MECHANICS_OVERLAY.defense(ctx, acc),
   'fighting-style-archery': (ctx, acc) => MECHANICS_OVERLAY.archery(ctx, acc),
@@ -504,6 +548,7 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
   'fighting-style-interception': (ctx, acc) => MECHANICS_OVERLAY.interception(ctx, acc),
   'fighting-style-protection': (ctx, acc) => MECHANICS_OVERLAY.protection(ctx, acc),
   'fighting-style-blind-fighting': (ctx, acc) => MECHANICS_OVERLAY['blind-fighting'](ctx, acc),
+  'fighting-style-unarmed-fighting': (ctx, acc) => MECHANICS_OVERLAY['unarmed-fighting'](ctx, acc),
 
   // Armor Proficiency Feats
   'lightly-armored': (ctx, acc) => {
@@ -534,6 +579,9 @@ export function createEmptyMechanicsAccumulator(): MechanicsAccumulator {
     duelingDamageBonus: 0,
     thrownDamageBonus: 0,
     twoWeaponFighting: false,
+    critRange: 20,
+    unarmedFighting: false,
+    tavernBrawler: false,
     senses: [],
     defenses: {
       resistances: [],

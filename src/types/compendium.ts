@@ -244,6 +244,7 @@ export interface CompendiumOptionalFeature {
   edition: Ruleset;
   featureTypes: string[];
   prerequisite?: string;
+  costLabel?: string;
   innateSpells?: InnateSpellGrant[];
   description: string;
 }
@@ -274,6 +275,16 @@ export interface CompendiumItem {
   weight?: number;
   valueCp?: number;
   description?: string;
+  /** Magic item metadata & mechanical bonuses */
+  isMagic?: boolean;
+  rarity?: string;
+  requiresAttunement?: boolean;
+  attunementRequirement?: string;
+  magicBonus?: number;
+  acBonus?: number;
+  savingThrowBonus?: number;
+  spellAttackBonus?: number;
+  spellSaveDcBonus?: number;
 }
 
 export interface CompendiumManifest {
@@ -288,6 +299,7 @@ export interface CompendiumManifest {
     spells: number;
     optionalFeatures: number;
     items: number;
+    magicItems?: number;
   };
   files: Record<string, { bytes: number }>;
 }

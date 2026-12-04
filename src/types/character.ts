@@ -37,6 +37,15 @@ export interface InventoryItemEntry {
   equipped: boolean;
   attuned?: boolean;
   isPactWeapon?: boolean;
+  isBondedWeapon?: boolean;
+}
+
+export interface CustomResourceEntry {
+  id: string;
+  name: string;
+  max: number;
+  current: number;
+  recharge: 'short' | 'long' | 'none';
 }
 
 export interface CustomItemDefinition {
@@ -126,11 +135,18 @@ export interface CharacterState {
   /** Active 5e conditions and Exhaustion level (0..6) */
   conditions: string[];
   exhaustion: number;
-  /** Live spell slot, class resource & hit dice expenditure tracking */
+  /** Heroic Inspiration toggle */
+  heroicInspiration: boolean;
+  /** Live spell slot, mystic arcanum, class resource & hit dice expenditure tracking */
   expendedSpellSlots: Record<number, number>;
   expendedPactSlots: number;
+  expendedMysticArcanum: Record<number, boolean>;
   expendedResources: Record<string, number>;
   expendedHitDice: Record<string, number>;
+  /** Wizard Spellbook spell IDs (prepared subset stored in choices.selections['spells-<wizardClassId>']) */
+  wizardSpellbook: string[];
+  /** User-defined custom resources (magic item charges, campaign abilities, homebrew pools) */
+  customResources: CustomResourceEntry[];
   notes: string;
   choices: CharacterChoices;
 }
@@ -207,6 +223,7 @@ export interface ComputedClassSummary {
   level: number;
   hitDie: number;
   isStarting: boolean;
+  prerequisiteWarning?: string | null;
 }
 
 export interface ComputedSpellEntry {
@@ -266,6 +283,13 @@ export interface ComputedSpellcasting {
   subclassSpells: Array<ComputedSpellEntry & { subclassName: string; className: string }>;
   /** 2014 Warlock Patron Expanded Spell List available to pick & cast */
   expandedPatronSpells: Array<ComputedSpellEntry & { subclassName: string; className: string }>;
+  /** Warlock Mystic Arcanum (Lv 6, 7, 8, 9 single-use 1/Long Rest spells) */
+  mysticArcanum: Array<ComputedSpellEntry & { arcanumLevel: number; expended: boolean }>;
+  /** Wizard Spellbook entries with prepared status (Rituals castable even when unprepared) */
+  wizardSpellbook: Array<ComputedSpellEntry & { prepared: boolean; classId: string }>;
+  wizardClassId?: string | null;
+  wizardSpellbookExpectedCount?: number;
+  wizardPreparedLimit?: number;
 }
 
 export interface ComputedAttack {
@@ -283,7 +307,10 @@ export interface ComputedAttack {
   masteryName?: string;
   masteryDescription?: string;
   isPactWeapon?: boolean;
+  isBondedWeapon?: boolean;
   isSpellAttack?: boolean;
+  isUnarmedStrike?: boolean;
+  critRange?: number;
   notes?: string[];
 }
 
@@ -322,7 +349,11 @@ export interface ComputedInventoryItem {
   equipped: boolean;
   attuned?: boolean;
   isPactWeapon?: boolean;
+  isBondedWeapon?: boolean;
+  isMagic?: boolean;
+  rarity?: string;
   requiresAttunement?: boolean;
+  attunementRequirement?: string;
   isCustom?: boolean;
   proficient: boolean | null; // null for general gear
   weight: number;
@@ -387,6 +418,13 @@ export interface CharacterSheet {
   senses: string[];
   defenses: DefenseProfile;
   hasPactOfTheBlade: boolean;
+  hasWeaponBond: boolean;
+  attunement: {
+    count: number;
+    limit: number;
+    exceeded: boolean;
+  };
+  multiclassWarnings: string[];
   passivePerception: number;
   attacks: ComputedAttack[];
   inventory: ComputedInventoryItem[];
@@ -396,7 +434,14 @@ export interface CharacterSheet {
   activeFeatures: Array<CompendiumFeature & { className: string }>;
   activeFeats: Array<{ id: string; name: string; description: string }>;
   activeFightingStyles: Array<{ id: string; name: string; description: string }>;
-  activeOptionalFeatures: Array<{ id: string; name: string; source: string; description: string }>;
+  activeOptionalFeatures: Array<{
+    id: string;
+    name: string;
+    source: string;
+    description: string;
+    costLabel?: string;
+    categoryLabel?: string;
+  }>;
   activeMechanics: ActiveMechanicNote[];
   proficiencies: {
     armor: string[];

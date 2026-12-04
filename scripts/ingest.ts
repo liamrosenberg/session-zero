@@ -1804,6 +1804,37 @@ export function transformOptionalFeatures(
       const name = String(opt.name ?? '');
       const source = String(opt.source ?? (edition === '2024' ? 'XPHB' : 'PHB'));
       const innateSpells = parseAdditionalSpellsArray(opt.additionalSpells);
+      const description = flattenEntries(opt.entries);
+
+      let costLabel: string | undefined;
+      if (opt.consumes && typeof opt.consumes === 'object') {
+        const amt = opt.consumes.amount;
+        const amtMin = opt.consumes.amountMin;
+        const amtMax = opt.consumes.amountMax;
+        const resName = String(opt.consumes.name ?? '');
+        if (/sorcery point/i.test(resName)) {
+          if (typeof amt === 'number') {
+            costLabel = `${amt} SP`;
+          } else if (typeof amtMin === 'number' && typeof amtMax === 'number') {
+            costLabel = `${amtMin}–${amtMax} SP`;
+          } else {
+            costLabel = '1 SP';
+          }
+        } else if (typeof amt === 'number' && resName) {
+          costLabel = `${amt} ${resName}`;
+        }
+      } else if (
+        Array.isArray(opt.featureType) &&
+        opt.featureType.includes('MM') &&
+        description
+      ) {
+        if (/number of sorcery points equal to the spell/i.test(description)) {
+          costLabel = 'Spell Lv SP (min 1)';
+        } else {
+          const spMatch = description.match(/spend\s+(\d+)\s+sorcery points?/i);
+          if (spMatch) costLabel = `${spMatch[1]} SP`;
+        }
+      }
 
       return {
         id: `${slugify(name)}-${slugify(source)}`,
@@ -1816,8 +1847,9 @@ export function transformOptionalFeatures(
             ? [String(opt.featureType)]
             : [],
         prerequisite: formatPrerequisite(opt.prerequisite),
+        costLabel,
         innateSpells: innateSpells.length > 0 ? innateSpells : undefined,
-        description: flattenEntries(opt.entries),
+        description,
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name) || a.edition.localeCompare(b.edition));
@@ -2482,6 +2514,181 @@ export function transformItems(
   return out.sort((a, b) => a.name.localeCompare(b.name) || a.edition.localeCompare(b.edition));
 }
 
+function parseSignedBonus(val: unknown): number | undefined {
+  if (typeof val === 'number' && !Number.isNaN(val) && val !== 0) return val;
+  if (typeof val === 'string') {
+    const m = val.match(/^([+-]?\d+)$/);
+    if (m) {
+      const n = Number(m[1]);
+      if (n !== 0) return n;
+    }
+  }
+  return undefined;
+}
+
+/** Transform magic items from 5etools items.json (inheriting base weapon/armor stats via baseItem) */
+export function transformMagicItems(
+  rawBaseItems: RawRecord[],
+  rawItems: RawRecord[],
+  rawMasteries: RawRecord[] = []
+): CompendiumItem[] {
+  const masteryDescMap = new Map<string, string>();
+  for (const m of rawMasteries) {
+    if (m && typeof m === 'object' && m.name) {
+      const mName = String(m.name).trim().toLowerCase();
+      const mDesc = flattenEntries(m.entries);
+      if (mDesc) masteryDescMap.set(mName, mDesc);
+    }
+  }
+
+  const baseResolved = resolveCopyInheritance(
+    rawBaseItems,
+    (i) => `${String(i.name).toLowerCase()}|${String(i.source).toLowerCase()}`
+  );
+  const baseByKey = new Map<string, RawRecord>();
+  const baseByName = new Map<string, RawRecord>();
+  for (const b of baseResolved) {
+    const n = String(b.name ?? '').toLowerCase();
+    const s = String(b.source ?? '').toLowerCase();
+    if (n) {
+      baseByKey.set(`${n}|${s}`, b);
+      if (!baseByName.has(n)) baseByName.set(n, b);
+    }
+  }
+
+  const allResolved = resolveCopyInheritance(
+    rawItems,
+    (i) => `${String(i.name).toLowerCase()}|${String(i.source).toLowerCase()}`
+  );
+
+  const EXCLUDED_TYPES = new Set(['AIR', 'SHP', 'VEH', 'SPC', 'MNT', 'TAH', 'TG', '$', '$A', '$C', '$G']);
+  const NON_MAGIC_RARITIES = new Set(['', 'none', 'unknown']);
+
+  const out: CompendiumItem[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of allResolved) {
+    const name = String(item.name ?? '').trim();
+    if (!name) continue;
+
+    const rawRarity = String(item.rarity ?? '').toLowerCase().trim();
+    if (NON_MAGIC_RARITIES.has(rawRarity)) continue;
+
+    const rawTypeCode = String(item.type ?? '').split('|')[0].toUpperCase();
+    if (EXCLUDED_TYPES.has(rawTypeCode)) continue;
+
+    const edition = detectEdition(item);
+    const source = String(item.source ?? (edition === '2024' ? 'XDMG' : 'DMG'));
+    const id = `${slugify(name)}-${slugify(source)}`;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    // Resolve optional baseItem (e.g., "longsword|xphb") for inherited weapon/armor stats
+    let baseRec: RawRecord | undefined;
+    if (typeof item.baseItem === 'string' && item.baseItem.trim()) {
+      const [bName, bSrc] = item.baseItem.split('|').map((s: string) => s.trim().toLowerCase());
+      baseRec = (bSrc ? baseByKey.get(`${bName}|${bSrc}`) : undefined) ?? baseByName.get(bName);
+    }
+
+    const effectiveType = item.type ?? baseRec?.type;
+    const mapped = mapItemType(effectiveType);
+
+    const rawProps = item.property ?? baseRec?.property;
+    const props: string[] = Array.isArray(rawProps)
+      ? rawProps
+          .map((p: unknown) => {
+            const pCode = String(p).split('|')[0].toUpperCase();
+            return WEAPON_PROPERTY_MAP[pCode] ?? pCode;
+          })
+          .filter(Boolean)
+      : [];
+
+    const effWeaponCat = item.weaponCategory ?? baseRec?.weaponCategory;
+    const weaponCategory =
+      effWeaponCat === 'simple' || effWeaponCat === 'martial' ? effWeaponCat : undefined;
+
+    const effAc = typeof item.ac === 'number' ? item.ac : typeof baseRec?.ac === 'number' ? baseRec.ac : undefined;
+    const effDmg1 = typeof item.dmg1 === 'string' ? item.dmg1 : typeof baseRec?.dmg1 === 'string' ? baseRec.dmg1 : undefined;
+    const effDmg2 = typeof item.dmg2 === 'string' ? item.dmg2 : typeof baseRec?.dmg2 === 'string' ? baseRec.dmg2 : undefined;
+    const effDmgType = item.dmgType ?? baseRec?.dmgType;
+    const effRange = typeof item.range === 'string' ? item.range : typeof baseRec?.range === 'string' ? baseRec.range : undefined;
+    const effWeight = typeof item.weight === 'number' ? item.weight : typeof baseRec?.weight === 'number' ? baseRec.weight : undefined;
+    const effStr = item.strength ?? baseRec?.strength;
+    const strengthReq = effStr ? Number(effStr) || undefined : undefined;
+
+    let mastery: string | undefined;
+    let masteryDescription: string | undefined;
+    const rawMasteryArr = item.mastery ?? baseRec?.mastery;
+    if (Array.isArray(rawMasteryArr) && rawMasteryArr.length > 0) {
+      const rawMastery = String(rawMasteryArr[0]).split('|')[0].trim();
+      if (rawMastery) {
+        mastery = rawMastery;
+        masteryDescription = masteryDescMap.get(rawMastery.toLowerCase());
+      }
+    }
+
+    const bonusWeapon = parseSignedBonus(item.bonusWeapon);
+    const bonusAc = parseSignedBonus(item.bonusAc);
+    const savingThrowBonus = parseSignedBonus(item.bonusSavingThrow);
+    const spellAttackBonus = parseSignedBonus(item.bonusSpellAttack);
+    const spellSaveDcBonus = parseSignedBonus(item.bonusSpellSaveDc);
+
+    const isArmorOrShield = mapped.category === 'armor' || mapped.category === 'shield';
+    const magicBonus =
+      mapped.category === 'weapon'
+        ? bonusWeapon
+        : isArmorOrShield
+          ? bonusAc
+          : undefined;
+    const acBonus = !isArmorOrShield ? bonusAc : undefined;
+
+    const requiresAttunement = Boolean(item.reqAttune);
+    const attunementRequirement =
+      typeof item.reqAttune === 'string' && item.reqAttune.trim()
+        ? stripFiveToolsTags(item.reqAttune.trim())
+        : undefined;
+
+    const rarity = rawRarity === 'unknown (magic)' ? 'unknown' : rawRarity;
+    const desc = flattenEntries(item.entries);
+
+    out.push({
+      id,
+      name,
+      source,
+      edition,
+      category: mapped.category,
+      armorCategory: mapped.armorCategory,
+      ac: effAc ?? (mapped.category === 'shield' ? 2 : undefined),
+      maxDexBonus: mapped.category === 'armor' ? mapped.maxDexBonus : undefined,
+      strengthReq,
+      stealthDisadvantage: item.stealth || baseRec?.stealth ? true : undefined,
+      weaponCategory,
+      weaponRangeType: mapped.weaponRangeType,
+      damage: effDmg1,
+      versatileDamage: effDmg2,
+      damageType: effDmgType ? DAMAGE_TYPE_MAP[String(effDmgType)] ?? String(effDmgType) : undefined,
+      properties: props.length > 0 ? props : undefined,
+      mastery,
+      masteryDescription,
+      range: effRange,
+      weight: effWeight,
+      valueCp: typeof item.value === 'number' ? item.value : undefined,
+      description: desc || undefined,
+      isMagic: true,
+      rarity,
+      requiresAttunement: requiresAttunement || undefined,
+      attunementRequirement,
+      magicBonus,
+      acBonus,
+      savingThrowBonus,
+      spellAttackBonus,
+      spellSaveDcBonus,
+    });
+  }
+
+  return out.sort((a, b) => a.name.localeCompare(b.name) || a.edition.localeCompare(b.edition));
+}
+
 async function writeSplitOutput(
   outputDir: string,
   payloads: Record<string, unknown>,
@@ -2613,6 +2820,11 @@ export async function ingestFiveToolsData(
     Array.isArray(rawItemsJson?.item) ? rawItemsJson.item : [],
     rawMasteries
   );
+  const magicItems = transformMagicItems(
+    Array.isArray(rawItemsBaseJson?.baseitem) ? rawItemsBaseJson.baseitem : [],
+    Array.isArray(rawItemsJson?.item) ? rawItemsJson.item : [],
+    rawMasteries
+  );
 
   const subclassCount = classes.reduce((sum, c) => sum + c.subclasses.length, 0);
 
@@ -2626,6 +2838,7 @@ export async function ingestFiveToolsData(
       'spells.json': spells,
       'optionalfeatures.json': optionalFeatures,
       'items.json': items,
+      'magic-items.json': magicItems,
     },
     '5etools-src',
     {
@@ -2637,6 +2850,7 @@ export async function ingestFiveToolsData(
       spells: spells.length,
       optionalFeatures: optionalFeatures.length,
       items: items.length,
+      magicItems: magicItems.length,
     }
   );
 }

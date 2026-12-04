@@ -1,4 +1,5 @@
-import { Dices, Plus, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { AlertTriangle, BookOpen, Dices, Plus, Search, X } from 'lucide-react';
 import type { AbilityKey, CompendiumData, CompendiumItem, Ruleset } from '../types/compendium';
 import type {
   AsiChoiceValue,
@@ -48,6 +49,7 @@ interface BuilderPaneProps {
   onToggleEquip: (instanceId: string, item: CompendiumItem | undefined) => void;
   onToggleAttune: (instanceId: string) => void;
   onTogglePactWeapon: (instanceId: string) => void;
+  onToggleWeaponBond: (instanceId: string) => void;
   onImportStartingEquipment: (
     items: Array<{ name: string; quantity: number }>,
     goldCp: number,
@@ -59,6 +61,8 @@ interface BuilderPaneProps {
   onToggleSelection: (slotId: string, optionId: string, maxSelections: number) => void;
   onUpdateAsi: (slotId: string, value: AsiChoiceValue) => void;
   onUpdateBackgroundAbility: (value: BackgroundAbilityBonusChoice) => void;
+  onAddWizardSpellbook: (spellId: string) => void;
+  onRemoveWizardSpellbook: (spellId: string) => void;
 }
 
 export function BuilderPane({
@@ -85,6 +89,7 @@ export function BuilderPane({
   onToggleEquip,
   onToggleAttune,
   onTogglePactWeapon,
+  onToggleWeaponBond,
   onImportStartingEquipment,
   onUpdateQuantity,
   onRemoveItem,
@@ -92,12 +97,39 @@ export function BuilderPane({
   onToggleSelection,
   onUpdateAsi,
   onUpdateBackgroundAbility,
+  onAddWizardSpellbook,
+  onRemoveWizardSpellbook,
 }: BuilderPaneProps) {
+  const [spellbookSearch, setSpellbookSearch] = useState('');
+  const [spellbookOpen, setSpellbookOpen] = useState(false);
+
   const editionClasses = compendium.classes.filter((c) => c.edition === state.ruleset);
   const editionRaces = compendium.races.filter((r) => r.edition === state.ruleset);
   const editionBackgrounds = compendium.backgrounds.filter((b) => b.edition === state.ruleset);
   const editionFeats = compendium.feats.filter((f) => f.edition === state.ruleset);
   const editionItems = compendium.items.filter((i) => i.edition === state.ruleset);
+
+  const wizardSpellCatalog = useMemo(() => {
+    if (!sheet.spellcasting.wizardClassId) return [];
+    const q = spellbookSearch.trim().toLowerCase();
+    const inBook = new Set(sheet.spellcasting.wizardSpellbook.map((s) => s.id));
+    return compendium.spells
+      .filter((sp) => {
+        if (sp.edition !== state.ruleset) return false;
+        if (sp.level < 1) return false;
+        if (sp.classes.length > 0 && !sp.classes.includes('wizard')) return false;
+        if (inBook.has(sp.id)) return false;
+        if (q && !sp.name.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .slice(0, 40);
+  }, [
+    compendium.spells,
+    state.ruleset,
+    sheet.spellcasting.wizardClassId,
+    sheet.spellcasting.wizardSpellbook,
+    spellbookSearch,
+  ]);
 
   const activeSpecies = editionRaces.find((r) => r.id === sheet.state.speciesId) ?? null;
   const activeBackground =
@@ -278,6 +310,7 @@ export function BuilderPane({
               editionClasses.find((c) => c.id === entry.classId) ?? editionClasses[0];
             const subclassUnlocked = cls ? entry.level >= cls.subclassLevel : false;
             const maxForThisRow = entry.level + remainingLevelBudget;
+            const prereqWarning = sheet.classes[idx]?.prerequisiteWarning ?? null;
 
             return (
               <div
@@ -285,9 +318,20 @@ export function BuilderPane({
                 className="rounded-lg border border-zinc-800/90 bg-zinc-950/70 p-3"
               >
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                    {idx === 0 ? 'Starting Class' : `Multiclass ${idx}`}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                      {idx === 0 ? 'Starting Class' : `Multiclass ${idx}`}
+                    </span>
+                    {prereqWarning && (
+                      <span
+                        title={prereqWarning}
+                        className="inline-flex items-center gap-1 rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.2 text-[10px] font-medium text-zinc-200"
+                      >
+                        <AlertTriangle className="h-2.5 w-2.5 text-zinc-300" />
+                        Prereq
+                      </span>
+                    )}
+                  </div>
                   {idx > 0 && (
                     <button
                       type="button"
@@ -378,6 +422,11 @@ export function BuilderPane({
                     </button>
                   </div>
                 </div>
+                {prereqWarning && (
+                  <p className="mt-1.5 text-[10px] text-zinc-400">
+                    Multiclass prerequisite: {prereqWarning}
+                  </p>
+                )}
               </div>
             );
           })}
@@ -554,6 +603,7 @@ export function BuilderPane({
         onToggleEquip={onToggleEquip}
         onToggleAttune={onToggleAttune}
         onTogglePactWeapon={onTogglePactWeapon}
+        onToggleWeaponBond={onToggleWeaponBond}
         onUpdateQuantity={onUpdateQuantity}
         onRemoveItem={onRemoveItem}
         onUpdateCurrency={onUpdateCurrency}
@@ -563,6 +613,116 @@ export function BuilderPane({
         backgroundStartingPackages={activeBackground?.startingEquipment}
         onImportStartingEquipment={onImportStartingEquipment}
       />
+
+      {/* Wizard Spellbook Manager (when character has Wizard levels) */}
+      {sheet.spellcasting.wizardClassId && (
+        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <BookOpen className="h-3.5 w-3.5 text-zinc-400" />
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                Wizard Spellbook
+              </h2>
+              <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                {sheet.spellcasting.wizardSpellbook.length} copied
+                {sheet.spellcasting.wizardSpellbookExpectedCount
+                  ? ` (baseline ${sheet.spellcasting.wizardSpellbookExpectedCount})`
+                  : ''}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSpellbookOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600"
+            >
+              <Plus className="h-3 w-3" />
+              {spellbookOpen ? 'Done' : 'Add Spells'}
+            </button>
+          </div>
+
+          {sheet.spellcasting.wizardSpellbook.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {sheet.spellcasting.wizardSpellbook.map((sp) => (
+                <span
+                  key={sp.id}
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
+                    sp.prepared
+                      ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                      : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+                  }`}
+                >
+                  <span className="font-mono text-[9px] text-zinc-500">L{sp.level}</span>
+                  <span>{sp.name}</span>
+                  {sp.ritual && (
+                    <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
+                      R
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onRemoveWizardSpellbook(sp.id)}
+                    title={`Remove ${sp.name} from spellbook`}
+                    className="text-zinc-500 hover:text-zinc-100"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[11px] text-zinc-500">
+              Add Wizard spells to your Spellbook, then prepare your daily subset below or on the
+              Spellcasting tab.
+            </p>
+          )}
+
+          {spellbookOpen && (
+            <div className="mt-2.5 space-y-2 border-t border-zinc-800/70 pt-2.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+                <input
+                  type="text"
+                  value={spellbookSearch}
+                  onChange={(e) => setSpellbookSearch(e.target.value)}
+                  placeholder="Search Wizard spells to copy into Spellbook..."
+                  className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                />
+              </div>
+              <div className="max-h-44 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
+                {wizardSpellCatalog.map((sp) => (
+                  <div
+                    key={sp.id}
+                    className="flex items-center justify-between gap-2 py-1.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-[10px] text-zinc-500">L{sp.level}</span>
+                        <span className="truncate text-zinc-200">{sp.name}</span>
+                        {sp.ritual && (
+                          <span className="rounded border border-zinc-800 px-1 font-mono text-[9px] text-zinc-400">
+                            Ritual
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-zinc-500">
+                        {sp.school} · {sp.castingTime}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onAddWizardSpellbook(sp.id)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Copy
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Unlocked Choice Slots */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
