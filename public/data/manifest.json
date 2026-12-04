@@ -1,29 +1,29 @@
 {
-  "generatedAt": "2026-12-04T03:01:51.578Z",
-  "sourceType": "starter-seed",
+  "generatedAt": "2026-12-04T03:18:28.499Z",
+  "sourceType": "5etools-src",
   "counts": {
-    "classes": 22,
-    "subclasses": 36,
-    "backgrounds": 14,
-    "feats": 24,
-    "spells": 92,
-    "optionalFeatures": 20
+    "classes": 40,
+    "subclasses": 367,
+    "backgrounds": 175,
+    "feats": 317,
+    "spells": 1038,
+    "optionalFeatures": 233
   },
   "files": {
     "classes.json": {
-      "bytes": 48664
+      "bytes": 1246373
     },
     "backgrounds.json": {
-      "bytes": 4442
+      "bytes": 451696
     },
     "feats.json": {
-      "bytes": 5705
+      "bytes": 233573
     },
     "spells.json": {
-      "bytes": 33215
+      "bytes": 1093144
     },
     "optionalfeatures.json": {
-      "bytes": 4497
+      "bytes": 103020
     }
   }
 }
