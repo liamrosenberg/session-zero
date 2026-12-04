@@ -11,6 +11,7 @@ import type {
 } from '../types/compendium';
 import type { CharacterState, ChoiceSlot } from '../types/character';
 import { ABILITY_LABELS, ABILITY_ORDER, SKILLS } from './constants';
+import { normalizeOverlayFeatureId } from './mechanicsOverlay';
 
 const SKILL_LOOKUP = Object.fromEntries(SKILLS.map((s) => [s.key, s]));
 
@@ -61,6 +62,8 @@ export interface ChoiceSlotBuildInput {
   background: CompendiumBackground | null;
   resolvedClasses: ResolvedClassSlotMeta[];
   activeFeats: CompendiumFeat[];
+  activeFightingStyleIds: string[];
+  activeOptionalFeatureIds: string[];
   fixedSkills: Set<SkillKey>;
   allProficientSkills: Set<SkillKey>;
 }
@@ -110,6 +113,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     background,
     resolvedClasses,
     activeFeats,
+    activeFightingStyleIds,
+    activeOptionalFeatureIds,
     fixedSkills,
     allProficientSkills,
   } = input;
@@ -158,6 +163,33 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           disabledReason: alreadyFixed ? 'Already granted by Background or Species' : undefined,
         };
       }),
+    });
+  }
+
+  // 2b. Species Bonus Feat (2024 Human "Versatile" Origin Feat OR 2014 Variant Human Bonus Feat)
+  const speciesBonusFeatMode = speciesSubOption?.bonusFeat ?? species?.bonusFeat;
+  if (species && speciesBonusFeatMode) {
+    const featPool =
+      speciesBonusFeatMode === 'origin'
+        ? compendium.feats.filter((f) => f.edition === state.ruleset && f.category === 'O')
+        : compendium.feats.filter((f) => f.edition === state.ruleset);
+
+    slots.push({
+      id: 'species-bonus-feat',
+      kind: 'origin-feat',
+      title:
+        speciesBonusFeatMode === 'origin'
+          ? 'Versatile — Bonus Origin Feat'
+          : 'Bonus Feat (Level 1)',
+      sourceLabel: `${species.name}${speciesSubOption ? ` (${speciesSubOption.name})` : ''}`,
+      unlockLevel: 1,
+      maxSelections: 1,
+      options: featPool.map((f) => ({
+        id: f.id,
+        label: f.name,
+        subtitle: f.source,
+        description: f.description,
+      })),
     });
   }
 
@@ -262,7 +294,10 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       }));
 
     const fightingStyleFromFeats = compendium.feats
-      .filter((f) => f.edition === state.ruleset && f.category === 'FS')
+      .filter(
+        (f) =>
+          f.edition === state.ruleset && (f.category === 'FS' || f.category === fsCode)
+      )
       .map((f) => ({
         id: f.id,
         label: f.name,
@@ -314,8 +349,30 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       }
     }
 
-    // 4d. Warlock Eldritch Invocations
+    // 4d. Warlock Eldritch Invocations (+ 2014 Pact Boon at Level 3)
     if (cls.name.toLowerCase() === 'warlock') {
+      if (state.ruleset === '2014' && level >= 3) {
+        const pactBoons = compendium.optionalFeatures.filter(
+          (opt) => opt.edition === '2014' && opt.featureTypes.includes('PB')
+        );
+        if (pactBoons.length > 0) {
+          slots.push({
+            id: `pact-boon-${cls.id}`,
+            kind: 'optional-feature',
+            title: 'Pact Boon (Choose 1)',
+            sourceLabel: 'Warlock Lv 3',
+            unlockLevel: 3,
+            maxSelections: 1,
+            options: pactBoons.map((pb) => ({
+              id: pb.id,
+              label: pb.name,
+              subtitle: pb.source,
+              description: pb.description,
+            })),
+          });
+        }
+      }
+
       const invCount = getWarlockInvocationCount(level, state.ruleset);
       if (invCount > 0) {
         const invocations = compendium.optionalFeatures.filter(
@@ -458,6 +515,219 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         })),
       });
     }
+  }
+
+  // 6. Cross-List Spell Pickers & Invocation / Feat Sub-Choices
+  const normalizedOptIds = new Set(activeOptionalFeatureIds.map(normalizeOverlayFeatureId));
+  const normalizedFsIds = new Set(activeFightingStyleIds.map(normalizeOverlayFeatureId));
+  const normalizedFeatIds = new Set(activeFeats.map((f) => normalizeOverlayFeatureId(f.id || f.name)));
+
+  // 6a. Lessons of the First Ones (2024 Warlock Invocation -> Origin Feat)
+  if (normalizedOptIds.has('lessons-of-the-first-ones')) {
+    const originFeats = compendium.feats.filter(
+      (f) => f.edition === state.ruleset && f.category === 'O'
+    );
+    slots.push({
+      id: 'lessons-origin-feat',
+      kind: 'origin-feat',
+      title: 'Lessons of the First Ones — Origin Feat',
+      sourceLabel: 'Eldritch Invocation',
+      unlockLevel: 1,
+      maxSelections: 1,
+      options: originFeats.map((f) => ({
+        id: f.id,
+        label: f.name,
+        subtitle: f.source,
+        description: f.description,
+      })),
+    });
+  }
+
+  // 6b. 2024 Agonizing Blast & Repelling Blast Cantrip Pickers
+  const warlockCantrips = compendium.spells.filter(
+    (sp) =>
+      sp.edition === state.ruleset &&
+      sp.level === 0 &&
+      (sp.classes.length === 0 || sp.classes.includes('warlock'))
+  );
+  if (state.ruleset === '2024' && normalizedOptIds.has('agonizing-blast')) {
+    slots.push({
+      id: 'agonizing-blast-cantrip',
+      kind: 'cantrips',
+      title: 'Agonizing Blast — Chosen Cantrip',
+      sourceLabel: 'Eldritch Invocation (2024)',
+      unlockLevel: 2,
+      maxSelections: 1,
+      options: warlockCantrips.map((sp) => ({
+        id: sp.id,
+        label: sp.name,
+        subtitle: `${sp.school} · ${sp.castingTime}`,
+        description: sp.description,
+      })),
+    });
+  }
+  if (state.ruleset === '2024' && normalizedOptIds.has('repelling-blast')) {
+    slots.push({
+      id: 'repelling-blast-cantrip',
+      kind: 'cantrips',
+      title: 'Repelling Blast — Chosen Cantrip',
+      sourceLabel: 'Eldritch Invocation (2024)',
+      unlockLevel: 2,
+      maxSelections: 1,
+      options: warlockCantrips.map((sp) => ({
+        id: sp.id,
+        label: sp.name,
+        subtitle: `${sp.school} · ${sp.castingTime}`,
+        description: sp.description,
+      })),
+    });
+  }
+
+  // 6c. Blessed Warrior (Paladin Fighting Style -> 2 Cleric Cantrips, CHA)
+  if (normalizedFsIds.has('blessed-warrior')) {
+    const clericCantrips = compendium.spells.filter(
+      (sp) =>
+        sp.edition === state.ruleset && sp.level === 0 && sp.classes.includes('cleric')
+    );
+    slots.push({
+      id: 'blessed-warrior-cantrips',
+      kind: 'cantrips',
+      title: 'Blessed Warrior — Cleric Cantrips (Choose 2)',
+      sourceLabel: 'Fighting Style (CHA)',
+      unlockLevel: 2,
+      maxSelections: 2,
+      options: clericCantrips.map((sp) => ({
+        id: sp.id,
+        label: sp.name,
+        subtitle: `${sp.school} · ${sp.castingTime}`,
+        description: sp.description,
+      })),
+    });
+  }
+
+  // 6d. Druidic Warrior (Ranger Fighting Style -> 2 Druid Cantrips, WIS)
+  if (normalizedFsIds.has('druidic-warrior')) {
+    const druidCantrips = compendium.spells.filter(
+      (sp) =>
+        sp.edition === state.ruleset && sp.level === 0 && sp.classes.includes('druid')
+    );
+    slots.push({
+      id: 'druidic-warrior-cantrips',
+      kind: 'cantrips',
+      title: 'Druidic Warrior — Druid Cantrips (Choose 2)',
+      sourceLabel: 'Fighting Style (WIS)',
+      unlockLevel: 2,
+      maxSelections: 2,
+      options: druidCantrips.map((sp) => ({
+        id: sp.id,
+        label: sp.name,
+        subtitle: `${sp.school} · ${sp.castingTime}`,
+        description: sp.description,
+      })),
+    });
+  }
+
+  // 6e. Pact of the Tome (3 Cantrips from any list + 2 Level-1 Rituals in 2024)
+  if (normalizedOptIds.has('pact-of-the-tome')) {
+    const allCantrips = compendium.spells.filter(
+      (sp) => sp.edition === state.ruleset && sp.level === 0
+    );
+    slots.push({
+      id: 'pact-of-tome-cantrips',
+      kind: 'cantrips',
+      title: 'Pact of the Tome — Cantrips (Choose 3, Any List)',
+      sourceLabel: 'Pact of the Tome',
+      unlockLevel: 1,
+      maxSelections: 3,
+      options: allCantrips.map((sp) => ({
+        id: sp.id,
+        label: sp.name,
+        subtitle: `${sp.school} · ${sp.castingTime}`,
+        description: sp.description,
+      })),
+    });
+
+    if (state.ruleset === '2024') {
+      const lv1Rituals = compendium.spells.filter(
+        (sp) => sp.edition === '2024' && sp.level === 1 && sp.ritual
+      );
+      slots.push({
+        id: 'pact-of-tome-rituals',
+        kind: 'spells',
+        title: 'Pact of the Tome — Level 1 Rituals (Choose 2)',
+        sourceLabel: 'Pact of the Tome (2024)',
+        unlockLevel: 1,
+        maxSelections: 2,
+        options: lv1Rituals.map((sp) => ({
+          id: sp.id,
+          label: sp.name,
+          subtitle: `${sp.school} · Ritual`,
+          description: sp.description,
+        })),
+      });
+    }
+  }
+
+  // 6f. Magic Initiate (Choose Spell List + 2 Cantrips + 1 Level-1 Spell)
+  if (normalizedFeatIds.has('magic-initiate')) {
+    const miClassChoices =
+      state.ruleset === '2024'
+        ? ['cleric', 'druid', 'wizard']
+        : ['bard', 'cleric', 'druid', 'sorcerer', 'warlock', 'wizard'];
+
+    const chosenMiClass =
+      state.choices.selections['magic-initiate-class']?.[0] ?? miClassChoices[0];
+
+    slots.push({
+      id: 'magic-initiate-class',
+      kind: 'optional-feature',
+      title: 'Magic Initiate — Spell List',
+      sourceLabel: 'Magic Initiate Feat',
+      unlockLevel: 1,
+      maxSelections: 1,
+      options: miClassChoices.map((c) => ({
+        id: c,
+        label: c.charAt(0).toUpperCase() + c.slice(1),
+      })),
+    });
+
+    const miCantrips = compendium.spells.filter(
+      (sp) =>
+        sp.edition === state.ruleset && sp.level === 0 && sp.classes.includes(chosenMiClass)
+    );
+    slots.push({
+      id: 'magic-initiate-cantrips',
+      kind: 'cantrips',
+      title: `Magic Initiate — ${chosenMiClass.charAt(0).toUpperCase() + chosenMiClass.slice(1)} Cantrips (Choose 2)`,
+      sourceLabel: 'Magic Initiate Feat',
+      unlockLevel: 1,
+      maxSelections: 2,
+      options: miCantrips.map((sp) => ({
+        id: sp.id,
+        label: sp.name,
+        subtitle: `${sp.school} · ${sp.castingTime}`,
+        description: sp.description,
+      })),
+    });
+
+    const miLv1 = compendium.spells.filter(
+      (sp) =>
+        sp.edition === state.ruleset && sp.level === 1 && sp.classes.includes(chosenMiClass)
+    );
+    slots.push({
+      id: 'magic-initiate-spell',
+      kind: 'spells',
+      title: `Magic Initiate — ${chosenMiClass.charAt(0).toUpperCase() + chosenMiClass.slice(1)} Lv 1 Spell (Choose 1)`,
+      sourceLabel: 'Magic Initiate Feat (1/Long Rest)',
+      unlockLevel: 1,
+      maxSelections: 1,
+      options: miLv1.map((sp) => ({
+        id: sp.id,
+        label: sp.name,
+        subtitle: `${sp.school} · ${sp.castingTime}`,
+        description: sp.description,
+      })),
+    });
   }
 
   return slots;

@@ -47,6 +47,12 @@ interface BuilderPaneProps {
   ) => void;
   onToggleEquip: (instanceId: string, item: CompendiumItem | undefined) => void;
   onToggleAttune: (instanceId: string) => void;
+  onTogglePactWeapon: (instanceId: string) => void;
+  onImportStartingEquipment: (
+    items: Array<{ name: string; quantity: number }>,
+    goldCp: number,
+    label: string
+  ) => void;
   onUpdateQuantity: (instanceId: string, delta: number) => void;
   onRemoveItem: (instanceId: string) => void;
   onUpdateCurrency: (key: keyof CurrencyPouch, value: number) => void;
@@ -78,6 +84,8 @@ export function BuilderPane({
   onUpdateCustomItem,
   onToggleEquip,
   onToggleAttune,
+  onTogglePactWeapon,
+  onImportStartingEquipment,
   onUpdateQuantity,
   onRemoveItem,
   onUpdateCurrency,
@@ -94,6 +102,8 @@ export function BuilderPane({
   const activeSpecies = editionRaces.find((r) => r.id === sheet.state.speciesId) ?? null;
   const activeBackground =
     editionBackgrounds.find((b) => b.id === sheet.state.backgroundId) ?? null;
+  const startingClass =
+    editionClasses.find((c) => c.id === sheet.state.classes[0]?.classId) ?? null;
   const remainingLevelBudget = 20 - sheet.totalLevel;
 
   const formatSpeciesMeta = () => {
@@ -543,9 +553,15 @@ export function BuilderPane({
         onUpdateCustomItem={onUpdateCustomItem}
         onToggleEquip={onToggleEquip}
         onToggleAttune={onToggleAttune}
+        onTogglePactWeapon={onTogglePactWeapon}
         onUpdateQuantity={onUpdateQuantity}
         onRemoveItem={onRemoveItem}
         onUpdateCurrency={onUpdateCurrency}
+        startingClassName={startingClass?.name}
+        classStartingPackages={startingClass?.startingEquipment}
+        backgroundName={activeBackground?.name}
+        backgroundStartingPackages={activeBackground?.startingEquipment}
+        onImportStartingEquipment={onImportStartingEquipment}
       />
 
       {/* Unlocked Choice Slots */}

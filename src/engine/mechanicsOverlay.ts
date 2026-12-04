@@ -1,4 +1,4 @@
-import type { AbilityKey, InnateSpellGrant, Ruleset } from '../types/compendium';
+import type { AbilityKey, DefenseProfile, InnateSpellGrant, Ruleset } from '../types/compendium';
 import type { ActiveMechanicNote, ArmorProficiencyFlags } from '../types/character';
 import { formatSigned } from './constants';
 
@@ -28,6 +28,10 @@ export interface MechanicsAccumulator {
   armorProficiencyGrants: Partial<ArmorProficiencyFlags>;
   rangedAttackBonus: number;
   duelingDamageBonus: number;
+  thrownDamageBonus: number;
+  twoWeaponFighting: boolean;
+  senses: string[];
+  defenses: DefenseProfile;
   activeNotes: ActiveMechanicNote[];
 }
 
@@ -36,10 +40,6 @@ export type MechanicsOverlayHandler = (
   acc: MechanicsAccumulator
 ) => void;
 
-/**
- * Fallback innate spells for prose-only Eldritch Invocations when `additionalSpells`
- * is missing from an entry in optionalfeatures.json.
- */
 export const INVOCATION_SPELL_FALLBACKS: Record<string, InnateSpellGrant[]> = {
   'armor-of-shadows': [{ spellName: 'Mage Armor', unlockLevel: 1, usage: 'At-will' }],
   'mask-of-many-faces': [{ spellName: 'Disguise Self', unlockLevel: 1, usage: 'At-will' }],
@@ -64,10 +64,6 @@ export const INVOCATION_SPELL_FALLBACKS: Record<string, InnateSpellGrant[]> = {
   'gift-of-the-depths': [{ spellName: 'Water Breathing', unlockLevel: 1, usage: '1/Long Rest' }],
 };
 
-/**
- * Normalize a raw feature/feat/style ID or display name to match a registered key in MECHANICS_OVERLAY.
- * Handles arbitrary 5etools source suffixes (`-phb`, `-xphb`, `-tce`, `-frhof`, etc.) and punctuation.
- */
 export function normalizeOverlayFeatureId(rawId: string): string {
   const slug = rawId
     .toLowerCase()
@@ -83,7 +79,6 @@ export function normalizeOverlayFeatureId(rawId: string): string {
   );
   if (MECHANICS_OVERLAY && strippedKnown in MECHANICS_OVERLAY) return strippedKnown;
 
-  // Generic fallback: strip final hyphenated source token if the base matches a registered overlay
   const lastDash = slug.lastIndexOf('-');
   if (lastDash > 0) {
     const base = slug.slice(0, lastDash);
@@ -94,6 +89,7 @@ export function normalizeOverlayFeatureId(rawId: string): string {
 }
 
 export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
+  // --- AC & Unarmored Defense ---
   'unarmored-defense': (ctx, acc) => {
     if (ctx.classLevels['barbarian']) {
       MECHANICS_OVERLAY['unarmored-defense-barbarian'](ctx, acc);
@@ -142,6 +138,7 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
     }
   },
 
+  // --- Fighting Styles ---
   defense: (ctx, acc) => {
     if (ctx.armorCategory !== 'none') {
       acc.acBonuses.push({ bonus: 1, label: 'Defense Fighting Style' });
@@ -167,10 +164,128 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
     acc.activeNotes.push({
       featureId: 'dueling',
       label: 'Dueling Fighting Style',
-      effect: '+2 damage with a one-handed melee weapon',
+      effect: '+2 damage with a one-handed melee weapon (no off-hand weapon)',
     });
   },
 
+  'thrown-weapon-fighting': (_ctx, acc) => {
+    acc.thrownDamageBonus += 2;
+    acc.activeNotes.push({
+      featureId: 'thrown-weapon-fighting',
+      label: 'Thrown Weapon Fighting',
+      effect: '+2 bonus to damage rolls with Thrown weapons',
+    });
+  },
+
+  'two-weapon-fighting': (_ctx, acc) => {
+    acc.twoWeaponFighting = true;
+    acc.activeNotes.push({
+      featureId: 'two-weapon-fighting',
+      label: 'Two-Weapon Fighting',
+      effect: 'Add ability modifier to off-hand Light weapon damage rolls',
+    });
+  },
+
+  'great-weapon-fighting': (ctx, acc) => {
+    acc.activeNotes.push({
+      featureId: 'great-weapon-fighting',
+      label: 'Great Weapon Fighting',
+      effect:
+        ctx.ruleset === '2024'
+          ? 'Treat 1s and 2s on Two-Handed/Versatile melee damage dice as 3'
+          : 'Reroll 1s and 2s on Two-Handed/Versatile melee damage dice',
+    });
+  },
+
+  interception: (ctx, acc) => {
+    acc.activeNotes.push({
+      featureId: 'interception',
+      label: 'Interception Fighting Style',
+      effect: `Reaction: reduce damage to an ally within 5 ft by 1d10 + ${ctx.proficiencyBonus}`,
+    });
+  },
+
+  protection: (_ctx, acc) => {
+    acc.activeNotes.push({
+      featureId: 'protection',
+      label: 'Protection Fighting Style',
+      effect: 'Reaction (Shield): impose Disadvantage on an attack against an ally within 5 ft',
+    });
+  },
+
+  'blind-fighting': (_ctx, acc) => {
+    acc.senses.push('Blindsight 10 ft');
+    acc.activeNotes.push({
+      featureId: 'blind-fighting',
+      label: 'Blind Fighting',
+      effect: 'Blindsight 10 ft',
+    });
+  },
+
+  // --- Eldritch Invocations ---
+  'agonizing-blast': (ctx, acc) => {
+    const cha = Math.max(0, ctx.abilities.cha.modifier);
+    acc.activeNotes.push({
+      featureId: 'agonizing-blast',
+      label: 'Agonizing Blast',
+      effect:
+        ctx.ruleset === '2024'
+          ? `Add +${cha} (CHA mod) to damage rolls of chosen Warlock cantrip`
+          : `Add +${cha} (CHA mod) to Eldritch Blast damage rolls`,
+    });
+  },
+
+  'repelling-blast': (_ctx, acc) => {
+    acc.activeNotes.push({
+      featureId: 'repelling-blast',
+      label: 'Repelling Blast',
+      effect: 'Push Large or smaller targets up to 10 ft straight away on a hit',
+    });
+  },
+
+  'pact-of-the-blade': (_ctx, acc) => {
+    acc.activeNotes.push({
+      featureId: 'pact-of-the-blade',
+      label: 'Pact of the Blade',
+      effect: 'Proficient with Pact Weapon; use CHA for Pact Weapon attack & damage rolls',
+    });
+  },
+
+  'devils-sight': (_ctx, acc) => {
+    acc.senses.push("Devil's Sight 120 ft");
+    acc.activeNotes.push({
+      featureId: 'devils-sight',
+      label: "Devil's Sight",
+      effect: 'See normally in magical and nonmagical darkness out to 120 ft',
+    });
+  },
+
+  'eldritch-mind': (_ctx, acc) => {
+    acc.activeNotes.push({
+      featureId: 'eldritch-mind',
+      label: 'Eldritch Mind',
+      effect: 'Advantage on CON saving throws to maintain Concentration',
+    });
+  },
+
+  'armor-of-shadows': (ctx, acc) => {
+    if (ctx.armorCategory === 'none') {
+      const dex = ctx.abilities.dex.modifier;
+      const ac = 13 + dex;
+      acc.acFormulas.push({
+        ac,
+        label: `Armor of Shadows (13 + DEX ${formatSigned(dex)})`,
+        allowShield: true,
+      });
+      acc.activeNotes.push({
+        featureId: 'armor-of-shadows',
+        label: 'Armor of Shadows',
+        effect: `Unarmored base AC 13 + DEX (${ac}) via at-will Mage Armor`,
+      });
+    }
+  },
+
+  // --- HP, Sorcerer, Defenses & General Features ---
   tough: (ctx, acc) => {
     const bonus = ctx.totalLevel * 2;
     acc.hpBonuses.push({ bonus, label: `Tough (+2 × Lv ${ctx.totalLevel})` });
@@ -189,6 +304,10 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
       label: 'Dwarven Toughness',
       effect: `+${bonus} Max HP (+1 per level)`,
     });
+  },
+
+  'dwarven-resilience': (_ctx, acc) => {
+    acc.defenses.resistances.push('Poison');
   },
 
   'draconic-resilience': (ctx, acc) => {
@@ -233,21 +352,36 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
     }
   },
 
-  'armor-of-shadows': (ctx, acc) => {
-    if (ctx.armorCategory === 'none') {
-      const dex = ctx.abilities.dex.modifier;
-      const ac = 13 + dex;
-      acc.acFormulas.push({
-        ac,
-        label: `Armor of Shadows (13 + DEX ${formatSigned(dex)})`,
-        allowShield: true,
-      });
-      acc.activeNotes.push({
-        featureId: 'armor-of-shadows',
-        label: 'Armor of Shadows',
-        effect: `Unarmored base AC 13 + DEX (${ac}) via at-will Mage Armor`,
-      });
-    }
+  'elemental-affinity': (_ctx, acc) => {
+    acc.defenses.resistances.push('Draconic Element');
+    acc.activeNotes.push({
+      featureId: 'elemental-affinity',
+      label: 'Elemental Affinity',
+      effect: 'Resistance to Draconic damage type; +CHA mod to matching spell damage',
+    });
+  },
+
+  'fiendish-resilience': (_ctx, acc) => {
+    acc.defenses.resistances.push('Chosen Damage Type (Fiendish Resilience)');
+    acc.activeNotes.push({
+      featureId: 'fiendish-resilience',
+      label: 'Fiendish Resilience',
+      effect: 'Choose one damage type after each Short or Long Rest for Resistance',
+    });
+  },
+
+  'purity-of-body': (_ctx, acc) => {
+    acc.defenses.immunities.push('Poison');
+    acc.defenses.conditionImmunities.push('Poisoned', 'Disease');
+    acc.activeNotes.push({
+      featureId: 'purity-of-body',
+      label: 'Purity of Body',
+      effect: 'Immune to Poison damage, Poisoned condition, and Disease',
+    });
+  },
+
+  'divine-health': (_ctx, acc) => {
+    acc.defenses.conditionImmunities.push('Disease');
   },
 
   'jack-of-all-trades': (ctx, acc) => {
@@ -357,20 +491,29 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
     }
   },
 
+  // Fighting Style aliases
   'fighting-style-defense': (ctx, acc) => MECHANICS_OVERLAY.defense(ctx, acc),
   'fighting-style-archery': (ctx, acc) => MECHANICS_OVERLAY.archery(ctx, acc),
   'fighting-style-dueling': (ctx, acc) => MECHANICS_OVERLAY.dueling(ctx, acc),
+  'fighting-style-thrown-weapon-fighting': (ctx, acc) =>
+    MECHANICS_OVERLAY['thrown-weapon-fighting'](ctx, acc),
+  'fighting-style-two-weapon-fighting': (ctx, acc) =>
+    MECHANICS_OVERLAY['two-weapon-fighting'](ctx, acc),
+  'fighting-style-great-weapon-fighting': (ctx, acc) =>
+    MECHANICS_OVERLAY['great-weapon-fighting'](ctx, acc),
+  'fighting-style-interception': (ctx, acc) => MECHANICS_OVERLAY.interception(ctx, acc),
+  'fighting-style-protection': (ctx, acc) => MECHANICS_OVERLAY.protection(ctx, acc),
+  'fighting-style-blind-fighting': (ctx, acc) => MECHANICS_OVERLAY['blind-fighting'](ctx, acc),
 
+  // Armor Proficiency Feats
   'lightly-armored': (ctx, acc) => {
     acc.armorProficiencyGrants.light = true;
     if (ctx.ruleset === '2024') acc.armorProficiencyGrants.shield = true;
   },
-
   'moderately-armored': (ctx, acc) => {
     acc.armorProficiencyGrants.medium = true;
     if (ctx.ruleset === '2014') acc.armorProficiencyGrants.shield = true;
   },
-
   'heavily-armored': (_ctx, acc) => {
     acc.armorProficiencyGrants.heavy = true;
   },
@@ -389,6 +532,15 @@ export function createEmptyMechanicsAccumulator(): MechanicsAccumulator {
     armorProficiencyGrants: {},
     rangedAttackBonus: 0,
     duelingDamageBonus: 0,
+    thrownDamageBonus: 0,
+    twoWeaponFighting: false,
+    senses: [],
+    defenses: {
+      resistances: [],
+      immunities: [],
+      vulnerabilities: [],
+      conditionImmunities: [],
+    },
     activeNotes: [],
   };
 }

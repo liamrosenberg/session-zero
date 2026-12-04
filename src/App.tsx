@@ -164,6 +164,7 @@ export default function App() {
         const nextSelections = { ...prev.choices.selections };
         delete nextSelections['species-ability'];
         delete nextSelections['species-skills'];
+        delete nextSelections['species-bonus-feat'];
         return {
           ...prev,
           speciesId,
@@ -180,10 +181,18 @@ export default function App() {
 
   const handleChangeSpeciesSubOption = useCallback(
     (speciesSubOptionId: string | null) => {
-      updateCharacter((prev) => ({
-        ...prev,
-        speciesSubOptionId,
-      }));
+      updateCharacter((prev) => {
+        const nextSelections = { ...prev.choices.selections };
+        delete nextSelections['species-bonus-feat'];
+        return {
+          ...prev,
+          speciesSubOptionId,
+          choices: {
+            ...prev.choices,
+            selections: nextSelections,
+          },
+        };
+      });
     },
     [updateCharacter]
   );
@@ -451,6 +460,130 @@ export default function App() {
       }));
     },
     [updateCharacter]
+  );
+
+  const handleTogglePactWeapon = useCallback(
+    (instanceId: string) => {
+      updateCharacter((prev) => {
+        const target = prev.inventory.find((e) => e.instanceId === instanceId);
+        if (!target) return prev;
+        const willBePact = !target.isPactWeapon;
+        return {
+          ...prev,
+          inventory: prev.inventory.map((e) => ({
+            ...e,
+            isPactWeapon: e.instanceId === instanceId ? willBePact || undefined : undefined,
+          })),
+        };
+      });
+    },
+    [updateCharacter]
+  );
+
+  const handleImportStartingEquipment = useCallback(
+    (
+      pkgItems: Array<{ name: string; quantity: number }>,
+      goldCp: number,
+      label: string
+    ) => {
+      if (!compendium) return;
+
+      const normalizeName = (s: string) =>
+        s
+          .toLowerCase()
+          .replace(/['’]/g, '')
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim();
+
+      updateCharacter((prev) => {
+        const editionItems = compendium.items.filter((i) => i.edition === prev.ruleset);
+        const allItems = [...editionItems, ...compendium.items];
+
+        const nextInventory = [...prev.inventory];
+        const nextCustomItems = [...prev.customItems];
+
+        for (const raw of pkgItems) {
+          const qty = Math.max(1, Math.floor(raw.quantity || 1));
+          const norm = normalizeName(raw.name);
+          const singular = norm.endsWith('s') && norm.length > 3 ? norm.slice(0, -1) : norm;
+
+          const matchedCompendium =
+            allItems.find((it) => normalizeName(it.name) === norm) ??
+            allItems.find((it) => normalizeName(it.name) === singular) ??
+            allItems.find((it) => {
+              const n = normalizeName(it.name);
+              return n === `${norm} armor` || n === `${singular} armor`;
+            });
+
+          if (matchedCompendium) {
+            if (matchedCompendium.category === 'gear') {
+              const existingIdx = nextInventory.findIndex(
+                (inv) => inv.itemId === matchedCompendium.id
+              );
+              if (existingIdx >= 0) {
+                nextInventory[existingIdx] = {
+                  ...nextInventory[existingIdx],
+                  quantity: nextInventory[existingIdx].quantity + qty,
+                };
+                continue;
+              }
+            }
+            nextInventory.push({
+              instanceId: generateCharacterId(),
+              itemId: matchedCompendium.id,
+              quantity: qty,
+              equipped: false,
+            });
+          } else {
+            let customDef = nextCustomItems.find((c) => normalizeName(c.name) === norm);
+            if (!customDef) {
+              customDef = {
+                id: `custom-start-${norm.replace(/\s+/g, '-')}-${generateCharacterId().slice(0, 6)}`,
+                name: raw.name,
+                category: 'gear',
+                description: `Starting equipment (${label})`,
+              };
+              nextCustomItems.push(customDef);
+            }
+            const existingIdx = nextInventory.findIndex((inv) => inv.itemId === customDef!.id);
+            if (existingIdx >= 0) {
+              nextInventory[existingIdx] = {
+                ...nextInventory[existingIdx],
+                quantity: nextInventory[existingIdx].quantity + qty,
+              };
+            } else {
+              nextInventory.push({
+                instanceId: generateCharacterId(),
+                itemId: customDef.id,
+                quantity: qty,
+                equipped: false,
+              });
+            }
+          }
+        }
+
+        const addGp = Math.floor(goldCp / 100);
+        const remSp = goldCp % 100;
+        const addSp = Math.floor(remSp / 10);
+        const addCp = remSp % 10;
+
+        return {
+          ...prev,
+          customItems: nextCustomItems,
+          inventory: nextInventory,
+          currency: {
+            ...prev.currency,
+            gp: prev.currency.gp + addGp,
+            sp: prev.currency.sp + addSp,
+            cp: prev.currency.cp + addCp,
+          },
+        };
+      });
+
+      const gpNote = goldCp > 0 ? ` (+${Math.floor(goldCp / 100)} GP)` : '';
+      flashStatus(`Imported ${label}: ${pkgItems.length} item${pkgItems.length === 1 ? '' : 's'}${gpNote}.`);
+    },
+    [compendium, updateCharacter, flashStatus]
   );
 
   // Live HP, Temp HP, Damage, Heal, Spell Slot Pips & Short/Long Rest Handlers
@@ -966,6 +1099,8 @@ export default function App() {
             onUpdateCustomItem={handleUpdateCustomItem}
             onToggleEquip={handleToggleEquip}
             onToggleAttune={handleToggleAttune}
+            onTogglePactWeapon={handleTogglePactWeapon}
+            onImportStartingEquipment={handleImportStartingEquipment}
             onUpdateQuantity={handleUpdateQuantity}
             onRemoveItem={handleRemoveItem}
             onUpdateCurrency={handleUpdateCurrency}

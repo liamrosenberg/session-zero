@@ -10,6 +10,7 @@ import type {
   CompendiumRace,
   CompendiumSpell,
   CompendiumSubclass,
+  DefenseProfile,
   InnateSpellGrant,
   SkillKey,
   SpeciesSpeed,
@@ -503,6 +504,31 @@ export function computeCharacterSheet(
     if (originFeat) activeFeats.push(originFeat);
   }
 
+  // Species Bonus Feat (2024 Human Versatile Origin Feat, 2014 Variant Human Level 1 Feat)
+  const speciesBonusFeatMode = subOption?.bonusFeat ?? species?.bonusFeat;
+  if (speciesBonusFeatMode) {
+    const chosenId = readSelection(state.choices.selections, 'species-bonus-feat')[0];
+    if (chosenId) {
+      const bonusFeat =
+        compendium.feats.find((f) => f.id === chosenId && f.edition === state.ruleset) ??
+        compendium.feats.find((f) => f.id === chosenId);
+      if (bonusFeat) {
+        activeFeats.push(bonusFeat);
+        for (const abSpec of bonusFeat.abilityBonuses ?? []) {
+          if (abSpec.fixed) {
+            for (const [ab, amt] of Object.entries(abSpec.fixed)) {
+              const key = ab as AbilityKey;
+              if (amt) {
+                abilityBonuses[key].total += amt;
+                abilityBonuses[key].sources.push(`${bonusFeat.name} (+${amt})`);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   for (const entry of resolvedClasses) {
     for (const asiLevel of entry.cls.asiLevels) {
       if (entry.level < asiLevel) continue;
@@ -612,7 +638,9 @@ export function computeCharacterSheet(
       for (const id of selectedIds.slice(0, 1)) {
         const opt =
           compendium.optionalFeatures.find((o) => o.id === id) ??
-          compendium.feats.find((f) => f.id === id && f.category === 'FS');
+          compendium.feats.find(
+            (f) => f.id === id && (f.category === 'FS' || f.category?.startsWith('FS:'))
+          );
         if (opt) {
           activeFightingStyles.push({ id: opt.id, name: opt.name, description: opt.description });
         }
@@ -636,6 +664,40 @@ export function computeCharacterSheet(
             innateSpells: opt.innateSpells,
           });
         }
+      }
+
+      if (state.ruleset === '2014' && entry.level >= 3) {
+        const boonIds = readSelection(state.choices.selections, `pact-boon-${entry.cls.id}`);
+        for (const id of boonIds.slice(0, 1)) {
+          const opt = compendium.optionalFeatures.find((o) => o.id === id);
+          if (opt) {
+            activeOptionalFeatures.push({
+              id: opt.id,
+              name: opt.name,
+              source: opt.source,
+              description: opt.description,
+              innateSpells: opt.innateSpells,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  const normalizedOptIds = new Set(
+    activeOptionalFeatures.map((o) => normalizeOverlayFeatureId(o.id || o.name))
+  );
+  const hasPactOfTheBlade = normalizedOptIds.has('pact-of-the-blade');
+
+  // Lessons of the First Ones -> Origin Feat
+  if (normalizedOptIds.has('lessons-of-the-first-ones')) {
+    const lessonsFeatId = readSelection(state.choices.selections, 'lessons-origin-feat')[0];
+    if (lessonsFeatId) {
+      const lessonsFeat =
+        compendium.feats.find((f) => f.id === lessonsFeatId && f.edition === state.ruleset) ??
+        compendium.feats.find((f) => f.id === lessonsFeatId);
+      if (lessonsFeat) {
+        activeFeats.push(lessonsFeat);
       }
     }
   }
@@ -916,9 +978,13 @@ export function computeCharacterSheet(
 
   const attacks: ComputedAttack[] = equippedWeapons.map(({ entry, item }) => {
     const props = item.properties ?? [];
-    const isFinesse = props.some((p) => p.toLowerCase() === 'finesse');
+    const lowerProps = props.map((p) => p.toLowerCase());
+    const isFinesse = lowerProps.includes('finesse');
     const isRanged = item.weaponRangeType === 'ranged';
-    const isTwoHanded = props.some((p) => p.toLowerCase() === 'two-handed');
+    const isTwoHanded = lowerProps.includes('two-handed');
+    const isThrown = lowerProps.includes('thrown');
+    const isLight = lowerProps.includes('light');
+    const isPactWeapon = hasPactOfTheBlade && !isRanged && Boolean(entry.isPactWeapon);
     const isMonkWeapon =
       isMonkUnarmored &&
       !isRanged &&
@@ -931,20 +997,36 @@ export function computeCharacterSheet(
       abilityUsed = abilities.dex.modifier >= abilities.str.modifier ? 'dex' : 'str';
     }
 
+    const notes: string[] = [];
+    if (isPactWeapon) {
+      if (abilities.cha.modifier > abilities[abilityUsed].modifier) {
+        abilityUsed = 'cha';
+        notes.push('Pact Weapon (CHA)');
+      } else {
+        notes.push('Pact Weapon');
+      }
+    }
+
     const abMod = abilities[abilityUsed].modifier;
-    const proficient = isWeaponProficient(item, rawWeaponProfs);
+    const proficient = isPactWeapon || isWeaponProficient(item, rawWeaponProfs);
     const magicBonus = item.magicBonus ?? 0;
 
-    const attackBonus =
-      abMod +
-      (proficient ? proficiencyBonus : 0) +
-      magicBonus +
-      (isRanged ? overlays.rangedAttackBonus : 0);
+    const archeryBonus = isRanged ? overlays.rangedAttackBonus : 0;
+    if (archeryBonus > 0) notes.push(`Archery ${formatSigned(archeryBonus)}`);
 
-    const dmgBonus =
-      abMod +
-      magicBonus +
-      (duelingApplies && !isRanged && !isTwoHanded ? overlays.duelingDamageBonus : 0);
+    const duelingBonus =
+      duelingApplies && !isRanged && !isTwoHanded ? overlays.duelingDamageBonus : 0;
+    if (duelingBonus > 0) notes.push(`Dueling ${formatSigned(duelingBonus)} dmg`);
+
+    const thrownBonus = isThrown ? overlays.thrownDamageBonus : 0;
+    if (thrownBonus > 0) notes.push(`Thrown ${formatSigned(thrownBonus)} dmg`);
+
+    if (overlays.twoWeaponFighting && isLight && !isRanged) {
+      notes.push('Two-Weapon (+mod off-hand)');
+    }
+
+    const attackBonus = abMod + (proficient ? proficiencyBonus : 0) + magicBonus + archeryBonus;
+    const dmgBonus = abMod + magicBonus + duelingBonus + thrownBonus;
     const baseDmg = item.damage ?? '1';
     const dmgSuffix =
       dmgBonus === 0 ? '' : dmgBonus > 0 ? ` + ${dmgBonus}` : ` - ${Math.abs(dmgBonus)}`;
@@ -975,8 +1057,109 @@ export function computeCharacterSheet(
       range: item.range,
       masteryName,
       masteryDescription,
+      isPactWeapon,
+      notes: notes.length > 0 ? notes : undefined,
     };
   });
+
+  // Agonizing Blast / Repelling Blast Spell Attack entry
+  const hasAgonizingBlast = normalizedOptIds.has('agonizing-blast');
+  const hasRepellingBlast = normalizedOptIds.has('repelling-blast');
+  if (hasAgonizingBlast || hasRepellingBlast) {
+    const cantripTier = totalLevel >= 17 ? 4 : totalLevel >= 11 ? 3 : totalLevel >= 5 ? 2 : 1;
+    const chaMod = abilities.cha.modifier;
+    const warlockSpellAttack = proficiencyBonus + chaMod;
+
+    const findSpellByIdOrName = (idOrName: string | undefined, fallbackName: string) => {
+      if (idOrName) {
+        const byId = compendium.spells.find((sp) => sp.id === idOrName);
+        if (byId) return byId;
+      }
+      return (
+        compendium.spells.find(
+          (sp) =>
+            sp.edition === state.ruleset && sp.name.toLowerCase() === fallbackName.toLowerCase()
+        ) ?? compendium.spells.find((sp) => sp.name.toLowerCase() === fallbackName.toLowerCase())
+      );
+    };
+
+    const agonizingSpell = hasAgonizingBlast
+      ? findSpellByIdOrName(
+          state.ruleset === '2024'
+            ? readSelection(state.choices.selections, 'agonizing-blast-cantrip')[0]
+            : undefined,
+          'Eldritch Blast'
+        )
+      : null;
+
+    const repellingSpell = hasRepellingBlast
+      ? findSpellByIdOrName(
+          state.ruleset === '2024'
+            ? readSelection(state.choices.selections, 'repelling-blast-cantrip')[0]
+            : undefined,
+          'Eldritch Blast'
+        )
+      : null;
+
+    const primarySpell = agonizingSpell ?? repellingSpell;
+    if (primarySpell) {
+      const isEb = primarySpell.name.toLowerCase() === 'eldritch blast';
+      const sameRepelling =
+        hasRepellingBlast &&
+        repellingSpell &&
+        repellingSpell.name.toLowerCase() === primarySpell.name.toLowerCase();
+
+      let baseDamageExpr = '1d10';
+      let damageType = 'Force';
+      if (!isEb) {
+        const dieMatch = primarySpell.description.match(/(\d+)d(\d+)/);
+        if (dieMatch) {
+          const diceCount = Number(dieMatch[1]) * cantripTier;
+          baseDamageExpr = `${diceCount}d${dieMatch[2]}`;
+        } else {
+          baseDamageExpr = 'Cantrip';
+        }
+        const dmgTypeMatch = primarySpell.description.match(
+          /\b(acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder)\s+damage/i
+        );
+        damageType = dmgTypeMatch
+          ? dmgTypeMatch[1].charAt(0).toUpperCase() + dmgTypeMatch[1].slice(1).toLowerCase()
+          : 'Spell';
+      }
+
+      const agonizingAdd = hasAgonizingBlast ? chaMod : 0;
+      const dmgSuffix =
+        agonizingAdd === 0
+          ? ''
+          : agonizingAdd > 0
+            ? ` + ${agonizingAdd}`
+            : ` - ${Math.abs(agonizingAdd)}`;
+
+      const spellNotes: string[] = [];
+      if (isEb && cantripTier > 1) spellNotes.push(`${cantripTier} beams`);
+      if (hasAgonizingBlast) {
+        spellNotes.push(`Agonizing Blast (${formatSigned(chaMod)} CHA)`);
+      }
+      if (sameRepelling) {
+        spellNotes.push('Repelling Blast (Push 10 ft)');
+      }
+
+      attacks.push({
+        instanceId: `invocation-spell-${primarySpell.id}`,
+        itemId: primarySpell.id,
+        name: primarySpell.name,
+        attackBonus: warlockSpellAttack,
+        damage: `${baseDamageExpr}${dmgSuffix}`,
+        damageType,
+        abilityUsed: 'cha',
+        proficient: true,
+        properties: ['Spell Attack', primarySpell.castingTime],
+        range: primarySpell.range,
+        isSpellAttack: true,
+        notes: spellNotes,
+      });
+    }
+  }
 
   // 10. Computed Inventory List
   let totalWeight = 0;
@@ -984,13 +1167,19 @@ export function computeCharacterSheet(
     const weight = (item.weight ?? 0) * entry.quantity;
     totalWeight += weight;
 
+    const itemIsPact =
+      hasPactOfTheBlade &&
+      item.category === 'weapon' &&
+      item.weaponRangeType !== 'ranged' &&
+      Boolean(entry.isPactWeapon);
+
     let proficient: boolean | null = null;
     if (item.category === 'armor' && item.armorCategory) {
       proficient = armorProficiencies[item.armorCategory];
     } else if (item.category === 'shield') {
       proficient = armorProficiencies.shield;
     } else if (item.category === 'weapon') {
-      proficient = isWeaponProficient(item, rawWeaponProfs);
+      proficient = itemIsPact || isWeaponProficient(item, rawWeaponProfs);
     }
 
     return {
@@ -1002,6 +1191,7 @@ export function computeCharacterSheet(
       quantity: entry.quantity,
       equipped: entry.equipped,
       attuned: entry.attuned,
+      isPactWeapon: itemIsPact || undefined,
       requiresAttunement: item.requiresAttunement,
       isCustom: item.isCustom,
       proficient,
@@ -1373,6 +1563,50 @@ export function computeCharacterSheet(
     }
   }
 
+  // Cross-list spells from Fighting Styles (Blessed/Druidic Warrior), Pact of the Tome, and Magic Initiate
+  const activeFightingStyleIds = [
+    ...activeFightingStyles.map((f) => f.id),
+    ...activeFeats
+      .filter((f) => f.category === 'FS' || f.category?.startsWith('FS:'))
+      .map((f) => f.id),
+  ];
+  const normalizedFsIds = new Set(activeFightingStyleIds.map(normalizeOverlayFeatureId));
+  const normalizedFeatIds = new Set(
+    activeFeats.map((f) => normalizeOverlayFeatureId(f.id || f.name))
+  );
+
+  const pushCrossListSpells = (slotId: string, limit: number, sourceLabel: string, usage: string) => {
+    const chosenIds = readSelection(state.choices.selections, slotId).slice(0, limit);
+    for (const id of chosenIds) {
+      const sp = compendium.spells.find((s) => s.id === id);
+      if (sp) {
+        rawInnateGrants.push({
+          spellName: sp.name,
+          unlockLevel: 1,
+          usage,
+          sourceLabel,
+        });
+      }
+    }
+  };
+
+  if (normalizedFsIds.has('blessed-warrior')) {
+    pushCrossListSpells('blessed-warrior-cantrips', 2, 'Blessed Warrior (CHA)', 'Cantrip');
+  }
+  if (normalizedFsIds.has('druidic-warrior')) {
+    pushCrossListSpells('druidic-warrior-cantrips', 2, 'Druidic Warrior (WIS)', 'Cantrip');
+  }
+  if (normalizedOptIds.has('pact-of-the-tome')) {
+    pushCrossListSpells('pact-of-tome-cantrips', 3, 'Pact of the Tome', 'Cantrip');
+    if (state.ruleset === '2024') {
+      pushCrossListSpells('pact-of-tome-rituals', 2, 'Pact of the Tome', 'Ritual');
+    }
+  }
+  if (normalizedFeatIds.has('magic-initiate')) {
+    pushCrossListSpells('magic-initiate-cantrips', 2, 'Magic Initiate', 'Cantrip');
+    pushCrossListSpells('magic-initiate-spell', 1, 'Magic Initiate', '1/Long Rest');
+  }
+
   const seenInnate = new Set<string>();
   const innateSpells: ComputedInnateSpell[] = [];
   for (const grant of rawInnateGrants) {
@@ -1436,16 +1670,64 @@ export function computeCharacterSheet(
     background,
     resolvedClasses: resolvedClassSlotMeta,
     activeFeats,
+    activeFightingStyleIds,
+    activeOptionalFeatureIds: activeOptionalFeatures.map((o) => o.id),
     fixedSkills,
     allProficientSkills,
   });
 
-  // 16. Class Resource Pools & Mixed Hit Dice Pools
+  // 16. Class & Feat Resource Pools & Mixed Hit Dice Pools
   const resources = computeClassResources(
     resolvedClasses,
     abilities,
     state.ruleset,
-    state.expendedResources ?? {}
+    state.expendedResources ?? {},
+    activeFeats,
+    proficiencyBonus
+  );
+
+  // 16b. Defenses & Senses aggregation
+  const mergeUnique = (...lists: Array<string[] | undefined>): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const list of lists) {
+      if (!list) continue;
+      for (const item of list) {
+        const key = item.trim().toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push(item.trim());
+      }
+    }
+    return out;
+  };
+
+  const defenses: DefenseProfile = {
+    resistances: mergeUnique(
+      species?.defenses?.resistances,
+      subOption?.defenses?.resistances,
+      overlays.defenses.resistances
+    ),
+    immunities: mergeUnique(
+      species?.defenses?.immunities,
+      subOption?.defenses?.immunities,
+      overlays.defenses.immunities
+    ),
+    vulnerabilities: mergeUnique(
+      species?.defenses?.vulnerabilities,
+      subOption?.defenses?.vulnerabilities,
+      overlays.defenses.vulnerabilities
+    ),
+    conditionImmunities: mergeUnique(
+      species?.defenses?.conditionImmunities,
+      subOption?.defenses?.conditionImmunities,
+      overlays.defenses.conditionImmunities
+    ),
+  };
+
+  const senses = mergeUnique(
+    mergedSpeciesDarkvision ? [`Darkvision ${mergedSpeciesDarkvision} ft`] : [],
+    overlays.senses
   );
 
   // 17. Summaries
@@ -1541,6 +1823,9 @@ export function computeCharacterSheet(
     speed,
     speedBreakdown,
     passivePerception,
+    senses,
+    defenses,
+    hasPactOfTheBlade,
     attacks,
     inventory,
     totalWeight: Math.round(totalWeight * 100) / 100,

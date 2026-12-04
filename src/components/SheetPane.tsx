@@ -445,7 +445,10 @@ export function SheetPane({
             </div>
           </div>
 
-          <div className="col-span-2 bg-zinc-950 p-3 sm:col-span-1">
+          <div
+            title={sheet.senses.length > 0 ? sheet.senses.join(' · ') : 'Normal vision'}
+            className="col-span-2 bg-zinc-950 p-3 sm:col-span-1"
+          >
             <div className="text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
               Passive Perc.
             </div>
@@ -453,9 +456,7 @@ export function SheetPane({
               {sheet.passivePerception}
             </div>
             <div className="mt-0.5 truncate text-[10px] text-zinc-500">
-              {sheet.species?.darkvision
-                ? `Darkvision ${sheet.species.darkvision} ft`
-                : 'No darkvision'}
+              {sheet.senses.length > 0 ? sheet.senses.join(' · ') : 'No darkvision'}
             </div>
           </div>
         </div>
@@ -788,6 +789,91 @@ export function SheetPane({
           )}
         </div>
 
+        {/* Defenses (Resistances / Immunities / Vulnerabilities) & Senses */}
+        {(sheet.defenses.resistances.length > 0 ||
+          sheet.defenses.immunities.length > 0 ||
+          sheet.defenses.vulnerabilities.length > 0 ||
+          sheet.defenses.conditionImmunities.length > 0 ||
+          sheet.senses.length > 0) && (
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-3 py-2 text-[11px]">
+            {sheet.defenses.resistances.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                  Resist
+                </span>
+                {sheet.defenses.resistances.map((r) => (
+                  <span
+                    key={`res-${r}`}
+                    className="rounded border border-zinc-700/90 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200"
+                  >
+                    {r}
+                  </span>
+                ))}
+              </div>
+            )}
+            {sheet.defenses.immunities.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                  Immune
+                </span>
+                {sheet.defenses.immunities.map((im) => (
+                  <span
+                    key={`imm-${im}`}
+                    className="rounded border border-zinc-500 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-100"
+                  >
+                    {im}
+                  </span>
+                ))}
+              </div>
+            )}
+            {sheet.defenses.vulnerabilities.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                  Vuln
+                </span>
+                {sheet.defenses.vulnerabilities.map((v) => (
+                  <span
+                    key={`vul-${v}`}
+                    className="rounded border border-zinc-600 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300"
+                  >
+                    {v}
+                  </span>
+                ))}
+              </div>
+            )}
+            {sheet.defenses.conditionImmunities.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                  Cond. Immune
+                </span>
+                {sheet.defenses.conditionImmunities.map((ci) => (
+                  <span
+                    key={`ci-${ci}`}
+                    className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200"
+                  >
+                    {ci}
+                  </span>
+                ))}
+              </div>
+            )}
+            {sheet.senses.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                  Senses
+                </span>
+                {sheet.senses.map((s) => (
+                  <span
+                    key={`sense-${s}`}
+                    className="rounded border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300"
+                  >
+                    {s}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {sheet.armorProficiencyWarning && (
           <div className="mt-3 flex items-start gap-2 rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-300" />
@@ -942,6 +1028,16 @@ export function SheetPane({
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-medium text-zinc-100">{atk.name}</span>
+                        {atk.isPactWeapon && (
+                          <span className="rounded border border-zinc-600 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100">
+                            Pact
+                          </span>
+                        )}
+                        {atk.isSpellAttack && (
+                          <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-300">
+                            Spell
+                          </span>
+                        )}
                         {!atk.proficient && (
                           <span className="rounded border border-zinc-700 px-1 font-mono text-[9px] text-zinc-400">
                             Non-Prof
@@ -967,9 +1063,28 @@ export function SheetPane({
                       </div>
                       {(atk.properties.length > 0 || atk.range) && (
                         <div className="text-[10px] text-zinc-500">
-                          {[...atk.properties, atk.range ? `Range ${atk.range} ft` : null]
+                          {[
+                            ...atk.properties,
+                            atk.range
+                              ? /ft|feet|self|touch|mile|sight/i.test(atk.range)
+                                ? `Range ${atk.range}`
+                                : `Range ${atk.range} ft`
+                              : null,
+                          ]
                             .filter(Boolean)
                             .join(' · ')}
+                        </div>
+                      )}
+                      {atk.notes && atk.notes.length > 0 && (
+                        <div className="mt-0.5 flex flex-wrap gap-1">
+                          {atk.notes.map((n, idx) => (
+                            <span
+                              key={`${atk.instanceId}-note-${idx}`}
+                              className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.2 font-mono text-[9px] text-zinc-400"
+                            >
+                              {n}
+                            </span>
+                          ))}
                         </div>
                       )}
                     </div>

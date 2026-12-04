@@ -2,6 +2,7 @@ import type {
   AbilityKey,
   ArmorCategory,
   CompendiumFeature,
+  DefenseProfile,
   Ruleset,
   SkillKey,
   SpeciesSpeed,
@@ -35,6 +36,7 @@ export interface InventoryItemEntry {
   quantity: number;
   equipped: boolean;
   attuned?: boolean;
+  isPactWeapon?: boolean;
 }
 
 export interface CustomItemDefinition {
@@ -280,6 +282,9 @@ export interface ComputedAttack {
   range?: string;
   masteryName?: string;
   masteryDescription?: string;
+  isPactWeapon?: boolean;
+  isSpellAttack?: boolean;
+  notes?: string[];
 }
 
 export interface ComputedResource {
@@ -316,6 +321,7 @@ export interface ComputedInventoryItem {
   quantity: number;
   equipped: boolean;
   attuned?: boolean;
+  isPactWeapon?: boolean;
   requiresAttunement?: boolean;
   isCustom?: boolean;
   proficient: boolean | null; // null for general gear
@@ -378,6 +384,9 @@ export interface CharacterSheet {
   initiativeBreakdown: string[];
   speed: SpeciesSpeed;
   speedBreakdown: string[];
+  senses: string[];
+  defenses: DefenseProfile;
+  hasPactOfTheBlade: boolean;
   passivePerception: number;
   attacks: ComputedAttack[];
   inventory: ComputedInventoryItem[];

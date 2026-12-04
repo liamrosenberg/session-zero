@@ -75,6 +75,20 @@ export interface MulticlassProficiencies {
   };
 }
 
+export interface StartingEquipmentPackage {
+  id: string;
+  label: string;
+  items: Array<{ name: string; quantity: number }>;
+  goldCp: number;
+}
+
+export interface DefenseProfile {
+  resistances: string[];
+  immunities: string[];
+  vulnerabilities: string[];
+  conditionImmunities: string[];
+}
+
 export interface CompendiumClass {
   id: string;
   name: string;
@@ -90,6 +104,7 @@ export interface CompendiumClass {
     from: SkillKey[];
   };
   multiclassProficiencies: MulticlassProficiencies;
+  startingEquipment?: StartingEquipmentPackage[];
   subclassTitle: string;
   subclassLevel: number;
   spellcastingAbility?: AbilityKey;
@@ -138,6 +153,8 @@ export interface SpeciesSubOption {
   };
   weaponProficiencies?: string[];
   armorProficiencies?: string[];
+  defenses?: Partial<DefenseProfile>;
+  bonusFeat?: 'origin' | 'any';
   traits: SpeciesTrait[];
   innateSpells?: InnateSpellGrant[];
 }
@@ -165,6 +182,8 @@ export interface CompendiumRace {
   };
   weaponProficiencies: string[];
   armorProficiencies: string[];
+  defenses?: Partial<DefenseProfile>;
+  bonusFeat?: 'origin' | 'any';
   traits: SpeciesTrait[];
   innateSpells?: InnateSpellGrant[];
   /** Label for sub-option selector, e.g. "Subrace", "Fiendish Legacy", "Elven Lineage", "Draconic Ancestry" */
@@ -182,6 +201,7 @@ export interface CompendiumBackground {
   abilityOptions?: AbilityKey[];
   originFeat?: string;
   featureName?: string;
+  startingEquipment?: StartingEquipmentPackage[];
   description: string;
 }
 

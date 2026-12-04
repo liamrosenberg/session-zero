@@ -1,6 +1,10 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Pencil, Plus, Search, Sparkles, X } from 'lucide-react';
-import type { CompendiumItem, ItemCategory } from '../types/compendium';
+import { AlertTriangle, Package, Pencil, Plus, Search, Sparkles, X } from 'lucide-react';
+import type {
+  CompendiumItem,
+  ItemCategory,
+  StartingEquipmentPackage,
+} from '../types/compendium';
 import type {
   CharacterSheet,
   CurrencyPouch,
@@ -26,9 +30,19 @@ interface InventoryPanelProps {
   ) => void;
   onToggleEquip: (instanceId: string, item: CompendiumItem | undefined) => void;
   onToggleAttune: (instanceId: string) => void;
+  onTogglePactWeapon: (instanceId: string) => void;
   onUpdateQuantity: (instanceId: string, delta: number) => void;
   onRemoveItem: (instanceId: string) => void;
   onUpdateCurrency: (key: keyof CurrencyPouch, value: number) => void;
+  startingClassName?: string;
+  classStartingPackages?: StartingEquipmentPackage[];
+  backgroundName?: string;
+  backgroundStartingPackages?: StartingEquipmentPackage[];
+  onImportStartingEquipment: (
+    items: Array<{ name: string; quantity: number }>,
+    goldCp: number,
+    label: string
+  ) => void;
 }
 
 const CATEGORIES: Array<{ id: 'all' | ItemCategory; label: string }> = [
@@ -57,19 +71,53 @@ export function InventoryPanel({
   onUpdateCustomItem,
   onToggleEquip,
   onToggleAttune,
+  onTogglePactWeapon,
   onUpdateQuantity,
   onRemoveItem,
   onUpdateCurrency,
+  startingClassName,
+  classStartingPackages,
+  backgroundName,
+  backgroundStartingPackages,
+  onImportStartingEquipment,
 }: InventoryPanelProps) {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'all' | ItemCategory>('all');
   const [proficientOnly, setProficientOnly] = useState(false);
   const [showCustomModal, setShowCustomModal] = useState(false);
+  const [showStartingGear, setShowStartingGear] = useState(false);
+  const [selectedClassPkgIdx, setSelectedClassPkgIdx] = useState(0);
+  const [selectedBgPkgIdx, setSelectedBgPkgIdx] = useState(0);
   const [editingEntry, setEditingEntry] = useState<{
     instanceId: string;
     def: CustomItemDefinition;
     quantity: number;
   } | null>(null);
+
+  const hasStartingPackages =
+    (classStartingPackages && classStartingPackages.length > 0) ||
+    (backgroundStartingPackages && backgroundStartingPackages.length > 0);
+  const activeClassPkg =
+    classStartingPackages?.[Math.min(selectedClassPkgIdx, (classStartingPackages.length || 1) - 1)] ??
+    null;
+  const activeBgPkg =
+    backgroundStartingPackages?.[
+      Math.min(selectedBgPkgIdx, (backgroundStartingPackages.length || 1) - 1)
+    ] ?? null;
+
+  const formatPackageSummary = (pkg: StartingEquipmentPackage) => {
+    const parts = pkg.items.map((it) => (it.quantity > 1 ? `${it.quantity}× ${it.name}` : it.name));
+    if (pkg.goldCp > 0) {
+      const gp = Math.floor(pkg.goldCp / 100);
+      const sp = Math.floor((pkg.goldCp % 100) / 10);
+      const cp = pkg.goldCp % 10;
+      const coinParts = [gp ? `${gp} GP` : '', sp ? `${sp} SP` : '', cp ? `${cp} CP` : ''].filter(
+        Boolean
+      );
+      parts.push(coinParts.join(' '));
+    }
+    return parts.join(', ') || 'No items';
+  };
 
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const customMap = useMemo(() => new Map(customItems.map((c) => [c.id, c])), [customItems]);
@@ -129,15 +177,120 @@ export function InventoryPanel({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowCustomModal(true)}
-          className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600"
-        >
-          <Sparkles className="h-3 w-3" />
-          Create Custom Item
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {hasStartingPackages && (
+            <button
+              type="button"
+              onClick={() => setShowStartingGear((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                showStartingGear
+                  ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
+                  : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600'
+              }`}
+            >
+              <Package className="h-3 w-3" />
+              Add Starting Equipment
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowCustomModal(true)}
+            className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600"
+          >
+            <Sparkles className="h-3 w-3" />
+            Create Custom Item
+          </button>
+        </div>
       </div>
+
+      {showStartingGear && hasStartingPackages && (
+        <div className="mb-3 space-y-2.5 rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+              Starting Equipment Packages
+            </span>
+            <span className="text-[10px] text-zinc-500">Appends to inventory &amp; coins</span>
+          </div>
+
+          {classStartingPackages && classStartingPackages.length > 0 && activeClassPkg && (
+            <div className="space-y-1.5 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-zinc-200">
+                  Class: {startingClassName ?? 'Starting Class'}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={Math.min(selectedClassPkgIdx, classStartingPackages.length - 1)}
+                    onChange={(e) => setSelectedClassPkgIdx(Number(e.target.value))}
+                    className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-100 outline-none"
+                  >
+                    {classStartingPackages.map((pkg, idx) => (
+                      <option key={pkg.id} value={idx}>
+                        {pkg.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onImportStartingEquipment(
+                        activeClassPkg.items,
+                        activeClassPkg.goldCp,
+                        `${startingClassName ?? 'Class'} (${activeClassPkg.label})`
+                      )
+                    }
+                    className="rounded bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-950 transition hover:bg-white"
+                  >
+                    Import
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] leading-relaxed text-zinc-400">
+                {formatPackageSummary(activeClassPkg)}
+              </p>
+            </div>
+          )}
+
+          {backgroundStartingPackages && backgroundStartingPackages.length > 0 && activeBgPkg && (
+            <div className="space-y-1.5 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-zinc-200">
+                  Background: {backgroundName ?? 'Background'}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={Math.min(selectedBgPkgIdx, backgroundStartingPackages.length - 1)}
+                    onChange={(e) => setSelectedBgPkgIdx(Number(e.target.value))}
+                    className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-100 outline-none"
+                  >
+                    {backgroundStartingPackages.map((pkg, idx) => (
+                      <option key={pkg.id} value={idx}>
+                        {pkg.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onImportStartingEquipment(
+                        activeBgPkg.items,
+                        activeBgPkg.goldCp,
+                        `${backgroundName ?? 'Background'} (${activeBgPkg.label})`
+                      )
+                    }
+                    className="rounded bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-950 transition hover:bg-white"
+                  >
+                    Import
+                  </button>
+                </div>
+              </div>
+              <p className="text-[11px] leading-relaxed text-zinc-400">
+                {formatPackageSummary(activeBgPkg)}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
 
       {sheet.armorProficiencyWarning && (
         <div className="mb-3 flex items-start gap-2 rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
@@ -183,6 +336,13 @@ export function InventoryPanel({
               entry.category === 'weapon' ||
               entry.isCustom;
 
+            const itemMeta = itemMap.get(entry.itemId) ?? customMap.get(entry.itemId);
+            const canBePactWeapon =
+              sheet.hasPactOfTheBlade &&
+              entry.equipped &&
+              entry.category === 'weapon' &&
+              itemMeta?.weaponRangeType !== 'ranged';
+
             return (
               <div
                 key={entry.instanceId}
@@ -194,6 +354,11 @@ export function InventoryPanel({
                     <span className="truncate text-xs font-medium text-zinc-100">
                       {entry.name}
                     </span>
+                    {entry.isPactWeapon && (
+                      <span className="rounded border border-zinc-500 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100">
+                        Pact
+                      </span>
+                    )}
                     {entry.isCustom && (
                       <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-300">
                         Custom
@@ -214,6 +379,20 @@ export function InventoryPanel({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {canBePactWeapon && (
+                    <button
+                      type="button"
+                      onClick={() => onTogglePactWeapon(entry.instanceId)}
+                      title="Designate as Pact of the Blade weapon (grants proficiency & uses CHA if higher)"
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                        entry.isPactWeapon
+                          ? 'border-zinc-300 bg-zinc-800 text-zinc-100'
+                          : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200'
+                      }`}
+                    >
+                      Pact
+                    </button>
+                  )}
                   {entry.requiresAttunement && (
                     <button
                       type="button"

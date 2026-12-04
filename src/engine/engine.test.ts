@@ -465,4 +465,315 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(fb.description).toContain('8d6');
     expect(fb.atHigherLevels).toContain('1d6');
   });
+
+  it('wires Eldritch Invocations: Agonizing Blast (2014 & 2024), Pact of the Blade, Devil Sight, Eldritch Mind, and Lessons of the First Ones', () => {
+    const greatsword = compendium.items.find(
+      (i) => i.edition === '2024' && i.name === 'Greatsword'
+    )!;
+    const fireBolt = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Eldritch Blast'
+    )!;
+    const toughFeat = compendium.feats.find(
+      (f) => f.edition === '2024' && f.name === 'Tough'
+    )!;
+
+    const warlock2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: null, level: 5 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 18 },
+        inventory: [
+          {
+            instanceId: 'pact-gs',
+            itemId: greatsword.id,
+            quantity: 1,
+            equipped: true,
+            isPactWeapon: true,
+          },
+        ],
+        choices: {
+          selections: {
+            'eldritch-invocations-warlock-xphb': [
+              'agonizing-blast-xphb',
+              'repelling-blast-xphb',
+              'pact-of-the-blade-xphb',
+              'devils-sight-xphb',
+              'eldritch-mind-xphb',
+              'lessons-of-the-first-ones-xphb',
+            ],
+            'agonizing-blast-cantrip': [fireBolt.id],
+            'repelling-blast-cantrip': [fireBolt.id],
+            'lessons-origin-feat': [toughFeat.id],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+
+    expect(warlock2024.hasPactOfTheBlade).toBe(true);
+    // Pact Weapon Greatsword: Warlock normally lacks martial weapon prof & has -1 STR,
+    // but Pact of the Blade grants proficiency (+3 PB) and uses CHA (+4) -> +7 to hit, 2d6 + 4
+    const gsAtk = warlock2024.attacks.find((a) => a.name === 'Greatsword')!;
+    expect(gsAtk.proficient).toBe(true);
+    expect(gsAtk.abilityUsed).toBe('cha');
+    expect(gsAtk.attackBonus).toBe(7);
+    expect(gsAtk.damage).toBe('2d6 + 4');
+    expect(gsAtk.isPactWeapon).toBe(true);
+
+    // Agonizing + Repelling Blast on Eldritch Blast at Lv 5 -> +7 to hit, 1d10 + 4, 2 beams
+    const ebAtk = warlock2024.attacks.find((a) => a.name === 'Eldritch Blast')!;
+    expect(ebAtk.isSpellAttack).toBe(true);
+    expect(ebAtk.attackBonus).toBe(7);
+    expect(ebAtk.damage).toBe('1d10 + 4');
+    expect(ebAtk.notes).toContain('2 beams');
+    expect(ebAtk.notes?.some((n) => n.includes('Agonizing Blast'))).toBe(true);
+    expect(ebAtk.notes?.some((n) => n.includes('Repelling Blast'))).toBe(true);
+
+    // Devil's Sight in Senses, Eldritch Mind in Active Mechanics
+    expect(warlock2024.senses.some((s) => s.includes("Devil's Sight 120 ft"))).toBe(true);
+    expect(warlock2024.activeMechanics.some((m) => m.featureId === 'eldritch-mind')).toBe(true);
+
+    // Lessons of the First Ones unlocks Origin Feat slot and Tough applies +10 HP at Lv 5
+    expect(warlock2024.choiceSlots.some((s) => s.id === 'lessons-origin-feat')).toBe(true);
+    expect(warlock2024.activeFeats.some((f) => f.id === toughFeat.id)).toBe(true);
+    expect(warlock2024.hpBreakdown.some((line) => line.includes('Tough'))).toBe(true);
+
+    // 2014 Agonizing Blast automatically targets Eldritch Blast without a cantrip picker
+    const warlock2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'elf-phb',
+        classes: [{ classId: 'warlock-phb', subclassId: null, level: 2 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 16 },
+        choices: {
+          selections: {
+            'eldritch-invocations-warlock-phb': ['agonizing-blast-phb'],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    const eb2014 = warlock2014.attacks.find((a) => a.name === 'Eldritch Blast')!;
+    expect(eb2014.damage).toBe('1d10 + 3');
+    expect(warlock2014.choiceSlots.some((s) => s.id === 'agonizing-blast-cantrip')).toBe(false);
+  });
+
+  it('applies Fighting Style modifiers (Archery, Dueling, Thrown, Two-Weapon, Blind Fighting)', () => {
+    const longbow = compendium.items.find((i) => i.edition === '2024' && i.name === 'Longbow')!;
+    const javelin = compendium.items.find((i) => i.edition === '2024' && i.name === 'Javelin')!;
+    const shortsword = compendium.items.find(
+      (i) => i.edition === '2024' && i.name === 'Shortsword'
+    )!;
+
+    const archer = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 1 }],
+        baseAbilities: { str: 14, dex: 16, con: 14, int: 10, wis: 10, cha: 8 },
+        inventory: [{ instanceId: 'bow', itemId: longbow.id, quantity: 1, equipped: true }],
+        choices: {
+          selections: { 'fighting-style-fighter-xphb-lv-1': ['archery-xphb'] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    // DEX +3 + PB +2 + Archery +2 = +7
+    expect(archer.attacks[0].attackBonus).toBe(7);
+    expect(archer.attacks[0].notes).toContain('Archery +2');
+
+    const thrower = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 1 }],
+        baseAbilities: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 8 },
+        inventory: [{ instanceId: 'jav', itemId: javelin.id, quantity: 2, equipped: true }],
+        choices: {
+          selections: { 'fighting-style-fighter-xphb-lv-1': ['thrown-weapon-fighting-xphb'] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    // STR +3 + Thrown +2 = +5 damage
+    expect(thrower.attacks[0].damage).toBe('1d6 + 5');
+    expect(thrower.attacks[0].notes).toContain('Thrown +2 dmg');
+
+    const twf = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 1 }],
+        inventory: [{ instanceId: 'ss', itemId: shortsword.id, quantity: 2, equipped: true }],
+        choices: {
+          selections: { 'fighting-style-fighter-xphb-lv-1': ['two-weapon-fighting-xphb'] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(twf.attacks[0].notes).toContain('Two-Weapon (+mod off-hand)');
+
+    const blindFighter = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 1 }],
+        choices: {
+          selections: { 'fighting-style-fighter-xphb-lv-1': ['blind-fighting-xphb'] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(blindFighter.senses).toContain('Blindsight 10 ft');
+  });
+
+  it('unlocks cross-list spells for Blessed Warrior, Druidic Warrior, Pact of the Tome, and Magic Initiate', () => {
+    const guidance = compendium.spells.find((s) => s.edition === '2024' && s.name === 'Guidance')!;
+    const sacredFlame = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Sacred Flame'
+    )!;
+    const shieldSpell = compendium.spells.find((s) => s.edition === '2024' && s.name === 'Shield')!;
+    const fireBolt = compendium.spells.find((s) => s.edition === '2024' && s.name === 'Fire Bolt')!;
+    const magicInitiate = compendium.feats.find(
+      (f) => f.edition === '2024' && f.name === 'Magic Initiate'
+    )!;
+
+    const paladin = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'paladin-xphb', subclassId: null, level: 2 }],
+        choices: {
+          selections: {
+            'fighting-style-paladin-xphb-lv-2': ['blessed-warrior-xphb'],
+            'blessed-warrior-cantrips': [guidance.id, sacredFlame.id],
+            'species-bonus-feat': [magicInitiate.id],
+            'magic-initiate-class': ['wizard'],
+            'magic-initiate-cantrips': [fireBolt.id],
+            'magic-initiate-spell': [shieldSpell.id],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+
+    expect(paladin.choiceSlots.some((s) => s.id === 'blessed-warrior-cantrips')).toBe(true);
+    expect(paladin.choiceSlots.some((s) => s.id === 'magic-initiate-class')).toBe(true);
+    expect(paladin.choiceSlots.some((s) => s.id === 'magic-initiate-spell')).toBe(true);
+
+    const innateNames = paladin.spellcasting.innateSpells.map((s) => s.name);
+    expect(innateNames).toContain('Guidance');
+    expect(innateNames).toContain('Sacred Flame');
+    expect(innateNames).toContain('Fire Bolt');
+    expect(innateNames).toContain('Shield');
+    // Magic Initiate also adds a 1/LR free cast resource
+    expect(paladin.resources.some((r) => r.id === 'feat-magic-initiate')).toBe(true);
+  });
+
+  it('computes Feat resources (Lucky PB in 2024 vs 3 in 2014, Fey Touched, Metamagic Adept)', () => {
+    const lucky2024 = compendium.feats.find((f) => f.edition === '2024' && f.name === 'Lucky')!;
+    const feyTouched2024 = compendium.feats.find(
+      (f) => f.edition === '2024' && f.name === 'Fey-Touched'
+    );
+    const lucky2014 = compendium.feats.find((f) => f.edition === '2014' && f.name === 'Lucky')!;
+
+    const hero2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'human-xphb',
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 9 }], // PB = 4
+        choices: {
+          selections: { 'species-bonus-feat': [lucky2024.id] },
+          asiChoices: feyTouched2024
+            ? { 'asi-fighter-xphb-lv-4': { mode: 'feat', featId: feyTouched2024.id } }
+            : {},
+        },
+      }),
+      compendium
+    );
+    const luckRes2024 = hero2024.resources.find((r) => r.id === 'feat-lucky')!;
+    expect(luckRes2024.max).toBe(4); // PB = 4 in 2024
+    expect(luckRes2024.recharge).toBe('long');
+
+    const hero2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        speciesSubOptionId: 'human-variant-phb',
+        classes: [{ classId: 'fighter-phb', subclassId: null, level: 9 }], // PB = 4
+        choices: {
+          selections: { 'species-bonus-feat': [lucky2014.id] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    const luckRes2014 = hero2014.resources.find((r) => r.id === 'feat-lucky')!;
+    expect(luckRes2014.max).toBe(3); // Fixed 3 in 2014
+  });
+
+  it('extracts Damage Resistances from species/lineages and starting equipment packages from classes/backgrounds', () => {
+    const infernalTiefling = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'tiefling-xphb',
+        speciesSubOptionId: 'tiefling-xphb-infernal',
+      }),
+      compendium
+    );
+    expect(infernalTiefling.defenses.resistances).toContain('Fire');
+
+    const dwarf = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'dwarf-xphb',
+      }),
+      compendium
+    );
+    expect(dwarf.defenses.resistances).toContain('Poison');
+
+    const redDragonborn = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'dragonborn-xphb',
+        speciesSubOptionId: 'dragonborn-xphb-red',
+      }),
+      compendium
+    );
+    expect(redDragonborn.defenses.resistances).toContain('Fire');
+
+    // Starting equipment packages present on Fighter and Soldier
+    const fighter2024 = compendium.classes.find((c) => c.id === 'fighter-xphb')!;
+    const soldier2024 = compendium.backgrounds.find((b) => b.id === 'soldier-xphb')!;
+    expect((fighter2024.startingEquipment?.length ?? 0)).toBeGreaterThanOrEqual(2);
+    expect((soldier2024.startingEquipment?.length ?? 0)).toBeGreaterThanOrEqual(2);
+  });
+
+  it('unlocks Human bonus Origin Feat (2024 Versatile) and Variant Human Level 1 Feat (2014)', () => {
+    const human2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'human-xphb',
+      }),
+      compendium
+    );
+    const slot2024 = human2024.choiceSlots.find((s) => s.id === 'species-bonus-feat');
+    expect(slot2024).toBeDefined();
+    expect(slot2024?.kind).toBe('origin-feat');
+    expect(slot2024?.options.length).toBeGreaterThan(5);
+
+    const variantHuman2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        speciesSubOptionId: 'human-variant-phb',
+      }),
+      compendium
+    );
+    const slot2014 = variantHuman2014.choiceSlots.find((s) => s.id === 'species-bonus-feat');
+    expect(slot2014).toBeDefined();
+    expect(slot2014?.options.length).toBeGreaterThan(20);
+  });
 });

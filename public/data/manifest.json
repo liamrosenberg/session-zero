@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T12:19:58.521Z",
+  "generatedAt": "2026-12-04T13:04:21.879Z",
   "sourceType": "5etools-src",
   "counts": {
     "classes": 40,
@@ -13,13 +13,13 @@
   },
   "files": {
     "classes.json": {
-      "bytes": 2207875
+      "bytes": 2225404
     },
     "races.json": {
-      "bytes": 329260
+      "bytes": 332219
     },
     "backgrounds.json": {
-      "bytes": 451696
+      "bytes": 513267
     },
     "feats.json": {
       "bytes": 233573

@@ -149,6 +149,7 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
         quantity: Math.max(1, Math.floor(Number(x.quantity) || 1)),
         equipped: Boolean(x.equipped),
         attuned: typeof x.attuned === 'boolean' ? x.attuned : undefined,
+        isPactWeapon: Boolean(x.isPactWeapon) || undefined,
       }));
   } else {
     if (legacyArmorId !== 'none' && LEGACY_ARMOR_SLUG_MAP[legacyArmorId]) {

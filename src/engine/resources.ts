@@ -1,6 +1,7 @@
 import type {
   AbilityKey,
   CompendiumClass,
+  CompendiumFeat,
   CompendiumSubclass,
   Ruleset,
 } from '../types/compendium';
@@ -9,6 +10,7 @@ import type {
   ComputedHitDiePool,
   ComputedResource,
 } from '../types/character';
+import { normalizeOverlayFeatureId } from './mechanicsOverlay';
 
 export interface ResourceClassEntry {
   cls: CompendiumClass;
@@ -26,7 +28,9 @@ export function computeClassResources(
   resolvedClasses: ResourceClassEntry[],
   abilities: Record<AbilityKey, ComputedAbility>,
   ruleset: Ruleset,
-  expendedResources: Record<string, number>
+  expendedResources: Record<string, number>,
+  activeFeats: CompendiumFeat[] = [],
+  proficiencyBonus = 2
 ): ComputedResource[] {
   const resources: ComputedResource[] = [];
 
@@ -288,6 +292,98 @@ export function computeClassResources(
         sourceLabel: `Ranger Lv ${level}`,
         max: hmUses,
         recharge: 'long',
+      });
+    }
+  }
+
+  // 12. Feat-Granted Resources (Origin Feats & General Feats)
+  const seenFeatResources = new Set<string>();
+  for (const feat of activeFeats) {
+    const key = normalizeOverlayFeatureId(feat.id || feat.name);
+    if (seenFeatResources.has(key)) continue;
+    seenFeatResources.add(key);
+
+    if (key === 'lucky') {
+      push({
+        id: 'feat-lucky',
+        name: 'Luck Points',
+        sourceLabel: 'Lucky Feat',
+        max: ruleset === '2024' ? proficiencyBonus : 3,
+        recharge: 'long',
+        note: ruleset === '2024' ? 'Adv. / impose Disadv.' : 'Reroll d20',
+      });
+    } else if (key === 'fey-touched') {
+      push({
+        id: 'feat-fey-touched-misty',
+        name: 'Fey Touched (Misty Step)',
+        sourceLabel: 'Fey Touched Feat',
+        max: 1,
+        recharge: 'long',
+      });
+      push({
+        id: 'feat-fey-touched-spell',
+        name: 'Fey Touched (1st-Lv Spell)',
+        sourceLabel: 'Fey Touched Feat',
+        max: 1,
+        recharge: 'long',
+      });
+    } else if (key === 'shadow-touched') {
+      push({
+        id: 'feat-shadow-touched-invis',
+        name: 'Shadow Touched (Invisibility)',
+        sourceLabel: 'Shadow Touched Feat',
+        max: 1,
+        recharge: 'long',
+      });
+      push({
+        id: 'feat-shadow-touched-spell',
+        name: 'Shadow Touched (1st-Lv Spell)',
+        sourceLabel: 'Shadow Touched Feat',
+        max: 1,
+        recharge: 'long',
+      });
+    } else if (key === 'magic-initiate') {
+      push({
+        id: 'feat-magic-initiate',
+        name: 'Magic Initiate (Free 1st-Lv Cast)',
+        sourceLabel: 'Magic Initiate Feat',
+        max: 1,
+        recharge: 'long',
+      });
+    } else if (key === 'martial-adept') {
+      push({
+        id: 'feat-martial-adept',
+        name: 'Superiority Die (Martial Adept)',
+        sourceLabel: 'Martial Adept Feat',
+        max: 1,
+        recharge: 'short',
+        note: 'd6',
+      });
+    } else if (key === 'metamagic-adept') {
+      push({
+        id: 'feat-metamagic-adept',
+        name: 'Sorcery Points (Metamagic Adept)',
+        sourceLabel: 'Metamagic Adept Feat',
+        max: 2,
+        recharge: 'long',
+      });
+    } else if (key === 'chef') {
+      push({
+        id: 'feat-chef',
+        name: 'Chef Special Treats',
+        sourceLabel: 'Chef Feat',
+        max: proficiencyBonus,
+        recharge: 'long',
+        note: `+${proficiencyBonus} Temp HP each`,
+      });
+    } else if (key === 'healer' && ruleset === '2014') {
+      push({
+        id: 'feat-healer',
+        name: "Healer's Kit Uses",
+        sourceLabel: 'Healer Feat',
+        max: 10,
+        recharge: 'long',
+        note: '1d6 + 4 + HD HP',
       });
     }
   }

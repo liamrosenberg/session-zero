@@ -372,10 +372,11 @@ export function ChoiceSlotCard({
   ).length;
   const isComplete = validSelectedCount >= slot.maxSelections;
 
-  // 3. Compact Collapsible / Searchable Dropdown Picker for Invocations, Fighting Styles, Weapon Masteries & Spells
+  // 3. Compact Collapsible / Searchable Dropdown Picker for Invocations, Fighting Styles, Origin Feats, Weapon Masteries & Spells
   if (
     slot.kind === 'optional-feature' ||
     slot.kind === 'fighting-style' ||
+    slot.kind === 'origin-feat' ||
     slot.kind === 'cantrips' ||
     slot.kind === 'spells' ||
     slot.kind === 'weapon-mastery'

@@ -15,6 +15,7 @@ import type {
   CompendiumRace,
   CompendiumSpell,
   CompendiumSubclass,
+  DefenseProfile,
   InnateSpellGrant,
   ItemCategory,
   MulticlassProficiencies,
@@ -23,6 +24,7 @@ import type {
   SpeciesSpeed,
   SpeciesSubOption,
   SpeciesTrait,
+  StartingEquipmentPackage,
   SubclassSpellGrant,
 } from '../src/types/compendium.ts';
 
@@ -634,6 +636,226 @@ function parseClassSkillChoices(startingProfs: RawRecord | undefined): {
   }
 
   return { choose: 2, from: [...ALL_SKILLS] };
+}
+
+function parseDefenseValues(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Set<string>();
+  for (const item of raw) {
+    if (typeof item === 'string') {
+      out.add(titleCase(stripFiveToolsTags(item)));
+    } else if (item && typeof item === 'object') {
+      const rec = item as RawRecord;
+      if (Array.isArray(rec.resist)) {
+        for (const r of parseDefenseValues(rec.resist)) out.add(r);
+      }
+      if (Array.isArray(rec.immune)) {
+        for (const r of parseDefenseValues(rec.immune)) out.add(r);
+      }
+    }
+  }
+  return [...out];
+}
+
+function extractDefenseProfile(rec: RawRecord): Partial<DefenseProfile> | undefined {
+  const resistances = parseDefenseValues(rec.resist);
+  const immunities = parseDefenseValues(rec.immune);
+  const vulnerabilities = parseDefenseValues(rec.vulnerable);
+  const conditionImmunities = parseDefenseValues(rec.conditionImmune);
+  if (
+    resistances.length === 0 &&
+    immunities.length === 0 &&
+    vulnerabilities.length === 0 &&
+    conditionImmunities.length === 0
+  ) {
+    return undefined;
+  }
+  return {
+    resistances: resistances.length > 0 ? resistances : undefined,
+    immunities: immunities.length > 0 ? immunities : undefined,
+    vulnerabilities: vulnerabilities.length > 0 ? vulnerabilities : undefined,
+    conditionImmunities: conditionImmunities.length > 0 ? conditionImmunities : undefined,
+  };
+}
+
+function extractRaceBonusFeat(
+  rec: RawRecord,
+  edition: Ruleset
+): 'origin' | 'any' | undefined {
+  if (!Array.isArray(rec.feats) || rec.feats.length === 0) return undefined;
+  for (const f of rec.feats) {
+    if (!f || typeof f !== 'object') continue;
+    const obj = f as RawRecord;
+    if (obj.anyFromCategory && Array.isArray(obj.anyFromCategory.category)) {
+      if (obj.anyFromCategory.category.includes('O')) return 'origin';
+      return 'any';
+    }
+    if (obj.any) {
+      return edition === '2024' ? 'origin' : 'any';
+    }
+  }
+  return undefined;
+}
+
+const EQUIPMENT_TYPE_DEFAULTS: Record<string, string> = {
+  weaponSimple: 'Simple Weapon',
+  weaponSimpleMelee: 'Quarterstaff',
+  weaponMartial: 'Longsword',
+  weaponMartialMelee: 'Longsword',
+  focusArcane: 'Arcane Focus',
+  focusDruidic: 'Druidic Focus',
+  focusHoly: 'Holy Symbol',
+  instrumentMusical: 'Lute',
+  setGaming: 'Dice Set',
+  toolArtisan: "Artisan's Tools",
+};
+
+function parseEquipmentEntries(
+  rawList: unknown
+): { items: Array<{ name: string; quantity: number }>; goldCp: number } {
+  const items: Array<{ name: string; quantity: number }> = [];
+  let goldCp = 0;
+  if (!Array.isArray(rawList)) return { items, goldCp };
+
+  for (const entry of rawList) {
+    if (typeof entry === 'string') {
+      const name = titleCase(stripFiveToolsTags(entry.split('|')[0]));
+      if (name) items.push({ name, quantity: 1 });
+    } else if (entry && typeof entry === 'object') {
+      const rec = entry as RawRecord;
+      if (typeof rec.value === 'number') {
+        goldCp += rec.value;
+      }
+      if (typeof rec.containsValue === 'number') {
+        goldCp += rec.containsValue;
+      }
+      if (typeof rec.item === 'string') {
+        const cleanName = rec.displayName
+          ? stripFiveToolsTags(String(rec.displayName))
+          : titleCase(stripFiveToolsTags(rec.item.split('|')[0]));
+        const qty = Math.max(1, Number(rec.quantity ?? 1));
+        if (cleanName) items.push({ name: cleanName, quantity: qty });
+      } else if (typeof rec.special === 'string') {
+        const cleanName = stripFiveToolsTags(rec.special);
+        const qty = Math.max(1, Number(rec.quantity ?? 1));
+        if (cleanName) items.push({ name: titleCase(cleanName), quantity: qty });
+      } else if (typeof rec.equipmentType === 'string') {
+        const fallback =
+          EQUIPMENT_TYPE_DEFAULTS[rec.equipmentType] ?? titleCase(rec.equipmentType);
+        const qty = Math.max(1, Number(rec.quantity ?? 1));
+        items.push({ name: fallback, quantity: qty });
+      }
+    }
+  }
+
+  return { items, goldCp };
+}
+
+function parseStartingEquipmentPackages(
+  rawDefaultData: unknown,
+  goldAlternative?: string
+): StartingEquipmentPackage[] {
+  if (!Array.isArray(rawDefaultData) || rawDefaultData.length === 0) return [];
+
+  // Case 1: 2024 XPHB style — single object with uppercase keys "A", "B", "C"
+  if (
+    rawDefaultData.length === 1 &&
+    rawDefaultData[0] &&
+    typeof rawDefaultData[0] === 'object'
+  ) {
+    const first = rawDefaultData[0] as RawRecord;
+    const upperKeys = Object.keys(first).filter((k) => /^[A-Z]$/.test(k));
+    if (upperKeys.length > 0) {
+      return upperKeys.map((k) => {
+        const parsed = parseEquipmentEntries(first[k]);
+        const gp = Math.floor(parsed.goldCp / 100);
+        const label =
+          parsed.items.length === 0 && gp > 0
+            ? `Option ${k} (${gp} GP)`
+            : `Option ${k}${gp > 0 ? ` (+${gp} GP)` : ''}`;
+        return {
+          id: k,
+          label,
+          items: parsed.items,
+          goldCp: parsed.goldCp,
+        };
+      });
+    }
+  }
+
+  // Case 2: 2014 PHB style — array of { "_", "a", "b", "c" } choice blocks
+  const pkgA = { items: [] as Array<{ name: string; quantity: number }>, goldCp: 0 };
+  const pkgB = { items: [] as Array<{ name: string; quantity: number }>, goldCp: 0 };
+  let hasB = false;
+
+  for (const block of rawDefaultData) {
+    if (!block || typeof block !== 'object') continue;
+    const rec = block as RawRecord;
+    if (rec._) {
+      const fixed = parseEquipmentEntries(rec._);
+      pkgA.items.push(...fixed.items);
+      pkgA.goldCp += fixed.goldCp;
+      pkgB.items.push(...fixed.items);
+      pkgB.goldCp += fixed.goldCp;
+    }
+    if (rec.a) {
+      const aParsed = parseEquipmentEntries(rec.a);
+      pkgA.items.push(...aParsed.items);
+      pkgA.goldCp += aParsed.goldCp;
+    }
+    if (rec.b) {
+      hasB = true;
+      const bParsed = parseEquipmentEntries(rec.b);
+      pkgB.items.push(...bParsed.items);
+      pkgB.goldCp += bParsed.goldCp;
+    } else if (rec.a) {
+      const aParsed = parseEquipmentEntries(rec.a);
+      pkgB.items.push(...aParsed.items);
+      pkgB.goldCp += aParsed.goldCp;
+    }
+  }
+
+  const packages: StartingEquipmentPackage[] = [];
+  if (pkgA.items.length > 0 || pkgA.goldCp > 0) {
+    const gp = Math.floor(pkgA.goldCp / 100);
+    packages.push({
+      id: 'A',
+      label: hasB
+        ? `Package A${gp > 0 ? ` (+${gp} GP)` : ''}`
+        : `Standard Gear${gp > 0 ? ` (+${gp} GP)` : ''}`,
+      items: pkgA.items,
+      goldCp: pkgA.goldCp,
+    });
+  }
+  if (hasB && (pkgB.items.length > 0 || pkgB.goldCp > 0)) {
+    const gp = Math.floor(pkgB.goldCp / 100);
+    packages.push({
+      id: 'B',
+      label: `Package B${gp > 0 ? ` (+${gp} GP)` : ''}`,
+      items: pkgB.items,
+      goldCp: pkgB.goldCp,
+    });
+  }
+
+  // Optional 2014 starting gold alternative (average of e.g. 5d4 * 10 = 125 GP)
+  if (goldAlternative) {
+    const cleanGold = stripFiveToolsTags(goldAlternative);
+    const match = cleanGold.match(/(\d+)d(\d+)\s*[×x*]\s*(\d+)/i);
+    if (match) {
+      const dice = Number(match[1]);
+      const faces = Number(match[2]);
+      const mult = Number(match[3]);
+      const avgGp = Math.round(dice * ((faces + 1) / 2) * mult);
+      packages.push({
+        id: 'GOLD',
+        label: `Starting Gold (~${avgGp} GP)`,
+        items: [],
+        goldCp: avgGp * 100,
+      });
+    }
+  }
+
+  return packages;
 }
 
 function parseMulticlassProficiencies(mc: RawRecord | undefined): MulticlassProficiencies {
@@ -1388,6 +1610,15 @@ export function transformClasses(
       weaponProficiencies: parseProficiencyList(cls.startingProficiencies?.weapons),
       skillChoices: parseClassSkillChoices(cls.startingProficiencies),
       multiclassProficiencies: parseMulticlassProficiencies(cls.multiclassing),
+      startingEquipment: (() => {
+        const pkgs = parseStartingEquipmentPackages(
+          cls.startingEquipment?.defaultData,
+          typeof cls.startingEquipment?.goldAlternative === 'string'
+            ? cls.startingEquipment.goldAlternative
+            : undefined
+        );
+        return pkgs.length > 0 ? pkgs : undefined;
+      })(),
       subclassTitle: String(cls.subclassTitle ?? 'Subclass'),
       subclassLevel,
       spellcastingAbility: ABILITY_KEYS.includes(cls.spellcastingAbility)
@@ -1486,6 +1717,8 @@ export function transformBackgrounds(rawBackgrounds: RawRecord[]): CompendiumBac
         }
       }
 
+      const startingEquipment = parseStartingEquipmentPackages(bg.startingEquipment);
+
       return {
         id: `${slugify(name)}-${slugify(source)}`,
         name,
@@ -1496,6 +1729,7 @@ export function transformBackgrounds(rawBackgrounds: RawRecord[]): CompendiumBac
         abilityOptions: abilityOptionsSet.size > 0 ? [...abilityOptionsSet] : undefined,
         originFeat,
         featureName,
+        startingEquipment: startingEquipment.length > 0 ? startingEquipment : undefined,
         description: flattenEntries(bg.entries),
       };
     })
@@ -1873,14 +2107,17 @@ function extractLineageSubOptions(
         const innateSpells = parseAdditionalSpellBlock(block);
         const detail = findLineageTableDetail(optName);
 
-        // Extract mechanical speed/darkvision overrides mentioned in 2024 lineage table rows
+        // Extract mechanical speed/darkvision/resistance overrides mentioned in 2024 lineage table rows
         let darkvision: number | undefined;
         let speed: Partial<SpeciesSpeed> | undefined;
+        let resistances: string[] | undefined;
         if (detail) {
           const dvMatch = detail.match(/Darkvision[^\d]*(\d+)\s*feet/i);
           if (dvMatch) darkvision = Number(dvMatch[1]);
           const spdMatch = detail.match(/Speed increases to (\d+)\s*feet/i);
           if (spdMatch) speed = { walk: Number(spdMatch[1]) };
+          const resMatch = detail.match(/Resistance to ([A-Za-z]+) damage/i);
+          if (resMatch) resistances = [titleCase(resMatch[1])];
         }
 
         options.push({
@@ -1890,6 +2127,7 @@ function extractLineageSubOptions(
           kind: 'lineage',
           darkvision,
           speed,
+          defenses: resistances ? { resistances } : undefined,
           traits: detail
             ? [{ name: `${optName} (${label})`, description: detail }]
             : [],
@@ -1919,6 +2157,7 @@ function extractLineageSubOptions(
             name: `${dragon} (${dmgType})`,
             source,
             kind: 'ancestry',
+            defenses: dmgType ? { resistances: [titleCase(dmgType)] } : undefined,
             traits: [
               {
                 name: `${dragon} Draconic Ancestry`,
@@ -2056,6 +2295,8 @@ export function transformRaces(
             skillChoices: subSk.skillChoices,
             weaponProficiencies: parseRecordProficiencyKeys(sub.weaponProficiencies),
             armorProficiencies: parseRecordProficiencyKeys(sub.armorProficiencies),
+            defenses: extractDefenseProfile(sub),
+            bonusFeat: extractRaceBonusFeat(sub, detectEdition(sub, subSource)),
             traits: extractRaceTraits(sub.entries),
             innateSpells: subSpells.length > 0 ? subSpells : undefined,
           };
@@ -2097,6 +2338,8 @@ export function transformRaces(
       skillChoices,
       weaponProficiencies: parseRecordProficiencyKeys(effectiveBase.weaponProficiencies),
       armorProficiencies: parseRecordProficiencyKeys(effectiveBase.armorProficiencies),
+      defenses: extractDefenseProfile(effectiveBase),
+      bonusFeat: extractRaceBonusFeat(effectiveBase, edition),
       traits: extractRaceTraits(effectiveBase.entries),
       innateSpells: baseInnateSpells.length > 0 ? baseInnateSpells : undefined,
       subOptionLabel,
