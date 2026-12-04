@@ -1,5 +1,15 @@
 import { useState } from 'react';
-import { ArrowRight, Check, Copy, KeyRound, Plus, Shield, Users } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  Copy,
+  KeyRound,
+  Plus,
+  Shield,
+  Users,
+  X,
+} from 'lucide-react';
 import type { CampaignRecord } from '../types/campaign';
 import type { StoredCharacterRecord } from '../persistence/storage';
 
@@ -8,8 +18,10 @@ interface CampaignHubProps {
   allCharacters: StoredCharacterRecord[];
   currentUsername: string;
   isBusy: boolean;
-  onCreateCampaign: (name: string) => Promise<void>;
-  onJoinCampaign: (joinCode: string) => Promise<void>;
+  errorMessage?: string | null;
+  onDismissError?: () => void;
+  onCreateCampaign: (name: string) => Promise<boolean>;
+  onJoinCampaign: (joinCode: string) => Promise<boolean>;
   onOpenCampaign: (campaignId: string) => void;
 }
 
@@ -18,6 +30,8 @@ export function CampaignHub({
   allCharacters,
   currentUsername,
   isBusy,
+  errorMessage,
+  onDismissError,
   onCreateCampaign,
   onJoinCampaign,
   onOpenCampaign,
@@ -51,14 +65,36 @@ export function CampaignHub({
         </span>
       </div>
 
+      {errorMessage && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-lg border border-zinc-600 bg-zinc-900/90 px-3.5 py-2.5 text-xs text-zinc-100"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-zinc-300" />
+            <span className="break-words">{errorMessage}</span>
+          </div>
+          {onDismissError && (
+            <button
+              type="button"
+              onClick={onDismissError}
+              aria-label="Dismiss error"
+              className="rounded p-0.5 text-zinc-400 transition hover:text-zinc-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Create & Join Action Cards */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <form
           onSubmit={async (e) => {
             e.preventDefault();
             if (!newName.trim() || isBusy) return;
-            await onCreateCampaign(newName.trim());
-            setNewName('');
+            const ok = await onCreateCampaign(newName.trim());
+            if (ok) setNewName('');
           }}
           className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4"
         >
@@ -95,8 +131,8 @@ export function CampaignHub({
           onSubmit={async (e) => {
             e.preventDefault();
             if (!joinCode.trim() || isBusy) return;
-            await onJoinCampaign(joinCode.trim());
-            setJoinCode('');
+            const ok = await onJoinCampaign(joinCode.trim());
+            if (ok) setJoinCode('');
           }}
           className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4"
         >

@@ -5,13 +5,34 @@ import type {
 } from '../types/campaign';
 import { generateCharacterId } from '../data/defaultCharacter';
 import { supabase } from './supabaseClient';
-import { detachCampaignCharacters, type StorageBackendMode } from './storage';
+import {
+  detachCampaignCharacters,
+  pruneLocalCharacterCampaignIds,
+  type StorageBackendMode,
+} from './storage';
 
 const LOCAL_CAMPAIGNS_KEY = 'session-zero.campaigns.v1';
 const LOCAL_JOINED_IDS_KEY = 'session-zero.joined-campaigns.v1';
 const LOCAL_USERNAME_KEY = 'session-zero.username.v1';
 
 const JOIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function formatSupabaseError(
+  error:
+    | { code?: string | null; message?: string | null; details?: string | null; hint?: string | null }
+    | null
+    | undefined
+): string {
+  if (!error) return 'Unknown Supabase error';
+  const parts: string[] = [];
+  if (error.message) parts.push(error.message);
+  if (error.details && error.details !== error.message) parts.push(error.details);
+  if (error.hint) parts.push(`Hint: ${error.hint}`);
+  const body = parts.join(' — ') || 'Unknown Supabase error';
+  return error.code ? `${body} (code: ${error.code})` : body;
+}
 
 export function getStoredUsername(): string {
   try {
@@ -182,21 +203,44 @@ export function forgetJoinedCampaign(campaignId: string): void {
   }
 }
 
-/** List all campaigns the current user DMs, joined via code, or has a character in */
+function writeJoinedCampaignIds(ids: string[]): void {
+  try {
+    const deduped = [...new Set(ids.filter((id) => typeof id === 'string' && id.trim().length > 0))];
+    window.localStorage.setItem(LOCAL_JOINED_IDS_KEY, JSON.stringify(deduped));
+  } catch {
+    // ignore
+  }
+}
+
+/** Remove non-existent/deleted campaign IDs from all localStorage caches */
+export function pruneLocalCampaignIds(invalidCampaignIds: string[]): void {
+  if (invalidCampaignIds.length === 0) return;
+  const invalidSet = new Set(invalidCampaignIds);
+  writeJoinedCampaignIds(readJoinedCampaignIds().filter((id) => !invalidSet.has(id)));
+  writeLocalCampaigns(readLocalCampaigns().filter((c) => !invalidSet.has(c.id)));
+  pruneLocalCharacterCampaignIds(invalidCampaignIds);
+}
+
+/** List all campaigns the current user DMs, joined via code, or has a character in.
+ *  When connected to Supabase, prunes any localStorage campaign IDs that no longer exist in `campaigns`. */
 export async function listUserCampaigns(
   currentUsername: string,
   characterCampaignIds: string[]
 ): Promise<{
   campaigns: CampaignRecord[];
   backend: StorageBackendMode;
+  prunedCampaignIds: string[];
   warning?: string;
 }> {
   const joinedIds = readJoinedCampaignIds();
+  const localCampaigns = readLocalCampaigns();
+  const localCampaignIds = localCampaigns.map((c) => c.id);
   const knownIds = [...new Set([...joinedIds, ...characterCampaignIds].filter(Boolean))];
+  const allCandidateIds = [...new Set([...knownIds, ...localCampaignIds].filter(Boolean))];
   const lowerUser = currentUsername.trim().toLowerCase();
 
   if (supabase) {
-    const results = new Map<string, CampaignRecord>();
+    const existingMap = new Map<string, CampaignRecord>();
 
     // Fetch campaigns DM'd by this user
     const dmRes = await supabase
@@ -206,56 +250,109 @@ export async function listUserCampaigns(
       .order('updated_at', { ascending: false });
 
     if (dmRes.error) {
-      const local = readLocalCampaigns().filter(
+      const local = localCampaigns.filter(
         (c) => c.dm_username.toLowerCase() === lowerUser || knownIds.includes(c.id)
       );
       return {
         campaigns: local,
         backend: 'local',
-        warning: `Failed to load campaigns from Supabase (${dmRes.error.message}). Showing local cache.`,
+        prunedCampaignIds: [],
+        warning: `Failed to load campaigns from Supabase (${formatSupabaseError(dmRes.error)}). Showing local cache.`,
       };
     }
 
     for (const row of dmRes.data ?? []) {
       const norm = normalizeCampaignRecord(row);
-      if (norm) results.set(norm.id, norm);
+      if (norm) existingMap.set(norm.id, norm);
     }
 
-    // Fetch campaigns joined by ID or linked via characters
-    if (knownIds.length > 0) {
-      const joinedRes = await supabase
+    // Verify all locally cached / joined / character-referenced campaign IDs against Supabase
+    let candidateSyncSucceeded = true;
+    let candidateWarning: string | undefined;
+
+    if (allCandidateIds.length > 0) {
+      let queryIds = allCandidateIds;
+      let joinedRes = await supabase
         .from('campaigns')
         .select('*')
-        .in('id', knownIds)
+        .in('id', queryIds)
         .order('updated_at', { ascending: false });
 
-      if (!joinedRes.error && Array.isArray(joinedRes.data)) {
-        for (const row of joinedRes.data) {
+      let joinedError = joinedRes.error;
+      let joinedRows: unknown[] = Array.isArray(joinedRes.data) ? joinedRes.data : [];
+
+      // If `campaigns.id` is uuid and a non-UUID id exists in localStorage, retry with valid UUIDs so bad IDs get pruned
+      if (joinedError?.code === '22P02') {
+        queryIds = allCandidateIds.filter((id) => UUID_PATTERN.test(id));
+        if (queryIds.length > 0) {
+          joinedRes = await supabase
+            .from('campaigns')
+            .select('*')
+            .in('id', queryIds)
+            .order('updated_at', { ascending: false });
+          joinedError = joinedRes.error;
+          joinedRows = Array.isArray(joinedRes.data) ? joinedRes.data : [];
+        } else {
+          joinedError = null;
+          joinedRows = [];
+        }
+      }
+
+      if (joinedError) {
+        candidateSyncSucceeded = false;
+        candidateWarning = `Some campaigns could not be verified (${formatSupabaseError(joinedError)}).`;
+      } else {
+        for (const row of joinedRows) {
           const norm = normalizeCampaignRecord(row);
-          if (norm) results.set(norm.id, norm);
+          if (norm) existingMap.set(norm.id, norm);
         }
       }
     }
 
-    const list = [...results.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-    for (const c of list) upsertLocalCampaign(c);
-    return { campaigns: list, backend: 'supabase' };
+    let prunedCampaignIds: string[] = [];
+    if (candidateSyncSucceeded) {
+      prunedCampaignIds = allCandidateIds.filter((id) => !existingMap.has(id));
+      // Prune joined IDs, cached campaigns, and cached character links for missing campaigns
+      writeJoinedCampaignIds(joinedIds.filter((id) => existingMap.has(id)));
+      const allValidList = [...existingMap.values()].sort((a, b) =>
+        b.updated_at.localeCompare(a.updated_at)
+      );
+      writeLocalCampaigns(allValidList);
+      if (prunedCampaignIds.length > 0) {
+        pruneLocalCharacterCampaignIds(prunedCampaignIds);
+      }
+    } else {
+      for (const c of existingMap.values()) upsertLocalCampaign(c);
+    }
+
+    const validKnownSet = new Set(knownIds.filter((id) => existingMap.has(id)));
+    const userList = [...existingMap.values()]
+      .filter((c) => c.dm_username.toLowerCase() === lowerUser || validKnownSet.has(c.id))
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+
+    return {
+      campaigns: userList,
+      backend: 'supabase',
+      prunedCampaignIds,
+      warning: candidateWarning,
+    };
   }
 
-  const local = readLocalCampaigns().filter(
+  const local = localCampaigns.filter(
     (c) => c.dm_username.toLowerCase() === lowerUser || knownIds.includes(c.id)
   );
-  return { campaigns: local, backend: 'local' };
+  return { campaigns: local, backend: 'local', prunedCampaignIds: [] };
 }
 
-/** Create a new campaign (DM = currentUsername) with an auto-generated 6-char join code */
+/** Create a new campaign (DM = currentUsername) with an auto-generated 6-char join code.
+ *  When Supabase is configured, never falls back silently to a local-only campaign_id on failure. */
 export async function createCampaign(
   name: string,
   dmUsername: string
 ): Promise<{
-  campaign: CampaignRecord;
+  campaign: CampaignRecord | null;
   backend: StorageBackendMode;
-  warning?: string;
+  error?: string;
 }> {
   const cleanName = name.trim() || 'New Campaign';
   const cleanDm = dmUsername.trim() || 'DM';
@@ -270,9 +367,6 @@ export async function createCampaign(
     updated_at: now,
   };
 
-  upsertLocalCampaign(initial);
-  rememberJoinedCampaign(initial.id);
-
   if (supabase) {
     const { data, error } = await supabase
       .from('campaigns')
@@ -286,20 +380,22 @@ export async function createCampaign(
       .select('*')
       .single();
 
-    if (!error && data) {
-      const saved = normalizeCampaignRecord(data) ?? initial;
-      upsertLocalCampaign(saved);
-      rememberJoinedCampaign(saved.id);
-      return { campaign: saved, backend: 'supabase' };
+    if (error || !data) {
+      return {
+        campaign: null,
+        backend: 'supabase',
+        error: `Failed to create campaign in Supabase: ${formatSupabaseError(error)}`,
+      };
     }
 
-    return {
-      campaign: initial,
-      backend: 'local',
-      warning: `Supabase campaign creation failed (${error?.message ?? 'unknown error'}). Saved locally.`,
-    };
+    const saved = normalizeCampaignRecord(data) ?? initial;
+    upsertLocalCampaign(saved);
+    rememberJoinedCampaign(saved.id);
+    return { campaign: saved, backend: 'supabase' };
   }
 
+  upsertLocalCampaign(initial);
+  rememberJoinedCampaign(initial.id);
   return { campaign: initial, backend: 'local' };
 }
 
@@ -415,7 +511,8 @@ export async function deleteCampaign(campaignId: string): Promise<{
   return { backend: 'local' };
 }
 
-/** Fetch the latest campaign record (used for manual Refresh fallback) */
+/** Fetch the latest campaign record (used for manual Refresh fallback).
+ *  Prunes the campaign ID from localStorage if Supabase confirms it no longer exists. */
 export async function fetchCampaignById(campaignId: string): Promise<CampaignRecord | null> {
   if (supabase) {
     const { data, error } = await supabase
@@ -423,12 +520,17 @@ export async function fetchCampaignById(campaignId: string): Promise<CampaignRec
       .select('*')
       .eq('id', campaignId)
       .maybeSingle();
-    if (!error && data) {
-      const norm = normalizeCampaignRecord(data);
-      if (norm) {
-        upsertLocalCampaign(norm);
-        return norm;
+    if (!error) {
+      if (data) {
+        const norm = normalizeCampaignRecord(data);
+        if (norm) {
+          upsertLocalCampaign(norm);
+          return norm;
+        }
       }
+      // Confirmed absent in Supabase `campaigns` table — prune stale localStorage entry
+      pruneLocalCampaignIds([campaignId]);
+      return null;
     }
   }
   return readLocalCampaigns().find((c) => c.id === campaignId) ?? null;

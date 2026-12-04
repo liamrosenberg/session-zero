@@ -31,6 +31,7 @@ import {
   getStoredUsername,
   joinCampaignByCode,
   listUserCampaigns,
+  pruneLocalCampaignIds,
   renameCampaign,
   saveCampaignInitiative,
   setStoredUsername,
@@ -76,6 +77,7 @@ export default function App() {
   const [isBusy, setIsBusy] = useState(false);
   const [storageMode, setStorageMode] = useState<StorageBackendMode>(getStorageMode());
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [campaignError, setCampaignError] = useState<string | null>(null);
 
   const activeCampaign = useMemo(
     () => campaigns.find((c) => c.id === activeCampaignId) ?? null,
@@ -116,11 +118,34 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [hasUnsavedChanges]);
 
-  const flashStatus = useCallback((msg: string) => {
+  const flashStatus = useCallback((msg: string, durationMs = 3500) => {
     setStatusMessage(msg);
     window.setTimeout(() => {
       setStatusMessage((prev) => (prev === msg ? null : prev));
-    }, 3500);
+    }, durationMs);
+  }, []);
+
+  const detachPrunedCampaignsInMemory = useCallback((prunedIds: string[]) => {
+    if (prunedIds.length === 0) return;
+    const prunedSet = new Set(prunedIds);
+    setSavedCharacters((prev) =>
+      prev.map((rec) =>
+        rec.campaign_id && prunedSet.has(rec.campaign_id)
+          ? { ...rec, campaign_id: null, data: { ...rec.data, campaignId: null } }
+          : rec
+      )
+    );
+    setCharacter((prev) => {
+      if (prev && prev.campaignId && prunedSet.has(prev.campaignId)) {
+        const detached = { ...prev, campaignId: null };
+        setSavedSnapshotJson((snap) =>
+          snap === JSON.stringify(prev) ? JSON.stringify(detached) : snap
+        );
+        return detached;
+      }
+      return prev;
+    });
+    setActiveCampaignId((prev) => (prev && prunedSet.has(prev) ? null : prev));
   }, []);
 
   useEffect(() => {
@@ -157,6 +182,10 @@ export default function App() {
         const campRes = await listUserCampaigns(getStoredUsername(), charCampIds);
         if (!cancelled) {
           setCampaigns(campRes.campaigns);
+          if (campRes.prunedCampaignIds.length > 0) {
+            detachPrunedCampaignsInMemory(campRes.prunedCampaignIds);
+          }
+          if (campRes.warning) flashStatus(campRes.warning, 6000);
         }
       } catch (err) {
         if (!cancelled) {
@@ -169,7 +198,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [flashStatus]);
+  }, [flashStatus, detachPrunedCampaignsInMemory]);
 
   // Subscribe to Supabase Realtime updates on the active campaign (live Initiative sync)
   useEffect(() => {
@@ -1324,14 +1353,27 @@ export default function App() {
       ]);
       setCharacter(res.record.data);
       setSavedSnapshotJson(JSON.stringify(res.record.data));
-      flashStatus(
-        res.warning ??
+
+      if (res.detachedFromMissingCampaign && res.detachedCampaignId) {
+        const deadId = res.detachedCampaignId;
+        pruneLocalCampaignIds([deadId]);
+        setCampaigns((prev) => prev.filter((c) => c.id !== deadId));
+        detachPrunedCampaignsInMemory([deadId]);
+      }
+
+      if (res.notice) {
+        flashStatus(res.notice, 6500);
+      } else if (res.warning) {
+        flashStatus(res.warning, 6500);
+      } else {
+        flashStatus(
           `Saved "${res.record.name}" to ${res.backend === 'supabase' ? 'Supabase' : 'Local Storage'}.`
-      );
+        );
+      }
     } finally {
       setIsBusy(false);
     }
-  }, [character, isReadOnlySheet, currentUsername, flashStatus]);
+  }, [character, isReadOnlySheet, currentUsername, detachPrunedCampaignsInMemory, flashStatus]);
 
   const handleReload = useCallback(async () => {
     if (
@@ -1358,15 +1400,20 @@ export default function App() {
         .filter((id): id is string => Boolean(id));
       const campRes = await listUserCampaigns(currentUsername, charCampIds);
       setCampaigns(campRes.campaigns);
+      if (campRes.prunedCampaignIds.length > 0) {
+        detachPrunedCampaignsInMemory(campRes.prunedCampaignIds);
+      }
 
       flashStatus(
         res.warning ??
-          `Loaded ${res.records.length} character${res.records.length === 1 ? '' : 's'} & ${campRes.campaigns.length} campaign${campRes.campaigns.length === 1 ? '' : 's'}.`
+          campRes.warning ??
+          `Loaded ${res.records.length} character${res.records.length === 1 ? '' : 's'} & ${campRes.campaigns.length} campaign${campRes.campaigns.length === 1 ? '' : 's'}.`,
+        res.warning || campRes.warning ? 6000 : 3500
       );
     } finally {
       setIsBusy(false);
     }
-  }, [character, currentUsername, hasUnsavedChanges, flashStatus]);
+  }, [character, currentUsername, hasUnsavedChanges, detachPrunedCampaignsInMemory, flashStatus]);
 
   const handleSelectCharacter = useCallback(
     (id: string) => {
@@ -1472,12 +1519,15 @@ export default function App() {
           .filter((id): id is string => Boolean(id));
         const campRes = await listUserCampaigns(savedUser, charCampIds);
         setCampaigns(campRes.campaigns);
+        if (campRes.prunedCampaignIds.length > 0) {
+          detachPrunedCampaignsInMemory(campRes.prunedCampaignIds);
+        }
         flashStatus(`Switched active user to @${savedUser}.`);
       } finally {
         setIsBusy(false);
       }
     },
-    [currentUsername, hasUnsavedChanges, savedCharacters, flashStatus]
+    [currentUsername, hasUnsavedChanges, savedCharacters, detachPrunedCampaignsInMemory, flashStatus]
   );
 
   const handleChangeViewMode = useCallback(
@@ -1530,17 +1580,24 @@ export default function App() {
   );
 
   const handleCreateCampaign = useCallback(
-    async (name: string) => {
+    async (name: string): Promise<boolean> => {
+      setCampaignError(null);
       setIsBusy(true);
       try {
         const res = await createCampaign(name, currentUsername);
-        setCampaigns((prev) => [res.campaign, ...prev.filter((c) => c.id !== res.campaign.id)]);
+        if (!res.campaign) {
+          const errMsg = res.error ?? 'Failed to create campaign.';
+          setCampaignError(errMsg);
+          flashStatus(errMsg, 7000);
+          return false;
+        }
+        setCampaigns((prev) => [res.campaign!, ...prev.filter((c) => c.id !== res.campaign!.id)]);
         setActiveCampaignId(res.campaign.id);
         setCampaignSubTab('roster');
         flashStatus(
-          res.warning ??
-            `Created campaign "${res.campaign.name}" — Join Code: ${res.campaign.join_code}`
+          `Created campaign "${res.campaign.name}" — Join Code: ${res.campaign.join_code}`
         );
+        return true;
       } finally {
         setIsBusy(false);
       }
@@ -1549,13 +1606,16 @@ export default function App() {
   );
 
   const handleJoinCampaign = useCallback(
-    async (code: string) => {
+    async (code: string): Promise<boolean> => {
+      setCampaignError(null);
       setIsBusy(true);
       try {
         const res = await joinCampaignByCode(code);
         if (!res.campaign) {
-          flashStatus(res.error ?? 'Could not find campaign.');
-          return;
+          const errMsg = res.error ?? 'Could not find campaign.';
+          setCampaignError(errMsg);
+          flashStatus(errMsg, 6000);
+          return false;
         }
         setCampaigns((prev) => [res.campaign!, ...prev.filter((c) => c.id !== res.campaign!.id)]);
         const charRes = await listCharacters();
@@ -1563,6 +1623,7 @@ export default function App() {
         setActiveCampaignId(res.campaign.id);
         setCampaignSubTab('roster');
         flashStatus(`Joined campaign "${res.campaign.name}".`);
+        return true;
       } finally {
         setIsBusy(false);
       }
@@ -1657,18 +1718,25 @@ export default function App() {
           setCharacter(res.record.data);
           setSavedSnapshotJson(JSON.stringify(res.record.data));
         }
+        if (res.detachedFromMissingCampaign && res.detachedCampaignId) {
+          const deadId = res.detachedCampaignId;
+          pruneLocalCampaignIds([deadId]);
+          setCampaigns((prev) => prev.filter((c) => c.id !== deadId));
+          detachPrunedCampaignsInMemory([deadId]);
+        }
         const campName = campaigns.find((c) => c.id === targetCampaignId)?.name;
-        flashStatus(
+        const msg =
+          res.notice ??
           res.warning ??
-            (targetCampaignId
-              ? `Assigned "${res.record.name}" to ${campName ?? 'campaign'}.`
-              : `Moved "${res.record.name}" to Standalone Characters.`)
-        );
+          (targetCampaignId
+            ? `Assigned "${res.record.name}" to ${campName ?? 'campaign'}.`
+            : `Moved "${res.record.name}" to Standalone Characters.`);
+        flashStatus(msg, res.notice || res.warning ? 6500 : 3500);
       } finally {
         setIsBusy(false);
       }
     },
-    [savedCharacters, character?.id, campaigns, flashStatus]
+    [savedCharacters, character?.id, campaigns, detachPrunedCampaignsInMemory, flashStatus]
   );
 
   const handleOpenCampaignCharacter = useCallback(
@@ -1714,15 +1782,19 @@ export default function App() {
         fetchCampaignById(activeCampaignId),
         listCharacters(),
       ]);
+      setSavedCharacters(latestChars.records);
       if (latestCamp) {
         setCampaigns((prev) => prev.map((c) => (c.id === latestCamp.id ? latestCamp : c)));
+        flashStatus('Synced campaign roster & initiative.');
+      } else {
+        setCampaigns((prev) => prev.filter((c) => c.id !== activeCampaignId));
+        detachPrunedCampaignsInMemory([activeCampaignId]);
+        flashStatus('This campaign no longer exists in Supabase and was removed.', 6000);
       }
-      setSavedCharacters(latestChars.records);
-      flashStatus('Synced campaign roster & initiative.');
     } finally {
       setIsBusy(false);
     }
-  }, [activeCampaignId, flashStatus]);
+  }, [activeCampaignId, detachPrunedCampaignsInMemory, flashStatus]);
 
   if (loadError) {
     return (
@@ -1959,9 +2031,12 @@ export default function App() {
           allCharacters={savedCharacters}
           currentUsername={currentUsername}
           isBusy={isBusy}
+          errorMessage={campaignError}
+          onDismissError={() => setCampaignError(null)}
           onCreateCampaign={handleCreateCampaign}
           onJoinCampaign={handleJoinCampaign}
           onOpenCampaign={(campId) => {
+            setCampaignError(null);
             setActiveCampaignId(campId);
             setCampaignSubTab('roster');
           }}
