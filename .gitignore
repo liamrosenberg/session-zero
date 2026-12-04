@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+
+# Local environment secrets
+.env
+.env.local
+.env.*.local
+
+# 5etools raw source data (local clone only, never committed)
+5etools-src/
+
+# Logs & caches
+*.log
+.DS_Store
+Thumbs.db
+.vite/
+coverage/

@@ -1,0 +1,29 @@
+{
+  "generatedAt": "2026-12-04T03:01:51.578Z",
+  "sourceType": "starter-seed",
+  "counts": {
+    "classes": 22,
+    "subclasses": 36,
+    "backgrounds": 14,
+    "feats": 24,
+    "spells": 92,
+    "optionalFeatures": 20
+  },
+  "files": {
+    "classes.json": {
+      "bytes": 48664
+    },
+    "backgrounds.json": {
+      "bytes": 4442
+    },
+    "feats.json": {
+      "bytes": 5705
+    },
+    "spells.json": {
+      "bytes": 33215
+    },
+    "optionalfeatures.json": {
+      "bytes": 4497
+    }
+  }
+}
