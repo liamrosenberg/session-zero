@@ -40,6 +40,11 @@ interface BuilderPaneProps {
     quantity: number,
     equipImmediately: boolean
   ) => void;
+  onUpdateCustomItem: (
+    instanceId: string,
+    item: CustomItemDefinition,
+    quantity: number
+  ) => void;
   onToggleEquip: (instanceId: string, item: CompendiumItem | undefined) => void;
   onToggleAttune: (instanceId: string) => void;
   onUpdateQuantity: (instanceId: string, delta: number) => void;
@@ -70,6 +75,7 @@ export function BuilderPane({
   onUpdateCustomBaseHp,
   onAddItem,
   onCreateCustomItem,
+  onUpdateCustomItem,
   onToggleEquip,
   onToggleAttune,
   onUpdateQuantity,
@@ -530,9 +536,11 @@ export function BuilderPane({
       <InventoryPanel
         sheet={sheet}
         items={editionItems}
+        customItems={state.customItems}
         currency={state.currency}
         onAddItem={onAddItem}
         onCreateCustomItem={onCreateCustomItem}
+        onUpdateCustomItem={onUpdateCustomItem}
         onToggleEquip={onToggleEquip}
         onToggleAttune={onToggleAttune}
         onUpdateQuantity={onUpdateQuantity}

@@ -214,6 +214,7 @@ export interface CompendiumSpell {
   ritual: boolean;
   classes: string[];
   description: string;
+  atHigherLevels?: string;
 }
 
 export interface CompendiumOptionalFeature {
@@ -247,6 +248,8 @@ export interface CompendiumItem {
   versatileDamage?: string;
   damageType?: string;
   properties?: string[];
+  mastery?: string;
+  masteryDescription?: string;
   range?: string;
   weight?: number;
   valueCp?: number;

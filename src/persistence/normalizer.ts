@@ -225,6 +225,38 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
       ? Math.max(0, Math.floor(raw.expendedPactSlots))
       : 0;
 
+  const rawDeath: RawAny =
+    raw.deathSaves && typeof raw.deathSaves === 'object' ? raw.deathSaves : {};
+  const deathSaves = {
+    successes: Math.max(0, Math.min(3, Math.floor(Number(rawDeath.successes) || 0))),
+    failures: Math.max(0, Math.min(3, Math.floor(Number(rawDeath.failures) || 0))),
+  };
+
+  const conditions: string[] = Array.isArray(raw.conditions)
+    ? [...new Set(raw.conditions.filter((c): c is string => typeof c === 'string' && c.trim().length > 0))]
+    : [];
+
+  const exhaustion =
+    typeof raw.exhaustion === 'number' && !Number.isNaN(raw.exhaustion)
+      ? Math.max(0, Math.min(6, Math.floor(raw.exhaustion)))
+      : 0;
+
+  const expendedResources: Record<string, number> = {};
+  if (raw.expendedResources && typeof raw.expendedResources === 'object') {
+    for (const [k, v] of Object.entries(raw.expendedResources as RawAny)) {
+      const n = Math.max(0, Math.floor(Number(v) || 0));
+      if (k && n > 0) expendedResources[k] = n;
+    }
+  }
+
+  const expendedHitDice: Record<string, number> = {};
+  if (raw.expendedHitDice && typeof raw.expendedHitDice === 'object') {
+    for (const [k, v] of Object.entries(raw.expendedHitDice as RawAny)) {
+      const n = Math.max(0, Math.floor(Number(v) || 0));
+      if (/^d\d+$/i.test(k) && n > 0) expendedHitDice[k.toLowerCase()] = n;
+    }
+  }
+
   return {
     id:
       typeof raw.id === 'string' && raw.id
@@ -251,8 +283,13 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
     customBaseHp,
     currentHp,
     tempHp,
+    deathSaves,
+    conditions,
+    exhaustion,
     expendedSpellSlots,
     expendedPactSlots,
+    expendedResources,
+    expendedHitDice,
     notes: typeof raw.notes === 'string' ? raw.notes : '',
     choices: {
       selections,

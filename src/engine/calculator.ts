@@ -8,6 +8,7 @@ import type {
   CompendiumFeature,
   CompendiumItem,
   CompendiumRace,
+  CompendiumSpell,
   CompendiumSubclass,
   InnateSpellGrant,
   SkillKey,
@@ -25,11 +26,13 @@ import type {
   ComputedAttack,
   ComputedClassSpellcasting,
   ComputedClassSummary,
+  ComputedHitDiePool,
   ComputedInnateSpell,
   ComputedInventoryItem,
   ComputedSavingThrow,
   ComputedSkill,
   ComputedSpeciesInfo,
+  ComputedSpellEntry,
   ComputedSpellcasting,
   CustomItemDefinition,
 } from '../types/character';
@@ -38,12 +41,14 @@ import {
   ABILITY_ORDER,
   ARMOR_PRESET_MAP,
   SKILLS,
+  WEAPON_MASTERY_DESCRIPTIONS,
   computeMulticlassSpellSlots,
   computeSpellSlotProgression,
   formatSigned,
   getAbilityModifier,
   getProficiencyBonus,
 } from './constants';
+import { computeClassResources } from './resources';
 import { buildChoiceSlots, type ResolvedClassSlotMeta } from './choiceSlots';
 import {
   INVOCATION_SPELL_FALLBACKS,
@@ -341,6 +346,8 @@ function customItemToUnified(def: CustomItemDefinition, ruleset: '2014' | '2024'
     versatileDamage: def.versatileDamage,
     damageType: def.damageType ?? 'Slashing',
     properties: def.properties,
+    mastery: def.mastery,
+    masteryDescription: def.mastery ? WEAPON_MASTERY_DESCRIPTIONS[def.mastery] : undefined,
     range: def.range,
     weight: def.weight,
     description: def.description,
@@ -901,6 +908,12 @@ export function computeCharacterSheet(
     overlays.duelingDamageBonus > 0 &&
     equippedWeapons.filter((w) => w.item.weaponRangeType === 'melee').length === 1;
 
+  const selectedWeaponMasteries = new Set(
+    (readSelection(state.choices.selections, 'weapon-masteries') ?? []).map((s) =>
+      s.toLowerCase()
+    )
+  );
+
   const attacks: ComputedAttack[] = equippedWeapons.map(({ entry, item }) => {
     const props = item.properties ?? [];
     const isFinesse = props.some((p) => p.toLowerCase() === 'finesse');
@@ -936,6 +949,18 @@ export function computeCharacterSheet(
     const dmgSuffix =
       dmgBonus === 0 ? '' : dmgBonus > 0 ? ` + ${dmgBonus}` : ` - ${Math.abs(dmgBonus)}`;
 
+    // Check if character has Weapon Mastery with this weapon in 2024 rules
+    const itemNameLower = item.name.toLowerCase();
+    const isMastered =
+      state.ruleset === '2024' &&
+      (selectedWeaponMasteries.has(itemNameLower) ||
+        [...selectedWeaponMasteries].some((m) => itemNameLower.includes(m)));
+
+    const masteryName = isMastered && item.mastery ? item.mastery : undefined;
+    const masteryDescription = masteryName
+      ? item.masteryDescription ?? WEAPON_MASTERY_DESCRIPTIONS[masteryName]
+      : undefined;
+
     return {
       instanceId: entry.instanceId,
       itemId: item.id,
@@ -948,6 +973,8 @@ export function computeCharacterSheet(
       proficient,
       properties: props,
       range: item.range,
+      masteryName,
+      masteryDescription,
     };
   });
 
@@ -1137,6 +1164,21 @@ export function computeCharacterSheet(
   const expandedPatronSpells: ComputedSpellcasting['expandedPatronSpells'] = [];
   const rawInnateGrants: Array<InnateSpellGrant & { sourceLabel: string }> = [];
 
+  const toSpellEntry = (sp: CompendiumSpell): ComputedSpellEntry => ({
+    id: sp.id,
+    name: sp.name,
+    level: sp.level,
+    school: sp.school,
+    castingTime: sp.castingTime,
+    range: sp.range,
+    components: sp.components,
+    duration: sp.duration,
+    concentration: sp.concentration,
+    ritual: sp.ritual,
+    description: sp.description,
+    atHigherLevels: sp.atHigherLevels,
+  });
+
   const lookupSpellByName = (name: string) =>
     compendium.spells.find(
       (sp) => sp.edition === state.ruleset && sp.name.toLowerCase() === name.toLowerCase()
@@ -1202,12 +1244,9 @@ export function computeCharacterSheet(
           if (entry.level >= grant.unlockLevel) {
             const matched = lookupSpellByName(grant.spellName);
             subclassSpells.push({
-              id: matched?.id ?? `sub-${slugifyId(grant.spellName)}`,
-              name: matched?.name ?? grant.spellName,
-              level: matched?.level ?? 1,
-              school: matched?.school,
-              castingTime: matched?.castingTime,
-              concentration: matched?.concentration,
+              ...(matched
+                ? toSpellEntry(matched)
+                : { id: `sub-${slugifyId(grant.spellName)}`, name: grant.spellName, level: 1 }),
               subclassName: entry.subclass.name,
               className: entry.cls.name,
             });
@@ -1216,10 +1255,13 @@ export function computeCharacterSheet(
           if (grant.unlockLevel <= singleProg.maxSpellLevel) {
             const matched = lookupSpellByName(grant.spellName);
             expandedPatronSpells.push({
-              id: matched?.id ?? `exp-${slugifyId(grant.spellName)}`,
-              name: matched?.name ?? grant.spellName,
-              level: matched?.level ?? grant.unlockLevel,
-              school: matched?.school,
+              ...(matched
+                ? toSpellEntry(matched)
+                : {
+                    id: `exp-${slugifyId(grant.spellName)}`,
+                    name: grant.spellName,
+                    level: grant.unlockLevel,
+                  }),
               subclassName: entry.subclass.name,
               className: entry.cls.name,
             });
@@ -1247,12 +1289,7 @@ export function computeCharacterSheet(
       const selectedCantrips = selectedCantripIds
         .map((id) => compendium.spells.find((sp) => sp.id === id))
         .filter((sp): sp is NonNullable<typeof sp> => Boolean(sp && sp.level === 0))
-        .map((sp) => ({
-          id: sp.id,
-          name: sp.name,
-          school: sp.school,
-          castingTime: sp.castingTime,
-        }));
+        .map(toSpellEntry);
 
       const selectedSpellIds = readSelection(
         state.choices.selections,
@@ -1267,15 +1304,7 @@ export function computeCharacterSheet(
             Boolean(sp && sp.level >= 1 && sp.level <= singleProg.maxSpellLevel)
         )
         .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
-        .map((sp) => ({
-          id: sp.id,
-          name: sp.name,
-          level: sp.level,
-          school: sp.school,
-          castingTime: sp.castingTime,
-          concentration: sp.concentration,
-          ritual: sp.ritual,
-        }));
+        .map(toSpellEntry);
 
       casters.push({
         classId: entry.cls.id,
@@ -1353,11 +1382,13 @@ export function computeCharacterSheet(
 
     const matchedSpell = lookupSpellByName(grant.spellName);
     innateSpells.push({
-      id: matchedSpell?.id ?? `innate-${slugifyId(grant.spellName)}`,
-      name: matchedSpell?.name ?? grant.spellName,
-      level: matchedSpell?.level ?? (grant.usage === 'Cantrip' ? 0 : 1),
-      school: matchedSpell?.school,
-      castingTime: matchedSpell?.castingTime,
+      ...(matchedSpell
+        ? toSpellEntry(matchedSpell)
+        : {
+            id: `innate-${slugifyId(grant.spellName)}`,
+            name: grant.spellName,
+            level: grant.usage === 'Cantrip' ? 0 : 1,
+          }),
       usage: grant.usage,
       sourceLabel: grant.sourceLabel,
     });
@@ -1404,11 +1435,20 @@ export function computeCharacterSheet(
     speciesSubOption: subOption,
     background,
     resolvedClasses: resolvedClassSlotMeta,
+    activeFeats,
     fixedSkills,
     allProficientSkills,
   });
 
-  // 16. Summaries
+  // 16. Class Resource Pools & Mixed Hit Dice Pools
+  const resources = computeClassResources(
+    resolvedClasses,
+    abilities,
+    state.ruleset,
+    state.expendedResources ?? {}
+  );
+
+  // 17. Summaries
   const classSummaries: ComputedClassSummary[] = resolvedClasses.map((e) => ({
     classId: e.cls.id,
     className: e.cls.name,
@@ -1427,10 +1467,20 @@ export function computeCharacterSheet(
   for (const c of classSummaries) {
     hitDiceCounts.set(c.hitDie, (hitDiceCounts.get(c.hitDie) ?? 0) + c.level);
   }
-  const hitDiceLabel = [...hitDiceCounts.entries()]
+  const hitDicePools: ComputedHitDiePool[] = [...hitDiceCounts.entries()]
     .sort((a, b) => b[0] - a[0])
-    .map(([die, count]) => `${count}d${die}`)
-    .join(' + ');
+    .map(([faces, total]) => {
+      const die = `d${faces}`;
+      const expended = Math.max(0, Math.min(total, Math.floor(state.expendedHitDice?.[die] ?? 0)));
+      return {
+        die,
+        faces,
+        total,
+        expended,
+        remaining: Math.max(0, total - expended),
+      };
+    });
+  const hitDiceLabel = hitDicePools.map((p) => `${p.total}${p.die}`).join(' + ');
 
   const speciesInfo: ComputedSpeciesInfo | null = species
     ? {
@@ -1469,7 +1519,9 @@ export function computeCharacterSheet(
     classes: classSummaries,
     classSummaryLabel,
     hitDiceLabel,
+    hitDicePools,
     levelHitDice,
+    resources,
     species: speciesInfo,
     backgroundName: background?.name ?? null,
     proficiencyBonus,

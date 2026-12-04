@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { CompendiumData } from '../types/compendium';
 import type { CharacterState } from '../types/character';
 import { computeCharacterSheet } from './calculator';
+import { computeHitDiceAfterLongRest } from './resources';
 import { normalizeCharacterState } from '../persistence/normalizer';
 
 let compendium: CompendiumData;
@@ -44,8 +45,13 @@ function makeBaseState(overrides: Partial<CharacterState> = {}): CharacterState 
     customBaseHp: null,
     currentHp: null,
     tempHp: 0,
+    deathSaves: { successes: 0, failures: 0 },
+    conditions: [],
+    exhaustion: 0,
     expendedSpellSlots: {},
     expendedPactSlots: 0,
+    expendedResources: {},
+    expendedHitDice: {},
     notes: '',
     choices: {
       selections: {},
@@ -355,5 +361,108 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     // Attack: STR (+3) + PB (+3 at lv 5) + Magic (+2) = +8; Damage: 1d8 + 5
     expect(sheet.attacks[0].attackBonus).toBe(8);
     expect(sheet.attacks[0].damage).toBe('1d8 + 5');
+  });
+
+  it('computes class resource pools (Rage, Lay on Hands, Channel Divinity, Second Wind, Action Surge)', () => {
+    const paladinFighter = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'paladin-xphb', subclassId: null, level: 4 },
+          { classId: 'fighter-xphb', subclassId: null, level: 2 },
+        ],
+        expendedResources: { 'paladin-lay-on-hands': 7, 'fighter-action-surge': 1 },
+      }),
+      compendium
+    );
+
+    const loh = paladinFighter.resources.find((r) => r.id === 'paladin-lay-on-hands')!;
+    expect(loh.max).toBe(20);
+    expect(loh.remaining).toBe(13);
+    expect(loh.useCounter).toBe(true);
+    expect(loh.recharge).toBe('long');
+
+    const surge = paladinFighter.resources.find((r) => r.id === 'fighter-action-surge')!;
+    expect(surge.max).toBe(1);
+    expect(surge.remaining).toBe(0);
+    expect(surge.recharge).toBe('short');
+
+    const cd = paladinFighter.resources.find((r) => r.id === 'paladin-channel-divinity')!;
+    expect(cd.max).toBe(2);
+    expect(cd.recharge).toBe('short-1-long-all');
+  });
+
+  it('unlocks 2024 Weapon Masteries and attaches mastery badge + description to mastered weapons', () => {
+    const longsword = compendium.items.find(
+      (i) => i.edition === '2024' && i.name === 'Longsword'
+    )!;
+    const sheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 4 }],
+        inventory: [{ instanceId: 'w1', itemId: longsword.id, quantity: 1, equipped: true }],
+        choices: {
+          selections: { 'weapon-masteries': ['longsword'] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+
+    const masterySlot = sheet.choiceSlots.find((s) => s.id === 'weapon-masteries');
+    expect(masterySlot?.maxSelections).toBe(4); // Fighter Lv 4 gets 4 masteries
+    expect(sheet.attacks[0].masteryName).toBe('Sap');
+    expect(sheet.attacks[0].masteryDescription).toContain('Disadvantage');
+  });
+
+  it('tracks mixed multiclass Hit Dice pools and recovers properly on 2024 vs 2014 Long Rest', () => {
+    const mc = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [
+          { classId: 'fighter-phb', subclassId: null, level: 4 },
+          { classId: 'rogue-phb', subclassId: null, level: 2 },
+        ],
+        expendedHitDice: { d10: 2, d8: 2 },
+      }),
+      compendium
+    );
+
+    expect(mc.hitDicePools).toEqual([
+      { die: 'd10', faces: 10, total: 4, expended: 2, remaining: 2 },
+      { die: 'd8', faces: 8, total: 2, expended: 2, remaining: 0 },
+    ]);
+
+    // 2014 Long Rest: total 6 dice -> recovers 3 (2×d10 + 1×d8), leaving 1×d8 spent
+    const after2014 = computeHitDiceAfterLongRest(mc.hitDicePools, '2014');
+    expect(after2014).toEqual({ d8: 1 });
+
+    // 2024 Long Rest: recovers ALL spent Hit Dice
+    const after2024 = computeHitDiceAfterLongRest(mc.hitDicePools, '2024');
+    expect(after2024).toEqual({});
+  });
+
+  it('includes full expandable spell metadata (range, components, duration, description, atHigherLevels)', () => {
+    const fireball = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Fireball'
+    )!;
+    const wizard = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 5 }],
+        choices: {
+          selections: { 'spells-wizard-xphb': [fireball.id] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+
+    const fb = wizard.spellcasting.selectedSpells[0];
+    expect(fb.name).toBe('Fireball');
+    expect(fb.range).toBe('150 feet');
+    expect(fb.components).toContain('V');
+    expect(fb.description).toContain('8d6');
+    expect(fb.atHigherLevels).toContain('1d6');
   });
 });

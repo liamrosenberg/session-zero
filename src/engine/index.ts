@@ -1,4 +1,5 @@
 export * from './constants';
 export * from './mechanicsOverlay';
+export * from './resources';
 export * from './choiceSlots';
 export * from './calculator';

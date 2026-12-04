@@ -292,3 +292,123 @@ export function computeMulticlassSpellSlots(
     maxSlotLevel,
   };
 }
+
+export interface ConditionDefinition {
+  name: string;
+  summary: string;
+}
+
+export const STANDARD_CONDITIONS: readonly ConditionDefinition[] = [
+  {
+    name: 'Blinded',
+    summary:
+      'Auto-fail sight checks; your attack rolls have Disadvantage; attacks against you have Advantage.',
+  },
+  {
+    name: 'Charmed',
+    summary:
+      'Cannot attack or target the charmer with harmful effects; charmer has Advantage on social checks against you.',
+  },
+  {
+    name: 'Deafened',
+    summary: 'Cannot hear and automatically fail any ability check that requires hearing.',
+  },
+  {
+    name: 'Frightened',
+    summary:
+      'Disadvantage on ability checks and attack rolls while source of fear is in line of sight; cannot willingly move closer to it.',
+  },
+  {
+    name: 'Grappled',
+    summary:
+      'Speed becomes 0 and cannot benefit from bonuses to speed. Ends if grappler is incapacitated or you are moved out of reach.',
+  },
+  {
+    name: 'Incapacitated',
+    summary: 'Cannot take Actions, Bonus Actions, or Reactions; Concentration ends.',
+  },
+  {
+    name: 'Invisible',
+    summary:
+      'Your attack rolls have Advantage; attacks against you have Disadvantage; cannot be seen without special senses.',
+  },
+  {
+    name: 'Paralyzed',
+    summary:
+      'Incapacitated, cannot move or speak; auto-fail STR & DEX saves; attacks against you have Advantage and melee hits within 5 ft are Critical Hits.',
+  },
+  {
+    name: 'Petrified',
+    summary:
+      'Transformed to stone, incapacitated, auto-fail STR & DEX saves, resistance to all damage, immune to poison/disease.',
+  },
+  {
+    name: 'Poisoned',
+    summary: 'Disadvantage on attack rolls and ability checks.',
+  },
+  {
+    name: 'Prone',
+    summary:
+      'Crawl only; your attacks have Disadvantage; melee attacks within 5 ft against you have Advantage, ranged attacks have Disadvantage.',
+  },
+  {
+    name: 'Restrained',
+    summary:
+      'Speed is 0; your attacks and DEX saves have Disadvantage; attacks against you have Advantage.',
+  },
+  {
+    name: 'Stunned',
+    summary:
+      'Incapacitated, cannot move; auto-fail STR & DEX saves; attacks against you have Advantage.',
+  },
+  {
+    name: 'Unconscious',
+    summary:
+      'Incapacitated, drop held items, fall Prone; auto-fail STR & DEX saves; attacks have Advantage and hits within 5 ft are Critical Hits.',
+  },
+];
+
+export const CONDITION_MAP: Record<string, ConditionDefinition> = Object.fromEntries(
+  STANDARD_CONDITIONS.map((c) => [c.name, c])
+);
+
+export function getExhaustionSummary(level: number, ruleset: Ruleset): string {
+  const lv = Math.max(0, Math.min(6, Math.floor(level)));
+  if (lv === 0) return 'No exhaustion.';
+  if (lv >= 6) return 'Level 6: Death.';
+
+  if (ruleset === '2024') {
+    return `Level ${lv} (2024): −${lv * 2} penalty to all d20 Tests; Speed reduced by ${lv * 5} ft (Death at 6).`;
+  }
+
+  const tiers2014 = [
+    '',
+    'Disadvantage on ability checks',
+    'Speed halved',
+    'Disadvantage on attack rolls and saving throws',
+    'Hit Point maximum halved',
+    'Speed reduced to 0',
+    'Death',
+  ];
+  return `Level ${lv} (2014): ${tiers2014.slice(1, lv + 1).join('; ')}.`;
+}
+
+export const WEAPON_MASTERY_DESCRIPTIONS: Record<string, string> = {
+  Cleave:
+    'On a melee hit, make one extra melee attack against a second creature within 5 ft of the first and within reach (weapon damage only, no positive ability modifier). Once per turn.',
+  Graze:
+    'If your attack roll misses, deal damage equal to the ability modifier used to make the attack (minimum 0) of the weapon’s damage type.',
+  Nick:
+    'When you make the extra attack of the Light property, you can make it as part of the Attack action instead of as a Bonus Action (once per turn).',
+  Push:
+    'On a hit, push a Large or smaller creature up to 10 feet straight away from you.',
+  Sap:
+    'On a hit, the target has Disadvantage on its next attack roll before the start of your next turn.',
+  Slow:
+    'On a hit that deals damage, reduce the target’s Speed by 10 feet until the start of your next turn (does not stack).',
+  Topple:
+    'On a hit, force a CON save (DC 8 + attack ability mod + PB) or the target has the Prone condition.',
+  Vex:
+    'On a hit that deals damage, you have Advantage on your next attack roll against that creature before the end of your next turn.',
+};
+

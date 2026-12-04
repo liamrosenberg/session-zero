@@ -3,6 +3,7 @@ import type {
   CompendiumBackground,
   CompendiumClass,
   CompendiumData,
+  CompendiumFeat,
   CompendiumRace,
   CompendiumSubclass,
   SkillKey,
@@ -59,8 +60,45 @@ export interface ChoiceSlotBuildInput {
   speciesSubOption: SpeciesSubOption | null;
   background: CompendiumBackground | null;
   resolvedClasses: ResolvedClassSlotMeta[];
+  activeFeats: CompendiumFeat[];
   fixedSkills: Set<SkillKey>;
   allProficientSkills: Set<SkillKey>;
+}
+
+function getWeaponMasteryCount(
+  resolvedClasses: ResolvedClassSlotMeta[],
+  activeFeats: CompendiumFeat[],
+  ruleset: '2014' | '2024'
+): { count: number; sources: string[] } {
+  if (ruleset !== '2024') return { count: 0, sources: [] };
+  let count = 0;
+  const sources: string[] = [];
+
+  for (const { cls, level } of resolvedClasses) {
+    const name = cls.name.toLowerCase();
+    let grant = 0;
+    if (name === 'fighter') {
+      grant = level >= 16 ? 6 : level >= 10 ? 5 : level >= 4 ? 4 : 3;
+    } else if (name === 'barbarian') {
+      grant = level >= 10 ? 4 : level >= 4 ? 3 : 2;
+    } else if (name === 'paladin' || name === 'ranger' || name === 'rogue') {
+      grant = 2;
+    }
+    if (grant > 0) {
+      count += grant;
+      sources.push(`${cls.name} (${grant})`);
+    }
+  }
+
+  const hasWeaponMasterFeat = activeFeats.some(
+    (f) => f.name.toLowerCase() === 'weapon master'
+  );
+  if (hasWeaponMasterFeat) {
+    count += 1;
+    sources.push('Weapon Master (+1)');
+  }
+
+  return { count, sources };
 }
 
 export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
@@ -71,6 +109,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     speciesSubOption,
     background,
     resolvedClasses,
+    activeFeats,
     fixedSkills,
     allProficientSkills,
   } = input;
@@ -385,6 +424,38 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           };
         }),
         meta: { maxSpellLevel: maxClassSpellLevel, spellListLabel: spellListClass },
+      });
+    }
+  }
+
+  // 5. 2024 Weapon Masteries Choice Slot (Barbarian, Fighter, Paladin, Ranger, Rogue, or Weapon Master feat)
+  const masterySpec = getWeaponMasteryCount(resolvedClasses, activeFeats, state.ruleset);
+  if (masterySpec.count > 0) {
+    const seenNames = new Set<string>();
+    const masteryWeapons = compendium.items
+      .filter((it) => it.edition === '2024' && it.category === 'weapon' && it.mastery)
+      .filter((it) => {
+        const k = it.name.toLowerCase();
+        if (seenNames.has(k)) return false;
+        seenNames.add(k);
+        return true;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    if (masteryWeapons.length > 0) {
+      slots.push({
+        id: 'weapon-masteries',
+        kind: 'weapon-mastery',
+        title: `Weapon Masteries (Choose ${masterySpec.count})`,
+        sourceLabel: masterySpec.sources.join(' + '),
+        unlockLevel: 1,
+        maxSelections: masterySpec.count,
+        options: masteryWeapons.map((w) => ({
+          id: w.name.toLowerCase(),
+          label: `${w.name} — ${w.mastery}`,
+          subtitle: `${w.weaponCategory ?? 'weapon'} · ${w.damage ?? ''}`,
+          description: w.masteryDescription,
+        })),
       });
     }
   }

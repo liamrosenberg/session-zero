@@ -3,10 +3,13 @@ import { X } from 'lucide-react';
 import type { ArmorCategory, ItemCategory } from '../types/compendium';
 import type { CustomItemDefinition } from '../types/character';
 import { generateCharacterId } from '../data/defaultCharacter';
+import { WEAPON_MASTERY_DESCRIPTIONS } from '../engine/constants';
 
 interface CustomItemModalProps {
+  initialItem?: CustomItemDefinition;
+  initialQuantity?: number;
   onClose: () => void;
-  onCreate: (item: CustomItemDefinition, quantity: number, equipImmediately: boolean) => void;
+  onSave: (item: CustomItemDefinition, quantity: number, equipImmediately: boolean) => void;
 }
 
 const WEAPON_PROPERTIES = [
@@ -36,31 +39,63 @@ const DAMAGE_TYPES = [
   'Thunder',
 ];
 
-export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState<ItemCategory>('weapon');
-  const [quantity, setQuantity] = useState(1);
-  const [requiresAttunement, setRequiresAttunement] = useState(false);
-  const [equipNow, setEquipNow] = useState(true);
-  const [description, setDescription] = useState('');
+const MASTERIES = Object.keys(WEAPON_MASTERY_DESCRIPTIONS);
+
+function initialDexCapMode(item?: CustomItemDefinition): 'auto' | 'uncapped' | '2' | '0' {
+  if (!item || item.category !== 'armor' || item.maxDexBonus === undefined) return 'auto';
+  if (item.maxDexBonus === null) return 'uncapped';
+  if (item.maxDexBonus === 2) return '2';
+  if (item.maxDexBonus === 0) return '0';
+  return 'auto';
+}
+
+export function CustomItemModal({
+  initialItem,
+  initialQuantity = 1,
+  onClose,
+  onSave,
+}: CustomItemModalProps) {
+  const isEditing = Boolean(initialItem);
+
+  const [name, setName] = useState(initialItem?.name ?? '');
+  const [category, setCategory] = useState<ItemCategory>(initialItem?.category ?? 'weapon');
+  const [quantity, setQuantity] = useState(initialQuantity);
+  const [requiresAttunement, setRequiresAttunement] = useState(
+    Boolean(initialItem?.requiresAttunement)
+  );
+  const [equipNow, setEquipNow] = useState(!isEditing);
+  const [description, setDescription] = useState(initialItem?.description ?? '');
 
   // Armor / Shield fields
-  const [armorCategory, setArmorCategory] = useState<ArmorCategory>('medium');
-  const [baseAc, setBaseAc] = useState(14);
-  const [dexCapMode, setDexCapMode] = useState<'auto' | 'uncapped' | '2' | '0'>('auto');
-  const [magicBonus, setMagicBonus] = useState(1);
+  const [armorCategory, setArmorCategory] = useState<ArmorCategory>(
+    initialItem?.armorCategory && initialItem.armorCategory !== 'shield'
+      ? initialItem.armorCategory
+      : 'medium'
+  );
+  const [baseAc, setBaseAc] = useState(
+    initialItem?.baseAc ?? (initialItem?.category === 'shield' ? 2 : 14)
+  );
+  const [dexCapMode, setDexCapMode] = useState<'auto' | 'uncapped' | '2' | '0'>(
+    initialDexCapMode(initialItem)
+  );
+  const [magicBonus, setMagicBonus] = useState(initialItem?.magicBonus ?? (isEditing ? 0 : 1));
 
   // Weapon fields
-  const [weaponCategory, setWeaponCategory] = useState<'simple' | 'martial'>('martial');
-  const [weaponRangeType, setWeaponRangeType] = useState<'melee' | 'ranged'>('melee');
-  const [damage, setDamage] = useState('1d8');
-  const [damageType, setDamageType] = useState('Slashing');
-  const [range, setRange] = useState('');
-  const [properties, setProperties] = useState<string[]>([]);
+  const [weaponCategory, setWeaponCategory] = useState<'simple' | 'martial'>(
+    initialItem?.weaponCategory ?? 'martial'
+  );
+  const [weaponRangeType, setWeaponRangeType] = useState<'melee' | 'ranged'>(
+    initialItem?.weaponRangeType ?? 'melee'
+  );
+  const [damage, setDamage] = useState(initialItem?.damage ?? '1d8');
+  const [damageType, setDamageType] = useState(initialItem?.damageType ?? 'Slashing');
+  const [range, setRange] = useState(initialItem?.range ?? '');
+  const [properties, setProperties] = useState<string[]>(initialItem?.properties ?? []);
+  const [mastery, setMastery] = useState<string>(initialItem?.mastery ?? '');
 
   // General flat bonuses
-  const [acBonus, setAcBonus] = useState(0);
-  const [savingThrowBonus, setSavingThrowBonus] = useState(0);
+  const [acBonus, setAcBonus] = useState(initialItem?.acBonus ?? 0);
+  const [savingThrowBonus, setSavingThrowBonus] = useState(initialItem?.savingThrowBonus ?? 0);
 
   const toggleProperty = (prop: string) => {
     setProperties((prev) =>
@@ -82,12 +117,12 @@ export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
     }
 
     const def: CustomItemDefinition = {
-      id: `custom-${generateCharacterId()}`,
+      id: initialItem?.id ?? `custom-${generateCharacterId()}`,
       name: trimmed,
       category,
       armorCategory:
         category === 'armor' ? armorCategory : category === 'shield' ? 'shield' : undefined,
-      baseAc: category === 'armor' ? baseAc : category === 'shield' ? baseAc : undefined,
+      baseAc: category === 'armor' || category === 'shield' ? baseAc : undefined,
       maxDexBonus: category === 'armor' ? resolvedMaxDex : undefined,
       magicBonus: category !== 'gear' && magicBonus !== 0 ? magicBonus : undefined,
       damage: category === 'weapon' ? damage.trim() || '1d8' : undefined,
@@ -95,14 +130,16 @@ export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
       weaponCategory: category === 'weapon' ? weaponCategory : undefined,
       weaponRangeType: category === 'weapon' ? weaponRangeType : undefined,
       properties: category === 'weapon' && properties.length > 0 ? properties : undefined,
+      mastery: category === 'weapon' && mastery ? mastery : undefined,
       range: category === 'weapon' && range.trim() ? range.trim() : undefined,
       acBonus: acBonus !== 0 ? acBonus : undefined,
       savingThrowBonus: savingThrowBonus !== 0 ? savingThrowBonus : undefined,
       requiresAttunement,
+      weight: initialItem?.weight,
       description: description.trim() || undefined,
     };
 
-    onCreate(def, Math.max(1, quantity), equipNow);
+    onSave(def, Math.max(1, quantity), equipNow);
     onClose();
   };
 
@@ -117,7 +154,9 @@ export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
       >
         <div className="mb-4 flex items-center justify-between border-b border-zinc-800 pb-3">
           <div>
-            <h3 className="text-sm font-semibold text-zinc-100">Create Custom Item</h3>
+            <h3 className="text-sm font-semibold text-zinc-100">
+              {isEditing ? 'Edit Custom Item' : 'Create Custom Item'}
+            </h3>
             <p className="text-[11px] text-zinc-500">
               Magical gear, homebrew weapons, or protective items
             </p>
@@ -132,7 +171,6 @@ export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-          {/* Name & Category */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
             <div className="sm:col-span-7">
               <label className="mb-1 block text-[11px] text-zinc-400">Item Name</label>
@@ -167,7 +205,6 @@ export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
             </div>
           </div>
 
-          {/* Armor Fields */}
           {category === 'armor' && (
             <div className="grid grid-cols-2 gap-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3 sm:grid-cols-4">
               <div>
@@ -230,7 +267,6 @@ export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
             </div>
           )}
 
-          {/* Shield Fields */}
           {category === 'shield' && (
             <div className="grid grid-cols-2 gap-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3">
               <div>
@@ -260,7 +296,6 @@ export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
             </div>
           )}
 
-          {/* Weapon Fields */}
           {category === 'weapon' && (
             <div className="space-y-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3">
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -313,7 +348,7 @@ export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <label className="mb-1 block text-[10px] uppercase text-zinc-500">Proficiency</label>
                   <select
@@ -334,6 +369,23 @@ export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
                   >
                     <option value="melee">Melee</option>
                     <option value="ranged">Ranged</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] uppercase text-zinc-500">
+                    Mastery (2024)
+                  </label>
+                  <select
+                    value={mastery}
+                    onChange={(e) => setMastery(e.target.value)}
+                    className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-zinc-100"
+                  >
+                    <option value="">None</option>
+                    {MASTERIES.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -363,7 +415,6 @@ export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
             </div>
           )}
 
-          {/* General Protective / Passive Modifiers (for Ring of Protection, Cloak of Protection, etc.) */}
           <div className="grid grid-cols-3 gap-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3">
             <div>
               <label className="mb-1 block text-[10px] uppercase text-zinc-500">Flat AC Bonus</label>
@@ -400,7 +451,6 @@ export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
             </div>
           </div>
 
-          {/* Toggles */}
           <div className="flex flex-wrap items-center gap-4">
             <label className="flex cursor-pointer items-center gap-1.5 text-zinc-300">
               <input
@@ -411,18 +461,19 @@ export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
               />
               Requires Attunement
             </label>
-            <label className="flex cursor-pointer items-center gap-1.5 text-zinc-300">
-              <input
-                type="checkbox"
-                checked={equipNow}
-                onChange={(e) => setEquipNow(e.target.checked)}
-                className="h-3.5 w-3.5 accent-zinc-200"
-              />
-              Equip immediately
-            </label>
+            {!isEditing && (
+              <label className="flex cursor-pointer items-center gap-1.5 text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={equipNow}
+                  onChange={(e) => setEquipNow(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-zinc-200"
+                />
+                Equip immediately
+              </label>
+            )}
           </div>
 
-          {/* Description */}
           <div>
             <label className="mb-1 block text-[11px] text-zinc-400">Description / Notes</label>
             <textarea
@@ -446,7 +497,7 @@ export function CustomItemModal({ onClose, onCreate }: CustomItemModalProps) {
               type="submit"
               className="rounded-md bg-zinc-100 px-3.5 py-1.5 font-medium text-zinc-950 hover:bg-white"
             >
-              Add Item
+              {isEditing ? 'Save Changes' : 'Add Item'}
             </button>
           </div>
         </form>

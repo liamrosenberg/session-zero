@@ -1623,10 +1623,11 @@ export function transformSpells(
         }
       }
 
-      const bodyParts = [flattenEntries(sp.entries)];
-      if (sp.entriesHigherLevel) {
-        bodyParts.push(flattenEntries(sp.entriesHigherLevel));
-      }
+      const description = flattenEntries(sp.entries);
+      const rawHigher = sp.entriesHigherLevel ? flattenEntries(sp.entriesHigherLevel) : '';
+      const atHigherLevels = rawHigher
+        .replace(/^(At Higher Levels|Using a Higher-Level Spell Slot|Cantrip Upgrade)\.\s*/i, '')
+        .trim();
 
       return {
         id: `${slugify(name)}-${slugify(source)}`,
@@ -1642,7 +1643,8 @@ export function transformSpells(
         concentration,
         ritual: Boolean(sp.meta?.ritual),
         classes: [...classSet].sort(),
-        description: bodyParts.filter(Boolean).join('\n\n'),
+        description,
+        atHigherLevels: atHigherLevels || undefined,
       };
     })
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
@@ -2130,11 +2132,21 @@ function mapItemType(rawType: unknown): {
   }
 }
 
-/** Transform raw 5etools items-base + non-magic items into lightweight CompendiumItem entries */
+/** Transform raw 5etools items-base + non-magic items + weapon mastery definitions into CompendiumItem[] */
 export function transformItems(
   rawBaseItems: RawRecord[],
-  rawItems: RawRecord[] = []
+  rawItems: RawRecord[] = [],
+  rawMasteries: RawRecord[] = []
 ): CompendiumItem[] {
+  const masteryDescMap = new Map<string, string>();
+  for (const m of rawMasteries) {
+    if (m && typeof m === 'object' && m.name) {
+      const mName = String(m.name).trim().toLowerCase();
+      const mDesc = flattenEntries(m.entries);
+      if (mDesc) masteryDescMap.set(mName, mDesc);
+    }
+  }
+
   const baseResolved = resolveCopyInheritance(
     rawBaseItems,
     (i) => `${String(i.name).toLowerCase()}|${String(i.source).toLowerCase()}`
@@ -2188,6 +2200,16 @@ export function transformItems(
     const strengthReq = item.strength ? Number(item.strength) || undefined : undefined;
     const desc = flattenEntries(item.entries);
 
+    let mastery: string | undefined;
+    let masteryDescription: string | undefined;
+    if (Array.isArray(item.mastery) && item.mastery.length > 0) {
+      const rawMastery = String(item.mastery[0]).split('|')[0].trim();
+      if (rawMastery) {
+        mastery = rawMastery;
+        masteryDescription = masteryDescMap.get(rawMastery.toLowerCase());
+      }
+    }
+
     out.push({
       id,
       name,
@@ -2205,6 +2227,8 @@ export function transformItems(
       versatileDamage: typeof item.dmg2 === 'string' ? item.dmg2 : undefined,
       damageType: item.dmgType ? DAMAGE_TYPE_MAP[String(item.dmgType)] ?? String(item.dmgType) : undefined,
       properties: props.length > 0 ? props : undefined,
+      mastery,
+      masteryDescription,
       range: typeof item.range === 'string' ? item.range : undefined,
       weight: typeof item.weight === 'number' ? item.weight : undefined,
       valueCp: typeof item.value === 'number' ? item.value : undefined,
@@ -2333,12 +2357,18 @@ export async function ingestFiveToolsData(
   }
   const spells = transformSpells(rawSpells, spellSourcesLookup);
 
-  // 7. Standard Items & Equipment (items-base.json + non-magic items.json)
+  // 7. Standard Items & Equipment (items-base.json + non-magic items.json + mastery definitions)
   const rawItemsBaseJson = await readJsonFile<RawRecord>(path.join(dataDir, 'items-base.json'));
   const rawItemsJson = await readJsonFile<RawRecord>(path.join(dataDir, 'items.json'));
+  const rawMasteriesFile = await readJsonFile<RawRecord>(path.join(dataDir, 'item-masteries.json'));
+  const rawMasteries: RawRecord[] = [
+    ...(Array.isArray(rawItemsBaseJson?.itemMastery) ? rawItemsBaseJson.itemMastery : []),
+    ...(Array.isArray(rawMasteriesFile?.itemMastery) ? rawMasteriesFile.itemMastery : []),
+  ];
   const items = transformItems(
     Array.isArray(rawItemsBaseJson?.baseitem) ? rawItemsBaseJson.baseitem : [],
-    Array.isArray(rawItemsJson?.item) ? rawItemsJson.item : []
+    Array.isArray(rawItemsJson?.item) ? rawItemsJson.item : [],
+    rawMasteries
   );
 
   const subclassCount = classes.reduce((sum, c) => sum + c.subclasses.length, 0);

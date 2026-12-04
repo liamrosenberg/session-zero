@@ -372,12 +372,13 @@ export function ChoiceSlotCard({
   ).length;
   const isComplete = validSelectedCount >= slot.maxSelections;
 
-  // 3. Compact Collapsible / Searchable Dropdown Picker for Eldritch Invocations, Fighting Styles & Spells
+  // 3. Compact Collapsible / Searchable Dropdown Picker for Invocations, Fighting Styles, Weapon Masteries & Spells
   if (
     slot.kind === 'optional-feature' ||
     slot.kind === 'fighting-style' ||
     slot.kind === 'cantrips' ||
-    slot.kind === 'spells'
+    slot.kind === 'spells' ||
+    slot.kind === 'weapon-mastery'
   ) {
     const selectedOptions = slot.options.filter((o) => selectedIds.includes(o.id));
     const visibleOptions = search.trim()

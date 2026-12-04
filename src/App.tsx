@@ -9,7 +9,7 @@ import type {
   CustomItemDefinition,
   HpMethod,
 } from './types/character';
-import { computeCharacterSheet } from './engine';
+import { computeCharacterSheet, computeHitDiceAfterLongRest } from './engine';
 import { loadCompendiumData } from './data/loader';
 import { createDefaultCharacter, generateCharacterId } from './data/defaultCharacter';
 import {
@@ -417,6 +417,30 @@ export default function App() {
     [compendium, updateCharacter, flashStatus]
   );
 
+  const handleUpdateCustomItem = useCallback(
+    (instanceId: string, updatedItem: CustomItemDefinition, quantity: number) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        customItems: prev.customItems.map((c) =>
+          c.id === updatedItem.id ? updatedItem : c
+        ),
+        inventory: prev.inventory.map((entry) =>
+          entry.instanceId === instanceId
+            ? {
+                ...entry,
+                quantity: Math.max(1, quantity),
+                attuned: updatedItem.requiresAttunement
+                  ? entry.attuned ?? true
+                  : undefined,
+              }
+            : entry
+        ),
+      }));
+      flashStatus(`Updated custom item "${updatedItem.name}".`);
+    },
+    [updateCharacter, flashStatus]
+  );
+
   const handleToggleAttune = useCallback(
     (instanceId: string) => {
       updateCharacter((prev) => ({
@@ -432,7 +456,12 @@ export default function App() {
   // Live HP, Temp HP, Damage, Heal, Spell Slot Pips & Short/Long Rest Handlers
   const handleSetCurrentHp = useCallback(
     (currentHp: number) => {
-      updateCharacter((prev) => ({ ...prev, currentHp }));
+      updateCharacter((prev) => ({
+        ...prev,
+        currentHp,
+        deathSaves:
+          currentHp > 0 ? { successes: 0, failures: 0 } : prev.deathSaves,
+      }));
     },
     [updateCharacter]
   );
@@ -467,13 +496,115 @@ export default function App() {
       if (!sheet) return;
       updateCharacter((prev) => {
         const curHp = prev.currentHp === null ? sheet.maxHp : prev.currentHp;
+        const nextHp = Math.min(sheet.maxHp, curHp + amount);
         return {
           ...prev,
-          currentHp: Math.min(sheet.maxHp, curHp + amount),
+          currentHp: nextHp,
+          deathSaves:
+            nextHp > 0 ? { successes: 0, failures: 0 } : prev.deathSaves,
         };
       });
     },
     [sheet, updateCharacter]
+  );
+
+  const handleToggleDeathSave = useCallback(
+    (kind: 'successes' | 'failures', index: number) => {
+      updateCharacter((prev) => {
+        const cur = prev.deathSaves[kind];
+        const next = index < cur ? index : index + 1;
+        return {
+          ...prev,
+          deathSaves: {
+            ...prev.deathSaves,
+            [kind]: Math.max(0, Math.min(3, next)),
+          },
+        };
+      });
+    },
+    [updateCharacter]
+  );
+
+  const handleResetDeathSaves = useCallback(() => {
+    updateCharacter((prev) => ({
+      ...prev,
+      deathSaves: { successes: 0, failures: 0 },
+    }));
+  }, [updateCharacter]);
+
+  const handleAddCondition = useCallback(
+    (condition: string) => {
+      updateCharacter((prev) =>
+        prev.conditions.includes(condition)
+          ? prev
+          : { ...prev, conditions: [...prev.conditions, condition] }
+      );
+    },
+    [updateCharacter]
+  );
+
+  const handleRemoveCondition = useCallback(
+    (condition: string) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        conditions: prev.conditions.filter((c) => c !== condition),
+      }));
+    },
+    [updateCharacter]
+  );
+
+  const handleSetExhaustion = useCallback(
+    (level: number) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        exhaustion: Math.max(0, Math.min(6, Math.floor(level))),
+      }));
+    },
+    [updateCharacter]
+  );
+
+  const handleSetResourceExpended = useCallback(
+    (resourceId: string, expended: number) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        expendedResources: {
+          ...prev.expendedResources,
+          [resourceId]: Math.max(0, Math.floor(expended)),
+        },
+      }));
+    },
+    [updateCharacter]
+  );
+
+  const handleSpendHitDie = useCallback(
+    (die: string, rolledValue: number) => {
+      if (!sheet) return;
+      const pool = sheet.hitDicePools.find((p) => p.die === die);
+      if (!pool || pool.remaining <= 0) return;
+
+      const conMod = sheet.abilities.con.modifier;
+      const healed = Math.max(1, rolledValue + conMod);
+
+      updateCharacter((prev) => {
+        const curHp = prev.currentHp === null ? sheet.maxHp : prev.currentHp;
+        const nextHp = Math.min(sheet.maxHp, curHp + healed);
+        const curExp = prev.expendedHitDice[die] ?? 0;
+        return {
+          ...prev,
+          currentHp: nextHp,
+          deathSaves: nextHp > 0 ? { successes: 0, failures: 0 } : prev.deathSaves,
+          expendedHitDice: {
+            ...prev.expendedHitDice,
+            [die]: Math.min(pool.total, curExp + 1),
+          },
+        };
+      });
+
+      flashStatus(
+        `Spent 1${die}: rolled ${rolledValue} ${conMod >= 0 ? '+' : '−'} ${Math.abs(conMod)} CON → healed ${healed} HP.`
+      );
+    },
+    [sheet, updateCharacter, flashStatus]
   );
 
   const handleToggleSpellSlot = useCallback(
@@ -508,22 +639,45 @@ export default function App() {
   );
 
   const handleShortRest = useCallback(() => {
-    updateCharacter((prev) => ({
-      ...prev,
-      expendedPactSlots: 0,
-    }));
-    flashStatus('Short Rest completed: Pact Magic slots restored.');
-  }, [updateCharacter, flashStatus]);
+    if (!sheet) return;
+    updateCharacter((prev) => {
+      const nextResources = { ...prev.expendedResources };
+      for (const res of sheet.resources) {
+        if (res.recharge === 'short') {
+          nextResources[res.id] = 0;
+        } else if (res.recharge === 'short-1-long-all') {
+          nextResources[res.id] = Math.max(0, (nextResources[res.id] ?? 0) - 1);
+        }
+      }
+      return {
+        ...prev,
+        expendedPactSlots: 0,
+        expendedResources: nextResources,
+      };
+    });
+    flashStatus('Short Rest completed: Pact Magic and short-rest resources restored.');
+  }, [sheet, updateCharacter, flashStatus]);
 
   const handleLongRest = useCallback(() => {
     if (!sheet) return;
+    const recoveredHitDice = computeHitDiceAfterLongRest(
+      sheet.hitDicePools,
+      sheet.state.ruleset
+    );
     updateCharacter((prev) => ({
       ...prev,
       currentHp: sheet.maxHp,
+      deathSaves: { successes: 0, failures: 0 },
       expendedSpellSlots: {},
       expendedPactSlots: 0,
+      expendedResources: {},
+      expendedHitDice: recoveredHitDice,
     }));
-    flashStatus('Long Rest completed: HP and all spell slots restored.');
+    flashStatus(
+      sheet.state.ruleset === '2024'
+        ? 'Long Rest completed: HP, spell slots, resources, and all Hit Dice restored.'
+        : 'Long Rest completed: HP, spell slots, resources, and half Hit Dice restored.'
+    );
   }, [sheet, updateCharacter, flashStatus]);
 
   const handleToggleEquip = useCallback(
@@ -809,6 +963,7 @@ export default function App() {
             onUpdateCustomBaseHp={handleUpdateCustomBaseHp}
             onAddItem={handleAddItem}
             onCreateCustomItem={handleCreateCustomItem}
+            onUpdateCustomItem={handleUpdateCustomItem}
             onToggleEquip={handleToggleEquip}
             onToggleAttune={handleToggleAttune}
             onUpdateQuantity={handleUpdateQuantity}
@@ -828,6 +983,13 @@ export default function App() {
               onSetTempHp={handleSetTempHp}
               onApplyDamage={handleApplyDamage}
               onApplyHeal={handleApplyHeal}
+              onToggleDeathSave={handleToggleDeathSave}
+              onResetDeathSaves={handleResetDeathSaves}
+              onAddCondition={handleAddCondition}
+              onRemoveCondition={handleRemoveCondition}
+              onSetExhaustion={handleSetExhaustion}
+              onSetResourceExpended={handleSetResourceExpended}
+              onSpendHitDie={handleSpendHitDie}
               onToggleSpellSlot={handleToggleSpellSlot}
               onTogglePactSlot={handleTogglePactSlot}
               onShortRest={handleShortRest}

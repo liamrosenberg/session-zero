@@ -87,8 +87,13 @@ export function createDefaultCharacter(
     customBaseHp: null,
     currentHp: null,
     tempHp: 0,
+    deathSaves: { successes: 0, failures: 0 },
+    conditions: [],
+    exhaustion: 0,
     expendedSpellSlots: {},
     expendedPactSlots: 0,
+    expendedResources: {},
+    expendedHitDice: {},
     notes: '',
     choices: {
       selections: {},

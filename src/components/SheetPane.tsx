@@ -1,7 +1,23 @@
 import { useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, Moon, Sun } from 'lucide-react';
-import type { CharacterSheet } from '../types/character';
-import { ABILITY_ORDER, ABILITY_SHORT, formatSigned } from '../engine/constants';
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  Dices,
+  Moon,
+  RotateCcw,
+  Sun,
+  X,
+} from 'lucide-react';
+import type { CharacterSheet, ComputedSpellEntry } from '../types/character';
+import {
+  ABILITY_ORDER,
+  ABILITY_SHORT,
+  CONDITION_MAP,
+  STANDARD_CONDITIONS,
+  formatSigned,
+  getExhaustionSummary,
+} from '../engine/constants';
 
 interface SheetPaneProps {
   sheet: CharacterSheet;
@@ -9,6 +25,13 @@ interface SheetPaneProps {
   onSetTempHp: (tempHp: number) => void;
   onApplyDamage: (amount: number) => void;
   onApplyHeal: (amount: number) => void;
+  onToggleDeathSave: (kind: 'successes' | 'failures', index: number) => void;
+  onResetDeathSaves: () => void;
+  onAddCondition: (condition: string) => void;
+  onRemoveCondition: (condition: string) => void;
+  onSetExhaustion: (level: number) => void;
+  onSetResourceExpended: (resourceId: string, expended: number) => void;
+  onSpendHitDie: (die: string, rolledValue: number) => void;
   onToggleSpellSlot: (spellLevel: number, slotIndex: number) => void;
   onTogglePactSlot: (slotIndex: number) => void;
   onShortRest: () => void;
@@ -99,18 +122,136 @@ function AccordionList({ entries }: { entries: AccordionEntry[] }) {
   );
 }
 
+function ExpandableSpellRow({
+  spell,
+  badge,
+  rightNote,
+}: {
+  spell: ComputedSpellEntry;
+  badge?: string;
+  rightNote?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const hasDetails = Boolean(
+    spell.description || spell.range || spell.components || spell.duration
+  );
+
+  return (
+    <li className="py-1.5 first:pt-0 last:pb-0">
+      <button
+        type="button"
+        onClick={() => hasDetails && setOpen((v) => !v)}
+        className={`flex w-full flex-wrap items-center justify-between gap-2 text-left text-xs ${
+          hasDetails ? 'cursor-pointer hover:text-zinc-50' : 'cursor-default'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          {hasDetails ? (
+            open ? (
+              <ChevronDown className="h-3 w-3 shrink-0 text-zinc-500" />
+            ) : (
+              <ChevronRight className="h-3 w-3 shrink-0 text-zinc-500" />
+            )
+          ) : (
+            <span className="w-3 shrink-0" />
+          )}
+          <span className="font-mono text-[10px] text-zinc-500">
+            {spell.level === 0 ? 'C' : `L${spell.level}`}
+          </span>
+          <span className="truncate font-medium text-zinc-200">{spell.name}</span>
+          {badge && (
+            <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 text-[10px] text-zinc-400">
+              {badge}
+            </span>
+          )}
+          {spell.concentration && (
+            <span className="font-mono text-[9px] text-zinc-500" title="Concentration">
+              C
+            </span>
+          )}
+          {spell.ritual && (
+            <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
+              R
+            </span>
+          )}
+        </div>
+        <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+          {rightNote ?? spell.castingTime ?? ''}
+        </span>
+      </button>
+
+      {open && hasDetails && (
+        <div className="mt-1.5 space-y-1.5 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5 pl-3 text-[11px] leading-relaxed">
+          <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-zinc-400">
+            {spell.school && (
+              <span>
+                <strong className="font-medium text-zinc-300">
+                  {spell.level === 0 ? `${spell.school} Cantrip` : `Level ${spell.level} ${spell.school}`}
+                </strong>
+              </span>
+            )}
+            {spell.castingTime && (
+              <span>
+                <span className="text-zinc-500">Cast:</span> {spell.castingTime}
+              </span>
+            )}
+            {spell.range && (
+              <span>
+                <span className="text-zinc-500">Range:</span> {spell.range}
+              </span>
+            )}
+            {spell.components && (
+              <span>
+                <span className="text-zinc-500">Comp:</span> {spell.components}
+              </span>
+            )}
+            {spell.duration && (
+              <span>
+                <span className="text-zinc-500">Duration:</span> {spell.duration}
+              </span>
+            )}
+          </div>
+          {spell.description && (
+            <p className="whitespace-pre-line text-zinc-300">{spell.description}</p>
+          )}
+          {spell.atHigherLevels && (
+            <p className="border-t border-zinc-800/70 pt-1.5 text-zinc-400">
+              <span className="font-semibold text-zinc-300">At Higher Levels:</span>{' '}
+              {spell.atHigherLevels}
+            </p>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
 export function SheetPane({
   sheet,
   onSetCurrentHp,
   onSetTempHp,
   onApplyDamage,
   onApplyHeal,
+  onToggleDeathSave,
+  onResetDeathSaves,
+  onAddCondition,
+  onRemoveCondition,
+  onSetExhaustion,
+  onSetResourceExpended,
+  onSpendHitDie,
   onToggleSpellSlot,
   onTogglePactSlot,
   onShortRest,
   onLongRest,
 }: SheetPaneProps) {
   const [hpDeltaInput, setHpDeltaInput] = useState('5');
+  const [selectedConditionInfo, setSelectedConditionInfo] = useState<string | null>(null);
+  const [showSpendHitDie, setShowSpendHitDie] = useState(false);
+  const [selectedHitDie, setSelectedHitDie] = useState<string>(
+    sheet.hitDicePools[0]?.die ?? 'd8'
+  );
+  const [manualHitDieRoll, setManualHitDieRoll] = useState('');
+  const [expandedMasteries, setExpandedMasteries] = useState<Set<string>>(new Set());
 
   const activeSpellSlotLevels = sheet.spellcasting.spellSlots
     .map((count, idx) => ({ level: idx + 1, count }))
@@ -164,10 +305,27 @@ export function SheetPane({
   );
 
   const parsedDelta = Math.max(0, Math.floor(Number(hpDeltaInput) || 0));
+  const isDying = sheet.currentHp === 0;
+  const activePool =
+    sheet.hitDicePools.find((p) => p.die === selectedHitDie) ?? sheet.hitDicePools[0] ?? null;
+  const totalRemainingHitDice = sheet.hitDicePools.reduce((sum, p) => sum + p.remaining, 0);
+
+  const availableConditions = STANDARD_CONDITIONS.filter(
+    (c) => !sheet.state.conditions.includes(c.name)
+  );
+
+  const toggleMasteryNote = (instanceId: string) => {
+    setExpandedMasteries((prev) => {
+      const next = new Set(prev);
+      if (next.has(instanceId)) next.delete(instanceId);
+      else next.add(instanceId);
+      return next;
+    });
+  };
 
   return (
     <section className="space-y-4">
-      {/* Editorial Header + Rest Controls + Combat Vitals + Ability Strip */}
+      {/* Editorial Header + Rest Controls + Vitals + HP/Death Saves/Hit Dice/Conditions + Abilities */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-800/80 pb-4">
           <div>
@@ -187,12 +345,11 @@ export function SheetPane({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {/* Short & Long Rest Buttons */}
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={onShortRest}
-                title="Reset Pact Magic slots and short-rest resources"
+                title="Reset Pact Magic slots and short-rest class resources"
                 className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
               >
                 <Sun className="h-3 w-3" />
@@ -201,7 +358,7 @@ export function SheetPane({
               <button
                 type="button"
                 onClick={onLongRest}
-                title="Reset all spell slots and restore Current HP to Max HP"
+                title="Restore HP, spell slots, class resources, Death Saves, and Hit Dice"
                 className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
               >
                 <Moon className="h-3 w-3" />
@@ -259,7 +416,7 @@ export function SheetPane({
               )}
             </div>
             <div className="mt-0.5 truncate font-mono text-[10px] text-zinc-500">
-              {sheet.hitDiceLabel}
+              HD {sheet.hitDicePools.map((p) => `${p.remaining}/${p.total}${p.die}`).join(' · ')}
             </div>
           </div>
 
@@ -323,7 +480,7 @@ export function SheetPane({
             </label>
 
             <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
-              <span>Temp HP</span>
+              <span>Temp</span>
               <input
                 type="number"
                 min={0}
@@ -364,6 +521,273 @@ export function SheetPane({
           </div>
         </div>
 
+        {/* Death Saves + Hit Dice Row */}
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {/* Death Saves */}
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11px] transition ${
+              isDying
+                ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
+                : 'border-zinc-800/80 bg-zinc-950/60 text-zinc-400'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <span className="font-medium uppercase tracking-wider text-[10px] text-zinc-500">
+                Death Saves
+              </span>
+
+              <div className="flex items-center gap-1" title="Successes">
+                <span className="text-[10px] text-zinc-500">S</span>
+                {[0, 1, 2].map((i) => {
+                  const filled = i < sheet.state.deathSaves.successes;
+                  return (
+                    <button
+                      key={`s-${i}`}
+                      type="button"
+                      onClick={() => onToggleDeathSave('successes', i)}
+                      aria-label={`Death save success ${i + 1}`}
+                      className={`h-3 w-3 rounded-full border transition ${
+                        filled
+                          ? 'border-zinc-100 bg-zinc-100'
+                          : 'border-zinc-600 bg-transparent hover:border-zinc-400'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1" title="Failures">
+                <span className="text-[10px] text-zinc-500">F</span>
+                {[0, 1, 2].map((i) => {
+                  const filled = i < sheet.state.deathSaves.failures;
+                  return (
+                    <button
+                      key={`f-${i}`}
+                      type="button"
+                      onClick={() => onToggleDeathSave('failures', i)}
+                      aria-label={`Death save failure ${i + 1}`}
+                      className={`h-3 w-3 rounded-[2px] border transition ${
+                        filled
+                          ? 'border-zinc-300 bg-zinc-500'
+                          : 'border-zinc-700 bg-transparent hover:border-zinc-500'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            {(sheet.state.deathSaves.successes > 0 || sheet.state.deathSaves.failures > 0) && (
+              <button
+                type="button"
+                onClick={onResetDeathSaves}
+                title="Reset death saves"
+                className="inline-flex items-center gap-1 text-[10px] text-zinc-500 hover:text-zinc-200"
+              >
+                <RotateCcw className="h-2.5 w-2.5" />
+                Reset
+              </button>
+            )}
+          </div>
+
+          {/* Hit Dice Spending */}
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-3 py-2 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                  Hit Dice
+                </span>
+                {sheet.hitDicePools.map((pool) => (
+                  <span key={pool.die} className="font-mono text-zinc-300 tabular-nums">
+                    {pool.remaining}/{pool.total}
+                    {pool.die}
+                  </span>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={totalRemainingHitDice <= 0}
+                onClick={() => setShowSpendHitDie((v) => !v)}
+                className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-600 disabled:opacity-40"
+              >
+                <Dices className="h-3 w-3" />
+                Spend
+              </button>
+            </div>
+
+            {showSpendHitDie && activePool && (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-zinc-800/70 pt-2">
+                {sheet.hitDicePools.length > 1 && (
+                  <select
+                    value={activePool.die}
+                    onChange={(e) => setSelectedHitDie(e.target.value)}
+                    className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-100"
+                  >
+                    {sheet.hitDicePools.map((p) => (
+                      <option key={p.die} value={p.die} disabled={p.remaining <= 0}>
+                        {p.die} ({p.remaining} left)
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <button
+                  type="button"
+                  disabled={activePool.remaining <= 0}
+                  onClick={() => {
+                    const rolled = Math.floor(Math.random() * activePool.faces) + 1;
+                    onSpendHitDie(activePool.die, rolled);
+                  }}
+                  className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950 hover:bg-white disabled:opacity-40"
+                >
+                  Roll {activePool.die} {formatSigned(sheet.abilities.con.modifier)}
+                </button>
+
+                <span className="text-[10px] text-zinc-600">or</span>
+
+                <input
+                  type="number"
+                  min={1}
+                  max={activePool.faces}
+                  value={manualHitDieRoll}
+                  onChange={(e) => setManualHitDieRoll(e.target.value)}
+                  placeholder={`1–${activePool.faces}`}
+                  className="w-12 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-[11px] text-zinc-100 outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={activePool.remaining <= 0 || !manualHitDieRoll}
+                  onClick={() => {
+                    const val = Math.max(
+                      1,
+                      Math.min(activePool.faces, Math.floor(Number(manualHitDieRoll) || 1))
+                    );
+                    onSpendHitDie(activePool.die, val);
+                    setManualHitDieRoll('');
+                  }}
+                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-500 disabled:opacity-40"
+                >
+                  Apply
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Conditions & Exhaustion Strip */}
+        <div className="mt-2 rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                Status
+              </span>
+
+              {availableConditions.length > 0 && (
+                <select
+                  aria-label="Add condition"
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) onAddCondition(e.target.value);
+                  }}
+                  className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300 outline-none hover:border-zinc-700"
+                >
+                  <option value="">+ Condition</option>
+                  {availableConditions.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {sheet.state.conditions.map((condName) => {
+                const def = CONDITION_MAP[condName];
+                const isSelected = selectedConditionInfo === condName;
+                return (
+                  <span
+                    key={condName}
+                    title={def?.summary}
+                    className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium transition ${
+                      isSelected
+                        ? 'border-zinc-300 bg-zinc-800 text-zinc-50'
+                        : 'border-zinc-700 bg-zinc-900 text-zinc-200'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedConditionInfo(isSelected ? null : condName)
+                      }
+                      className="cursor-pointer"
+                    >
+                      {condName}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRemoveCondition(condName);
+                        if (isSelected) setSelectedConditionInfo(null);
+                      }}
+                      aria-label={`Remove ${condName}`}
+                      className="text-zinc-500 hover:text-zinc-100"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+
+            {/* Exhaustion 0–6 Stepper */}
+            <div
+              title={getExhaustionSummary(sheet.state.exhaustion, sheet.state.ruleset)}
+              className="flex items-center gap-1.5"
+            >
+              <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                Exhaustion
+              </span>
+              <div className="flex items-center rounded border border-zinc-800 bg-zinc-900 text-[11px]">
+                <button
+                  type="button"
+                  disabled={sheet.state.exhaustion <= 0}
+                  onClick={() => onSetExhaustion(sheet.state.exhaustion - 1)}
+                  className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                >
+                  −
+                </button>
+                <span
+                  className={`min-w-[26px] text-center font-mono tabular-nums ${
+                    sheet.state.exhaustion > 0 ? 'font-semibold text-zinc-100' : 'text-zinc-500'
+                  }`}
+                >
+                  {sheet.state.exhaustion}/6
+                </span>
+                <button
+                  type="button"
+                  disabled={sheet.state.exhaustion >= 6}
+                  onClick={() => onSetExhaustion(sheet.state.exhaustion + 1)}
+                  className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {selectedConditionInfo && CONDITION_MAP[selectedConditionInfo] && (
+            <p className="mt-2 border-t border-zinc-800/70 pt-1.5 text-[11px] leading-relaxed text-zinc-400">
+              <strong className="font-medium text-zinc-200">{selectedConditionInfo}:</strong>{' '}
+              {CONDITION_MAP[selectedConditionInfo].summary}
+            </p>
+          )}
+
+          {sheet.state.exhaustion > 0 && (
+            <p className="mt-1.5 border-t border-zinc-800/70 pt-1.5 text-[11px] text-zinc-400">
+              {getExhaustionSummary(sheet.state.exhaustion, sheet.state.ruleset)}
+            </p>
+          )}
+        </div>
+
         {sheet.armorProficiencyWarning && (
           <div className="mt-3 flex items-start gap-2 rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-300" />
@@ -396,7 +820,109 @@ export function SheetPane({
         </div>
       </div>
 
-      {/* Attacks & Actions */}
+      {/* Class Resources Panel */}
+      {sheet.resources.length > 0 && (
+        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+          <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+            Resources
+          </h3>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {sheet.resources.map((res) => {
+              const rechargeLabel =
+                res.recharge === 'short'
+                  ? 'Short Rest'
+                  : res.recharge === 'short-1-long-all'
+                    ? '+1 SR / All LR'
+                    : 'Long Rest';
+
+              return (
+                <div
+                  key={res.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-medium text-zinc-100">
+                        {res.name}
+                      </span>
+                      {res.note && (
+                        <span className="truncate font-mono text-[10px] text-zinc-500">
+                          {res.note}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-zinc-500">
+                      {res.sourceLabel} · {rechargeLabel}
+                    </div>
+                  </div>
+
+                  {res.unlimited ? (
+                    <span className="font-mono text-sm font-semibold text-zinc-200">∞</span>
+                  ) : res.useCounter ? (
+                    <div className="flex shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-xs">
+                      <button
+                        type="button"
+                        disabled={res.remaining <= 0}
+                        onClick={() => onSetResourceExpended(res.id, res.expended + 1)}
+                        className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min={0}
+                        max={res.max}
+                        value={res.remaining}
+                        onChange={(e) => {
+                          const rem = Math.max(
+                            0,
+                            Math.min(res.max, Math.floor(Number(e.target.value) || 0))
+                          );
+                          onSetResourceExpended(res.id, res.max - rem);
+                        }}
+                        className="w-10 bg-transparent text-center font-mono text-xs text-zinc-100 outline-none"
+                      />
+                      <span className="font-mono text-[10px] text-zinc-500">/{res.max}</span>
+                      <button
+                        type="button"
+                        disabled={res.remaining >= res.max}
+                        onClick={() => onSetResourceExpended(res.id, Math.max(0, res.expended - 1))}
+                        className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                      >
+                        +
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex shrink-0 items-center gap-1">
+                      {Array.from({ length: res.max }).map((_, i) => {
+                        const isExpended = i < res.expended;
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() =>
+                              onSetResourceExpended(res.id, isExpended ? i : i + 1)
+                            }
+                            title={isExpended ? 'Expended — click to restore' : 'Available — click to expend'}
+                            className={`h-3.5 w-3.5 rounded-[3px] border transition ${
+                              isExpended
+                                ? 'border-zinc-700 bg-zinc-800/80'
+                                : 'border-zinc-300 bg-zinc-100 hover:bg-white'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Attacks & Actions (with 2024 Weapon Mastery Badges) */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
         <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
           Attacks &amp; Actions
@@ -408,48 +934,73 @@ export function SheetPane({
           </p>
         ) : (
           <div className="divide-y divide-zinc-800/70">
-            {sheet.attacks.map((atk) => (
-              <div
-                key={atk.instanceId}
-                className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 text-xs"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-zinc-100">{atk.name}</span>
-                    {!atk.proficient && (
-                      <span className="rounded border border-zinc-700 px-1 font-mono text-[9px] text-zinc-400">
-                        Non-Prof
-                      </span>
-                    )}
-                    <span className="font-mono text-[10px] uppercase text-zinc-500">
-                      {ABILITY_SHORT[atk.abilityUsed]}
-                    </span>
-                  </div>
-                  {(atk.properties.length > 0 || atk.range) && (
-                    <div className="text-[10px] text-zinc-500">
-                      {[...atk.properties, atk.range ? `Range ${atk.range} ft` : null]
-                        .filter(Boolean)
-                        .join(' · ')}
+            {sheet.attacks.map((atk) => {
+              const masteryOpen = expandedMasteries.has(atk.instanceId);
+              return (
+                <div key={atk.instanceId} className="py-2 first:pt-0 last:pb-0 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-zinc-100">{atk.name}</span>
+                        {!atk.proficient && (
+                          <span className="rounded border border-zinc-700 px-1 font-mono text-[9px] text-zinc-400">
+                            Non-Prof
+                          </span>
+                        )}
+                        <span className="font-mono text-[10px] uppercase text-zinc-500">
+                          {ABILITY_SHORT[atk.abilityUsed]}
+                        </span>
+                        {atk.masteryName && (
+                          <button
+                            type="button"
+                            onClick={() => toggleMasteryNote(atk.instanceId)}
+                            className="inline-flex items-center gap-0.5 rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] font-medium text-zinc-200 hover:border-zinc-400"
+                          >
+                            {atk.masteryName}
+                            {masteryOpen ? (
+                              <ChevronDown className="h-2.5 w-2.5" />
+                            ) : (
+                              <ChevronRight className="h-2.5 w-2.5" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                      {(atk.properties.length > 0 || atk.range) && (
+                        <div className="text-[10px] text-zinc-500">
+                          {[...atk.properties, atk.range ? `Range ${atk.range} ft` : null]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      )}
                     </div>
+
+                    <div className="flex items-center gap-4 font-mono tabular-nums">
+                      <div className="text-right">
+                        <div className="text-[9px] uppercase text-zinc-500">To Hit</div>
+                        <div className="font-semibold text-zinc-100">
+                          {formatSigned(atk.attackBonus)}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[9px] uppercase text-zinc-500">Damage</div>
+                        <div className="text-zinc-200">
+                          {atk.damage} <span className="text-zinc-500">{atk.damageType}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {masteryOpen && atk.masteryDescription && (
+                    <p className="mt-1.5 rounded border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-400">
+                      <strong className="font-medium text-zinc-200">
+                        Mastery ({atk.masteryName}):
+                      </strong>{' '}
+                      {atk.masteryDescription}
+                    </p>
                   )}
                 </div>
-
-                <div className="flex items-center gap-4 font-mono tabular-nums">
-                  <div className="text-right">
-                    <div className="text-[9px] uppercase text-zinc-500">To Hit</div>
-                    <div className="font-semibold text-zinc-100">
-                      {formatSigned(atk.attackBonus)}
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-[9px] uppercase text-zinc-500">Damage</div>
-                    <div className="text-zinc-200">
-                      {atk.damage} <span className="text-zinc-500">{atk.damageType}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -618,7 +1169,7 @@ export function SheetPane({
         </div>
       </div>
 
-      {/* Spellcasting + Clickable Slot Pips + Subclass Spells + Innate Spells */}
+      {/* Spellcasting + Clickable Slot Pips + Expandable Spell Drawers */}
       {sheet.spellcasting.enabled && (
         <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -632,9 +1183,7 @@ export function SheetPane({
                 </span>
               )}
             </div>
-            {(activeSpellSlotLevels.length > 0 || sheet.spellcasting.pactSlots) && (
-              <span className="text-[10px] text-zinc-500">Click slot pips to expend / restore</span>
-            )}
+            <span className="text-[10px] text-zinc-500">Click any spell to view full details</span>
           </div>
 
           {sheet.spellcasting.casters.length > 0 && (
@@ -753,7 +1302,7 @@ export function SheetPane({
             </div>
           )}
 
-          {/* Selected Cantrips & Prepared/Known Spells */}
+          {/* Expandable Cantrips & Prepared/Known Spells */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {sheet.spellcasting.cantripsLimit > 0 && (
               <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
@@ -766,12 +1315,9 @@ export function SheetPane({
                 {sheet.spellcasting.selectedCantrips.length === 0 ? (
                   <p className="text-[11px] text-zinc-600">Select cantrips in the builder pane.</p>
                 ) : (
-                  <ul className="space-y-1 text-xs">
+                  <ul className="divide-y divide-zinc-800/50">
                     {sheet.spellcasting.selectedCantrips.map((sp) => (
-                      <li key={`${sp.className}-${sp.id}`} className="flex justify-between gap-2">
-                        <span className="text-zinc-200">{sp.name}</span>
-                        <span className="text-[11px] text-zinc-500">{sp.castingTime}</span>
-                      </li>
+                      <ExpandableSpellRow key={`${sp.className}-${sp.id}`} spell={sp} />
                     ))}
                   </ul>
                 )}
@@ -789,20 +1335,9 @@ export function SheetPane({
                 {sheet.spellcasting.selectedSpells.length === 0 ? (
                   <p className="text-[11px] text-zinc-600">Select spells in the builder pane.</p>
                 ) : (
-                  <ul className="space-y-1 text-xs">
+                  <ul className="divide-y divide-zinc-800/50">
                     {sheet.spellcasting.selectedSpells.map((sp) => (
-                      <li key={`${sp.className}-${sp.id}`} className="flex justify-between gap-2">
-                        <span className="text-zinc-200">
-                          <span className="mr-1.5 font-mono text-[10px] text-zinc-500">
-                            L{sp.level}
-                          </span>
-                          {sp.name}
-                        </span>
-                        <span className="shrink-0 text-[10px] text-zinc-500">
-                          {sp.concentration ? 'Conc. · ' : ''}
-                          {sp.castingTime}
-                        </span>
-                      </li>
+                      <ExpandableSpellRow key={`${sp.className}-${sp.id}`} spell={sp} />
                     ))}
                   </ul>
                 )}
@@ -810,7 +1345,7 @@ export function SheetPane({
             )}
           </div>
 
-          {/* Always-Prepared Subclass Spells (Cleric, Paladin, Sorcerer, 2024 Warlock) */}
+          {/* Always-Prepared Subclass Spells */}
           {sheet.spellcasting.subclassSpells.length > 0 && (
             <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
               <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
@@ -819,26 +1354,13 @@ export function SheetPane({
                   {sheet.spellcasting.subclassSpells.length}
                 </span>
               </div>
-              <ul className="divide-y divide-zinc-800/50 text-xs">
+              <ul className="divide-y divide-zinc-800/50">
                 {sheet.spellcasting.subclassSpells.map((sp) => (
-                  <li
+                  <ExpandableSpellRow
                     key={`${sp.subclassName}-${sp.id}`}
-                    className="flex flex-wrap items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-[10px] text-zinc-500">
-                        {sp.level === 0 ? 'C' : `L${sp.level}`}
-                      </span>
-                      <span className="font-medium text-zinc-200">{sp.name}</span>
-                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 text-[10px] text-zinc-400">
-                        {sp.subclassName}
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-zinc-500">
-                      {sp.concentration ? 'Conc. · ' : ''}
-                      {sp.castingTime ?? 'Always Prepared'}
-                    </span>
-                  </li>
+                    spell={sp}
+                    badge={sp.subclassName}
+                  />
                 ))}
               </ul>
             </div>
@@ -853,17 +1375,15 @@ export function SheetPane({
                   {sheet.spellcasting.expandedPatronSpells.length}
                 </span>
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <ul className="divide-y divide-zinc-800/50">
                 {sheet.spellcasting.expandedPatronSpells.map((sp) => (
-                  <span
+                  <ExpandableSpellRow
                     key={`${sp.subclassName}-${sp.id}`}
-                    className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300"
-                  >
-                    <span className="font-mono text-[10px] text-zinc-500">L{sp.level}</span>
-                    <span>{sp.name}</span>
-                  </span>
+                    spell={sp}
+                    badge={`${sp.subclassName} · Patron`}
+                  />
                 ))}
-              </div>
+              </ul>
             </div>
           )}
 
@@ -876,23 +1396,14 @@ export function SheetPane({
                   {sheet.spellcasting.innateSpells.length}
                 </span>
               </div>
-              <ul className="divide-y divide-zinc-800/50 text-xs">
+              <ul className="divide-y divide-zinc-800/50">
                 {sheet.spellcasting.innateSpells.map((sp) => (
-                  <li
+                  <ExpandableSpellRow
                     key={`${sp.sourceLabel}-${sp.id}`}
-                    className="flex flex-wrap items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-[10px] text-zinc-500">
-                        {sp.level === 0 ? 'C' : `L${sp.level}`}
-                      </span>
-                      <span className="font-medium text-zinc-200">{sp.name}</span>
-                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 text-[10px] text-zinc-400">
-                        {sp.sourceLabel}
-                      </span>
-                    </div>
-                    <span className="font-mono text-[10px] text-zinc-400">{sp.usage}</span>
-                  </li>
+                    spell={sp}
+                    badge={sp.sourceLabel}
+                    rightNote={sp.usage}
+                  />
                 ))}
               </ul>
             </div>

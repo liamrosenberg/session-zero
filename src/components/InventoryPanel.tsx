@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Plus, Search, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Pencil, Plus, Search, Sparkles, X } from 'lucide-react';
 import type { CompendiumItem, ItemCategory } from '../types/compendium';
 import type {
   CharacterSheet,
@@ -11,12 +11,18 @@ import { CustomItemModal } from './CustomItemModal';
 interface InventoryPanelProps {
   sheet: CharacterSheet;
   items: CompendiumItem[];
+  customItems: CustomItemDefinition[];
   currency: CurrencyPouch;
   onAddItem: (item: CompendiumItem) => void;
   onCreateCustomItem: (
     item: CustomItemDefinition,
     quantity: number,
     equipImmediately: boolean
+  ) => void;
+  onUpdateCustomItem: (
+    instanceId: string,
+    item: CustomItemDefinition,
+    quantity: number
   ) => void;
   onToggleEquip: (instanceId: string, item: CompendiumItem | undefined) => void;
   onToggleAttune: (instanceId: string) => void;
@@ -44,9 +50,11 @@ const CURRENCY_KEYS: Array<{ key: keyof CurrencyPouch; label: string }> = [
 export function InventoryPanel({
   sheet,
   items,
+  customItems,
   currency,
   onAddItem,
   onCreateCustomItem,
+  onUpdateCustomItem,
   onToggleEquip,
   onToggleAttune,
   onUpdateQuantity,
@@ -57,8 +65,14 @@ export function InventoryPanel({
   const [category, setCategory] = useState<'all' | ItemCategory>('all');
   const [proficientOnly, setProficientOnly] = useState(false);
   const [showCustomModal, setShowCustomModal] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<{
+    instanceId: string;
+    def: CustomItemDefinition;
+    quantity: number;
+  } | null>(null);
 
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const customMap = useMemo(() => new Map(customItems.map((c) => [c.id, c])), [customItems]);
 
   const isItemProficient = (item: CompendiumItem): boolean | null => {
     if (item.category === 'armor' && item.armorCategory) {
@@ -249,6 +263,26 @@ export function InventoryPanel({
                     </button>
                   </div>
 
+                  {entry.isCustom && customMap.get(entry.itemId) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const def = customMap.get(entry.itemId);
+                        if (def) {
+                          setEditingEntry({
+                            instanceId: entry.instanceId,
+                            def,
+                            quantity: entry.quantity,
+                          });
+                        }
+                      }}
+                      title="Edit custom item"
+                      className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => onRemoveItem(entry.instanceId)}
@@ -356,7 +390,19 @@ export function InventoryPanel({
       {showCustomModal && (
         <CustomItemModal
           onClose={() => setShowCustomModal(false)}
-          onCreate={onCreateCustomItem}
+          onSave={onCreateCustomItem}
+        />
+      )}
+
+      {editingEntry && (
+        <CustomItemModal
+          initialItem={editingEntry.def}
+          initialQuantity={editingEntry.quantity}
+          onClose={() => setEditingEntry(null)}
+          onSave={(updatedDef, qty) => {
+            onUpdateCustomItem(editingEntry.instanceId, updatedDef, qty);
+            setEditingEntry(null);
+          }}
         />
       )}
     </div>

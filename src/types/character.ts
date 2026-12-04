@@ -51,6 +51,7 @@ export interface CustomItemDefinition {
   weaponCategory?: 'simple' | 'martial';
   weaponRangeType?: 'melee' | 'ranged';
   properties?: string[];
+  mastery?: string;
   range?: string;
   /** General bonuses when equipped (e.g. Ring/Cloak of Protection) */
   acBonus?: number;
@@ -90,6 +91,11 @@ export interface CharacterChoices {
   backgroundAbilityBonus?: BackgroundAbilityBonusChoice;
 }
 
+export interface DeathSavesState {
+  successes: number;
+  failures: number;
+}
+
 export interface CharacterState {
   id: string;
   name: string;
@@ -113,9 +119,16 @@ export interface CharacterState {
   /** Null means full (tracks Max HP); integer tracks damaged/current HP */
   currentHp: number | null;
   tempHp: number;
-  /** Live spell slot expenditure tracking */
+  /** Death saving throws (0..3 each) */
+  deathSaves: DeathSavesState;
+  /** Active 5e conditions and Exhaustion level (0..6) */
+  conditions: string[];
+  exhaustion: number;
+  /** Live spell slot, class resource & hit dice expenditure tracking */
   expendedSpellSlots: Record<number, number>;
   expendedPactSlots: number;
+  expendedResources: Record<string, number>;
+  expendedHitDice: Record<string, number>;
   notes: string;
   choices: CharacterChoices;
 }
@@ -130,7 +143,8 @@ export type ChoiceSlotKind =
   | 'background-ability'
   | 'species-ability'
   | 'origin-feat'
-  | 'optional-feature';
+  | 'optional-feature'
+  | 'weapon-mastery';
 
 export interface ChoiceOption {
   id: string;
@@ -193,12 +207,22 @@ export interface ComputedClassSummary {
   isStarting: boolean;
 }
 
-export interface ComputedInnateSpell {
+export interface ComputedSpellEntry {
   id: string;
   name: string;
   level: number;
   school?: string;
   castingTime?: string;
+  range?: string;
+  components?: string;
+  duration?: string;
+  concentration?: boolean;
+  ritual?: boolean;
+  description?: string;
+  atHigherLevels?: string;
+}
+
+export interface ComputedInnateSpell extends ComputedSpellEntry {
   usage: string;
   sourceLabel: string;
 }
@@ -214,16 +238,8 @@ export interface ComputedClassSpellcasting {
   cantripsLimit: number;
   spellsLimit: number;
   isPactMagic: boolean;
-  selectedCantrips: Array<{ id: string; name: string; school: string; castingTime: string }>;
-  selectedSpells: Array<{
-    id: string;
-    name: string;
-    level: number;
-    school: string;
-    castingTime: string;
-    concentration: boolean;
-    ritual: boolean;
-  }>;
+  selectedCantrips: ComputedSpellEntry[];
+  selectedSpells: ComputedSpellEntry[];
 }
 
 export interface ComputedSpellcasting {
@@ -240,45 +256,14 @@ export interface ComputedSpellcasting {
   maxSpellLevel: number;
   cantripsLimit: number;
   spellsLimit: number;
-  selectedCantrips: Array<{
-    id: string;
-    name: string;
-    school: string;
-    castingTime: string;
-    className: string;
-  }>;
-  selectedSpells: Array<{
-    id: string;
-    name: string;
-    level: number;
-    school: string;
-    castingTime: string;
-    concentration: boolean;
-    ritual: boolean;
-    className: string;
-  }>;
+  selectedCantrips: Array<ComputedSpellEntry & { className: string }>;
+  selectedSpells: Array<ComputedSpellEntry & { className: string }>;
   /** Unlocked spells granted automatically by Species/Lineage or Eldritch Invocations */
   innateSpells: ComputedInnateSpell[];
   /** Always-prepared / always-known subclass spells (Cleric Domain, Paladin Oath, 2024 Warlock Patron, Sorcerer Bloodline) */
-  subclassSpells: Array<{
-    id: string;
-    name: string;
-    level: number;
-    school?: string;
-    castingTime?: string;
-    concentration?: boolean;
-    subclassName: string;
-    className: string;
-  }>;
+  subclassSpells: Array<ComputedSpellEntry & { subclassName: string; className: string }>;
   /** 2014 Warlock Patron Expanded Spell List available to pick & cast */
-  expandedPatronSpells: Array<{
-    id: string;
-    name: string;
-    level: number;
-    school?: string;
-    subclassName: string;
-    className: string;
-  }>;
+  expandedPatronSpells: Array<ComputedSpellEntry & { subclassName: string; className: string }>;
 }
 
 export interface ComputedAttack {
@@ -293,6 +278,33 @@ export interface ComputedAttack {
   proficient: boolean;
   properties: string[];
   range?: string;
+  masteryName?: string;
+  masteryDescription?: string;
+}
+
+export interface ComputedResource {
+  id: string;
+  name: string;
+  sourceLabel: string;
+  max: number;
+  expended: number;
+  remaining: number;
+  /** 'short' resets all on SR; 'long' resets all on LR; 'short-1-long-all' restores 1 on SR and all on LR */
+  recharge: 'short' | 'long' | 'short-1-long-all';
+  /** Optional secondary annotation e.g. "d8" or "+2 Rage Damage" */
+  note?: string;
+  /** True for large numeric pools like Lay on Hands or high-level Ki/Sorcery Points */
+  useCounter?: boolean;
+  /** True for unlimited pools (e.g., Level 20 Barbarian Rage) */
+  unlimited?: boolean;
+}
+
+export interface ComputedHitDiePool {
+  die: string; // e.g. "d10"
+  faces: number;
+  total: number;
+  expended: number;
+  remaining: number;
 }
 
 export interface ComputedInventoryItem {
@@ -344,8 +356,10 @@ export interface CharacterSheet {
   classes: ComputedClassSummary[];
   classSummaryLabel: string;
   hitDiceLabel: string;
+  hitDicePools: ComputedHitDiePool[];
   /** Ordered hit die sizes for each character level 1..totalLevel (for Rolled HP UI) */
   levelHitDice: Array<{ level: number; className: string; hitDie: number; defaultRoll: number }>;
+  resources: ComputedResource[];
   species: ComputedSpeciesInfo | null;
   backgroundName: string | null;
   proficiencyBonus: number;
