@@ -347,15 +347,24 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       });
     }
 
-    // 4g. Prepared / Known Spells
+    // 4g. Prepared / Known Spells (including 2014 Warlock Patron Expanded Spell List options!)
     if (spellsLimit > 0 && maxClassSpellLevel >= 1 && spellListClass) {
-      const availableSpells = compendium.spells.filter(
-        (sp) =>
-          sp.edition === state.ruleset &&
-          sp.level >= 1 &&
-          sp.level <= maxClassSpellLevel &&
-          (sp.classes.length === 0 || sp.classes.includes(spellListClass))
-      );
+      const expandedPatronSpellNames = new Set<string>();
+      if (entry.subclass?.additionalSpells) {
+        for (const grant of entry.subclass.additionalSpells) {
+          if (grant.mode === 'expanded' && grant.unlockLevel <= maxClassSpellLevel) {
+            expandedPatronSpellNames.add(grant.spellName.toLowerCase());
+          }
+        }
+      }
+
+      const availableSpells = compendium.spells.filter((sp) => {
+        if (sp.edition !== state.ruleset) return false;
+        if (sp.level < 1 || sp.level > maxClassSpellLevel) return false;
+        const onClassList = sp.classes.length === 0 || sp.classes.includes(spellListClass);
+        const onPatronList = expandedPatronSpellNames.has(sp.name.toLowerCase());
+        return onClassList || onPatronList;
+      });
 
       const prepWord = cls.preparesSpells === 'known' ? 'Spells Known' : 'Prepared Spells';
 
@@ -366,12 +375,15 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         sourceLabel: `${cls.name} Lv ${level}`,
         unlockLevel: 1,
         maxSelections: spellsLimit,
-        options: availableSpells.map((sp) => ({
-          id: sp.id,
-          label: `${sp.name} (Lv ${sp.level})`,
-          subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
-          description: sp.description,
-        })),
+        options: availableSpells.map((sp) => {
+          const isPatron = expandedPatronSpellNames.has(sp.name.toLowerCase());
+          return {
+            id: sp.id,
+            label: `${sp.name} (Lv ${sp.level})${isPatron ? ' · Patron' : ''}`,
+            subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
+            description: sp.description,
+          };
+        }),
         meta: { maxSpellLevel: maxClassSpellLevel, spellListLabel: spellListClass },
       });
     }

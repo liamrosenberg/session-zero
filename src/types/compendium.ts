@@ -43,6 +43,14 @@ export interface CompendiumFeature {
   isSubclassFeature?: boolean;
 }
 
+export interface SubclassSpellGrant {
+  spellName: string;
+  /** Class level when unlocked (for prepared/known/innate) OR spell level 1..9 (for expanded) */
+  unlockLevel: number;
+  mode: 'prepared' | 'known' | 'expanded' | 'innate';
+  usage?: string;
+}
+
 export interface CompendiumSubclass {
   id: string;
   name: string;
@@ -53,6 +61,7 @@ export interface CompendiumSubclass {
   edition: Ruleset;
   spellcastingAbility?: AbilityKey;
   casterProgression?: CasterProgression;
+  additionalSpells?: SubclassSpellGrant[];
   features: CompendiumFeature[];
 }
 

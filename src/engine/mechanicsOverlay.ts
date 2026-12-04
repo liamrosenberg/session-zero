@@ -64,10 +64,33 @@ export const INVOCATION_SPELL_FALLBACKS: Record<string, InnateSpellGrant[]> = {
   'gift-of-the-depths': [{ spellName: 'Water Breathing', unlockLevel: 1, usage: '1/Long Rest' }],
 };
 
+/**
+ * Normalize a raw feature/feat/style ID or display name to match a registered key in MECHANICS_OVERLAY.
+ * Handles arbitrary 5etools source suffixes (`-phb`, `-xphb`, `-tce`, `-frhof`, etc.) and punctuation.
+ */
 export function normalizeOverlayFeatureId(rawId: string): string {
-  return rawId
+  const slug = rawId
     .toLowerCase()
-    .replace(/-(x?phb|x?dmg|tce|xge|scag|ftd|mpmm|erlw|vgm|mtf|srd|srd52)$/i, '');
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+  if (MECHANICS_OVERLAY && slug in MECHANICS_OVERLAY) return slug;
+
+  const strippedKnown = slug.replace(
+    /-(x?phb|x?dmg|tce|xge|scag|ftd|mpmm|erlw|vgm|mtf|frhof|fraif|efa|au|rhw|srd|srd52)$/i,
+    ''
+  );
+  if (MECHANICS_OVERLAY && strippedKnown in MECHANICS_OVERLAY) return strippedKnown;
+
+  // Generic fallback: strip final hyphenated source token if the base matches a registered overlay
+  const lastDash = slug.lastIndexOf('-');
+  if (lastDash > 0) {
+    const base = slug.slice(0, lastDash);
+    if (MECHANICS_OVERLAY && base in MECHANICS_OVERLAY) return base;
+  }
+
+  return strippedKnown;
 }
 
 export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
@@ -333,6 +356,10 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
       });
     }
   },
+
+  'fighting-style-defense': (ctx, acc) => MECHANICS_OVERLAY.defense(ctx, acc),
+  'fighting-style-archery': (ctx, acc) => MECHANICS_OVERLAY.archery(ctx, acc),
+  'fighting-style-dueling': (ctx, acc) => MECHANICS_OVERLAY.dueling(ctx, acc),
 
   'lightly-armored': (ctx, acc) => {
     acc.armorProficiencyGrants.light = true;

@@ -23,6 +23,7 @@ import type {
   SpeciesSpeed,
   SpeciesSubOption,
   SpeciesTrait,
+  SubclassSpellGrant,
 } from '../src/types/compendium.ts';
 
 const WARN_FILE_BYTES = 15 * 1024 * 1024;
@@ -746,6 +747,150 @@ export function parseAdditionalSpellBlock(block: RawRecord): InnateSpellGrant[] 
   return grants.sort((a, b) => a.unlockLevel - b.unlockLevel || a.spellName.localeCompare(b.spellName));
 }
 
+function parseSubclassAdditionalSpells(raw: unknown): SubclassSpellGrant[] {
+  if (!Array.isArray(raw)) return [];
+  const grants: SubclassSpellGrant[] = [];
+  const seen = new Set<string>();
+
+  const push = (
+    rawSpell: string,
+    unlockLevel: number,
+    mode: SubclassSpellGrant['mode'],
+    usage?: string
+  ) => {
+    const parsed = cleanSpellRefName(rawSpell);
+    if (!parsed) return;
+    const key = `${parsed.name.toLowerCase()}|${unlockLevel}|${mode}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    grants.push({
+      spellName: parsed.name,
+      unlockLevel,
+      mode,
+      usage,
+    });
+  };
+
+  const formatFreq = (freq: string, suffix: string): string => {
+    const clean = freq.replace(/e$/i, '');
+    if (['str', 'dex', 'con', 'int', 'wis', 'cha', 'pb'].includes(clean.toLowerCase())) {
+      return `${clean.toUpperCase()}/${suffix}`;
+    }
+    return `${clean}/${suffix}`;
+  };
+
+  const walkNode = (
+    node: unknown,
+    unlockLevel: number,
+    mode: SubclassSpellGrant['mode'],
+    defaultUsage?: string
+  ) => {
+    if (!node) return;
+    if (typeof node === 'string') {
+      push(node, unlockLevel, mode, defaultUsage);
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        if (typeof item === 'string') push(item, unlockLevel, mode, defaultUsage);
+      }
+      return;
+    }
+    if (typeof node === 'object') {
+      const rec = node as RawRecord;
+      if (Array.isArray(rec._)) walkNode(rec._, unlockLevel, mode, defaultUsage);
+      if (rec.will) walkNode(rec.will, unlockLevel, mode, 'At-will');
+      if (rec.ritual) walkNode(rec.ritual, unlockLevel, mode, 'Ritual');
+      if (rec.daily && typeof rec.daily === 'object') {
+        for (const [freq, spells] of Object.entries(rec.daily as RawRecord)) {
+          walkNode(spells, unlockLevel, mode, formatFreq(freq, 'Long Rest'));
+        }
+      }
+      if (rec.rest && typeof rec.rest === 'object') {
+        for (const [freq, spells] of Object.entries(rec.rest as RawRecord)) {
+          walkNode(spells, unlockLevel, mode, formatFreq(freq, 'Short Rest'));
+        }
+      }
+    }
+  };
+
+  for (const block of raw) {
+    if (!block || typeof block !== 'object') continue;
+    const rec = block as RawRecord;
+
+    if (rec.prepared && typeof rec.prepared === 'object') {
+      for (const [lvKey, node] of Object.entries(rec.prepared as RawRecord)) {
+        const lv = lvKey === '_' ? 1 : Math.max(1, Number(lvKey.replace(/^s/i, '')) || 1);
+        walkNode(node, lv, 'prepared');
+      }
+    }
+    if (rec.known && typeof rec.known === 'object') {
+      for (const [lvKey, node] of Object.entries(rec.known as RawRecord)) {
+        const lv = lvKey === '_' ? 1 : Math.max(1, Number(lvKey.replace(/^s/i, '')) || 1);
+        walkNode(node, lv, 'known');
+      }
+    }
+    if (rec.expanded && typeof rec.expanded === 'object') {
+      for (const [lvKey, node] of Object.entries(rec.expanded as RawRecord)) {
+        const spellLv = Math.max(1, Number(lvKey.replace(/^s/i, '')) || 1);
+        walkNode(node, spellLv, 'expanded');
+      }
+    }
+    if (rec.innate && typeof rec.innate === 'object') {
+      for (const [lvKey, node] of Object.entries(rec.innate as RawRecord)) {
+        const lv = lvKey === '_' ? 1 : Math.max(1, Number(lvKey.replace(/^s/i, '')) || 1);
+        walkNode(node, lv, 'innate', 'At-will');
+      }
+    }
+  }
+
+  return grants.sort(
+    (a, b) => a.unlockLevel - b.unlockLevel || a.spellName.localeCompare(b.spellName)
+  );
+}
+
+/** Collect any nested `refSubclassFeature` / `refClassFeature` references inside an entries tree */
+function collectNestedFeatureRefs(
+  entries: unknown,
+  refType: 'refSubclassFeature' | 'refClassFeature'
+): string[] {
+  const out: string[] = [];
+  const walk = (node: unknown) => {
+    if (!node) return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item);
+      return;
+    }
+    if (typeof node === 'object') {
+      const rec = node as RawRecord;
+      if (rec.type === refType) {
+        const ref = String(
+          refType === 'refSubclassFeature' ? rec.subclassFeature ?? '' : rec.classFeature ?? ''
+        );
+        if (ref) out.push(ref);
+      }
+      if (rec.entries) walk(rec.entries);
+      if (rec.items) walk(rec.items);
+    }
+  };
+  walk(entries);
+  return out;
+}
+
+/** Strip refSubclassFeature / refClassFeature nodes when child features are emitted individually */
+function stripRefNodes(entries: unknown): unknown {
+  if (!Array.isArray(entries)) return entries;
+  return entries.filter(
+    (node) =>
+      !(
+        node &&
+        typeof node === 'object' &&
+        ((node as RawRecord).type === 'refSubclassFeature' ||
+          (node as RawRecord).type === 'refClassFeature')
+      )
+  );
+}
+
 function parseAdditionalSpellsArray(raw: unknown): InnateSpellGrant[] {
   if (!Array.isArray(raw)) return [];
   const all: InnateSpellGrant[] = [];
@@ -1071,36 +1216,64 @@ export function transformClasses(
     const resolver = makeRefResolver(scClassName, scClassSource, scShortName, scSource);
 
     const scFeats: CompendiumFeature[] = [];
-    if (Array.isArray(sc.subclassFeatures)) {
-      for (const ref of sc.subclassFeatures) {
-        if (typeof ref !== 'string') continue;
-        const parsed = parseSubclassFeatureRef(
-          ref,
-          scClassName,
-          scClassSource,
-          scShortName,
-          scSource
-        );
-        const featRec = lookupSubclassFeature(
-          parsed.name,
-          parsed.className,
-          parsed.classSource,
-          parsed.subclassShortName,
-          parsed.subclassSource,
-          parsed.level,
-          parsed.source
-        );
+    const seenScFeatKeys = new Set<string>();
+
+    const pushScFeat = (ref: string, depth = 0) => {
+      if (depth > 4) return;
+      const parsed = parseSubclassFeatureRef(
+        ref,
+        scClassName,
+        scClassSource,
+        scShortName,
+        scSource
+      );
+      const dedupeKey = `${slugify(parsed.name)}|${parsed.level}`;
+      if (seenScFeatKeys.has(dedupeKey)) return;
+      seenScFeatKeys.add(dedupeKey);
+
+      const featRec = lookupSubclassFeature(
+        parsed.name,
+        parsed.className,
+        parsed.classSource,
+        parsed.subclassShortName,
+        parsed.subclassSource,
+        parsed.level,
+        parsed.source
+      );
+
+      const nestedRefs = featRec
+        ? collectNestedFeatureRefs(featRec.entries, 'refSubclassFeature')
+        : [];
+      const ownEntries =
+        featRec && nestedRefs.length > 0 ? stripRefNodes(featRec.entries) : featRec?.entries;
+      const ownDesc = ownEntries ? flattenEntries(ownEntries, 0, resolver) : '';
+
+      // Emit the feature itself (skip container only if it has no own prose and has children)
+      if (ownDesc || nestedRefs.length === 0) {
         scFeats.push({
           id: slugify(parsed.name),
           name: parsed.name,
           level: parsed.level,
           source: parsed.source,
           edition: scEdition,
-          description: featRec ? flattenEntries(featRec.entries, 0, resolver) : '',
+          description: ownDesc || (featRec ? flattenEntries(featRec.entries, 0, resolver) : ''),
           isSubclassFeature: true,
         });
       }
+
+      // Emit each referenced child subclassFeature (e.g., Draconic Resilience, Combat Superiority, Remarkable Athlete)
+      for (const childRef of nestedRefs) {
+        pushScFeat(childRef, depth + 1);
+      }
+    };
+
+    if (Array.isArray(sc.subclassFeatures)) {
+      for (const ref of sc.subclassFeatures) {
+        if (typeof ref === 'string') pushScFeat(ref, 0);
+      }
     }
+
+    const additionalSpells = parseSubclassAdditionalSpells(sc.additionalSpells);
 
     const mappedSubclass: CompendiumSubclass = {
       id: `${slugify(scClassName)}-${slugify(scShortName)}-${slugify(scSource)}`,
@@ -1116,6 +1289,7 @@ export function transformClasses(
       casterProgression: sc.casterProgression
         ? mapCasterProgression(String(sc.casterProgression))
         : undefined,
+      additionalSpells: additionalSpells.length > 0 ? additionalSpells : undefined,
       features: scFeats.sort((a, b) => a.level - b.level),
     };
 

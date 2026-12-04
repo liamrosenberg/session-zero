@@ -37,10 +37,15 @@ function makeBaseState(overrides: Partial<CharacterState> = {}): CharacterState 
     armorId: 'none',
     hasShield: false,
     inventory: [],
+    customItems: [],
     currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
     hpMethod: 'average',
     hpRolls: [],
     customBaseHp: null,
+    currentHp: null,
+    tempHp: 0,
+    expendedSpellSlots: {},
+    expendedPactSlots: 0,
     notes: '',
     choices: {
       selections: {},
@@ -245,5 +250,110 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(sheet.species?.subOptionName).toBe('Drow');
     expect(sheet.abilities.str.total).toBe(18);
     expect(sheet.armorClass).toBe(19); // Chain Mail 16 + Shield 2 + Defense 1
+  });
+
+  it('triggers Draconic Resilience Active Mechanics for both 2024 (10+DEX+CHA) and 2014 (13+DEX)', () => {
+    const sorc2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'human-xphb',
+        classes: [
+          { classId: 'sorcerer-xphb', subclassId: 'sorcerer-draconic-xphb', level: 5 },
+        ],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 18 },
+      }),
+      compendium
+    );
+    // 2024 Draconic Resilience: unarmored AC = 10 + DEX (+2) + CHA (+4) = 16; HP += 5
+    expect(sorc2024.armorClass).toBe(16);
+    expect(sorc2024.activeMechanics.some((m) => m.featureId === 'draconic-resilience')).toBe(true);
+    // Base Sorcerer lv5 HP (d6, +2 CON): (6+2) + 4*(4+2) = 32; +5 Draconic Resilience = 37
+    expect(sorc2024.maxHp).toBe(37);
+
+    const sorc2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [
+          { classId: 'sorcerer-phb', subclassId: 'sorcerer-draconic-phb', level: 5 },
+        ],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 18 },
+      }),
+      compendium
+    );
+    // Human (PHB) gives +1 to all abilities -> DEX 15 (+2), CON 15 (+2)
+    // 2014 Draconic Resilience: unarmored AC = 13 + DEX (+2) = 15; HP += 5
+    expect(sorc2014.armorClass).toBe(15);
+    expect(sorc2014.activeMechanics.some((m) => m.featureId === 'draconic-resilience')).toBe(true);
+  });
+
+  it('surfaces 2024 Warlock always-prepared Patron spells and 2014 Warlock Expanded Patron spells', () => {
+    const warlock2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: 'warlock-fiend-xphb', level: 5 }],
+      }),
+      compendium
+    );
+    const subNames = warlock2024.spellcasting.subclassSpells.map((s) => s.name);
+    expect(subNames).toContain('Burning Hands');
+    expect(subNames).toContain('Fireball');
+
+    const warlock2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'warlock-phb', subclassId: 'warlock-fiend-phb', level: 5 }],
+      }),
+      compendium
+    );
+    const expNames = warlock2014.spellcasting.expandedPatronSpells.map((s) => s.name);
+    expect(expNames).toContain('Fireball');
+    const spellSlot = warlock2014.choiceSlots.find((s) => s.id === 'spells-warlock-phb');
+    expect(spellSlot?.options.some((o) => o.label.includes('Fireball') && o.label.includes('Patron'))).toBe(
+      true
+    );
+  });
+
+  it('applies custom magical items (+2 weapon, Ring of Protection) to Attacks, AC, and Saves', () => {
+    const sheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 5 }],
+        baseAbilities: { str: 16, dex: 14, con: 14, int: 10, wis: 10, cha: 10 },
+        customItems: [
+          {
+            id: 'custom-sword',
+            name: '+2 Flame Longsword',
+            category: 'weapon',
+            weaponCategory: 'martial',
+            weaponRangeType: 'melee',
+            damage: '1d8',
+            damageType: 'Slashing',
+            magicBonus: 2,
+          },
+          {
+            id: 'custom-ring',
+            name: 'Ring of Protection',
+            category: 'gear',
+            acBonus: 1,
+            savingThrowBonus: 1,
+            requiresAttunement: true,
+          },
+        ],
+        inventory: [
+          { instanceId: 'inv-1', itemId: 'custom-sword', quantity: 1, equipped: true },
+          { instanceId: 'inv-2', itemId: 'custom-ring', quantity: 1, equipped: true, attuned: true },
+        ],
+      }),
+      compendium
+    );
+
+    // Unarmored 10 + DEX (+2) + Ring (+1) = 13
+    expect(sheet.armorClass).toBe(13);
+    // INT save: 0 + Ring (+1) = +1
+    expect(sheet.savingThrows.int.bonus).toBe(1);
+    // Attack: STR (+3) + PB (+3 at lv 5) + Magic (+2) = +8; Damage: 1d8 + 5
+    expect(sheet.attacks[0].attackBonus).toBe(8);
+    expect(sheet.attacks[0].damage).toBe('1d8 + 5');
   });
 });

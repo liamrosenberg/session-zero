@@ -1,14 +1,25 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Plus, Search, X } from 'lucide-react';
+import { AlertTriangle, Plus, Search, Sparkles, X } from 'lucide-react';
 import type { CompendiumItem, ItemCategory } from '../types/compendium';
-import type { CharacterSheet, CurrencyPouch } from '../types/character';
+import type {
+  CharacterSheet,
+  CurrencyPouch,
+  CustomItemDefinition,
+} from '../types/character';
+import { CustomItemModal } from './CustomItemModal';
 
 interface InventoryPanelProps {
   sheet: CharacterSheet;
   items: CompendiumItem[];
   currency: CurrencyPouch;
   onAddItem: (item: CompendiumItem) => void;
+  onCreateCustomItem: (
+    item: CustomItemDefinition,
+    quantity: number,
+    equipImmediately: boolean
+  ) => void;
   onToggleEquip: (instanceId: string, item: CompendiumItem | undefined) => void;
+  onToggleAttune: (instanceId: string) => void;
   onUpdateQuantity: (instanceId: string, delta: number) => void;
   onRemoveItem: (instanceId: string) => void;
   onUpdateCurrency: (key: keyof CurrencyPouch, value: number) => void;
@@ -35,7 +46,9 @@ export function InventoryPanel({
   items,
   currency,
   onAddItem,
+  onCreateCustomItem,
   onToggleEquip,
+  onToggleAttune,
   onUpdateQuantity,
   onRemoveItem,
   onUpdateCurrency,
@@ -43,6 +56,7 @@ export function InventoryPanel({
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'all' | ItemCategory>('all');
   const [proficientOnly, setProficientOnly] = useState(false);
+  const [showCustomModal, setShowCustomModal] = useState(false);
 
   const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
 
@@ -80,20 +94,37 @@ export function InventoryPanel({
         return true;
       })
       .slice(0, 40);
-  }, [items, category, proficientOnly, search, sheet.armorProficiencies, sheet.proficiencies.weapons]);
+  }, [
+    items,
+    category,
+    proficientOnly,
+    search,
+    sheet.armorProficiencies,
+    sheet.proficiencies.weapons,
+  ]);
 
   return (
     <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-          Inventory &amp; Equipment
-        </h2>
-        <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-          {sheet.inventory.length} items · {sheet.totalWeight} lb
-        </span>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+            Inventory &amp; Equipment
+          </h2>
+          <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+            {sheet.inventory.length} · {sheet.totalWeight} lb
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowCustomModal(true)}
+          className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600"
+        >
+          <Sparkles className="h-3 w-3" />
+          Create Custom Item
+        </button>
       </div>
 
-      {/* Non-proficient Armor / Shield Warning */}
       {sheet.armorProficiencyWarning && (
         <div className="mb-3 flex items-start gap-2 rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-300" />
@@ -135,11 +166,13 @@ export function InventoryPanel({
             const canEquip =
               entry.category === 'armor' ||
               entry.category === 'shield' ||
-              entry.category === 'weapon';
+              entry.category === 'weapon' ||
+              entry.isCustom;
 
             return (
               <div
                 key={entry.instanceId}
+                title={entry.description}
                 className="flex items-center justify-between gap-2 px-2.5 py-2"
               >
                 <div className="min-w-0 flex-1">
@@ -147,13 +180,18 @@ export function InventoryPanel({
                     <span className="truncate text-xs font-medium text-zinc-100">
                       {entry.name}
                     </span>
+                    {entry.isCustom && (
+                      <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-300">
+                        Custom
+                      </span>
+                    )}
                     {entry.proficient === true && (
-                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1 py-0.2 font-mono text-[9px] text-zinc-400">
+                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-400">
                         Prof
                       </span>
                     )}
                     {entry.proficient === false && (
-                      <span className="rounded border border-zinc-600 bg-zinc-800 px-1 py-0.2 font-mono text-[9px] font-medium text-zinc-100">
+                      <span className="rounded border border-zinc-600 bg-zinc-800 px-1 font-mono text-[9px] font-medium text-zinc-100">
                         Non-Prof
                       </span>
                     )}
@@ -162,6 +200,21 @@ export function InventoryPanel({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {entry.requiresAttunement && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleAttune(entry.instanceId)}
+                      title="Toggle attunement"
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                        entry.attuned !== false
+                          ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
+                          : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      {entry.attuned !== false ? 'Attuned' : 'Attune'}
+                    </button>
+                  )}
+
                   {canEquip && (
                     <button
                       type="button"
@@ -299,6 +352,13 @@ export function InventoryPanel({
           )}
         </div>
       </div>
+
+      {showCustomModal && (
+        <CustomItemModal
+          onClose={() => setShowCustomModal(false)}
+          onCreate={onCreateCustomItem}
+        />
+      )}
     </div>
   );
 }

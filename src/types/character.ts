@@ -34,6 +34,30 @@ export interface InventoryItemEntry {
   itemId: string;
   quantity: number;
   equipped: boolean;
+  attuned?: boolean;
+}
+
+export interface CustomItemDefinition {
+  id: string;
+  name: string;
+  category: 'armor' | 'shield' | 'weapon' | 'gear';
+  armorCategory?: ArmorCategory;
+  baseAc?: number;
+  maxDexBonus?: number | null;
+  magicBonus?: number;
+  damage?: string;
+  versatileDamage?: string;
+  damageType?: string;
+  weaponCategory?: 'simple' | 'martial';
+  weaponRangeType?: 'melee' | 'ranged';
+  properties?: string[];
+  range?: string;
+  /** General bonuses when equipped (e.g. Ring/Cloak of Protection) */
+  acBonus?: number;
+  savingThrowBonus?: number;
+  requiresAttunement?: boolean;
+  weight?: number;
+  description?: string;
 }
 
 export interface CurrencyPouch {
@@ -80,13 +104,18 @@ export interface CharacterState {
   hasShield: boolean;
   /** Equipment & inventory */
   inventory: InventoryItemEntry[];
+  customItems: CustomItemDefinition[];
   currency: CurrencyPouch;
-  /** HP calculation mode */
+  /** HP calculation mode & live combat HP tracking */
   hpMethod: HpMethod;
-  /** Per-level die rolls when hpMethod === 'rolled' (index 0 = Level 1 max die, 1..N-1 = rolls) */
   hpRolls?: number[];
-  /** Custom base HP override (before CON mod × level & overlays) when hpMethod === 'custom' */
   customBaseHp?: number | null;
+  /** Null means full (tracks Max HP); integer tracks damaged/current HP */
+  currentHp: number | null;
+  tempHp: number;
+  /** Live spell slot expenditure tracking */
+  expendedSpellSlots: Record<number, number>;
+  expendedPactSlots: number;
   notes: string;
   choices: CharacterChoices;
 }
@@ -230,6 +259,26 @@ export interface ComputedSpellcasting {
   }>;
   /** Unlocked spells granted automatically by Species/Lineage or Eldritch Invocations */
   innateSpells: ComputedInnateSpell[];
+  /** Always-prepared / always-known subclass spells (Cleric Domain, Paladin Oath, 2024 Warlock Patron, Sorcerer Bloodline) */
+  subclassSpells: Array<{
+    id: string;
+    name: string;
+    level: number;
+    school?: string;
+    castingTime?: string;
+    concentration?: boolean;
+    subclassName: string;
+    className: string;
+  }>;
+  /** 2014 Warlock Patron Expanded Spell List available to pick & cast */
+  expandedPatronSpells: Array<{
+    id: string;
+    name: string;
+    level: number;
+    school?: string;
+    subclassName: string;
+    className: string;
+  }>;
 }
 
 export interface ComputedAttack {
@@ -254,9 +303,13 @@ export interface ComputedInventoryItem {
   armorCategory?: ArmorCategory;
   quantity: number;
   equipped: boolean;
+  attuned?: boolean;
+  requiresAttunement?: boolean;
+  isCustom?: boolean;
   proficient: boolean | null; // null for general gear
   weight: number;
   summary: string;
+  description?: string;
 }
 
 export interface ArmorProficiencyFlags {
@@ -300,6 +353,8 @@ export interface CharacterSheet {
   savingThrows: Record<AbilityKey, ComputedSavingThrow>;
   skills: ComputedSkill[];
   maxHp: number;
+  currentHp: number;
+  tempHp: number;
   hpBreakdown: string[];
   armorClass: number;
   acFormula: string;

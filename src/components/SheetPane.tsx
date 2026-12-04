@@ -1,10 +1,18 @@
 import { useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronRight, Moon, Sun } from 'lucide-react';
 import type { CharacterSheet } from '../types/character';
 import { ABILITY_ORDER, ABILITY_SHORT, formatSigned } from '../engine/constants';
 
 interface SheetPaneProps {
   sheet: CharacterSheet;
+  onSetCurrentHp: (hp: number) => void;
+  onSetTempHp: (tempHp: number) => void;
+  onApplyDamage: (amount: number) => void;
+  onApplyHeal: (amount: number) => void;
+  onToggleSpellSlot: (spellLevel: number, slotIndex: number) => void;
+  onTogglePactSlot: (slotIndex: number) => void;
+  onShortRest: () => void;
+  onLongRest: () => void;
 }
 
 interface AccordionEntry {
@@ -91,7 +99,19 @@ function AccordionList({ entries }: { entries: AccordionEntry[] }) {
   );
 }
 
-export function SheetPane({ sheet }: SheetPaneProps) {
+export function SheetPane({
+  sheet,
+  onSetCurrentHp,
+  onSetTempHp,
+  onApplyDamage,
+  onApplyHeal,
+  onToggleSpellSlot,
+  onTogglePactSlot,
+  onShortRest,
+  onLongRest,
+}: SheetPaneProps) {
+  const [hpDeltaInput, setHpDeltaInput] = useState('5');
+
   const activeSpellSlotLevels = sheet.spellcasting.spellSlots
     .map((count, idx) => ({ level: idx + 1, count }))
     .filter((entry) => entry.count > 0);
@@ -143,9 +163,11 @@ export function SheetPane({ sheet }: SheetPaneProps) {
     })
   );
 
+  const parsedDelta = Math.max(0, Math.floor(Number(hpDeltaInput) || 0));
+
   return (
     <section className="space-y-4">
-      {/* Editorial Header + Vitals + Ability Strip */}
+      {/* Editorial Header + Rest Controls + Combat Vitals + Ability Strip */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-800/80 pb-4">
           <div>
@@ -164,22 +186,47 @@ export function SheetPane({ sheet }: SheetPaneProps) {
             </p>
           </div>
 
-          <div className="flex items-center gap-5">
-            <div className="text-right">
-              <div className="text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
-                Level
-              </div>
-              <div className="font-mono text-lg font-semibold text-zinc-100 tabular-nums">
-                {sheet.totalLevel}
-              </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Short & Long Rest Buttons */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onShortRest}
+                title="Reset Pact Magic slots and short-rest resources"
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+              >
+                <Sun className="h-3 w-3" />
+                Short Rest
+              </button>
+              <button
+                type="button"
+                onClick={onLongRest}
+                title="Reset all spell slots and restore Current HP to Max HP"
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+              >
+                <Moon className="h-3 w-3" />
+                Long Rest
+              </button>
             </div>
-            <div className="h-7 w-px bg-zinc-800" />
-            <div className="text-right">
-              <div className="text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
-                Proficiency
+
+            <div className="hidden h-7 w-px bg-zinc-800 sm:block" />
+
+            <div className="flex items-center gap-4">
+              <div className="text-right">
+                <div className="text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
+                  Level
+                </div>
+                <div className="font-mono text-lg font-semibold text-zinc-100 tabular-nums">
+                  {sheet.totalLevel}
+                </div>
               </div>
-              <div className="font-mono text-lg font-semibold text-zinc-100 tabular-nums">
-                {formatSigned(sheet.proficiencyBonus)}
+              <div className="text-right">
+                <div className="text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
+                  Prof
+                </div>
+                <div className="font-mono text-lg font-semibold text-zinc-100 tabular-nums">
+                  {formatSigned(sheet.proficiencyBonus)}
+                </div>
               </div>
             </div>
           </div>
@@ -202,10 +249,14 @@ export function SheetPane({ sheet }: SheetPaneProps) {
 
           <div title={sheet.hpBreakdown.join('\n')} className="bg-zinc-950 p-3">
             <div className="text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
-              Max HP
+              Hit Points
             </div>
-            <div className="mt-1 font-mono text-2xl font-semibold text-zinc-50 tabular-nums">
-              {sheet.maxHp}
+            <div className="mt-1 flex items-baseline gap-1 font-mono tabular-nums">
+              <span className="text-2xl font-semibold text-zinc-50">{sheet.currentHp}</span>
+              <span className="text-xs text-zinc-500">/ {sheet.maxHp}</span>
+              {sheet.tempHp > 0 && (
+                <span className="ml-1 text-xs font-medium text-zinc-300">+{sheet.tempHp}</span>
+              )}
             </div>
             <div className="mt-0.5 truncate font-mono text-[10px] text-zinc-500">
               {sheet.hitDiceLabel}
@@ -252,7 +303,67 @@ export function SheetPane({ sheet }: SheetPaneProps) {
           </div>
         </div>
 
-        {/* Non-proficient armor warning on sheet */}
+        {/* Live HP, Temp HP, Damage & Heal Control Bar */}
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+              <span>Current</span>
+              <input
+                type="number"
+                min={0}
+                max={sheet.maxHp}
+                value={sheet.currentHp}
+                onChange={(e) =>
+                  onSetCurrentHp(
+                    Math.max(0, Math.min(sheet.maxHp, Math.floor(Number(e.target.value) || 0)))
+                  )
+                }
+                className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+              />
+            </label>
+
+            <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+              <span>Temp HP</span>
+              <input
+                type="number"
+                min={0}
+                value={sheet.tempHp}
+                onChange={(e) =>
+                  onSetTempHp(Math.max(0, Math.floor(Number(e.target.value) || 0)))
+                }
+                className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+              />
+            </label>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <input
+              type="number"
+              min={1}
+              value={hpDeltaInput}
+              onChange={(e) => setHpDeltaInput(e.target.value)}
+              aria-label="Damage or Heal amount"
+              className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+            />
+            <button
+              type="button"
+              disabled={parsedDelta <= 0}
+              onClick={() => parsedDelta > 0 && onApplyDamage(parsedDelta)}
+              className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
+            >
+              Damage
+            </button>
+            <button
+              type="button"
+              disabled={parsedDelta <= 0}
+              onClick={() => parsedDelta > 0 && onApplyHeal(parsedDelta)}
+              className="rounded bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+            >
+              Heal
+            </button>
+          </div>
+        </div>
+
         {sheet.armorProficiencyWarning && (
           <div className="mt-3 flex items-start gap-2 rounded-md border border-zinc-600 bg-zinc-950 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-300" />
@@ -285,7 +396,7 @@ export function SheetPane({ sheet }: SheetPaneProps) {
         </div>
       </div>
 
-      {/* Attacks & Actions (Equipped Weapons) */}
+      {/* Attacks & Actions */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
         <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
           Attacks &amp; Actions
@@ -306,7 +417,7 @@ export function SheetPane({ sheet }: SheetPaneProps) {
                   <div className="flex items-center gap-2">
                     <span className="font-medium text-zinc-100">{atk.name}</span>
                     {!atk.proficient && (
-                      <span className="rounded border border-zinc-700 px-1 py-0.2 font-mono text-[9px] text-zinc-400">
+                      <span className="rounded border border-zinc-700 px-1 font-mono text-[9px] text-zinc-400">
                         Non-Prof
                       </span>
                     )}
@@ -343,10 +454,9 @@ export function SheetPane({ sheet }: SheetPaneProps) {
         )}
       </div>
 
-      {/* Core Grid: Saves / Mechanics / Proficiencies | Skills */}
+      {/* Core Grid: Saves / Active Mechanics / Proficiencies | Skills */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <div className="space-y-4 xl:col-span-5">
-          {/* Saving Throws */}
           <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
             <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
               Saving Throws
@@ -387,7 +497,6 @@ export function SheetPane({ sheet }: SheetPaneProps) {
             </div>
           </div>
 
-          {/* Active Mechanics */}
           <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
             <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
               Active Mechanics
@@ -409,7 +518,6 @@ export function SheetPane({ sheet }: SheetPaneProps) {
             )}
           </div>
 
-          {/* Proficiencies & Languages */}
           <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
             <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
               Proficiencies &amp; Languages
@@ -510,7 +618,7 @@ export function SheetPane({ sheet }: SheetPaneProps) {
         </div>
       </div>
 
-      {/* Spellcasting + Innate Species & Invocation Spells */}
+      {/* Spellcasting + Clickable Slot Pips + Subclass Spells + Innate Spells */}
       {sheet.spellcasting.enabled && (
         <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -524,6 +632,9 @@ export function SheetPane({ sheet }: SheetPaneProps) {
                 </span>
               )}
             </div>
+            {(activeSpellSlotLevels.length > 0 || sheet.spellcasting.pactSlots) && (
+              <span className="text-[10px] text-zinc-500">Click slot pips to expend / restore</span>
+            )}
           </div>
 
           {sheet.spellcasting.casters.length > 0 && (
@@ -554,34 +665,95 @@ export function SheetPane({ sheet }: SheetPaneProps) {
             </div>
           )}
 
+          {/* Clickable Spell Slot & Pact Magic Pips */}
           {(activeSpellSlotLevels.length > 0 || sheet.spellcasting.pactSlots) && (
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              {activeSpellSlotLevels.map((slot) => (
-                <div
-                  key={slot.level}
-                  className="flex flex-col items-center rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1"
-                >
-                  <span className="text-[10px] uppercase text-zinc-500">Lv {slot.level}</span>
-                  <span className="font-mono text-sm font-semibold text-zinc-100 tabular-nums">
-                    {slot.count}
-                  </span>
-                </div>
-              ))}
+            <div className="mb-3 flex flex-wrap items-stretch gap-2">
+              {activeSpellSlotLevels.map((slot) => {
+                const expended = Math.min(
+                  slot.count,
+                  sheet.state.expendedSpellSlots[slot.level] ?? 0
+                );
+                const remaining = slot.count - expended;
+                return (
+                  <div
+                    key={slot.level}
+                    className="flex flex-col justify-between rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5"
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-2 text-[10px]">
+                      <span className="uppercase text-zinc-500">Lv {slot.level}</span>
+                      <span className="font-mono text-zinc-400 tabular-nums">
+                        {remaining}/{slot.count}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: slot.count }).map((_, i) => {
+                        const isExpended = i < expended;
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => onToggleSpellSlot(slot.level, i)}
+                            title={
+                              isExpended
+                                ? `Lv ${slot.level} slot expended — click to restore`
+                                : `Lv ${slot.level} slot available — click to expend`
+                            }
+                            className={`h-3.5 w-3.5 rounded-[3px] border transition ${
+                              isExpended
+                                ? 'border-zinc-700 bg-zinc-800/80'
+                                : 'border-zinc-300 bg-zinc-100 hover:bg-white'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
 
               {sheet.spellcasting.pactSlots && (
-                <div className="flex flex-col justify-center rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1">
-                  <span className="text-[10px] uppercase tracking-wider text-zinc-500">
-                    Pact Magic (Short Rest)
-                  </span>
-                  <span className="font-mono text-xs font-semibold text-zinc-100 tabular-nums">
-                    {sheet.spellcasting.pactSlots.count} × Lv{' '}
-                    {sheet.spellcasting.pactSlots.slotLevel}
-                  </span>
+                <div className="flex flex-col justify-between rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5">
+                  <div className="mb-1 flex items-center justify-between gap-3 text-[10px]">
+                    <span className="uppercase tracking-wider text-zinc-400">
+                      Pact Magic (Lv {sheet.spellcasting.pactSlots.slotLevel})
+                    </span>
+                    <span className="font-mono text-zinc-300 tabular-nums">
+                      {sheet.spellcasting.pactSlots.count -
+                        Math.min(
+                          sheet.spellcasting.pactSlots.count,
+                          sheet.state.expendedPactSlots
+                        )}
+                      /{sheet.spellcasting.pactSlots.count}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {Array.from({ length: sheet.spellcasting.pactSlots.count }).map((_, i) => {
+                      const isExpended = i < sheet.state.expendedPactSlots;
+                      return (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => onTogglePactSlot(i)}
+                          title={
+                            isExpended
+                              ? 'Pact slot expended — click to restore'
+                              : 'Pact slot available — click to expend'
+                          }
+                          className={`h-3.5 w-3.5 rounded-[3px] border transition ${
+                            isExpended
+                              ? 'border-zinc-700 bg-zinc-800/80'
+                              : 'border-zinc-200 bg-zinc-100 hover:bg-white'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
           )}
 
+          {/* Selected Cantrips & Prepared/Known Spells */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {sheet.spellcasting.cantripsLimit > 0 && (
               <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
@@ -638,7 +810,64 @@ export function SheetPane({ sheet }: SheetPaneProps) {
             )}
           </div>
 
-          {/* Innate Species & Eldritch Invocation Spells */}
+          {/* Always-Prepared Subclass Spells (Cleric, Paladin, Sorcerer, 2024 Warlock) */}
+          {sheet.spellcasting.subclassSpells.length > 0 && (
+            <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+              <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
+                <span>Subclass Spells (Always Prepared)</span>
+                <span className="font-mono text-zinc-500">
+                  {sheet.spellcasting.subclassSpells.length}
+                </span>
+              </div>
+              <ul className="divide-y divide-zinc-800/50 text-xs">
+                {sheet.spellcasting.subclassSpells.map((sp) => (
+                  <li
+                    key={`${sp.subclassName}-${sp.id}`}
+                    className="flex flex-wrap items-center justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-[10px] text-zinc-500">
+                        {sp.level === 0 ? 'C' : `L${sp.level}`}
+                      </span>
+                      <span className="font-medium text-zinc-200">{sp.name}</span>
+                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 text-[10px] text-zinc-400">
+                        {sp.subclassName}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-zinc-500">
+                      {sp.concentration ? 'Conc. · ' : ''}
+                      {sp.castingTime ?? 'Always Prepared'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* 2014 Warlock Patron Expanded Spell List */}
+          {sheet.spellcasting.expandedPatronSpells.length > 0 && (
+            <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+              <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
+                <span>Patron Expanded Spell List (Selectable in Spells Known)</span>
+                <span className="font-mono text-zinc-500">
+                  {sheet.spellcasting.expandedPatronSpells.length}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {sheet.spellcasting.expandedPatronSpells.map((sp) => (
+                  <span
+                    key={`${sp.subclassName}-${sp.id}`}
+                    className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300"
+                  >
+                    <span className="font-mono text-[10px] text-zinc-500">L{sp.level}</span>
+                    <span>{sp.name}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Innate Species & Invocation Spells */}
           {sheet.spellcasting.innateSpells.length > 0 && (
             <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
               <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
@@ -658,7 +887,7 @@ export function SheetPane({ sheet }: SheetPaneProps) {
                         {sp.level === 0 ? 'C' : `L${sp.level}`}
                       </span>
                       <span className="font-medium text-zinc-200">{sp.name}</span>
-                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 text-[10px] text-zinc-400">
+                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 text-[10px] text-zinc-400">
                         {sp.sourceLabel}
                       </span>
                     </div>
@@ -671,7 +900,7 @@ export function SheetPane({ sheet }: SheetPaneProps) {
         </div>
       )}
 
-      {/* Species Traits (Compact Expandable Accordion) */}
+      {/* Species Traits Accordion */}
       {sheet.species && (
         <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -692,7 +921,7 @@ export function SheetPane({ sheet }: SheetPaneProps) {
         </div>
       )}
 
-      {/* Features, Subclass Features, Invocations, Fighting Styles & Feats (Compact Expandable Accordion) */}
+      {/* Features, Invocations & Feats Accordion */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
         <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
           Features, Invocations &amp; Feats

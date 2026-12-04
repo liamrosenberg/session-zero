@@ -5,6 +5,7 @@ import type {
   CharacterClassEntry,
   CharacterState,
   CurrencyPouch,
+  CustomItemDefinition,
   HpMethod,
   InventoryItemEntry,
 } from '../types/character';
@@ -147,6 +148,7 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
         itemId: String(x.itemId),
         quantity: Math.max(1, Math.floor(Number(x.quantity) || 1)),
         equipped: Boolean(x.equipped),
+        attuned: typeof x.attuned === 'boolean' ? x.attuned : undefined,
       }));
   } else {
     if (legacyArmorId !== 'none' && LEGACY_ARMOR_SLUG_MAP[legacyArmorId]) {
@@ -192,6 +194,37 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
       ? Math.max(1, Math.floor(raw.customBaseHp))
       : null;
 
+  const customItems: CustomItemDefinition[] = Array.isArray(raw.customItems)
+    ? raw.customItems.filter(
+        (x): x is CustomItemDefinition =>
+          Boolean(x && typeof x === 'object' && typeof x.id === 'string' && typeof x.name === 'string')
+      )
+    : [];
+
+  const currentHp =
+    typeof raw.currentHp === 'number' && !Number.isNaN(raw.currentHp)
+      ? Math.max(0, Math.floor(raw.currentHp))
+      : null;
+
+  const tempHp =
+    typeof raw.tempHp === 'number' && !Number.isNaN(raw.tempHp)
+      ? Math.max(0, Math.floor(raw.tempHp))
+      : 0;
+
+  const expendedSpellSlots: Record<number, number> = {};
+  if (raw.expendedSpellSlots && typeof raw.expendedSpellSlots === 'object') {
+    for (const [k, v] of Object.entries(raw.expendedSpellSlots as RawAny)) {
+      const lv = Number(k);
+      const count = Math.max(0, Math.floor(Number(v) || 0));
+      if (lv >= 1 && lv <= 9 && count > 0) expendedSpellSlots[lv] = count;
+    }
+  }
+
+  const expendedPactSlots =
+    typeof raw.expendedPactSlots === 'number' && !Number.isNaN(raw.expendedPactSlots)
+      ? Math.max(0, Math.floor(raw.expendedPactSlots))
+      : 0;
+
   return {
     id:
       typeof raw.id === 'string' && raw.id
@@ -211,10 +244,15 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
     armorId: legacyArmorId,
     hasShield: legacyHasShield,
     inventory,
+    customItems,
     currency,
     hpMethod,
     hpRolls,
     customBaseHp,
+    currentHp,
+    tempHp,
+    expendedSpellSlots,
+    expendedPactSlots,
     notes: typeof raw.notes === 'string' ? raw.notes : '',
     choices: {
       selections,

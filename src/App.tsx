@@ -6,6 +6,7 @@ import type {
   CharacterClassEntry,
   CharacterState,
   CurrencyPouch,
+  CustomItemDefinition,
   HpMethod,
 } from './types/character';
 import { computeCharacterSheet } from './engine';
@@ -381,6 +382,150 @@ export default function App() {
     [updateCharacter]
   );
 
+  const handleCreateCustomItem = useCallback(
+    (item: CustomItemDefinition, quantity: number, equipImmediately: boolean) => {
+      updateCharacter((prev) => {
+        const nextInventory = equipImmediately && (item.category === 'armor' || item.category === 'shield')
+          ? prev.inventory.map((entry) => {
+              const existingItem =
+                compendium?.items.find((i) => i.id === entry.itemId) ??
+                prev.customItems.find((i) => i.id === entry.itemId);
+              if (existingItem && existingItem.category === item.category) {
+                return { ...entry, equipped: false };
+              }
+              return entry;
+            })
+          : prev.inventory;
+
+        return {
+          ...prev,
+          customItems: [...prev.customItems, item],
+          inventory: [
+            ...nextInventory,
+            {
+              instanceId: generateCharacterId(),
+              itemId: item.id,
+              quantity,
+              equipped: equipImmediately,
+              attuned: item.requiresAttunement ? true : undefined,
+            },
+          ],
+        };
+      });
+      flashStatus(`Created custom item "${item.name}".`);
+    },
+    [compendium, updateCharacter, flashStatus]
+  );
+
+  const handleToggleAttune = useCallback(
+    (instanceId: string) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        inventory: prev.inventory.map((e) =>
+          e.instanceId === instanceId ? { ...e, attuned: e.attuned === false ? true : false } : e
+        ),
+      }));
+    },
+    [updateCharacter]
+  );
+
+  // Live HP, Temp HP, Damage, Heal, Spell Slot Pips & Short/Long Rest Handlers
+  const handleSetCurrentHp = useCallback(
+    (currentHp: number) => {
+      updateCharacter((prev) => ({ ...prev, currentHp }));
+    },
+    [updateCharacter]
+  );
+
+  const handleSetTempHp = useCallback(
+    (tempHp: number) => {
+      updateCharacter((prev) => ({ ...prev, tempHp: Math.max(0, tempHp) }));
+    },
+    [updateCharacter]
+  );
+
+  const handleApplyDamage = useCallback(
+    (amount: number) => {
+      if (!sheet) return;
+      updateCharacter((prev) => {
+        const curTemp = Math.max(0, prev.tempHp || 0);
+        const curHp = prev.currentHp === null ? sheet.maxHp : prev.currentHp;
+        const tempAbsorbed = Math.min(curTemp, amount);
+        const remainingDmg = amount - tempAbsorbed;
+        return {
+          ...prev,
+          tempHp: curTemp - tempAbsorbed,
+          currentHp: Math.max(0, curHp - remainingDmg),
+        };
+      });
+    },
+    [sheet, updateCharacter]
+  );
+
+  const handleApplyHeal = useCallback(
+    (amount: number) => {
+      if (!sheet) return;
+      updateCharacter((prev) => {
+        const curHp = prev.currentHp === null ? sheet.maxHp : prev.currentHp;
+        return {
+          ...prev,
+          currentHp: Math.min(sheet.maxHp, curHp + amount),
+        };
+      });
+    },
+    [sheet, updateCharacter]
+  );
+
+  const handleToggleSpellSlot = useCallback(
+    (spellLevel: number, slotIndex: number) => {
+      updateCharacter((prev) => {
+        const cur = prev.expendedSpellSlots[spellLevel] ?? 0;
+        const next = slotIndex < cur ? slotIndex : slotIndex + 1;
+        return {
+          ...prev,
+          expendedSpellSlots: {
+            ...prev.expendedSpellSlots,
+            [spellLevel]: next,
+          },
+        };
+      });
+    },
+    [updateCharacter]
+  );
+
+  const handleTogglePactSlot = useCallback(
+    (slotIndex: number) => {
+      updateCharacter((prev) => {
+        const cur = prev.expendedPactSlots ?? 0;
+        const next = slotIndex < cur ? slotIndex : slotIndex + 1;
+        return {
+          ...prev,
+          expendedPactSlots: next,
+        };
+      });
+    },
+    [updateCharacter]
+  );
+
+  const handleShortRest = useCallback(() => {
+    updateCharacter((prev) => ({
+      ...prev,
+      expendedPactSlots: 0,
+    }));
+    flashStatus('Short Rest completed: Pact Magic slots restored.');
+  }, [updateCharacter, flashStatus]);
+
+  const handleLongRest = useCallback(() => {
+    if (!sheet) return;
+    updateCharacter((prev) => ({
+      ...prev,
+      currentHp: sheet.maxHp,
+      expendedSpellSlots: {},
+      expendedPactSlots: 0,
+    }));
+    flashStatus('Long Rest completed: HP and all spell slots restored.');
+  }, [sheet, updateCharacter, flashStatus]);
+
   const handleToggleEquip = useCallback(
     (instanceId: string, item: CompendiumItem | undefined) => {
       if (!compendium) return;
@@ -388,6 +533,8 @@ export default function App() {
         const target = prev.inventory.find((e) => e.instanceId === instanceId);
         if (!target) return prev;
         const willEquip = !target.equipped;
+        const targetMeta =
+          item ?? prev.customItems.find((c) => c.id === target.itemId);
 
         return {
           ...prev,
@@ -395,10 +542,15 @@ export default function App() {
             if (entry.instanceId === instanceId) {
               return { ...entry, equipped: willEquip };
             }
-            // Only one armor and one shield may be equipped at once
-            if (willEquip && item && (item.category === 'armor' || item.category === 'shield')) {
-              const otherItem = compendium.items.find((i) => i.id === entry.itemId);
-              if (otherItem && otherItem.category === item.category) {
+            if (
+              willEquip &&
+              targetMeta &&
+              (targetMeta.category === 'armor' || targetMeta.category === 'shield')
+            ) {
+              const otherMeta =
+                compendium.items.find((i) => i.id === entry.itemId) ??
+                prev.customItems.find((c) => c.id === entry.itemId);
+              if (otherMeta && otherMeta.category === targetMeta.category) {
                 return { ...entry, equipped: false };
               }
             }
@@ -656,7 +808,9 @@ export default function App() {
             onRollAllHp={handleRollAllHp}
             onUpdateCustomBaseHp={handleUpdateCustomBaseHp}
             onAddItem={handleAddItem}
+            onCreateCustomItem={handleCreateCustomItem}
             onToggleEquip={handleToggleEquip}
+            onToggleAttune={handleToggleAttune}
             onUpdateQuantity={handleUpdateQuantity}
             onRemoveItem={handleRemoveItem}
             onUpdateCurrency={handleUpdateCurrency}
@@ -668,7 +822,17 @@ export default function App() {
 
         <div className="lg:col-span-7">
           <div className="lg:sticky lg:top-[68px] lg:max-h-[calc(100vh-84px)] lg:overflow-y-auto lg:pr-1">
-            <SheetPane sheet={sheet} />
+            <SheetPane
+              sheet={sheet}
+              onSetCurrentHp={handleSetCurrentHp}
+              onSetTempHp={handleSetTempHp}
+              onApplyDamage={handleApplyDamage}
+              onApplyHeal={handleApplyHeal}
+              onToggleSpellSlot={handleToggleSpellSlot}
+              onTogglePactSlot={handleTogglePactSlot}
+              onShortRest={handleShortRest}
+              onLongRest={handleLongRest}
+            />
           </div>
         </div>
       </main>

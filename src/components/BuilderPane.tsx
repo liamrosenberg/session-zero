@@ -6,6 +6,7 @@ import type {
   CharacterSheet,
   CharacterState,
   CurrencyPouch,
+  CustomItemDefinition,
   HpMethod,
 } from '../types/character';
 import { ABILITY_ORDER, ABILITY_SHORT, formatSigned } from '../engine/constants';
@@ -34,7 +35,13 @@ interface BuilderPaneProps {
   onRollAllHp: () => void;
   onUpdateCustomBaseHp: (val: number | null) => void;
   onAddItem: (item: CompendiumItem) => void;
+  onCreateCustomItem: (
+    item: CustomItemDefinition,
+    quantity: number,
+    equipImmediately: boolean
+  ) => void;
   onToggleEquip: (instanceId: string, item: CompendiumItem | undefined) => void;
+  onToggleAttune: (instanceId: string) => void;
   onUpdateQuantity: (instanceId: string, delta: number) => void;
   onRemoveItem: (instanceId: string) => void;
   onUpdateCurrency: (key: keyof CurrencyPouch, value: number) => void;
@@ -62,7 +69,9 @@ export function BuilderPane({
   onRollAllHp,
   onUpdateCustomBaseHp,
   onAddItem,
+  onCreateCustomItem,
   onToggleEquip,
+  onToggleAttune,
   onUpdateQuantity,
   onRemoveItem,
   onUpdateCurrency,
@@ -311,11 +320,17 @@ export function BuilderPane({
                           ? 'Select subclass...'
                           : `Subclass Lv ${cls?.subclassLevel ?? 3}`}
                       </option>
-                      {(cls?.subclasses ?? []).map((sc) => (
-                        <option key={sc.id} value={sc.id}>
-                          {sc.name} ({sc.source})
-                        </option>
-                      ))}
+                      {[...(cls?.subclasses ?? [])]
+                        .sort((a, b) => {
+                          const aMatch = a.edition === state.ruleset ? 0 : 1;
+                          const bMatch = b.edition === state.ruleset ? 0 : 1;
+                          return aMatch - bMatch || a.name.localeCompare(b.name);
+                        })
+                        .map((sc) => (
+                          <option key={sc.id} value={sc.id}>
+                            {sc.name} ({sc.source})
+                          </option>
+                        ))}
                     </select>
                   </div>
 
@@ -517,7 +532,9 @@ export function BuilderPane({
         items={editionItems}
         currency={state.currency}
         onAddItem={onAddItem}
+        onCreateCustomItem={onCreateCustomItem}
         onToggleEquip={onToggleEquip}
+        onToggleAttune={onToggleAttune}
         onUpdateQuantity={onUpdateQuantity}
         onRemoveItem={onRemoveItem}
         onUpdateCurrency={onUpdateCurrency}
