@@ -582,6 +582,62 @@ export async function detachCampaignCharacters(campaignId: string): Promise<void
   }
 }
 
+/** Detach all characters owned by a specific user in a campaign (sets campaign_id = null without deleting characters) */
+export async function detachUserCampaignCharacters(
+  campaignId: string,
+  targetUsername: string
+): Promise<string[]> {
+  const userLower = targetUsername.trim().toLowerCase();
+  if (!userLower) return [];
+
+  const local = readLocalRecords();
+  const detachedIds: string[] = [];
+  const updatedLocal = local.map((rec) => {
+    const owner = getCharacterOwner(rec)?.toLowerCase();
+    if (rec.campaign_id === campaignId && owner === userLower) {
+      detachedIds.push(rec.id);
+      return {
+        ...rec,
+        campaign_id: null,
+        data: { ...rec.data, campaignId: null },
+      };
+    }
+    return rec;
+  });
+  if (detachedIds.length > 0) {
+    writeLocalRecords(updatedLocal);
+  }
+
+  if (supabase) {
+    // Also check Supabase rows in case local cache missed any of that user's campaign characters
+    const { data } = await supabase
+      .from('characters')
+      .select('*')
+      .eq('campaign_id', campaignId);
+
+    const rows = Array.isArray(data)
+      ? data.map(normalizeRecord).filter((r): r is StoredCharacterRecord => r !== null)
+      : [];
+
+    const now = new Date().toISOString();
+    for (const rec of rows) {
+      const owner = getCharacterOwner(rec)?.toLowerCase();
+      if (owner !== userLower) continue;
+      if (!detachedIds.includes(rec.id)) detachedIds.push(rec.id);
+      await supabase
+        .from('characters')
+        .update({
+          campaign_id: null,
+          data: { ...rec.data, campaignId: null },
+          updated_at: now,
+        })
+        .eq('id', rec.id);
+    }
+  }
+
+  return detachedIds;
+}
+
 /** Delete a saved character from Supabase and localStorage */
 export async function deleteCharacter(id: string): Promise<{
   backend: StorageBackendMode;

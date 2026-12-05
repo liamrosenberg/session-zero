@@ -1,12 +1,18 @@
 import type {
+  CampaignHandout,
+  CampaignRecapEntry,
   CampaignRecord,
+  CampaignSharedData,
   InitiativeCombatant,
   InitiativeState,
+  PartyStashItem,
 } from '../types/campaign';
 import { generateCharacterId } from '../data/defaultCharacter';
+import { normalizeAllowedSources } from '../data/sources';
 import { supabase } from './supabaseClient';
 import {
   detachCampaignCharacters,
+  detachUserCampaignCharacters,
   pruneLocalCharacterCampaignIds,
   type StorageBackendMode,
 } from './storage';
@@ -82,6 +88,91 @@ export function createEmptyInitiativeState(): InitiativeState {
     round: 1,
     activeIndex: 0,
     combatants: [],
+  };
+}
+
+export function createEmptySharedData(): CampaignSharedData {
+  return {
+    recaps: [],
+    handouts: [],
+    partyCurrency: { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 },
+    partyStash: [],
+    dmNotes: '',
+  };
+}
+
+export function normalizeCampaignSharedData(raw: unknown): CampaignSharedData {
+  if (!raw || typeof raw !== 'object') return createEmptySharedData();
+  const rec = raw as Record<string, unknown>;
+  const now = new Date().toISOString();
+
+  const recaps: CampaignRecapEntry[] = Array.isArray(rec.recaps)
+    ? rec.recaps
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+        .map((r) => ({
+          id: typeof r.id === 'string' && r.id ? r.id : generateCharacterId(),
+          title:
+            typeof r.title === 'string' && r.title.trim() ? r.title.trim() : 'Session Recap',
+          date:
+            typeof r.date === 'string' && r.date.trim()
+              ? r.date.trim()
+              : now.slice(0, 10),
+          body: typeof r.body === 'string' ? r.body : '',
+          author:
+            typeof r.author === 'string' && r.author.trim() ? r.author.trim() : undefined,
+          updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : now,
+        }))
+    : [];
+
+  const handouts: CampaignHandout[] = Array.isArray(rec.handouts)
+    ? rec.handouts
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+        .map((h) => ({
+          id: typeof h.id === 'string' && h.id ? h.id : generateCharacterId(),
+          title: typeof h.title === 'string' && h.title.trim() ? h.title.trim() : 'Handout',
+          body: typeof h.body === 'string' ? h.body : '',
+          imageUrl:
+            typeof h.imageUrl === 'string' && h.imageUrl.trim() ? h.imageUrl.trim() : undefined,
+          visibleToPlayers: Boolean(h.visibleToPlayers),
+          updatedAt: typeof h.updatedAt === 'string' ? h.updatedAt : now,
+        }))
+    : [];
+
+  const rawCurr =
+    rec.partyCurrency && typeof rec.partyCurrency === 'object'
+      ? (rec.partyCurrency as Record<string, unknown>)
+      : {};
+  const partyCurrency = {
+    pp: Math.max(0, Math.floor(Number(rawCurr.pp) || 0)),
+    gp: Math.max(0, Math.floor(Number(rawCurr.gp) || 0)),
+    ep: Math.max(0, Math.floor(Number(rawCurr.ep) || 0)),
+    sp: Math.max(0, Math.floor(Number(rawCurr.sp) || 0)),
+    cp: Math.max(0, Math.floor(Number(rawCurr.cp) || 0)),
+  };
+
+  const partyStash: PartyStashItem[] = Array.isArray(rec.partyStash)
+    ? rec.partyStash
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+        .map((item) => ({
+          id: typeof item.id === 'string' && item.id ? item.id : generateCharacterId(),
+          name:
+            typeof item.name === 'string' && item.name.trim() ? item.name.trim() : 'Unnamed Item',
+          quantity: Math.max(1, Math.floor(Number(item.quantity) || 1)),
+          notes:
+            typeof item.notes === 'string' && item.notes.trim() ? item.notes.trim() : undefined,
+          claimedBy:
+            typeof item.claimedBy === 'string' && item.claimedBy.trim()
+              ? item.claimedBy.trim()
+              : undefined,
+        }))
+    : [];
+
+  return {
+    recaps,
+    handouts,
+    partyCurrency,
+    partyStash,
+    dmNotes: typeof rec.dmNotes === 'string' ? rec.dmNotes : '',
   };
 }
 
@@ -229,6 +320,8 @@ function normalizeCampaignRecord(raw: unknown): CampaignRecord | null {
     dm_username: dmUsername,
     editor_usernames: normalizeEditorUsernames(rec.editor_usernames, dmUsername),
     member_usernames: normalizeEditorUsernames(rec.member_usernames, dmUsername),
+    allowed_sources: normalizeAllowedSources(rec.allowed_sources),
+    shared_data: normalizeCampaignSharedData(rec.shared_data),
     initiative_state: normalizeInitiativeState(rec.initiative_state),
     created_at: typeof rec.created_at === 'string' ? rec.created_at : now,
     updated_at: typeof rec.updated_at === 'string' ? rec.updated_at : now,
@@ -527,6 +620,8 @@ export async function createCampaign(
     dm_username: cleanDm,
     editor_usernames: [],
     member_usernames: [],
+    allowed_sources: null,
+    shared_data: createEmptySharedData(),
     initiative_state: createEmptyInitiativeState(),
     created_at: now,
     updated_at: now,
@@ -542,6 +637,8 @@ export async function createCampaign(
         dm_username: initial.dm_username,
         editor_usernames: [],
         member_usernames: [],
+        allowed_sources: null,
+        shared_data: initial.shared_data,
         initiative_state: initial.initiative_state,
       })
       .select('*')
@@ -811,6 +908,227 @@ export async function updateCampaignEditors(
     return { campaign: saved, backend: 'supabase' };
   }
 
+  upsertLocalCampaign(updated);
+  return { campaign: updated, backend: 'local' };
+}
+
+/** Update campaign allowed_sources (DM / Co-DM). Pass `null` to allow all sourcebooks. */
+export async function updateCampaignAllowedSources(
+  campaign: CampaignRecord,
+  allowedSources: string[] | null
+): Promise<{
+  campaign: CampaignRecord | null;
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  const normalizedSources = normalizeAllowedSources(allowedSources);
+  const now = new Date().toISOString();
+  const updated: CampaignRecord = {
+    ...campaign,
+    allowed_sources: normalizedSources,
+    updated_at: now,
+  };
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('campaigns')
+      .update({
+        allowed_sources: normalizedSources,
+        updated_at: now,
+      })
+      .eq('id', campaign.id)
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      return {
+        campaign: null,
+        backend: 'supabase',
+        error: `Failed to update allowed sourcebooks in Supabase: ${formatSupabaseError(error)}`,
+      };
+    }
+
+    const saved = normalizeCampaignRecord(data) ?? updated;
+    upsertLocalCampaign(saved);
+    return { campaign: saved, backend: 'supabase' };
+  }
+
+  upsertLocalCampaign(updated);
+  return { campaign: updated, backend: 'local' };
+}
+
+/** Persist updated shared_data (Session Recaps, Handouts, Party Loot, DM Screen) to Supabase & local cache */
+export async function saveCampaignSharedData(
+  campaign: CampaignRecord,
+  sharedData: CampaignSharedData
+): Promise<{
+  campaign: CampaignRecord | null;
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  const normalizedShared = normalizeCampaignSharedData(sharedData);
+  const now = new Date().toISOString();
+  const updated: CampaignRecord = {
+    ...campaign,
+    shared_data: normalizedShared,
+    updated_at: now,
+  };
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('campaigns')
+      .update({
+        shared_data: normalizedShared,
+        updated_at: now,
+      })
+      .eq('id', campaign.id)
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      return {
+        campaign: null,
+        backend: 'supabase',
+        error: `Failed to save campaign shared data in Supabase: ${formatSupabaseError(error)}`,
+      };
+    }
+
+    const saved = normalizeCampaignRecord(data) ?? updated;
+    upsertLocalCampaign(saved);
+    return { campaign: saved, backend: 'supabase' };
+  }
+
+  upsertLocalCampaign(updated);
+  return { campaign: updated, backend: 'local' };
+}
+
+/** Remove/kick a member from a campaign (Primary DM only): removes from member_usernames & editor_usernames,
+ *  and optionally detaches their campaign characters back to Standalone. */
+export async function removeCampaignMember(
+  campaign: CampaignRecord,
+  targetUsername: string,
+  detachCharacters: boolean
+): Promise<{
+  campaign: CampaignRecord | null;
+  detachedCharacterIds: string[];
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  const targetLower = targetUsername.trim().toLowerCase();
+  if (!targetLower || targetLower === campaign.dm_username.trim().toLowerCase()) {
+    return {
+      campaign: null,
+      detachedCharacterIds: [],
+      backend: supabase ? 'supabase' : 'local',
+      error: 'Cannot remove the primary DM from their own campaign.',
+    };
+  }
+
+  const nextMembers = (campaign.member_usernames ?? []).filter(
+    (u) => u.trim().toLowerCase() !== targetLower
+  );
+  const nextEditors = (campaign.editor_usernames ?? []).filter(
+    (u) => u.trim().toLowerCase() !== targetLower
+  );
+  const now = new Date().toISOString();
+  const updated: CampaignRecord = {
+    ...campaign,
+    member_usernames: nextMembers,
+    editor_usernames: nextEditors,
+    updated_at: now,
+  };
+
+  let detachedCharacterIds: string[] = [];
+  if (detachCharacters) {
+    detachedCharacterIds = await detachUserCampaignCharacters(campaign.id, targetUsername);
+  }
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('campaigns')
+      .update({
+        member_usernames: nextMembers,
+        editor_usernames: nextEditors,
+        updated_at: now,
+      })
+      .eq('id', campaign.id)
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      return {
+        campaign: null,
+        detachedCharacterIds,
+        backend: 'supabase',
+        error: `Failed to remove member in Supabase: ${formatSupabaseError(error)}`,
+      };
+    }
+
+    const saved = normalizeCampaignRecord(data) ?? updated;
+    upsertLocalCampaign(saved);
+    forgetJoinedCampaign(campaign.id, targetUsername);
+    return { campaign: saved, detachedCharacterIds, backend: 'supabase' };
+  }
+
+  upsertLocalCampaign(updated);
+  forgetJoinedCampaign(campaign.id, targetUsername);
+  return { campaign: updated, detachedCharacterIds, backend: 'local' };
+}
+
+/** Regenerate a campaign's 6-character unique Join Code (Primary DM only) */
+export async function regenerateCampaignJoinCode(campaign: CampaignRecord): Promise<{
+  campaign: CampaignRecord | null;
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  const makeFreshCode = () => {
+    let code = generateJoinCode(6);
+    for (let i = 0; i < 5 && code === campaign.join_code.toUpperCase(); i++) {
+      code = generateJoinCode(6);
+    }
+    return code;
+  };
+
+  if (supabase) {
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const nextCode = makeFreshCode();
+      const now = new Date().toISOString();
+      const { data, error } = await supabase
+        .from('campaigns')
+        .update({ join_code: nextCode, updated_at: now })
+        .eq('id', campaign.id)
+        .select('*')
+        .single();
+
+      if (!error && data) {
+        const saved = normalizeCampaignRecord(data) ?? {
+          ...campaign,
+          join_code: nextCode,
+          updated_at: now,
+        };
+        upsertLocalCampaign(saved);
+        return { campaign: saved, backend: 'supabase' };
+      }
+
+      lastError = error;
+      // Retry automatically if unique constraint collision (23505) on join_code
+      if (error?.code !== '23505') break;
+    }
+
+    return {
+      campaign: null,
+      backend: 'supabase',
+      error: `Failed to regenerate join code: ${formatSupabaseError(lastError as { code?: string; message?: string })}`,
+    };
+  }
+
+  const nextCode = makeFreshCode();
+  const updated: CampaignRecord = {
+    ...campaign,
+    join_code: nextCode,
+    updated_at: new Date().toISOString(),
+  };
   upsertLocalCampaign(updated);
   return { campaign: updated, backend: 'local' };
 }

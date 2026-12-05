@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AbilityKey, CompendiumData, CompendiumItem, Ruleset } from './types/compendium';
-import type { CampaignRecord, InitiativeState } from './types/campaign';
+import type {
+  CampaignRecord,
+  CampaignSharedData,
+  InitiativeState,
+} from './types/campaign';
 import type {
   AsiChoiceValue,
   BackgroundAbilityBonusChoice,
@@ -42,10 +46,14 @@ import {
   leaveCampaign,
   listUserCampaigns,
   pruneLocalCampaignIds,
+  regenerateCampaignJoinCode,
+  removeCampaignMember,
   renameCampaign,
   saveCampaignInitiative,
+  saveCampaignSharedData,
   setStoredUsername,
   subscribeToCampaign,
+  updateCampaignAllowedSources,
   updateCampaignEditors,
 } from './persistence/campaigns';
 import {
@@ -1869,6 +1877,110 @@ export default function App() {
     [activeCampaign, currentUsername, flashStatus]
   );
 
+  const handleUpdateCampaignAllowedSources = useCallback(
+    async (allowedSources: string[] | null): Promise<boolean> => {
+      if (!activeCampaign || !canEditCampaign(activeCampaign, currentUsername)) return false;
+      setIsBusy(true);
+      try {
+        const res = await updateCampaignAllowedSources(activeCampaign, allowedSources);
+        if (!res.campaign) {
+          flashStatus(res.error ?? 'Failed to update allowed sourcebooks.', 6500);
+          return false;
+        }
+        setCampaigns((prev) => prev.map((c) => (c.id === res.campaign!.id ? res.campaign! : c)));
+        flashStatus(
+          res.campaign.allowed_sources === null
+            ? 'All sourcebooks are now allowed for this campaign.'
+            : `Restricted campaign to ${res.campaign.allowed_sources.length} sourcebook${res.campaign.allowed_sources.length === 1 ? '' : 's'}.`
+        );
+        return true;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [activeCampaign, currentUsername, flashStatus]
+  );
+
+  const handleSaveCampaignSharedData = useCallback(
+    async (nextShared: CampaignSharedData): Promise<boolean> => {
+      if (!activeCampaign) return false;
+      const optimistic: CampaignRecord = {
+        ...activeCampaign,
+        shared_data: nextShared,
+        updated_at: new Date().toISOString(),
+      };
+      setCampaigns((prev) => prev.map((c) => (c.id === optimistic.id ? optimistic : c)));
+      const res = await saveCampaignSharedData(activeCampaign, nextShared);
+      if (!res.campaign) {
+        flashStatus(res.error ?? 'Failed to save shared campaign data.', 6500);
+        return false;
+      }
+      setCampaigns((prev) => prev.map((c) => (c.id === res.campaign!.id ? res.campaign! : c)));
+      return true;
+    },
+    [activeCampaign, flashStatus]
+  );
+
+  const handleRemoveCampaignMember = useCallback(
+    async (targetUsername: string, detachCharacters: boolean): Promise<boolean> => {
+      if (!activeCampaign || !isPrimaryDm(activeCampaign, currentUsername)) return false;
+      setIsBusy(true);
+      try {
+        const res = await removeCampaignMember(
+          activeCampaign,
+          targetUsername,
+          detachCharacters
+        );
+        if (!res.campaign) {
+          flashStatus(res.error ?? `Failed to remove @${targetUsername}.`, 6500);
+          return false;
+        }
+        setCampaigns((prev) => prev.map((c) => (c.id === res.campaign!.id ? res.campaign! : c)));
+        if (res.detachedCharacterIds.length > 0) {
+          const detachedSet = new Set(res.detachedCharacterIds);
+          setSavedCharacters((prev) =>
+            prev.map((rec) =>
+              detachedSet.has(rec.id)
+                ? { ...rec, campaign_id: null, data: { ...rec.data, campaignId: null } }
+                : rec
+            )
+          );
+          if (character && detachedSet.has(character.id)) {
+            const detachedChar = { ...character, campaignId: null };
+            setCharacter(detachedChar);
+            setSavedSnapshotJson(JSON.stringify(detachedChar));
+          }
+        }
+        flashStatus(
+          res.detachedCharacterIds.length > 0
+            ? `Removed @${targetUsername} and moved ${res.detachedCharacterIds.length} character${res.detachedCharacterIds.length === 1 ? '' : 's'} to Standalone.`
+            : `Removed @${targetUsername} from "${activeCampaign.name}".`
+        );
+        return true;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [activeCampaign, currentUsername, character, flashStatus]
+  );
+
+  const handleRegenerateJoinCode = useCallback(async (): Promise<boolean> => {
+    if (!activeCampaign || !isPrimaryDm(activeCampaign, currentUsername)) return false;
+    setIsBusy(true);
+    try {
+      const res = await regenerateCampaignJoinCode(activeCampaign);
+      if (!res.campaign) {
+        flashStatus(res.error ?? 'Failed to regenerate join code.', 6500);
+        return false;
+      }
+      setCampaigns((prev) => prev.map((c) => (c.id === res.campaign!.id ? res.campaign! : c)));
+      flashStatus(`New Join Code generated: ${res.campaign.join_code}`, 5000);
+      return true;
+    } finally {
+      setIsBusy(false);
+    }
+  }, [activeCampaign, currentUsername, flashStatus]);
+
   const handleDeleteCampaign = useCallback(async () => {
     if (!activeCampaign || !isPrimaryDm(activeCampaign, currentUsername)) return;
     if (
@@ -2439,6 +2551,8 @@ export default function App() {
             state={character}
             sheet={sheet}
             compendium={compendium}
+            campaignAllowedSources={activeCharacterCampaign?.allowed_sources ?? null}
+            campaignName={activeCharacterCampaign?.name ?? null}
             onChangeRuleset={handleChangeRuleset}
             onPatchState={(patch) => updateCharacter((prev) => ({ ...prev, ...patch }))}
             onChangeSpecies={handleChangeSpecies}
@@ -2594,6 +2708,10 @@ export default function App() {
           }}
           onRenameCampaign={handleRenameCampaign}
           onUpdateEditors={handleUpdateCampaignEditors}
+          onUpdateAllowedSources={handleUpdateCampaignAllowedSources}
+          onSaveSharedData={handleSaveCampaignSharedData}
+          onRemoveMember={handleRemoveCampaignMember}
+          onRegenerateJoinCode={handleRegenerateJoinCode}
           onDeleteCampaign={handleDeleteCampaign}
           onLeaveCampaign={handleLeaveCampaign}
           onCreateCharacterInCampaign={handleCreateCharacterInCampaign}

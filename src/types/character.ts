@@ -194,6 +194,7 @@ export interface ChoiceOption {
   id: string;
   label: string;
   subtitle?: string;
+  source?: string;
   description?: string;
   disabled?: boolean;
   disabledReason?: string;

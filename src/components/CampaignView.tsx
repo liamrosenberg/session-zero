@@ -1,16 +1,19 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
   Download,
   Eye,
+  Filter,
   LogOut,
   Pencil,
   Plus,
-  Shield,
+  RefreshCw,
+  Settings,
   Swords,
   Trash2,
   Upload,
@@ -19,8 +22,17 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { CampaignRecord, InitiativeState } from '../types/campaign';
+import type {
+  CampaignRecord,
+  CampaignSharedData,
+  InitiativeState,
+} from '../types/campaign';
 import type { CompendiumData } from '../types/compendium';
+import {
+  collectAvailableSources,
+  getCoreSourcesForRuleset,
+  getSourceLabel,
+} from '../data/sources';
 import {
   canEditCharacter,
   canManageCharacterEditors,
@@ -36,9 +48,10 @@ import {
 } from '../persistence/campaigns';
 import { computeCharacterSheet, formatSigned } from '../engine';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
+import { CampaignSharedHub } from './CampaignSharedHub';
 import { InitiativeTracker } from './InitiativeTracker';
 
-export type CampaignSubTab = 'roster' | 'initiative' | 'sheet';
+export type CampaignSubTab = 'roster' | 'initiative' | 'shared' | 'sheet';
 
 interface CampaignViewProps {
   campaign: CampaignRecord;
@@ -54,6 +67,10 @@ interface CampaignViewProps {
   onBackToHub: () => void;
   onRenameCampaign: (newName: string) => Promise<void>;
   onUpdateEditors: (editorUsernames: string[]) => Promise<boolean>;
+  onUpdateAllowedSources: (allowedSources: string[] | null) => Promise<boolean>;
+  onSaveSharedData: (next: CampaignSharedData) => Promise<boolean>;
+  onRemoveMember: (username: string, detachCharacters: boolean) => Promise<boolean>;
+  onRegenerateJoinCode: () => Promise<boolean>;
   onDeleteCampaign: () => Promise<void>;
   onLeaveCampaign: () => void;
   onCreateCharacterInCampaign: () => void;
@@ -82,6 +99,10 @@ export function CampaignView({
   onBackToHub,
   onRenameCampaign,
   onUpdateEditors,
+  onUpdateAllowedSources,
+  onSaveSharedData,
+  onRemoveMember,
+  onRegenerateJoinCode,
   onDeleteCampaign,
   onLeaveCampaign,
   onCreateCharacterInCampaign,
@@ -99,15 +120,40 @@ export function CampaignView({
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(campaign.name);
   const [assignCharId, setAssignCharId] = useState('');
-  const [showPermissions, setShowPermissions] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [newEditorInput, setNewEditorInput] = useState('');
   const [editorHint, setEditorHint] = useState<string | null>(null);
+  const [draftSources, setDraftSources] = useState<string[] | null>(campaign.allowed_sources);
   const importInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setDraftSources(campaign.allowed_sources);
+  }, [campaign.id, campaign.allowed_sources]);
 
   const primaryDm = isPrimaryDm(campaign, currentUsername);
   const editorRole = isCampaignEditor(campaign, currentUsername);
   const canManage = canEditCampaign(campaign, currentUsername);
   const editors = campaign.editor_usernames ?? [];
+
+  const availableSources = useMemo(() => collectAvailableSources(compendium), [compendium]);
+
+  const sourcesDirty = useMemo(() => {
+    const a = campaign.allowed_sources;
+    const b = draftSources;
+    if (a === null && b === null) return false;
+    if (a === null || b === null) return true;
+    if (a.length !== b.length) return true;
+    const setA = new Set(a.map((s) => s.toUpperCase()));
+    return b.some((s) => !setA.has(s.toUpperCase()));
+  }, [campaign.allowed_sources, draftSources]);
+
+  const toggleDraftSource = (code: string) => {
+    const upper = code.toUpperCase();
+    const base = draftSources === null ? [...availableSources] : [...draftSources];
+    const exists = base.some((s) => s.toUpperCase() === upper);
+    const next = exists ? base.filter((s) => s.toUpperCase() !== upper) : [...base, code];
+    setDraftSources(next.length >= availableSources.length ? null : next);
+  };
 
   const rosterEntries = useMemo(() => {
     return allCharacters
@@ -117,6 +163,77 @@ export function CampaignView({
         sheet: computeCharacterSheet(record.data, compendium),
       }));
   }, [allCharacters, campaign.id, compendium]);
+
+  // All campaign members (excluding primary DM) from member_usernames, editor_usernames, and character owners
+  const campaignMembersList = useMemo(() => {
+    const dmLower = campaign.dm_username.trim().toLowerCase();
+    const editorSet = new Set(editors.map((u) => u.trim().toLowerCase()));
+    const memberSet = new Set(
+      (campaign.member_usernames ?? []).map((u) => u.trim().toLowerCase())
+    );
+    const map = new Map<
+      string,
+      { username: string; isEditor: boolean; isExplicitMember: boolean; characterCount: number }
+    >();
+
+    const register = (rawName: string, charAdd = 0) => {
+      const cleaned = rawName.trim();
+      if (!cleaned) return;
+      const lower = cleaned.toLowerCase();
+      if (lower === dmLower) return;
+      const existing = map.get(lower);
+      if (existing) {
+        existing.characterCount += charAdd;
+      } else {
+        map.set(lower, {
+          username: cleaned,
+          isEditor: editorSet.has(lower),
+          isExplicitMember: memberSet.has(lower),
+          characterCount: charAdd,
+        });
+      }
+    };
+
+    for (const u of campaign.member_usernames ?? []) register(u);
+    for (const u of editors) register(u);
+    for (const { record } of rosterEntries) {
+      const owner = (record.username ?? record.data.ownerUsername ?? '').trim();
+      if (owner) register(owner, 1);
+    }
+
+    return [...map.values()].sort((a, b) => a.username.localeCompare(b.username));
+  }, [campaign.dm_username, campaign.member_usernames, editors, rosterEntries]);
+
+  const rosterClaimantNames = useMemo(() => {
+    const names = new Set<string>();
+    for (const { record } of rosterEntries) {
+      if (record.name.trim()) names.add(record.name.trim());
+    }
+    for (const m of campaignMembersList) names.add(`@${m.username}`);
+    names.add(`@${campaign.dm_username}`);
+    return [...names];
+  }, [rosterEntries, campaignMembersList, campaign.dm_username]);
+
+  const handleKickMember = async (member: {
+    username: string;
+    characterCount: number;
+  }) => {
+    let detachCharacters = false;
+    if (member.characterCount > 0) {
+      const confirmKick = window.confirm(
+        `Remove @${member.username} from "${campaign.name}"? This revokes their campaign membership and editor access.`
+      );
+      if (!confirmKick) return;
+      detachCharacters = window.confirm(
+        `@${member.username} has ${member.characterCount} character${member.characterCount === 1 ? '' : 's'} in this campaign. Click OK to move their character(s) to Standalone, or Cancel to keep them on the roster.`
+      );
+    } else {
+      if (!window.confirm(`Remove @${member.username} from "${campaign.name}"?`)) {
+        return;
+      }
+    }
+    await onRemoveMember(member.username, detachCharacters);
+  };
 
   const promotableRosterPlayers = useMemo(() => {
     const dmLower = campaign.dm_username.trim().toLowerCase();
@@ -293,46 +410,50 @@ export function CampaignView({
               )}
             </button>
 
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditorHint(null);
+                  setShowSettings((prev) => !prev);
+                }}
+                aria-expanded={showSettings}
+                title="Campaign Settings (Sourcebooks, Editors, Members, Join Code)"
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                  showSettings
+                    ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
+                    : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                }`}
+              >
+                <Settings className="h-3.5 w-3.5" />
+                <span>Settings</span>
+                {campaign.allowed_sources !== null && (
+                  <span
+                    title={`Restricted to ${campaign.allowed_sources.length} sourcebooks`}
+                    className="rounded bg-zinc-800 px-1 font-mono text-[10px] text-zinc-200"
+                  >
+                    {campaign.allowed_sources.length} src
+                  </span>
+                )}
+                {showSettings ? (
+                  <ChevronUp className="h-3 w-3 text-zinc-400" />
+                ) : (
+                  <ChevronDown className="h-3 w-3 text-zinc-400" />
+                )}
+              </button>
+            )}
+
             {primaryDm ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditorHint(null);
-                    setShowPermissions((prev) => !prev);
-                  }}
-                  aria-expanded={showPermissions}
-                  title="Manage campaign editor permissions (Co-DMs)"
-                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
-                    showPermissions
-                      ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                      : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
-                  }`}
-                >
-                  <Shield className="h-3.5 w-3.5" />
-                  <span>Permissions</span>
-                  {editors.length > 0 && (
-                    <span className="rounded bg-zinc-800 px-1 font-mono text-[10px] text-zinc-200">
-                      {editors.length}
-                    </span>
-                  )}
-                  {showPermissions ? (
-                    <ChevronUp className="h-3 w-3 text-zinc-400" />
-                  ) : (
-                    <ChevronDown className="h-3 w-3 text-zinc-400" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={onDeleteCampaign}
-                  title="Delete campaign (characters will become Standalone, not deleted)"
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete
-                </button>
-              </>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={onDeleteCampaign}
+                title="Delete campaign (characters will become Standalone, not deleted)"
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </button>
             ) : (
               <button
                 type="button"
@@ -347,121 +468,310 @@ export function CampaignView({
           </div>
         </div>
 
-        {/* Collapsible Campaign Settings / Permissions Panel (Primary DM Only) */}
-        {primaryDm && showPermissions && (
-          <div className="mt-3 rounded-lg border border-zinc-800 bg-zinc-950/75 p-3.5">
-            <div className="flex flex-wrap items-start justify-between gap-2">
+        {/* Collapsible Campaign Settings Panel (DM & Co-DM: Sourcebooks; Primary DM: Editors, Members, Join Code) */}
+        {canManage && showSettings && (
+          <div className="mt-3 space-y-4 rounded-lg border border-zinc-800 bg-zinc-950/75 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-zinc-800/80 pb-2.5">
               <div>
-                <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
-                  Campaign Settings · Editors
+                <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-200">
+                  Campaign Settings
                 </h3>
                 <p className="mt-0.5 text-[11px] text-zinc-500">
-                  Editors (Co-DMs) can edit any character sheet in this campaign and control the
-                  Initiative Tracker, but cannot delete the campaign or change permissions.
+                  {primaryDm
+                    ? 'Configure allowed sourcebooks, Co-DM editors, members, and invite join code.'
+                    : 'Configure allowed sourcebooks for characters in this campaign.'}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowPermissions(false)}
-                aria-label="Close permissions panel"
+                onClick={() => setShowSettings(false)}
+                aria-label="Close campaign settings"
                 className="rounded p-1 text-zinc-500 transition hover:text-zinc-200"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
-              {/* Grant Permission Input + Roster Quick-Add Chips */}
-              <div className="space-y-2.5">
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!newEditorInput.trim() || isBusy) return;
-                    await handleAddEditor(newEditorInput);
-                  }}
-                  className="flex items-center gap-2"
-                >
-                  <input
-                    type="text"
-                    value={newEditorInput}
-                    onChange={(e) => {
-                      setNewEditorInput(e.target.value);
-                      if (editorHint) setEditorHint(null);
-                    }}
-                    placeholder="Grant edit access to username..."
-                    aria-label="Add editor username"
-                    className="flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!newEditorInput.trim() || isBusy}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add
-                  </button>
-                </form>
-
-                {editorHint && <p className="text-[11px] text-zinc-400">{editorHint}</p>}
-
-                {promotableRosterPlayers.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10px] uppercase tracking-wider text-zinc-500">
-                      Promote player:
-                    </span>
-                    {promotableRosterPlayers.map((playerName) => (
-                      <button
-                        key={playerName}
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleAddEditor(playerName)}
-                        title={`Grant Editor permissions to @${playerName}`}
-                        className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
-                      >
-                        <Plus className="h-2.5 w-2.5 text-zinc-500" />@{playerName}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Current Editors List */}
-              <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Current Editors ({editors.length})
+            {/* 1. Allowed Sourcebooks (Primary DM & Co-DM) */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Filter className="h-3.5 w-3.5 text-zinc-400" />
+                  <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
+                    Allowed Sourcebooks
+                  </h4>
+                  <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-400">
+                    {draftSources === null
+                      ? 'All Allowed'
+                      : `${draftSources.length} of ${availableSources.length} allowed`}
                   </span>
                 </div>
-                {editors.length === 0 ? (
-                  <p className="text-[11px] text-zinc-500">
-                    No editors assigned. Only you (
-                    <span className="font-mono text-zinc-400">@{campaign.dm_username}</span>) have
-                    campaign-wide edit access.
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {editors.map((editorName) => (
-                      <span
-                        key={editorName}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-200"
-                      >
-                        <span>@{editorName}</span>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleRemoveEditor(editorName)}
-                          title={`Remove Editor permissions from @${editorName}`}
-                          aria-label={`Remove editor ${editorName}`}
-                          className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-40"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => setDraftSources(null)}
+                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                      draftSources === null
+                        ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600'
+                    }`}
+                  >
+                    Allow All
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => setDraftSources(getCoreSourcesForRuleset('2024'))}
+                    className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                  >
+                    2024 Core
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => setDraftSources(getCoreSourcesForRuleset('2014'))}
+                    className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                  >
+                    2014 Core
+                  </button>
+                  {sourcesDirty && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => onUpdateAllowedSources(draftSources)}
+                      className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                    >
+                      <Check className="h-3 w-3" />
+                      Save Sourcebooks
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5">
+                {availableSources.map((code) => {
+                  const active =
+                    draftSources === null ||
+                    draftSources.some((s) => s.toUpperCase() === code.toUpperCase());
+                  return (
+                    <button
+                      key={`camp-src-${code}`}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => toggleDraftSource(code)}
+                      title={getSourceLabel(code)}
+                      className={`rounded border px-2 py-0.5 font-mono text-[10px] font-medium transition ${
+                        active
+                          ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
+                          : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
+                      }`}
+                    >
+                      {code}
+                    </button>
+                  );
+                })}
               </div>
             </div>
+
+            {/* Primary DM Only Sections: Editors, Members, Regenerate Join Code */}
+            {primaryDm && (
+              <>
+                {/* 2. Editors (Co-DMs) */}
+                <div className="border-t border-zinc-800/80 pt-3.5">
+                  <div className="mb-2">
+                    <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
+                      Editors (Co-DMs)
+                    </h4>
+                    <p className="text-[11px] text-zinc-500">
+                      Co-DMs can edit all campaign sheets, run Initiative, manage handouts/DM Screen,
+                      and configure sourcebooks, but cannot delete the campaign or kick members.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                    <div className="space-y-2.5">
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!newEditorInput.trim() || isBusy) return;
+                          await handleAddEditor(newEditorInput);
+                        }}
+                        className="flex items-center gap-2"
+                      >
+                        <input
+                          type="text"
+                          value={newEditorInput}
+                          onChange={(e) => {
+                            setNewEditorInput(e.target.value);
+                            if (editorHint) setEditorHint(null);
+                          }}
+                          placeholder="Grant edit access to username..."
+                          aria-label="Add editor username"
+                          className="flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!newEditorInput.trim() || isBusy}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Add
+                        </button>
+                      </form>
+
+                      {editorHint && <p className="text-[11px] text-zinc-400">{editorHint}</p>}
+
+                      {promotableRosterPlayers.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] uppercase tracking-wider text-zinc-500">
+                            Promote player:
+                          </span>
+                          {promotableRosterPlayers.map((playerName) => (
+                            <button
+                              key={playerName}
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleAddEditor(playerName)}
+                              title={`Grant Editor permissions to @${playerName}`}
+                              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
+                            >
+                              <Plus className="h-2.5 w-2.5 text-zinc-500" />@{playerName}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5">
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                          Current Editors ({editors.length})
+                        </span>
+                      </div>
+                      {editors.length === 0 ? (
+                        <p className="text-[11px] text-zinc-500">
+                          No editors assigned. Only you (
+                          <span className="font-mono text-zinc-400">@{campaign.dm_username}</span>)
+                          have campaign-wide edit access.
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {editors.map((editorName) => (
+                            <span
+                              key={editorName}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-200"
+                            >
+                              <span>@{editorName}</span>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleRemoveEditor(editorName)}
+                                title={`Remove Editor permissions from @${editorName}`}
+                                aria-label={`Remove editor ${editorName}`}
+                                className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-40"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Members List & Regenerate Join Code */}
+                <div className="grid grid-cols-1 gap-3 border-t border-zinc-800/80 pt-3.5 lg:grid-cols-12">
+                  {/* Members List */}
+                  <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3 lg:col-span-8">
+                    <div className="mb-2 flex items-center justify-between">
+                      <h4 className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Members ({campaignMembersList.length})
+                      </h4>
+                      <span className="font-mono text-[10px] text-zinc-500">
+                        DM: @{campaign.dm_username}
+                      </span>
+                    </div>
+
+                    {campaignMembersList.length === 0 ? (
+                      <p className="text-[11px] text-zinc-500">
+                        No players have joined yet. Share your Join Code to invite players.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-zinc-800/60">
+                        {campaignMembersList.map((member) => (
+                          <div
+                            key={member.username}
+                            className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-xs first:pt-0 last:pb-0"
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono text-zinc-200">@{member.username}</span>
+                              {member.isEditor && (
+                                <span className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[9px] uppercase text-zinc-300">
+                                  Editor
+                                </span>
+                              )}
+                              {member.characterCount > 0 && (
+                                <span className="font-mono text-[10px] text-zinc-500">
+                                  · {member.characterCount} character
+                                  {member.characterCount === 1 ? '' : 's'}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleKickMember(member)}
+                              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-red-400 transition hover:border-red-900/80 hover:bg-red-950/40 hover:text-red-300 disabled:opacity-40"
+                            >
+                              <UserMinus className="h-3 w-3" />
+                              Remove
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Regenerate Join Code */}
+                  <div className="flex flex-col justify-between rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3 lg:col-span-4">
+                    <div>
+                      <h4 className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Invite Join Code
+                      </h4>
+                      <p className="mt-1 text-[11px] text-zinc-500">
+                        Regenerate the invite code to immediately invalidate the old code.
+                      </p>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-2">
+                      <span className="rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 font-mono text-xs font-semibold tracking-widest text-zinc-100">
+                        {campaign.join_code}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={async () => {
+                          if (
+                            !window.confirm(
+                              `Regenerate the Join Code for "${campaign.name}"? The current code (${campaign.join_code}) will immediately stop working.`
+                            )
+                          ) {
+                            return;
+                          }
+                          await onRegenerateJoinCode();
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        Regenerate
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -497,6 +807,19 @@ export function CampaignView({
                 (Rd {campaign.initiative_state.round})
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeSubTab('shared')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+              subTab === 'shared'
+                ? 'bg-zinc-100 text-zinc-950'
+                : 'border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-100'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            Shared Hub
           </button>
 
           {hasActiveSheet && (
@@ -765,7 +1088,21 @@ export function CampaignView({
         />
       )}
 
-      {/* Tab 3: Opened Campaign Character Sheet */}
+      {/* Tab 3: Shared Hub (Recaps, Handouts, Party Loot & DM Screen) */}
+      {subTab === 'shared' && (
+        <CampaignSharedHub
+          campaign={campaign}
+          currentUsername={currentUsername}
+          canManage={canManage}
+          rosterNames={rosterClaimantNames}
+          isSupabaseMode={isSupabaseMode}
+          isBusy={isBusy}
+          onSaveSharedData={onSaveSharedData}
+          onRefresh={onRefreshCampaign}
+        />
+      )}
+
+      {/* Tab 4: Opened Campaign Character Sheet */}
       {subTab === 'sheet' && sheetSlot}
     </div>
   );

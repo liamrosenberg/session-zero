@@ -1,3 +1,5 @@
+import type { CurrencyPouch } from './character';
+
 export interface InitiativeCombatant {
   id: string;
   name: string;
@@ -19,6 +21,41 @@ export interface InitiativeState {
   combatants: InitiativeCombatant[];
 }
 
+export interface CampaignRecapEntry {
+  id: string;
+  title: string;
+  date: string;
+  body: string;
+  author?: string;
+  updatedAt: string;
+}
+
+export interface CampaignHandout {
+  id: string;
+  title: string;
+  body: string;
+  imageUrl?: string;
+  visibleToPlayers: boolean;
+  updatedAt: string;
+}
+
+export interface PartyStashItem {
+  id: string;
+  name: string;
+  quantity: number;
+  notes?: string;
+  claimedBy?: string;
+}
+
+export interface CampaignSharedData {
+  recaps: CampaignRecapEntry[];
+  handouts: CampaignHandout[];
+  partyCurrency: CurrencyPouch;
+  partyStash: PartyStashItem[];
+  /** Private DM/Co-DM notes (hidden from regular players in the UI) */
+  dmNotes: string;
+}
+
 export interface CampaignRecord {
   id: string;
   name: string;
@@ -26,6 +63,9 @@ export interface CampaignRecord {
   dm_username: string;
   editor_usernames: string[];
   member_usernames: string[];
+  /** Null = all sourcebooks allowed; array = restricted to listed source codes */
+  allowed_sources: string[] | null;
+  shared_data: CampaignSharedData;
   initiative_state: InitiativeState;
   created_at: string;
   updated_at: string;

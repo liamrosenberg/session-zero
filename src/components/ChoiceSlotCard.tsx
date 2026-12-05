@@ -8,11 +8,14 @@ import type {
   ChoiceSlot,
 } from '../types/character';
 import { ABILITY_LABELS, ABILITY_ORDER, ABILITY_SHORT } from '../engine/constants';
+import { isSourceAllowed } from '../data/sources';
 
 interface ChoiceSlotCardProps {
   slot: ChoiceSlot;
   state: CharacterState;
   feats: CompendiumFeat[];
+  effectiveSources?: Set<string>;
+  optionSourceMap?: Map<string, string>;
   onToggleSelection: (slotId: string, optionId: string, maxSelections: number) => void;
   onUpdateAsi: (slotId: string, value: AsiChoiceValue) => void;
   onUpdateBackgroundAbility: (value: BackgroundAbilityBonusChoice) => void;
@@ -23,6 +26,8 @@ export function ChoiceSlotCard({
   slot,
   state,
   feats,
+  effectiveSources,
+  optionSourceMap,
   onToggleSelection,
   onUpdateAsi,
   onUpdateBackgroundAbility,
@@ -30,6 +35,15 @@ export function ChoiceSlotCard({
 }: ChoiceSlotCardProps) {
   const [search, setSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
+
+  const getOptionSource = (optId: string, explicitSource?: string): string | undefined =>
+    explicitSource ?? optionSourceMap?.get(optId);
+
+  const isOptionInFilter = (optId: string, explicitSource?: string): boolean => {
+    if (!effectiveSources) return true;
+    const src = getOptionSource(optId, explicitSource);
+    return isSourceAllowed(src, effectiveSources);
+  };
 
   // 1. 2024 Background Ability Score Distribution
   if (slot.kind === 'background-ability') {
@@ -203,11 +217,19 @@ export function ChoiceSlotCard({
       });
     };
 
+    const sourceFilteredFeats = slot.options.filter(
+      (o) => o.id === asiVal.featId || isOptionInFilter(o.id, o.source)
+    );
     const filteredFeats = search.trim()
-      ? slot.options.filter((o) =>
-          o.label.toLowerCase().includes(search.trim().toLowerCase())
+      ? sourceFilteredFeats.filter(
+          (o) =>
+            o.id === asiVal.featId ||
+            o.label.toLowerCase().includes(search.trim().toLowerCase())
         )
-      : slot.options;
+      : sourceFilteredFeats;
+    const selectedFeatOutsideFilter = Boolean(
+      selectedFeat && effectiveSources && !isSourceAllowed(selectedFeat.source, effectiveSources)
+    );
 
     return (
       <div className="rounded-lg border border-zinc-800/90 bg-zinc-950/60 p-3.5">
@@ -325,12 +347,27 @@ export function ChoiceSlotCard({
               className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
             >
               <option value="">Select a feat...</option>
-              {filteredFeats.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label} {opt.subtitle ? `(${opt.subtitle})` : ''}
-                </option>
-              ))}
+              {filteredFeats.map((opt) => {
+                const offFilter = !isOptionInFilter(opt.id, opt.source);
+                return (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label} {opt.subtitle ? `(${opt.subtitle})` : ''}
+                    {offFilter ? ' [Outside Filter]' : ''}
+                  </option>
+                );
+              })}
             </select>
+
+            {selectedFeatOutsideFilter && selectedFeat && (
+              <div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
+                <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] uppercase text-zinc-300">
+                  Outside Filter
+                </span>
+                <span>
+                  {selectedFeat.name} ({selectedFeat.source}) is outside the active source filter.
+                </span>
+              </div>
+            )}
 
             {chooseBonusSpec && (
               <div className="flex items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5">
@@ -384,13 +421,16 @@ export function ChoiceSlotCard({
     slot.kind === 'weapon-mastery'
   ) {
     const selectedOptions = slot.options.filter((o) => selectedIds.includes(o.id));
+    const sourceFilteredOptions = slot.options.filter(
+      (o) => selectedIds.includes(o.id) || isOptionInFilter(o.id, o.source)
+    );
     const visibleOptions = search.trim()
-      ? slot.options.filter(
+      ? sourceFilteredOptions.filter(
           (o) =>
             o.label.toLowerCase().includes(search.trim().toLowerCase()) ||
             (o.subtitle && o.subtitle.toLowerCase().includes(search.trim().toLowerCase()))
         )
-      : slot.options;
+      : sourceFilteredOptions;
 
     return (
       <div className="rounded-lg border border-zinc-800/90 bg-zinc-950/60 p-3">
@@ -431,23 +471,34 @@ export function ChoiceSlotCard({
         {/* Compact removable tags for selected items */}
         {selectedOptions.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {selectedOptions.map((opt) => (
-              <span
-                key={opt.id}
-                title={opt.description}
-                className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-200"
-              >
-                <span>{opt.label}</span>
-                <button
-                  type="button"
-                  onClick={() => onToggleSelection(slot.id, opt.id, slot.maxSelections)}
-                  className="text-zinc-500 hover:text-zinc-100"
-                  aria-label={`Remove ${opt.label}`}
+            {selectedOptions.map((opt) => {
+              const offFilter = !isOptionInFilter(opt.id, opt.source);
+              return (
+                <span
+                  key={opt.id}
+                  title={opt.description}
+                  className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-200"
                 >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
+                  <span>{opt.label}</span>
+                  {offFilter && (
+                    <span
+                      title="Outside active sourcebook filter"
+                      className="rounded border border-zinc-600 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400"
+                    >
+                      Off-Filter
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onToggleSelection(slot.id, opt.id, slot.maxSelections)}
+                    className="text-zinc-500 hover:text-zinc-100"
+                    aria-label={`Remove ${opt.label}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              );
+            })}
           </div>
         )}
 
@@ -503,6 +554,7 @@ export function ChoiceSlotCard({
             <div className="max-h-48 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
               {visibleOptions.map((opt) => {
                 const selected = selectedIds.includes(opt.id);
+                const offFilter = !isOptionInFilter(opt.id, opt.source);
                 const maxedOut =
                   slot.maxSelections > 1 && !selected && validSelectedCount >= slot.maxSelections;
 
@@ -517,7 +569,7 @@ export function ChoiceSlotCard({
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span
                           className={`text-xs ${
                             selected ? 'font-semibold text-zinc-100' : 'text-zinc-300'
@@ -528,6 +580,11 @@ export function ChoiceSlotCard({
                         {opt.subtitle && (
                           <span className="truncate text-[10px] text-zinc-500">
                             {opt.subtitle}
+                          </span>
+                        )}
+                        {offFilter && (
+                          <span className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400">
+                            Off-Filter
                           </span>
                         )}
                       </div>

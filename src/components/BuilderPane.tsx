@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { AlertTriangle, BookOpen, Dices, Plus, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, BookOpen, Dices, Filter, Lock, Plus, Search, X } from 'lucide-react';
 import type { AbilityKey, CompendiumData, CompendiumItem, Ruleset } from '../types/compendium';
 import type {
   AsiChoiceValue,
@@ -11,6 +11,13 @@ import type {
   HpMethod,
 } from '../types/character';
 import { ABILITY_ORDER, ABILITY_SHORT, formatSigned } from '../engine/constants';
+import {
+  collectAvailableSources,
+  getCoreSourcesForRuleset,
+  getSourceLabel,
+  isSourceAllowed,
+  resolveEffectiveSourceSet,
+} from '../data/sources';
 import { ChoiceSlotCard } from './ChoiceSlotCard';
 import { InventoryPanel } from './InventoryPanel';
 
@@ -18,6 +25,9 @@ interface BuilderPaneProps {
   state: CharacterState;
   sheet: CharacterSheet;
   compendium: CompendiumData;
+  /** Optional campaign-enforced sourcebook allowlist (null/undefined = all allowed) */
+  campaignAllowedSources?: string[] | null;
+  campaignName?: string | null;
   onChangeRuleset: (ruleset: Ruleset) => void;
   onPatchState: (patch: Partial<CharacterState>) => void;
   onChangeSpecies: (speciesId: string | null) => void;
@@ -70,6 +80,8 @@ export function BuilderPane({
   state,
   sheet,
   compendium,
+  campaignAllowedSources = null,
+  campaignName = null,
   onChangeRuleset,
   onPatchState,
   onChangeSpecies,
@@ -106,18 +118,110 @@ export function BuilderPane({
   const [spellbookOpen, setSpellbookOpen] = useState(false);
   const [showHigherWizardSpells, setShowHigherWizardSpells] = useState(false);
   const [spellbookLevelFilter, setSpellbookLevelFilter] = useState<'all' | number>('all');
+  const [sourcesPopoverOpen, setSourcesPopoverOpen] = useState(false);
+  const [personalSources, setPersonalSources] = useState<string[] | null>(null);
+  const sourcesPopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!sourcesPopoverOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (sourcesPopoverRef.current && !sourcesPopoverRef.current.contains(e.target as Node)) {
+        setSourcesPopoverOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSourcesPopoverOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [sourcesPopoverOpen]);
+
+  const availableSources = useMemo(() => collectAvailableSources(compendium), [compendium]);
+
+  const {
+    effectiveSet: effectiveSourceSet,
+    permittedSources,
+    permittedUpperSet,
+    isCampaignRestricted,
+    isPersonallyFiltered,
+  } = useMemo(
+    () => resolveEffectiveSourceSet(availableSources, campaignAllowedSources, personalSources),
+    [availableSources, campaignAllowedSources, personalSources]
+  );
+
+  const optionSourceMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of compendium.feats) if (f.source) map.set(f.id, f.source);
+    for (const sp of compendium.spells) if (sp.source) map.set(sp.id, sp.source);
+    for (const opt of compendium.optionalFeatures ?? []) if (opt.source) map.set(opt.id, opt.source);
+    for (const it of compendium.items) if (it.source) map.set(it.id, it.source);
+    return map;
+  }, [compendium.feats, compendium.spells, compendium.optionalFeatures, compendium.items]);
+
+  const togglePersonalSource = (code: string) => {
+    const upper = code.toUpperCase();
+    if (isCampaignRestricted && !permittedUpperSet.has(upper)) return;
+    const currentList =
+      personalSources !== null
+        ? personalSources.filter((s) => !isCampaignRestricted || permittedUpperSet.has(s.toUpperCase()))
+        : [...permittedSources];
+    const exists = currentList.some((s) => s.toUpperCase() === upper);
+    const next = exists
+      ? currentList.filter((s) => s.toUpperCase() !== upper)
+      : [...currentList, code];
+    if (next.length >= permittedSources.length) {
+      setPersonalSources(null);
+    } else {
+      setPersonalSources(next);
+    }
+  };
+
+  const applyCoreSourcesPreset = () => {
+    const core = getCoreSourcesForRuleset(state.ruleset);
+    const filteredCore = isCampaignRestricted
+      ? core.filter((c) => permittedUpperSet.has(c.toUpperCase()))
+      : core;
+    const matchingAvailable = availableSources.filter((s) =>
+      filteredCore.some((c) => c.toUpperCase() === s.toUpperCase())
+    );
+    setPersonalSources(matchingAvailable.length > 0 ? matchingAvailable : []);
+  };
 
   const editionClasses = compendium.classes.filter((c) => c.edition === state.ruleset);
   const editionRaces = compendium.races.filter((r) => r.edition === state.ruleset);
   const editionBackgrounds = compendium.backgrounds.filter((b) => b.edition === state.ruleset);
   const editionFeats = compendium.feats.filter((f) => f.edition === state.ruleset);
 
+  const visibleRaces = useMemo(
+    () =>
+      editionRaces.filter(
+        (r) => r.id === sheet.state.speciesId || isSourceAllowed(r.source, effectiveSourceSet)
+      ),
+    [editionRaces, sheet.state.speciesId, effectiveSourceSet]
+  );
+
+  const visibleBackgrounds = useMemo(
+    () =>
+      editionBackgrounds.filter(
+        (b) => b.id === sheet.state.backgroundId || isSourceAllowed(b.source, effectiveSourceSet)
+      ),
+    [editionBackgrounds, sheet.state.backgroundId, effectiveSourceSet]
+  );
+
   // Standard gear matches active ruleset; Magic Items include cross-edition items (preferring active edition when names collide)
+  // Both respect the active sourcebook filter.
   const catalogItems = useMemo(() => {
-    const standard = compendium.items.filter((i) => !i.isMagic && i.edition === state.ruleset);
+    const standard = compendium.items.filter(
+      (i) => !i.isMagic && i.edition === state.ruleset && isSourceAllowed(i.source, effectiveSourceSet)
+    );
     const magicByName = new Map<string, CompendiumItem>();
     for (const item of compendium.items) {
       if (!item.isMagic) continue;
+      if (!isSourceAllowed(item.source, effectiveSourceSet)) continue;
       const key = item.name.toLowerCase();
       const existing = magicByName.get(key);
       if (!existing || (item.edition === state.ruleset && existing.edition !== state.ruleset)) {
@@ -126,7 +230,7 @@ export function BuilderPane({
     }
     const magic = [...magicByName.values()].sort((a, b) => a.name.localeCompare(b.name));
     return [...standard, ...magic];
-  }, [compendium.items, state.ruleset]);
+  }, [compendium.items, state.ruleset, effectiveSourceSet]);
 
   const wizardMaxSpellLevel = sheet.spellcasting.wizardMaxSpellLevel ?? 1;
   const maxVisibleSpellbookLevel = showHigherWizardSpells ? 9 : wizardMaxSpellLevel;
@@ -141,6 +245,7 @@ export function BuilderPane({
     const inBook = new Set(sheet.spellcasting.wizardSpellbook.map((s) => s.id));
     return compendium.spells.filter((sp) => {
       if (sp.edition !== state.ruleset) return false;
+      if (!isSourceAllowed(sp.source, effectiveSourceSet)) return false;
       if (sp.level < 1) return false;
       if (!showHigherWizardSpells && sp.level > wizardMaxSpellLevel) return false;
       if (effectiveSpellbookLevelFilter !== 'all' && sp.level !== effectiveSpellbookLevelFilter) {
@@ -154,6 +259,7 @@ export function BuilderPane({
   }, [
     compendium.spells,
     state.ruleset,
+    effectiveSourceSet,
     sheet.spellcasting.wizardClassId,
     sheet.spellcasting.wizardSpellbook,
     wizardMaxSpellLevel,
@@ -182,34 +288,156 @@ export function BuilderPane({
     <section className="space-y-4">
       {/* Identity, Ruleset, Species (+ Sub-Option/Lineage) & Background */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-        <div className="mb-3.5 flex items-center justify-between gap-2">
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
             Character
           </h2>
 
-          <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => onChangeRuleset('2014')}
-              className={`rounded px-2.5 py-0.5 font-medium transition ${
-                state.ruleset === '2014'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              2014
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeRuleset('2024')}
-              className={`rounded px-2.5 py-0.5 font-medium transition ${
-                state.ruleset === '2024'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              2024
-            </button>
+          <div className="flex items-center gap-2">
+            {/* Compact Sourcebook Filter Popover */}
+            <div ref={sourcesPopoverRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setSourcesPopoverOpen((v) => !v)}
+                aria-expanded={sourcesPopoverOpen}
+                title={
+                  isCampaignRestricted
+                    ? `Campaign restricted to ${permittedSources.length} sourcebooks`
+                    : 'Filter editor pickers by sourcebook'
+                }
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                  sourcesPopoverOpen || isCampaignRestricted || isPersonallyFiltered
+                    ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
+                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                }`}
+              >
+                {isCampaignRestricted ? (
+                  <Lock className="h-3 w-3 text-zinc-200" />
+                ) : (
+                  <Filter className="h-3 w-3" />
+                )}
+                <span>Sources</span>
+                <span className="font-mono text-[10px] text-zinc-300">
+                  {!isCampaignRestricted && !isPersonallyFiltered
+                    ? 'All'
+                    : `${effectiveSourceSet.size}/${availableSources.length}`}
+                </span>
+              </button>
+
+              {sourcesPopoverOpen && (
+                <div className="absolute right-0 top-full z-40 mt-1.5 w-80 rounded-xl border border-zinc-700 bg-zinc-950 p-3.5 shadow-2xl">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="text-xs font-semibold text-zinc-100">Sourcebooks</h3>
+                        {isCampaignRestricted && (
+                          <span className="inline-flex items-center gap-1 rounded border border-zinc-600 bg-zinc-800 px-1.5 py-0.2 font-mono text-[9px] font-medium uppercase text-zinc-100">
+                            <Lock className="h-2.5 w-2.5" />
+                            Campaign Restricted
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-zinc-500">
+                        {isCampaignRestricted
+                          ? `DM restricted ${campaignName ?? 'this campaign'} to ${permittedSources.length} sourcebook${permittedSources.length === 1 ? '' : 's'}. You can narrow further below.`
+                          : 'Filter Species, Classes, Subclasses, Backgrounds, Feats, Spells & Magic Items.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSourcesPopoverOpen(false)}
+                      aria-label="Close sources filter"
+                      className="rounded p-0.5 text-zinc-500 hover:text-zinc-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Quick Presets */}
+                  <div className="mt-2.5 flex items-center gap-1.5 border-b border-zinc-800/80 pb-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setPersonalSources(null)}
+                      className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                        !isPersonallyFiltered
+                          ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                          : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600'
+                      }`}
+                    >
+                      {isCampaignRestricted ? 'All Permitted' : 'All'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={applyCoreSourcesPreset}
+                      className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                    >
+                      Core Only ({state.ruleset})
+                    </button>
+                    <span className="ml-auto font-mono text-[10px] text-zinc-500">
+                      {effectiveSourceSet.size} active
+                    </span>
+                  </div>
+
+                  {/* Sourcebook Pills Grid */}
+                  <div className="mt-2.5 flex max-h-52 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                    {availableSources.map((code) => {
+                      const upper = code.toUpperCase();
+                      const disallowedByCampaign =
+                        isCampaignRestricted && !permittedUpperSet.has(upper);
+                      const checked = !disallowedByCampaign && effectiveSourceSet.has(upper);
+                      return (
+                        <button
+                          key={code}
+                          type="button"
+                          disabled={disallowedByCampaign}
+                          onClick={() => togglePersonalSource(code)}
+                          title={
+                            disallowedByCampaign
+                              ? `${getSourceLabel(code)} — Disallowed by campaign DM`
+                              : getSourceLabel(code)
+                          }
+                          className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[10px] font-medium transition ${
+                            disallowedByCampaign
+                              ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-700 line-through'
+                              : checked
+                                ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
+                                : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                          }`}
+                        >
+                          {disallowedByCampaign && <Lock className="h-2.5 w-2.5" />}
+                          <span>{code}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => onChangeRuleset('2014')}
+                className={`rounded px-2.5 py-0.5 font-medium transition ${
+                  state.ruleset === '2014'
+                    ? 'bg-zinc-100 text-zinc-950'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                2014
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeRuleset('2024')}
+                className={`rounded px-2.5 py-0.5 font-medium transition ${
+                  state.ruleset === '2024'
+                    ? 'bg-zinc-100 text-zinc-950'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                2024
+              </button>
+            </div>
           </div>
         </div>
 
@@ -227,37 +455,57 @@ export function BuilderPane({
 
           {/* Species Selector */}
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-zinc-400">
-              Species / Race
-            </label>
+            <div className="mb-1 flex items-center justify-between gap-1">
+              <label className="block text-[11px] font-medium text-zinc-400">
+                Species / Race
+              </label>
+              {activeSpecies && !isSourceAllowed(activeSpecies.source, effectiveSourceSet) && (
+                <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[8px] uppercase text-zinc-400">
+                  Off-Filter
+                </span>
+              )}
+            </div>
             <select
               value={sheet.state.speciesId ?? ''}
               onChange={(e) => onChangeSpecies(e.target.value || null)}
               className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
             >
               <option value="">None selected</option>
-              {editionRaces.map((race) => (
-                <option key={race.id} value={race.id}>
-                  {race.name} ({race.source})
-                </option>
-              ))}
+              {visibleRaces.map((race) => {
+                const off = !isSourceAllowed(race.source, effectiveSourceSet);
+                return (
+                  <option key={race.id} value={race.id}>
+                    {race.name} ({race.source}){off ? ' [Outside Filter]' : ''}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
           {/* Background Selector */}
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-zinc-400">Background</label>
+            <div className="mb-1 flex items-center justify-between gap-1">
+              <label className="block text-[11px] font-medium text-zinc-400">Background</label>
+              {activeBackground && !isSourceAllowed(activeBackground.source, effectiveSourceSet) && (
+                <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[8px] uppercase text-zinc-400">
+                  Off-Filter
+                </span>
+              )}
+            </div>
             <select
               value={sheet.state.backgroundId ?? ''}
               onChange={(e) => onChangeBackground(e.target.value || null)}
               className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
             >
               <option value="">None selected</option>
-              {editionBackgrounds.map((bg) => (
-                <option key={bg.id} value={bg.id}>
-                  {bg.name} ({bg.source})
-                </option>
-              ))}
+              {visibleBackgrounds.map((bg) => {
+                const off = !isSourceAllowed(bg.source, effectiveSourceSet);
+                return (
+                  <option key={bg.id} value={bg.id}>
+                    {bg.name} ({bg.source}){off ? ' [Outside Filter]' : ''}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -275,12 +523,22 @@ export function BuilderPane({
                 <option value="">
                   Select {(activeSpecies.subOptionLabel ?? 'sub-option').toLowerCase()}...
                 </option>
-                {activeSpecies.subOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.name}
-                    {opt.source !== activeSpecies.source ? ` (${opt.source})` : ''}
-                  </option>
-                ))}
+                {activeSpecies.subOptions
+                  .filter(
+                    (opt) =>
+                      opt.id === sheet.state.speciesSubOptionId ||
+                      isSourceAllowed(opt.source, effectiveSourceSet)
+                  )
+                  .map((opt) => {
+                    const off = !isSourceAllowed(opt.source, effectiveSourceSet);
+                    return (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.name}
+                        {opt.source !== activeSpecies.source ? ` (${opt.source})` : ''}
+                        {off ? ' [Outside Filter]' : ''}
+                      </option>
+                    );
+                  })}
               </select>
             </div>
           )}
@@ -388,11 +646,21 @@ export function BuilderPane({
                       }
                       className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-100 outline-none focus:border-zinc-500"
                     >
-                      {editionClasses.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.name} (d{opt.hitDie} · {opt.source})
-                        </option>
-                      ))}
+                      {editionClasses
+                        .filter(
+                          (opt) =>
+                            opt.id === entry.classId ||
+                            isSourceAllowed(opt.source, effectiveSourceSet)
+                        )
+                        .map((opt) => {
+                          const off = !isSourceAllowed(opt.source, effectiveSourceSet);
+                          return (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.name} (d{opt.hitDie} · {opt.source})
+                              {off ? ' [Outside Filter]' : ''}
+                            </option>
+                          );
+                        })}
                     </select>
                   </div>
 
@@ -412,16 +680,24 @@ export function BuilderPane({
                           : `Subclass Lv ${cls?.subclassLevel ?? 3}`}
                       </option>
                       {[...(cls?.subclasses ?? [])]
+                        .filter(
+                          (sc) =>
+                            sc.id === entry.subclassId ||
+                            isSourceAllowed(sc.source, effectiveSourceSet)
+                        )
                         .sort((a, b) => {
                           const aMatch = a.edition === state.ruleset ? 0 : 1;
                           const bMatch = b.edition === state.ruleset ? 0 : 1;
                           return aMatch - bMatch || a.name.localeCompare(b.name);
                         })
-                        .map((sc) => (
-                          <option key={sc.id} value={sc.id}>
-                            {sc.name} ({sc.source})
-                          </option>
-                        ))}
+                        .map((sc) => {
+                          const off = !isSourceAllowed(sc.source, effectiveSourceSet);
+                          return (
+                            <option key={sc.id} value={sc.id}>
+                              {sc.name} ({sc.source}){off ? ' [Outside Filter]' : ''}
+                            </option>
+                          );
+                        })}
                     </select>
                   </div>
 
@@ -684,6 +960,14 @@ export function BuilderPane({
                 >
                   <span className="font-mono text-[9px] text-zinc-500">L{sp.level}</span>
                   <span>{sp.name}</span>
+                  {!isSourceAllowed(optionSourceMap.get(sp.id), effectiveSourceSet) && (
+                    <span
+                      title="Outside active sourcebook filter"
+                      className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400"
+                    >
+                      Off-Filter
+                    </span>
+                  )}
                   {sp.ritual && (
                     <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
                       R
@@ -823,6 +1107,8 @@ export function BuilderPane({
               slot={slot}
               state={state}
               feats={editionFeats}
+              effectiveSources={effectiveSourceSet}
+              optionSourceMap={optionSourceMap}
               onToggleSelection={onToggleSelection}
               onUpdateAsi={onUpdateAsi}
               onUpdateBackgroundAbility={onUpdateBackgroundAbility}

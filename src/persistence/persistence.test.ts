@@ -53,17 +53,28 @@ import {
   sanitizeCharacterFilename,
 } from './exportImport';
 import {
+  isSourceAllowed,
+  normalizeAllowedSources,
+  resolveEffectiveSourceSet,
+} from '../data/sources';
+import {
   canEditCampaign,
   createCampaign,
+  createEmptySharedData,
   isCampaignEditor,
   isCampaignMember,
   isPrimaryDm,
   joinCampaignByCode,
   leaveCampaign,
   listUserCampaigns,
+  normalizeCampaignSharedData,
   normalizeEditorUsernames,
   readJoinedCampaignIds,
+  regenerateCampaignJoinCode,
   rememberJoinedCampaign,
+  removeCampaignMember,
+  saveCampaignSharedData,
+  updateCampaignAllowedSources,
   updateCampaignEditors,
 } from './campaigns';
 
@@ -370,6 +381,8 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
       dm_username: 'Liam',
       editor_usernames: [] as string[],
       member_usernames: [] as string[],
+      allowed_sources: null as string[] | null,
+      shared_data: createEmptySharedData(),
       initiative_state: { round: 1, activeIndex: 0, combatants: [] },
       created_at: '2026-01-01T00:00:00.000Z',
       updated_at: '2026-01-01T00:00:00.000Z',
@@ -540,6 +553,8 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
       dm_username: 'Liam',
       editor_usernames: ['CoDM'],
       member_usernames: ['JoinedPlayer'],
+      allowed_sources: null as string[] | null,
+      shared_data: createEmptySharedData(),
       initiative_state: { round: 1, activeIndex: 0, combatants: [] },
       created_at: '2026-01-01T00:00:00.000Z',
       updated_at: '2026-01-01T00:00:00.000Z',
@@ -685,5 +700,81 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     expect('error' in parseImportedCharacterJson('{not valid json', { currentUsername: 'a', campaignId: null })).toBe(true);
     expect('error' in parseImportedCharacterJson('{"foo":"bar"}', { currentUsername: 'a', campaignId: null })).toBe(true);
     expect('error' in parseImportedCharacterJson('[]', { currentUsername: 'a', campaignId: null })).toBe(true);
+  });
+
+  it('enforces campaign sourcebook restrictions, normalizes shared_data, kicks members, and regenerates join codes', async () => {
+    const allSources = ['XPHB', 'PHB', 'XDMG', 'TCE', 'XGE'];
+
+    // 1. Sourcebook resolution: campaign restriction prevents enabling disallowed sources
+    expect(normalizeAllowedSources(null)).toBeNull();
+    expect(normalizeAllowedSources([' XPHB ', 'xphb', 'XDMG'])).toEqual(['XPHB', 'XDMG']);
+
+    const restricted = resolveEffectiveSourceSet(
+      allSources,
+      ['XPHB', 'XDMG'],
+      ['XPHB', 'TCE'] // player tries to include TCE, which campaign disallowed
+    );
+    expect(restricted.isCampaignRestricted).toBe(true);
+    expect(isSourceAllowed('XPHB', restricted.effectiveSet)).toBe(true);
+    expect(isSourceAllowed('XDMG', restricted.effectiveSet)).toBe(false); // narrowed personally
+    expect(isSourceAllowed('TCE', restricted.effectiveSet)).toBe(false); // blocked by campaign
+
+    // 2. Shared data normalization defaults cleanly for legacy campaigns
+    const normShared = normalizeCampaignSharedData({
+      recaps: [{ title: 'Session 1', date: '2026-05-01', body: 'Met in a tavern' }],
+      handouts: [{ title: 'Secret Map', body: 'X marks the spot', visibleToPlayers: false }],
+      partyCurrency: { gp: 150, sp: -5 },
+      partyStash: [{ name: 'Bag of Holding', quantity: 1, claimedBy: 'Lyra' }],
+      dmNotes: 'BBEG is the mayor',
+    });
+    expect(normShared.recaps).toHaveLength(1);
+    expect(normShared.handouts[0].visibleToPlayers).toBe(false);
+    expect(normShared.partyCurrency.gp).toBe(150);
+    expect(normShared.partyCurrency.sp).toBe(0);
+    expect(normShared.partyStash[0].claimedBy).toBe('Lyra');
+    expect(normShared.dmNotes).toBe('BBEG is the mayor');
+
+    // 3. Persistence: updateCampaignAllowedSources, saveCampaignSharedData, removeCampaignMember, regenerateCampaignJoinCode
+    const camp = {
+      id: 'cccc1111-1111-4111-8111-111111111111',
+      name: 'Ravenloft',
+      join_code: 'OLD123',
+      dm_username: 'Liam',
+      editor_usernames: ['Alex'],
+      member_usernames: ['Alex', 'Sam'],
+      allowed_sources: null as string[] | null,
+      shared_data: createEmptySharedData(),
+      initiative_state: { round: 1, activeIndex: 0, combatants: [] },
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+
+    mockFrom.mockReturnValue({
+      update: (payload: Record<string, unknown>) => ({
+        eq: () => ({
+          select: () => ({
+            single: async () => ({
+              data: { ...camp, ...payload },
+              error: null,
+            }),
+          }),
+        }),
+      }),
+    });
+
+    const srcRes = await updateCampaignAllowedSources(camp, ['XPHB', 'XDMG']);
+    expect(srcRes.campaign?.allowed_sources).toEqual(['XPHB', 'XDMG']);
+
+    const sharedRes = await saveCampaignSharedData(camp, normShared);
+    expect(sharedRes.campaign?.shared_data.dmNotes).toBe('BBEG is the mayor');
+    expect(sharedRes.campaign?.shared_data.partyCurrency.gp).toBe(150);
+
+    const kickRes = await removeCampaignMember(camp, 'alex', false);
+    expect(kickRes.campaign?.member_usernames).toEqual(['Sam']);
+    expect(kickRes.campaign?.editor_usernames).toEqual([]);
+
+    const codeRes = await regenerateCampaignJoinCode(camp);
+    expect(codeRes.campaign?.join_code).toMatch(/^[A-Z0-9]{6}$/);
+    expect(codeRes.campaign?.join_code).not.toBe('OLD123');
   });
 });
