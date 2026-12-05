@@ -12,6 +12,7 @@ import type {
 import type { CharacterState, ChoiceSlot } from '../types/character';
 import { ABILITY_LABELS, ABILITY_ORDER, SKILLS } from './constants';
 import { normalizeOverlayFeatureId } from './mechanicsOverlay';
+import { getEffectiveSubclassUnlockLevel, isSubclass2024 } from './subclassMechanics';
 
 const SKILL_LOOKUP = Object.fromEntries(SKILLS.map((s) => [s.key, s]));
 
@@ -324,6 +325,372 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           unlockLevel: fsLevel,
           maxSelections: 1,
           options: fightingStyleOptions,
+        });
+      }
+    }
+
+    // 4b-ii. Bard College of Swords Fighting Style (Dueling or Two-Weapon Fighting at Lv 3+)
+    const subclassUnlockLevel = getEffectiveSubclassUnlockLevel(cls, state.ruleset);
+    const subclassUnlocked = Boolean(entry.subclass && level >= subclassUnlockLevel);
+
+    if (
+      cls.name.toLowerCase() === 'bard' &&
+      subclassUnlocked &&
+      entry.subclass &&
+      (entry.subclass.shortName ?? entry.subclass.name).toLowerCase().includes('swords')
+    ) {
+      const swordsStyles = fightingStyleOptions.filter((o) =>
+        /^(dueling|two-weapon fighting)$/i.test(o.label.trim())
+      );
+      if (swordsStyles.length > 0) {
+        slots.push({
+          id: `fighting-style-${cls.id}-swords`,
+          kind: 'fighting-style',
+          title: 'College of Swords Fighting Style',
+          sourceLabel: 'College of Swords Lv 3',
+          unlockLevel: 3,
+          maxSelections: 1,
+          options: swordsStyles,
+        });
+      }
+    }
+
+    // 4b-iii. Bard College of the Moon (FRHoF) Primal Lore (1 Druid Cantrip + 1 Nature/Wisdom Skill)
+    if (
+      cls.name.toLowerCase() === 'bard' &&
+      subclassUnlocked &&
+      entry.subclass &&
+      /\bmoon\b/i.test(`${entry.subclass.id} ${entry.subclass.name}`)
+    ) {
+      const druidCantrips = compendium.spells
+        .filter(
+          (sp) =>
+            sp.edition === state.ruleset &&
+            sp.level === 0 &&
+            sp.classes.some((c) => c.toLowerCase() === 'druid')
+        )
+        .sort((a, b) => a.name.localeCompare(b.name));
+      if (druidCantrips.length > 0) {
+        slots.push({
+          id: `cantrip-moon-bard-${cls.id}`,
+          kind: 'cantrips',
+          title: 'Primal Lore — Bonus Druid Cantrip',
+          sourceLabel: 'College of the Moon Lv 3',
+          unlockLevel: 3,
+          maxSelections: 1,
+          options: druidCantrips.map((sp) => ({
+            id: sp.id,
+            label: sp.name,
+            subtitle: `${sp.school} · Druid Cantrip`,
+            source: sp.source,
+            description: sp.description,
+          })),
+        });
+      }
+
+      const primalSkills: SkillKey[] = [
+        'animal_handling',
+        'insight',
+        'medicine',
+        'nature',
+        'perception',
+        'survival',
+      ];
+      slots.push({
+        id: `skill-moon-bard-${cls.id}`,
+        kind: 'skill',
+        title: 'Primal Lore — Bonus Skill',
+        sourceLabel: 'College of the Moon Lv 3',
+        unlockLevel: 3,
+        maxSelections: 1,
+        options: primalSkills.map((sk) => {
+          const def = SKILL_LOOKUP[sk];
+          const taken = fixedSkills.has(sk);
+          return {
+            id: sk,
+            label: def.label,
+            subtitle: def.ability.toUpperCase(),
+            disabled: taken,
+            disabledReason: taken ? 'Already proficient' : undefined,
+          };
+        }),
+      });
+    }
+
+    // 4b-iv. Cleric Subclass Pickers (Knowledge Expertise, Nature Cantrip/Skill, Arcana Cantrips & Arcane Mastery, Death Necromancy Cantrip)
+    if (cls.name.toLowerCase() === 'cleric' && subclassUnlocked && entry.subclass) {
+      const subSlug = `${entry.subclass.id} ${entry.subclass.name}`.toLowerCase();
+
+      if (/\bknowledge\b/.test(subSlug)) {
+        const knowledgeSkills: SkillKey[] = ['arcana', 'history', 'nature', 'religion'];
+        slots.push({
+          id: `expertise-knowledge-cleric-${cls.id}`,
+          kind: 'expertise',
+          title: 'Blessings of Knowledge (Double Proficiency)',
+          sourceLabel: 'Knowledge Domain',
+          unlockLevel: subclassUnlockLevel,
+          maxSelections: 2,
+          options: knowledgeSkills.map((sk) => {
+            const def = SKILL_LOOKUP[sk];
+            return {
+              id: sk,
+              label: def.label,
+              subtitle: `${def.ability.toUpperCase()} · Expertise`,
+            };
+          }),
+        });
+      }
+
+      if (/\bnature\b/.test(subSlug)) {
+        const druidCantrips = compendium.spells
+          .filter(
+            (sp) =>
+              sp.edition === state.ruleset &&
+              sp.level === 0 &&
+              sp.classes.some((c) => c.toLowerCase() === 'druid')
+          )
+          .sort((a, b) => a.name.localeCompare(b.name));
+        if (druidCantrips.length > 0) {
+          slots.push({
+            id: `cantrip-nature-cleric-${cls.id}`,
+            kind: 'cantrips',
+            title: 'Acolyte of Nature — Bonus Druid Cantrip',
+            sourceLabel: 'Nature Domain',
+            unlockLevel: cls.subclassLevel,
+            maxSelections: 1,
+            options: druidCantrips.map((sp) => ({
+              id: sp.id,
+              label: sp.name,
+              subtitle: `${sp.school} · Druid Cantrip`,
+              source: sp.source,
+              description: sp.description,
+            })),
+          });
+        }
+        const natureSkills: SkillKey[] = ['animal_handling', 'nature', 'survival'];
+        slots.push({
+          id: `skill-nature-cleric-${cls.id}`,
+          kind: 'skill',
+          title: 'Acolyte of Nature — Bonus Skill',
+          sourceLabel: 'Nature Domain',
+          unlockLevel: cls.subclassLevel,
+          maxSelections: 1,
+          options: natureSkills.map((sk) => {
+            const def = SKILL_LOOKUP[sk];
+            const taken = fixedSkills.has(sk);
+            return {
+              id: sk,
+              label: def.label,
+              subtitle: def.ability.toUpperCase(),
+              disabled: taken,
+              disabledReason: taken ? 'Already proficient' : undefined,
+            };
+          }),
+        });
+      }
+
+      if (/\barcana\b/.test(subSlug)) {
+        const wizardCantrips = compendium.spells
+          .filter(
+            (sp) =>
+              sp.edition === state.ruleset &&
+              sp.level === 0 &&
+              sp.classes.some((c) => c.toLowerCase() === 'wizard')
+          )
+          .sort((a, b) => a.name.localeCompare(b.name));
+        if (wizardCantrips.length > 0) {
+          slots.push({
+            id: `cantrip-arcana-cleric-${cls.id}`,
+            kind: 'cantrips',
+            title: 'Arcane Initiate — Bonus Wizard Cantrips',
+            sourceLabel: 'Arcana Domain',
+            unlockLevel: cls.subclassLevel,
+            maxSelections: 2,
+            options: wizardCantrips.map((sp) => ({
+              id: sp.id,
+              label: sp.name,
+              subtitle: `${sp.school} · Wizard Cantrip`,
+              source: sp.source,
+              description: sp.description,
+            })),
+          });
+        }
+        if (level >= 17) {
+          for (const spLv of [6, 7, 8, 9] as const) {
+            const wizSp = compendium.spells
+              .filter(
+                (sp) =>
+                  sp.edition === state.ruleset &&
+                  sp.level === spLv &&
+                  sp.classes.some((c) => c.toLowerCase() === 'wizard')
+              )
+              .sort((a, b) => a.name.localeCompare(b.name));
+            if (wizSp.length > 0) {
+              slots.push({
+                id: `arcane-mastery-${cls.id}-lv-${spLv}`,
+                kind: 'spells',
+                title: `Arcane Mastery — Level ${spLv} Wizard Spell`,
+                sourceLabel: 'Arcana Domain Lv 17',
+                unlockLevel: 17,
+                maxSelections: 1,
+                options: wizSp.map((sp) => ({
+                  id: sp.id,
+                  label: sp.name,
+                  subtitle: `Lv ${sp.level} ${sp.school} · Wizard`,
+                  source: sp.source,
+                  description: sp.description,
+                })),
+              });
+            }
+          }
+        }
+      }
+
+      if (/\bdeath\b/.test(subSlug)) {
+        const necroCantrips = compendium.spells
+          .filter(
+            (sp) =>
+              sp.edition === state.ruleset &&
+              sp.level === 0 &&
+              sp.school.toLowerCase() === 'necromancy'
+          )
+          .sort((a, b) => a.name.localeCompare(b.name));
+        if (necroCantrips.length > 0) {
+          slots.push({
+            id: `cantrip-death-cleric-${cls.id}`,
+            kind: 'cantrips',
+            title: 'Reaper — Bonus Necromancy Cantrip',
+            sourceLabel: 'Death Domain',
+            unlockLevel: cls.subclassLevel,
+            maxSelections: 1,
+            options: necroCantrips.map((sp) => ({
+              id: sp.id,
+              label: sp.name,
+              subtitle: 'Necromancy Cantrip',
+              source: sp.source,
+              description: sp.description,
+            })),
+          });
+        }
+      }
+    }
+
+    // 4b-v. Paladin Oath of the Noble Genies (FRHoF) Genie's Splendor Bonus Skill
+    if (
+      cls.name.toLowerCase() === 'paladin' &&
+      subclassUnlocked &&
+      entry.subclass &&
+      /noble[\s-]?genies/i.test(`${entry.subclass.id} ${entry.subclass.name}`)
+    ) {
+      const genieSkills: SkillKey[] = ['acrobatics', 'intimidation', 'performance', 'persuasion'];
+      slots.push({
+        id: `skill-noble-genies-${cls.id}`,
+        kind: 'skill',
+        title: "Genie's Splendor — Bonus Skill",
+        sourceLabel: 'Oath of the Noble Genies Lv 3',
+        unlockLevel: 3,
+        maxSelections: 1,
+        options: genieSkills.map((sk) => {
+          const def = SKILL_LOOKUP[sk];
+          const taken = fixedSkills.has(sk);
+          return {
+            id: sk,
+            label: def.label,
+            subtitle: def.ability.toUpperCase(),
+            disabled: taken,
+            disabledReason: taken ? 'Already proficient' : undefined,
+          };
+        }),
+      });
+    }
+
+    // 4b-vi. Monk Way of the Kensei Weapon Pickers (Melee + Ranged + Extra at Lv 6/11/17)
+    if (
+      cls.name.toLowerCase() === 'monk' &&
+      subclassUnlocked &&
+      entry.subclass &&
+      /kensei/i.test(`${entry.subclass.id} ${entry.subclass.name}`)
+    ) {
+      const isKenseiEligible = (it: CompendiumData['items'][number], rangeType: 'melee' | 'ranged') => {
+        if (it.category !== 'weapon' || it.isMagic || it.edition !== state.ruleset) return false;
+        if (it.weaponRangeType !== rangeType) return false;
+        const props = (it.properties ?? []).map((p) => p.toLowerCase());
+        if (props.includes('special')) return false;
+        if (props.includes('heavy') && !(rangeType === 'ranged' && it.name.toLowerCase() === 'longbow')) {
+          return false;
+        }
+        return true;
+      };
+
+      const dedupeByName = (list: CompendiumData['items']) => {
+        const seen = new Set<string>();
+        return list
+          .filter((it) => {
+            const k = it.name.toLowerCase();
+            if (seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          })
+          .sort((a, b) => a.name.localeCompare(b.name));
+      };
+
+      const meleeWeapons = dedupeByName(
+        compendium.items.filter((it) => isKenseiEligible(it, 'melee'))
+      );
+      const rangedWeapons = dedupeByName(
+        compendium.items.filter((it) => isKenseiEligible(it, 'ranged'))
+      );
+
+      if (meleeWeapons.length > 0) {
+        slots.push({
+          id: `kensei-melee-${cls.id}`,
+          kind: 'optional-feature',
+          title: 'Kensei Weapon — Melee',
+          sourceLabel: 'Way of the Kensei Lv 3',
+          unlockLevel: 3,
+          maxSelections: 1,
+          options: meleeWeapons.map((w) => ({
+            id: w.name.toLowerCase(),
+            label: w.name,
+            subtitle: `${w.damage ?? ''} ${w.damageType ?? ''} · Melee`.trim(),
+            source: w.source,
+          })),
+        });
+      }
+
+      if (rangedWeapons.length > 0) {
+        slots.push({
+          id: `kensei-ranged-${cls.id}`,
+          kind: 'optional-feature',
+          title: 'Kensei Weapon — Ranged',
+          sourceLabel: 'Way of the Kensei Lv 3',
+          unlockLevel: 3,
+          maxSelections: 1,
+          options: rangedWeapons.map((w) => ({
+            id: w.name.toLowerCase(),
+            label: w.name,
+            subtitle: `${w.damage ?? ''} ${w.damageType ?? ''} · Ranged`.trim(),
+            source: w.source,
+          })),
+        });
+      }
+
+      const extraCount = level >= 17 ? 3 : level >= 11 ? 2 : level >= 6 ? 1 : 0;
+      if (extraCount > 0) {
+        const allEligible = dedupeByName([...meleeWeapons, ...rangedWeapons]);
+        slots.push({
+          id: `kensei-extra-${cls.id}`,
+          kind: 'optional-feature',
+          title: 'Additional Kensei Weapons',
+          sourceLabel: `Way of the Kensei Lv ${level >= 17 ? 17 : level >= 11 ? 11 : 6}`,
+          unlockLevel: 6,
+          maxSelections: extraCount,
+          options: allEligible.map((w) => ({
+            id: w.name.toLowerCase(),
+            label: w.name,
+            subtitle: `${w.damage ?? ''} ${w.damageType ?? ''}`.trim(),
+            source: w.source,
+          })),
         });
       }
     }
@@ -792,12 +1159,19 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     }
 
     // 4f. Cantrips Known
+    const isDivineSoulSorcerer =
+      cls.name.toLowerCase() === 'sorcerer' &&
+      subclassUnlocked &&
+      /divine[\s-]?soul/i.test(entry.subclass?.shortName ?? entry.subclass?.name ?? '');
+
     if (cantripsLimit > 0 && spellListClass) {
       const classCantrips = compendium.spells.filter(
         (sp) =>
           sp.edition === state.ruleset &&
           sp.level === 0 &&
-          (sp.classes.length === 0 || sp.classes.includes(spellListClass))
+          (sp.classes.length === 0 ||
+            sp.classes.includes(spellListClass) ||
+            (isDivineSoulSorcerer && sp.classes.includes('cleric')))
       );
 
       slots.push({
@@ -807,13 +1181,24 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         sourceLabel: `${cls.name} Spellcasting`,
         unlockLevel: 1,
         maxSelections: cantripsLimit,
-        options: classCantrips.map((sp) => ({
-          id: sp.id,
-          label: sp.name,
-          subtitle: `${sp.school} · ${sp.castingTime}`,
-          description: sp.description,
-        })),
-        meta: { spellListLabel: spellListClass },
+        options: classCantrips.map((sp) => {
+          const isClericOnly =
+            isDivineSoulSorcerer &&
+            sp.classes.includes('cleric') &&
+            !sp.classes.includes(spellListClass);
+          return {
+            id: sp.id,
+            label: `${sp.name}${isClericOnly ? ' · Cleric' : ''}`,
+            subtitle: `${sp.school} · ${sp.castingTime}`,
+            description: sp.description,
+          };
+        }),
+        meta: {
+          spellListLabel: isDivineSoulSorcerer ? 'sorcerer / cleric' : spellListClass,
+          reminderNote: isDivineSoulSorcerer
+            ? 'Divine Magic: The full Cleric spell list is unlocked for your Sorcerer cantrips and spells.'
+            : undefined,
+        },
       });
     }
 
@@ -821,7 +1206,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     if (spellsLimit > 0 && maxClassSpellLevel >= 1 && spellListClass) {
       const isWizard = cls.name.toLowerCase() === 'wizard';
       const expandedPatronSpellNames = new Set<string>();
-      if (entry.subclass?.additionalSpells) {
+      if (subclassUnlocked && entry.subclass?.additionalSpells) {
         for (const grant of entry.subclass.additionalSpells) {
           if (grant.mode === 'expanded' && grant.unlockLevel <= maxClassSpellLevel) {
             expandedPatronSpellNames.add(grant.spellName.toLowerCase());
@@ -856,6 +1241,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           cls.name.toLowerCase() === 'bard' && state.ruleset === '2024' && level >= 10;
         const isArcaneTrickster =
           cls.name.toLowerCase() === 'rogue' &&
+          subclassUnlocked &&
           (entry.subclass?.shortName ?? entry.subclass?.name ?? '')
             .toLowerCase()
             .includes('arcane trickster');
@@ -865,24 +1251,28 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           if (sp.level < 1 || sp.level > maxClassSpellLevel) return false;
           const onClassList = sp.classes.length === 0 || sp.classes.includes(spellListClass);
           const onPatronList = expandedPatronSpellNames.has(sp.name.toLowerCase());
+          const onDivineSoulClericList =
+            isDivineSoulSorcerer && sp.classes.includes('cleric');
           const onBardSecretsList =
             isBard2024MagicalSecrets &&
             (sp.classes.includes('cleric') ||
               sp.classes.includes('druid') ||
               sp.classes.includes('wizard'));
-          return onClassList || onPatronList || onBardSecretsList;
+          return onClassList || onPatronList || onDivineSoulClericList || onBardSecretsList;
         });
 
         const prepWord = cls.preparesSpells === 'known' ? 'Spells Known' : 'Prepared Spells';
         let reminderNote: string | undefined;
-        if (isBard2024MagicalSecrets) {
+        if (isDivineSoulSorcerer) {
+          reminderNote =
+            'Divine Magic: The full Cleric spell list is unlocked alongside Sorcerer spells.';
+        } else if (isBard2024MagicalSecrets) {
           reminderNote =
             'Magical Secrets (2024): Cleric, Druid, and Wizard spells are unlocked in your Prepared Spells.';
         } else if (isArcaneTrickster) {
-          reminderNote =
-            state.ruleset === '2014'
-              ? 'Arcane Trickster (2014): Spells must be Enchantment or Illusion (free school picks at Lv 3, 8, 14, and 20).'
-              : 'Arcane Trickster (2024): Prepare spells from the full Wizard spell list.';
+          reminderNote = !isSubclass2024(entry.subclass, state.ruleset)
+            ? 'Arcane Trickster (2014): Spells must be Enchantment or Illusion (free school picks at Lv 3, 8, 14, and 20).'
+            : 'Arcane Trickster (2024): Prepare spells from the full Wizard spell list.';
         }
 
         slots.push({
@@ -894,16 +1284,21 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           maxSelections: spellsLimit,
           options: availableSpells.map((sp) => {
             const isPatron = expandedPatronSpellNames.has(sp.name.toLowerCase());
+            const isClericOnly =
+              isDivineSoulSorcerer &&
+              sp.classes.includes('cleric') &&
+              !sp.classes.includes(spellListClass);
+            const tag = isPatron ? ' · Patron' : isClericOnly ? ' · Cleric' : '';
             return {
               id: sp.id,
-              label: `${sp.name} (Lv ${sp.level})${isPatron ? ' · Patron' : ''}`,
+              label: `${sp.name} (Lv ${sp.level})${tag}`,
               subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
               description: sp.description,
             };
           }),
           meta: {
             maxSpellLevel: maxClassSpellLevel,
-            spellListLabel: spellListClass,
+            spellListLabel: isDivineSoulSorcerer ? 'sorcerer / cleric' : spellListClass,
             reminderNote,
           },
         });

@@ -1559,4 +1559,1301 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     );
     expect(unblockedCleric.spellcastingBlockedReasons).toEqual([]);
   });
+
+  it('supports Barbarian, Cleric, Druid, Monk, Paladin, Ranger, Rogue, Sorcerer, and Wizard subclass suites', () => {
+    const longsword = compendium.items.find((i) => i.edition === '2024' && i.name === 'Longsword')!;
+    const rapier = compendium.items.find((i) => i.edition === '2024' && i.name === 'Rapier')!;
+    const shieldSpell = compendium.spells.find((s) => s.edition === '2024' && s.name === 'Shield')!;
+    const cure2014 = compendium.spells.find((s) => s.id === 'cure-wounds-phb')!;
+
+    // 1. Barbarian: Totem Bear (2014), Wild Heart Bear (2024), Zealot, Giant, Wild Magic
+    const bear2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'barbarian-phb', subclassId: 'barbarian-totem-warrior-phb', level: 5 }],
+        activeBuffs: ['rage'],
+      }),
+      compendium
+    );
+    expect(bear2014.defenses.resistances).toContain('All Damage except Psychic');
+
+    const giant6 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: 'barbarian-giant-bgg', level: 6 }],
+        activeBuffs: ['rage', 'giant-elemental-cleaver'],
+        inventory: [{ instanceId: 'w1', itemId: longsword.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(giant6.subclassMeta.giant?.rageSize).toBe('Large');
+    expect(giant6.attacks[0].notes?.some((n) => n.includes('+5 ft Reach'))).toBe(true);
+    expect(giant6.attacks[0].notes?.some((n) => n.includes('Elemental Cleaver'))).toBe(true);
+
+    const wildBarb6 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: 'barbarian-wild-magic-tce', level: 6 }],
+        activeBuffs: ['rage'],
+        subclassTrackers: { wildMagicSurgeRoll: 6 },
+      }),
+      compendium
+    );
+    expect(wildBarb6.resources.find((r) => r.id === 'barbarian-bolstering-magic')?.max).toBe(3);
+
+    // 2. Cleric: Life (Disciple of Life), Twilight (300 ft DV + Vigilant Blessing), Peace, Light
+    const lifeDisciple = computeSpellUpcastSummary(cure2014, 3, { discipleOfLife: true });
+    expect(lifeDisciple.discipleOfLifeBonus).toBe(5);
+    expect(lifeDisciple.scaledFormula).toContain('+ 5 (Disciple)');
+
+    const twilightCleric = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'cleric-phb', subclassId: 'cleric-twilight-tce', level: 4 }],
+      }),
+      compendium
+    );
+    expect(twilightCleric.senses).toContain('Darkvision 300 ft');
+    expect(twilightCleric.subclassMeta.initiativeAdvantageSources).toContain('Vigilant Blessing');
+    expect(twilightCleric.subclassMeta.twilightSanctuary?.formula).toBe('1d6 + 4');
+
+    const lightCleric2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'cleric-xphb', subclassId: 'cleric-light-xphb', level: 6 }],
+        baseAbilities: { str: 10, dex: 10, con: 10, int: 10, wis: 18, cha: 10 },
+      }),
+      compendium
+    );
+    const flare = lightCleric2024.resources.find((r) => r.id === 'cleric-warding-flare');
+    expect(flare?.max).toBe(4);
+    expect(flare?.recharge).toBe('short');
+
+    // 3. Druid: Moon, Stars, Wildfire
+    const moon2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: 'druid-moon-xphb', level: 6 }],
+        baseAbilities: { str: 10, dex: 10, con: 10, int: 10, wis: 18, cha: 10 },
+        activeBuffs: ['moon-wild-shape'],
+      }),
+      compendium
+    );
+    expect(moon2024.subclassMeta.moonDruid?.maxCr).toBe(2);
+    expect(moon2024.subclassMeta.moonDruid?.moonlightTempHp).toBe(18);
+    expect(moon2024.armorClass).toBe(17); // 13 + 4 WIS
+
+    const starsDruid = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: 'druid-stars-xphb', level: 5 }],
+        subclassTrackers: { starryForm: 'archer' },
+      }),
+      compendium
+    );
+    expect(starsDruid.spellcasting.innateSpells.some((s) => s.name === 'Guiding Bolt')).toBe(true);
+    expect(starsDruid.resources.find((r) => r.id === 'druid-star-map-guiding-bolt')?.max).toBe(3);
+    expect(starsDruid.attacks.some((a) => a.name.includes('Luminous Arrow'))).toBe(true);
+
+    const wildfireDruid = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'druid-phb', subclassId: 'druid-wildfire-tce', level: 4 }],
+      }),
+      compendium
+    );
+    expect(wildfireDruid.subclassMeta.companion?.name).toBe('Wildfire Spirit');
+    expect(wildfireDruid.subclassMeta.companion?.maxHp).toBe(25);
+
+    // 4. Monk: Mercy, Shadow, Open Hand
+    const mercyMonk = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'monk-xphb', subclassId: 'monk-mercy-xphb', level: 5 }],
+      }),
+      compendium
+    );
+    expect(mercyMonk.attacks.some((a) => a.name === 'Hands of Healing')).toBe(true);
+    expect(mercyMonk.attacks.some((a) => a.name === 'Hands of Harm')).toBe(true);
+
+    const shadowMonk = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'monk-phb', subclassId: 'monk-shadow-phb', level: 3 }],
+      }),
+      compendium
+    );
+    expect(shadowMonk.spellcasting.innateSpells.some((s) => s.name === 'Pass without Trace')).toBe(true);
+
+    // 5. Paladin: Watchers Lv 7 (+PB Initiative) & Ancients Lv 7 (Aura of Warding) & Devotion Lv 7 (Charmed immune)
+    const watchersPal = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'paladin-phb', subclassId: 'paladin-watchers-tce', level: 7 }],
+        baseAbilities: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 16 },
+      }),
+      compendium
+    );
+    // DEX +1 + PB +3 = +4
+    expect(watchersPal.initiative).toBe(4);
+    expect(watchersPal.attacks.some((a) => a.name.includes("Watcher's Will"))).toBe(true);
+
+    const devotionPal = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'paladin-xphb', subclassId: 'paladin-devotion-xphb', level: 7 }],
+      }),
+      compendium
+    );
+    expect(devotionPal.defenses.conditionImmunities).toContain('Charmed');
+
+    // 6. Ranger: Gloom Stalker (+WIS Init, +30 ft DV), Beast Master Companion
+    const gloomRanger = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'elf-xphb',
+        classes: [{ classId: 'ranger-xphb', subclassId: 'ranger-gloom-stalker-xphb', level: 5 }],
+        baseAbilities: { str: 10, dex: 16, con: 12, int: 10, wis: 16, cha: 10 },
+      }),
+      compendium
+    );
+    expect(gloomRanger.initiative).toBe(6); // DEX +3 + WIS +3
+    expect(gloomRanger.senses.some((s) => /Darkvision (90|150) ft/.test(s))).toBe(true);
+
+    const beastMaster = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'ranger-xphb', subclassId: 'ranger-beast-master-xphb', level: 5 }],
+        subclassTrackers: { beastMasterForm: 'land' },
+      }),
+      compendium
+    );
+    expect(beastMaster.subclassMeta.companion?.maxHp).toBe(30); // 5 + 5*5
+    expect(beastMaster.subclassMeta.companion?.ac).toBe(16); // 13 + 3 PB
+
+    // 7. Rogue: Swashbuckler (+CHA Init), Soulknife (Psionic Dice + Psychic Blades), Assassin (2024 Init Adv)
+    const swashRogue = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'rogue-phb', subclassId: 'rogue-swashbuckler-xge', level: 4 }],
+        baseAbilities: { str: 10, dex: 16, con: 12, int: 10, wis: 10, cha: 16 },
+        inventory: [{ instanceId: 'w1', itemId: rapier.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(swashRogue.initiative).toBe(6); // DEX +3 + CHA +3
+    expect(swashRogue.attacks[0].notes?.some((n) => n.includes('Rakish Audacity'))).toBe(true);
+
+    const soulknifeRogue = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'rogue-xphb', subclassId: 'rogue-soulknife-xphb', level: 5 }],
+      }),
+      compendium
+    );
+    expect(soulknifeRogue.resources.find((r) => r.id === 'rogue-psionic-energy-dice')?.max).toBe(6);
+    expect(soulknifeRogue.attacks.some((a) => a.name === 'Psychic Blades')).toBe(true);
+
+    // 8. Sorcerer: Clockwork Soul Bonus Spell Swap & Wild Magic Tides of Chaos
+    const clockworkSorc = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'sorcerer-xphb', subclassId: 'sorcerer-clockwork-xphb', level: 3 }],
+        subclassTrackers: {
+          sorcererBonusSpellSwaps: { alarm: shieldSpell.id },
+        },
+      }),
+      compendium
+    );
+    expect(clockworkSorc.spellcasting.subclassSpells.some((s) => s.id === shieldSpell.id)).toBe(true);
+    expect(clockworkSorc.spellcasting.subclassSpells.some((s) => s.name === 'Alarm')).toBe(false);
+
+    // 9. Wizard: Abjuration Arcane Ward, Divination Portent, Chronurgy (+INT Init & Chronal Shift), War Magic
+    const abjurer = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: 'wizard-abjurer-xphb', level: 5 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 18, wis: 12, cha: 10 },
+      }),
+      compendium
+    );
+    expect(abjurer.subclassMeta.arcaneWard?.maxHp).toBe(14); // 2*5 + 4 INT
+
+    const diviner14 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: 'wizard-diviner-xphb', level: 14 }],
+      }),
+      compendium
+    );
+    expect(diviner14.subclassMeta.portent?.slotCount).toBe(3);
+
+    const chronurgist = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-chronurgy-egw', level: 4 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 18, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    expect(chronurgist.initiative).toBe(6); // DEX +2 + INT +4
+    expect(chronurgist.resources.find((r) => r.id === 'wizard-chronal-shift')?.max).toBe(2);
+  });
+
+  it('supports Artificer (5), Barbarian (6), and Bard (9) subclass suites', () => {
+    const longsword = compendium.items.find((i) => i.edition === '2024' && i.name === 'Longsword')!;
+    const plate = compendium.items.find((i) => i.edition === '2024' && i.name === 'Plate Armor')!;
+    const fireball = compendium.spells.find((s) => s.id === 'fireball-phb')!;
+
+    // 1. Artificer: Alchemist, Armorer (Guardian/Infiltrator), Artillerist, Battle Smith, Cartographer
+    const alchemist = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-alchemist-tce', level: 6 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 18, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    expect(alchemist.subclassMeta.alchemist?.freeElixirCount).toBe(2);
+    expect(alchemist.subclassMeta.alchemist?.alchemicalSavantBonus).toBe(4);
+    const savantFireball = computeSpellUpcastSummary(fireball, 3, {
+      alchemicalSavantBonus: 4,
+    });
+    expect(savantFireball.scaledFormula).toContain('+ 4 (Savant)');
+
+    const armorerGuardian = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-armorer-tce', level: 5 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 18, wis: 10, cha: 10 },
+        subclassTrackers: { armorerModel: 'guardian' },
+      }),
+      compendium
+    );
+    expect(armorerGuardian.attacks.some((a) => a.name === 'Thunder Gauntlets')).toBe(true);
+    expect(armorerGuardian.resources.find((r) => r.id === 'artificer-defensive-field')?.max).toBe(3);
+
+    const armorerInfiltrator = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'artificer-efa', subclassId: 'artificer-armorer-efa', level: 5 }],
+        baseAbilities: { str: 15, dex: 12, con: 14, int: 18, wis: 10, cha: 10 },
+        inventory: [{ instanceId: 'a1', itemId: plate.id, quantity: 1, equipped: true }],
+        subclassTrackers: { armorerModel: 'infiltrator' },
+      }),
+      compendium
+    );
+    expect(armorerInfiltrator.attacks.some((a) => a.name === 'Lightning Launcher')).toBe(true);
+    expect(armorerInfiltrator.speed.walk).toBe(35); // Base 30 + 5 Infiltrator
+    // Heavy armor Stealth disadvantage is cancelled by Infiltrator Dampening Field
+    expect(armorerInfiltrator.skills.find((s) => s.key === 'stealth')?.disadvantage).toBeUndefined();
+
+    const artillerist = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-artillerist-tce', level: 5 }],
+        activeBuffs: ['arcane-firearm'],
+        subclassTrackers: { artilleristCannonMode: 'protector' },
+      }),
+      compendium
+    );
+    expect(artillerist.subclassMeta.companion?.kind).toBe('eldritch-cannon');
+    expect(artillerist.subclassMeta.companion?.maxHp).toBe(25);
+    expect(artillerist.subclassMeta.artillerist?.arcaneFirearmActive).toBe(true);
+
+    const battleSmith = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-battle-smith-tce', level: 5 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 18, wis: 10, cha: 10 },
+        customItems: [
+          {
+            id: 'magic-blade',
+            name: '+1 Longsword',
+            category: 'weapon',
+            weaponCategory: 'martial',
+            weaponRangeType: 'melee',
+            damage: '1d8',
+            damageType: 'Slashing',
+            magicBonus: 1,
+          },
+        ],
+        inventory: [{ instanceId: 'mb1', itemId: 'magic-blade', quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(battleSmith.subclassMeta.companion?.name).toBe('Steel Defender');
+    expect(battleSmith.subclassMeta.companion?.maxHp).toBe(31); // 2 + 4 INT + 25
+    expect(battleSmith.attacks[0].abilityUsed).toBe('int');
+    expect(battleSmith.attacks[0].notes?.includes('Battle Ready (INT)')).toBe(true);
+
+    const cartographer = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'artificer-efa', subclassId: 'artificer-cartographer-efa', level: 5 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 18, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    expect(cartographer.proficiencies.tools).toContain("Cartographer's Tools");
+    expect(cartographer.resources.find((r) => r.id === 'artificer-illuminated-cartography')?.max).toBe(4);
+    expect(cartographer.spellcasting.innateSpells.some((s) => s.name === 'Faerie Fire')).toBe(true);
+
+    // 2. Barbarian: Berserker, World Tree, Ancestral Guardian, Beast, Storm Herald, Battlerager
+    const berserker2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: 'barbarian-berserker-xphb', level: 9 }],
+        activeBuffs: ['rage', 'reckless-attack', 'berserker-frenzy'],
+        inventory: [{ instanceId: 'w1', itemId: longsword.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(berserker2024.attacks[0].damage).toContain('+ 3d6'); // Lv 9 Rage dmg = 3 -> +3d6 Frenzy
+
+    const worldTree = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: 'barbarian-world-tree-xphb', level: 5 }],
+        activeBuffs: ['rage'],
+      }),
+      compendium
+    );
+    expect(worldTree.subclassMeta.worldTree?.selfTempHp).toBe(5);
+    expect(worldTree.subclassMeta.worldTree?.allyTempHpDice).toBe('2d6');
+
+    const beastBarb = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'barbarian-phb', subclassId: 'barbarian-beast-tce', level: 4 }],
+        activeBuffs: ['rage'],
+        subclassTrackers: { beastFormWeapon: 'tail' },
+      }),
+      compendium
+    );
+    expect(beastBarb.attacks.some((a) => a.name === 'Form of the Beast: Tail')).toBe(true);
+
+    const battlerager = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'barbarian-phb', subclassId: 'barbarian-battlerager-scag', level: 6 }],
+        baseAbilities: { str: 16, dex: 12, con: 16, int: 8, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    expect(battlerager.attacks.some((a) => a.name === 'Spiked Armor')).toBe(true);
+    expect(battlerager.subclassMeta.battlerager?.recklessAbandonTempHp).toBe(3);
+
+    // 3. Bard: Dance, Eloquence, Glamour, Valor, Swords, Creation, Spirits, Whispers, Moon
+    const danceBard = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'bard-xphb', subclassId: 'bard-dance-xphb', level: 5 }],
+        baseAbilities: { str: 8, dex: 16, con: 12, int: 10, wis: 10, cha: 18 },
+      }),
+      compendium
+    );
+    expect(danceBard.armorClass).toBe(17); // 10 + 3 DEX + 4 CHA
+    const unarmedDance = danceBard.attacks.find((a) => a.isUnarmedStrike)!;
+    expect(unarmedDance.abilityUsed).toBe('dex');
+    expect(unarmedDance.damage).toContain('1d8 + 3'); // Lv 5 BI die = 1d8 + 3 DEX
+
+    const eloquenceBard = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'bard-phb', subclassId: 'bard-eloquence-tce', level: 3 }],
+      }),
+      compendium
+    );
+    expect(eloquenceBard.skills.find((s) => s.key === 'persuasion')?.minRoll).toBe(10);
+    expect(eloquenceBard.skills.find((s) => s.key === 'deception')?.minRoll).toBe(10);
+
+    const valorBard = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'bard-xphb', subclassId: 'bard-valor-xphb', level: 3 }],
+      }),
+      compendium
+    );
+    expect(valorBard.armorProficiencies.medium).toBe(true);
+    expect(valorBard.armorProficiencies.shield).toBe(true);
+    expect(valorBard.proficiencies.weapons).toContain('martial');
+
+    const swordsBard = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'bard-phb', subclassId: 'bard-swords-xge', level: 3 }],
+      }),
+      compendium
+    );
+    expect(swordsBard.armorProficiencies.medium).toBe(true);
+    expect(swordsBard.choiceSlots.some((s) => s.id === 'fighting-style-bard-phb-swords')).toBe(true);
+
+    const creationBard = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'bard-phb', subclassId: 'bard-creation-tce', level: 6 }],
+      }),
+      compendium
+    );
+    expect(creationBard.subclassMeta.companion?.name).toBe('Dancing Item');
+    expect(creationBard.subclassMeta.companion?.maxHp).toBe(40); // 10 + 5*6
+
+    const whispersBard = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'bard-phb', subclassId: 'bard-whispers-xge', level: 10 }],
+        activeBuffs: ['whispers-psychic-blades'],
+        inventory: [{ instanceId: 'w1', itemId: longsword.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(whispersBard.attacks[0].damage).toContain('+ 5d6');
+
+    const moonBard = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'bard-xphb', subclassId: 'bard-moon-frhof', level: 6 }],
+      }),
+      compendium
+    );
+    expect(moonBard.proficiencies.languages).toContain('Druidic');
+    expect(moonBard.choiceSlots.some((s) => s.id === 'cantrip-moon-bard-bard-xphb')).toBe(true);
+    expect(moonBard.resources.find((r) => r.id === 'bard-blessing-of-moonlight')?.max).toBe(1);
+    expect(moonBard.spellcasting.subclassSpells.some((s) => s.name === 'Moonbeam')).toBe(true);
+  });
+
+  it('supports Cleric (10), Druid (5), Fighter (Banneret), and Paladin (Noble Genies) subclass suites', () => {
+    const plate = compendium.items.find((i) => i.edition === '2024' && i.name === 'Plate Armor')!;
+    const longsword = compendium.items.find((i) => i.edition === '2024' && i.name === 'Longsword')!;
+    const fireBolt = compendium.spells.find((s) => s.edition === '2014' && s.name === 'Fire Bolt')!;
+    const chillTouch = compendium.spells.find(
+      (s) => s.edition === '2014' && s.name === 'Chill Touch'
+    )!;
+
+    // 1. Cleric: Forge, Grave, Tempest, War, Trickery, Knowledge, Nature, Order, Arcana, Death
+    const forgeCleric = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'cleric-phb', subclassId: 'cleric-forge-xge', level: 6 }],
+        baseAbilities: { str: 16, dex: 10, con: 14, int: 10, wis: 16, cha: 10 },
+        inventory: [{ instanceId: 'a1', itemId: plate.id, quantity: 1, equipped: true }],
+        subclassTrackers: { forgeBlessingMode: 'armor' },
+      }),
+      compendium
+    );
+    expect(forgeCleric.armorProficiencies.heavy).toBe(true);
+    expect(forgeCleric.armorClass).toBe(20); // Plate 18 + Blessing +1 + Soul of Forge +1
+    expect(forgeCleric.defenses.resistances).toContain('Fire');
+
+    const graveCleric = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'cleric-phb', subclassId: 'cleric-grave-xge', level: 3 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 10, wis: 18, cha: 10 },
+      }),
+      compendium
+    );
+    expect(graveCleric.resources.find((r) => r.id === 'cleric-eyes-of-the-grave')?.max).toBe(4);
+    expect(graveCleric.attacks.some((a) => a.name.includes('Path to the Grave'))).toBe(true);
+
+    const warCleric2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'cleric-xphb', subclassId: 'cleric-war-xphb', level: 3 }],
+        baseAbilities: { str: 16, dex: 10, con: 14, int: 10, wis: 16, cha: 10 },
+      }),
+      compendium
+    );
+    const warPriest = warCleric2024.resources.find((r) => r.id === 'cleric-war-priest');
+    expect(warPriest?.max).toBe(3);
+    expect(warPriest?.recharge).toBe('short');
+
+    const trickeryCleric = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'cleric-xphb', subclassId: 'cleric-trickery-xphb', level: 3 }],
+        activeBuffs: ['trickery-blessing', 'trickery-invoke-duplicity'],
+      }),
+      compendium
+    );
+    expect(trickeryCleric.skills.find((s) => s.key === 'stealth')?.advantage).toBe(true);
+
+    const knowledgeCleric = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'cleric-phb', subclassId: 'cleric-knowledge-phb', level: 3 }],
+        choices: {
+          selections: { 'expertise-knowledge-cleric-cleric-phb': ['arcana', 'history'] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(knowledgeCleric.skills.find((s) => s.key === 'arcana')?.proficiency).toBe('expertise');
+    expect(knowledgeCleric.skills.find((s) => s.key === 'history')?.proficiency).toBe('expertise');
+
+    const arcanaCleric = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'cleric-phb', subclassId: 'cleric-arcana-scag', level: 17 }],
+        choices: {
+          selections: { 'cantrip-arcana-cleric-cleric-phb': [fireBolt.id] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(arcanaCleric.skills.find((s) => s.key === 'arcana')?.proficiency).toBe('proficient');
+    expect(arcanaCleric.spellcasting.innateSpells.some((s) => s.name === 'Fire Bolt')).toBe(true);
+    expect(arcanaCleric.choiceSlots.some((s) => s.id === 'arcane-mastery-cleric-phb-lv-9')).toBe(
+      true
+    );
+
+    const deathCleric = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'cleric-phb', subclassId: 'cleric-death-dmg', level: 5 }],
+        choices: {
+          selections: { 'cantrip-death-cleric-cleric-phb': [chillTouch.id] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(deathCleric.spellcasting.innateSpells.some((s) => s.name === 'Chill Touch')).toBe(true);
+    expect(deathCleric.attacks.some((a) => a.name.includes('Touch of Death') && a.damage === '+15')).toBe(
+      true
+    );
+
+    // 2. Druid: Land (2024 terrain switch), Spores, Sea, Dreams, Shepherd
+    const land2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: 'druid-land-xphb', level: 5 }],
+        subclassTrackers: { landDruidTerrain: 'arid' },
+      }),
+      compendium
+    );
+    expect(land2024.spellcasting.subclassSpells.some((s) => s.name === 'Fireball')).toBe(true);
+    expect(land2024.spellcasting.subclassSpells.some((s) => s.name === 'Lightning Bolt')).toBe(false);
+    expect(land2024.resources.find((r) => r.id === 'druid-natural-recovery')?.max).toBe(1);
+
+    const sporesDruid = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'druid-phb', subclassId: 'druid-spores-tce', level: 6 }],
+        activeBuffs: ['spores-symbiotic-entity'],
+        inventory: [{ instanceId: 'w1', itemId: longsword.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(sporesDruid.subclassMeta.sporesDruid?.symbioticTempHp).toBe(24);
+    expect(sporesDruid.subclassMeta.sporesDruid?.haloDice).toBe('2d6');
+    expect(sporesDruid.attacks[0].damage).toContain('+ 1d6');
+
+    const seaDruid = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: 'druid-sea-xphb', level: 6 }],
+      }),
+      compendium
+    );
+    expect(seaDruid.defenses.resistances).toEqual(
+      expect.arrayContaining(['Cold', 'Lightning', 'Thunder'])
+    );
+    expect(seaDruid.speed.swim).toBe(seaDruid.speed.walk);
+
+    const dreamsDruid = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'druid-phb', subclassId: 'druid-dreams-xge', level: 7 }],
+      }),
+      compendium
+    );
+    expect(dreamsDruid.resources.find((r) => r.id === 'druid-balm-of-the-summer-court')?.max).toBe(7);
+
+    const shepherdDruid = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'druid-phb', subclassId: 'druid-shepherd-xge', level: 5 }],
+        subclassTrackers: { shepherdTotem: 'bear' },
+      }),
+      compendium
+    );
+    expect(shepherdDruid.resources.find((r) => r.id === 'druid-spirit-totem')?.max).toBe(1);
+    expect(shepherdDruid.subclassMeta.shepherdDruid?.bearTempHp).toBe(10);
+
+    // 3. Fighter: Banneret / Purple Dragon Knight
+    const banneret = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'fighter-phb', subclassId: 'fighter-purple-dragon-knight-banneret-scag', level: 10 }],
+      }),
+      compendium
+    );
+    expect(banneret.subclassMeta.banneret?.rallyingCryHeal).toBe(10);
+    expect(banneret.subclassMeta.banneret?.inspiringSurgeAllies).toBe(1);
+
+    // 4. Paladin: Oath of the Noble Genies (FRHoF)
+    const nobleGenies = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'paladin-xphb', subclassId: 'paladin-noble-genies-frhof', level: 7 }],
+        baseAbilities: { str: 14, dex: 16, con: 14, int: 10, wis: 10, cha: 18 },
+        subclassTrackers: { nobleGeniesAuraElement: 'Lightning' },
+      }),
+      compendium
+    );
+    expect(nobleGenies.armorClass).toBe(17); // Genie's Splendor 10 + 3 DEX + 4 CHA
+    expect(nobleGenies.defenses.resistances).toContain('Lightning');
+    expect(nobleGenies.attacks.some((a) => a.name.includes("Efreeti's Fury"))).toBe(true);
+    expect(nobleGenies.choiceSlots.some((s) => s.id === 'skill-noble-genies-paladin-xphb')).toBe(
+      true
+    );
+  });
+
+  it('supports Monk (7), Ranger (6), and Rogue (6) subclass suites', () => {
+    const longsword = compendium.items.find((i) => i.edition === '2014' && i.name === 'Longsword')!;
+    const rapier = compendium.items.find((i) => i.edition === '2024' && i.name === 'Rapier')!;
+
+    // 1. Monk: Elements 2024, Astral Self, Ascendant Dragon, Kensei, Drunken Master, Long Death, Sun Soul
+    const elemMonk2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'monk-xphb', subclassId: 'monk-elements-xphb', level: 5 }],
+        activeBuffs: ['monk-elemental-attunement'],
+        subclassTrackers: { monkElementType: 'Lightning' },
+      }),
+      compendium
+    );
+    const elemUnarmed = elemMonk2024.attacks.find((a) => a.isUnarmedStrike)!;
+    expect(elemUnarmed.damageType).toBe('Lightning');
+    expect(elemUnarmed.properties).toContain('Reach (+10 ft)');
+
+    const astralMonk = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'monk-phb', subclassId: 'monk-astral-self-tce', level: 5 }],
+        baseAbilities: { str: 10, dex: 14, con: 14, int: 10, wis: 18, cha: 8 },
+        activeBuffs: ['monk-astral-arms'],
+      }),
+      compendium
+    );
+    const astralUnarmed = astralMonk.attacks.find((a) => a.isUnarmedStrike)!;
+    expect(astralUnarmed.abilityUsed).toBe('wis');
+    expect(astralUnarmed.damageType).toBe('Force');
+    expect(astralMonk.savingThrows.str.bonus).toBe(7); // WIS +4 + PB +3
+
+    const dragonMonk = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'monk-phb', subclassId: 'monk-ascendant-dragon-ftd', level: 5 }],
+        subclassTrackers: { ascendantDragonElement: 'Fire' },
+      }),
+      compendium
+    );
+    expect(dragonMonk.resources.find((r) => r.id === 'monk-breath-of-the-dragon')?.max).toBe(3);
+    expect(dragonMonk.attacks.find((a) => a.isUnarmedStrike)?.damageType).toBe('Fire');
+
+    const kenseiMonk = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'monk-phb', subclassId: 'monk-kensei-xge', level: 5 }],
+        baseAbilities: { str: 10, dex: 18, con: 14, int: 10, wis: 16, cha: 8 },
+        activeBuffs: ['monk-agile-parry'],
+        choices: {
+          selections: { 'kensei-melee-monk-phb': ['longsword'] },
+          asiChoices: {},
+        },
+        inventory: [{ instanceId: 'k1', itemId: longsword.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(kenseiMonk.armorClass).toBe(19); // 10 + 4 DEX + 3 WIS + 2 Agile Parry
+    expect(kenseiMonk.attacks[0].abilityUsed).toBe('dex');
+    expect(kenseiMonk.attacks[0].proficient).toBe(true);
+
+    const drunkenMonk = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'monk-phb', subclassId: 'monk-drunken-master-xge', level: 3 }],
+      }),
+      compendium
+    );
+    expect(drunkenMonk.skills.find((s) => s.key === 'performance')?.proficiency).toBe('proficient');
+    expect(drunkenMonk.proficiencies.tools).toContain("Brewer's Supplies");
+
+    const longDeathMonk = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'monk-phb', subclassId: 'monk-long-death-scag', level: 5 }],
+        baseAbilities: { str: 10, dex: 16, con: 14, int: 10, wis: 16, cha: 8 },
+      }),
+      compendium
+    );
+    expect(longDeathMonk.subclassMeta.longDeathMonk?.touchOfDeathTempHp).toBe(8); // 3 WIS + 5 Lv
+
+    const sunSoulMonk = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'monk-phb', subclassId: 'monk-sun-soul-xge', level: 5 }],
+      }),
+      compendium
+    );
+    expect(sunSoulMonk.attacks.some((a) => a.name === 'Radiant Sun Bolt')).toBe(true);
+
+    // 2. Ranger: Fey Wanderer, Swarmkeeper, Horizon Walker, Monster Slayer, Winter Walker, Hollow Warden
+    const feyRanger = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'ranger-xphb', subclassId: 'ranger-fey-wanderer-xphb', level: 5 }],
+        baseAbilities: { str: 10, dex: 16, con: 14, int: 10, wis: 16, cha: 12 },
+        activeBuffs: ['ranger-dreadful-strikes'],
+        inventory: [{ instanceId: 'r1', itemId: rapier.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    // Persuasion: +1 CHA + 3 WIS (Otherworldly Glamour) = +4
+    expect(feyRanger.skills.find((s) => s.key === 'persuasion')?.bonus).toBe(4);
+    expect(feyRanger.attacks[0].damage).toContain('+ 1d4');
+
+    const horizonRanger = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'ranger-phb', subclassId: 'ranger-horizon-walker-xge', level: 11 }],
+        activeBuffs: ['ranger-planar-warrior'],
+        inventory: [{ instanceId: 'r1', itemId: rapier.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(horizonRanger.resources.find((r) => r.id === 'ranger-detect-portal')?.max).toBe(1);
+    expect(horizonRanger.attacks[0].damage).toContain('+ 2d8');
+
+    const winterRanger = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'ranger-xphb', subclassId: 'ranger-winter-walker-frhof', level: 11 }],
+        baseAbilities: { str: 10, dex: 16, con: 14, int: 10, wis: 16, cha: 10 },
+      }),
+      compendium
+    );
+    expect(winterRanger.defenses.resistances).toContain('Cold');
+    expect(winterRanger.resources.find((r) => r.id === 'ranger-fortifying-soul')?.max).toBe(1);
+    expect(winterRanger.resources.find((r) => r.id === 'ranger-chilling-retribution')?.max).toBe(3);
+
+    const hollowRanger = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'ranger-xphb', subclassId: 'ranger-hollow-warden-rhw', level: 7 }],
+        baseAbilities: { str: 10, dex: 16, con: 14, int: 10, wis: 16, cha: 10 },
+        activeBuffs: ['ranger-wrath-of-the-wild'],
+      }),
+      compendium
+    );
+    expect(hollowRanger.armorClass).toBe(14); // 10 + 3 DEX + 1 Ancient Armor
+    expect(hollowRanger.savingThrows.con.bonus).toBe(5); // +2 CON + 3 WIS Hungering Might
+
+    // 3. Rogue: Thief, Scout, Phantom, Inquisitive, Mastermind, Scion of the Three
+    const thiefRogue = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'rogue-xphb', subclassId: 'rogue-thief-xphb', level: 3 }],
+      }),
+      compendium
+    );
+    expect(thiefRogue.speed.climb).toBe(thiefRogue.speed.walk);
+
+    const scoutRogue = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'rogue-phb', subclassId: 'rogue-scout-xge', level: 3 }],
+      }),
+      compendium
+    );
+    expect(scoutRogue.skills.find((s) => s.key === 'nature')?.proficiency).toBe('expertise');
+    expect(scoutRogue.skills.find((s) => s.key === 'survival')?.proficiency).toBe('expertise');
+
+    const phantomRogue = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'rogue-phb', subclassId: 'rogue-phantom-tce', level: 9 }],
+        subclassTrackers: { phantomWhisperProficiency: 'arcana' },
+      }),
+      compendium
+    );
+    expect(phantomRogue.skills.find((s) => s.key === 'arcana')?.proficiency).toBe('proficient');
+    expect(phantomRogue.resources.find((r) => r.id === 'rogue-wails-from-the-grave')?.max).toBe(4);
+    expect(phantomRogue.resources.find((r) => r.id === 'rogue-soul-trinkets')?.max).toBe(4);
+
+    const inquisitiveRogue = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'rogue-phb', subclassId: 'rogue-inquisitive-xge', level: 3 }],
+      }),
+      compendium
+    );
+    expect(inquisitiveRogue.skills.find((s) => s.key === 'insight')?.minRoll).toBe(8);
+
+    const mastermindRogue = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'rogue-phb', subclassId: 'rogue-mastermind-xge', level: 3 }],
+      }),
+      compendium
+    );
+    expect(mastermindRogue.proficiencies.tools).toEqual(
+      expect.arrayContaining(['Disguise Kit', 'Forgery Kit', 'Gaming Set'])
+    );
+
+    const scionRogue = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'rogue-xphb', subclassId: 'rogue-scion-of-the-three-frhof', level: 5 }],
+        baseAbilities: { str: 10, dex: 16, con: 14, int: 16, wis: 10, cha: 10 },
+        subclassTrackers: { scionAllegiance: 'myrkul' },
+      }),
+      compendium
+    );
+    expect(scionRogue.defenses.resistances).toContain('Necrotic');
+    expect(scionRogue.spellcasting.innateSpells.some((s) => s.name === 'Chill Touch')).toBe(true);
+    expect(scionRogue.resources.find((r) => r.id === 'rogue-bloodthirst')?.max).toBe(3);
+  });
+
+  it('supports Sorcerer (5), Warlock (9), and Wizard (8) subclass suites', () => {
+    const longsword = compendium.items.find((i) => i.edition === '2014' && i.name === 'Longsword')!;
+    const fireball = compendium.spells.find((s) => s.id === 'fireball-phb')!;
+
+    // 1. Sorcerer: Divine Soul, Shadow Magic, Lunar Sorcery, Storm Sorcery, Spellfire Sorcery
+    const divineSoul = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'sorcerer-phb', subclassId: 'sorcerer-divine-soul-xge', level: 3 }],
+        subclassTrackers: { divineSoulAffinity: 'law' },
+      }),
+      compendium
+    );
+    expect(divineSoul.spellcasting.subclassSpells.some((s) => s.name === 'Bless')).toBe(true);
+    expect(divineSoul.resources.find((r) => r.id === 'sorcerer-favored-by-the-gods')?.max).toBe(1);
+    const sorcSpellSlot = divineSoul.choiceSlots.find((s) => s.id === 'spells-sorcerer-phb');
+    expect(sorcSpellSlot?.options.some((o) => o.label.includes('Spiritual Weapon'))).toBe(true);
+
+    const shadowSorc = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'sorcerer-phb', subclassId: 'sorcerer-shadow-xge', level: 6 }],
+      }),
+      compendium
+    );
+    expect(shadowSorc.senses).toContain('Darkvision 120 ft');
+    expect(shadowSorc.resources.find((r) => r.id === 'sorcerer-strength-of-the-grave')?.max).toBe(1);
+    expect(shadowSorc.subclassMeta.companion?.kind).toBe('hound-of-ill-omen');
+    expect(shadowSorc.subclassMeta.companion?.maxHp).toBe(37);
+
+    const lunarSorc = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'sorcerer-phb', subclassId: 'sorcerer-lunar-dsotdq', level: 6 }],
+        subclassTrackers: { lunarPhase: 'new' },
+      }),
+      compendium
+    );
+    expect(
+      lunarSorc.spellcasting.subclassSpells.some(
+        (s) => s.name === 'Ray of Sickness' && s.subclassName.includes('★ New Moon')
+      )
+    ).toBe(true);
+    expect(lunarSorc.resources.find((r) => r.id === 'sorcerer-lunar-free-cast')?.max).toBe(3);
+    expect(lunarSorc.spellcasting.innateSpells.some((s) => s.name === 'Sacred Flame')).toBe(true);
+
+    const stormSorc = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'sorcerer-phb', subclassId: 'sorcerer-storm-xge', level: 6 }],
+      }),
+      compendium
+    );
+    expect(stormSorc.defenses.resistances).toEqual(expect.arrayContaining(['Lightning', 'Thunder']));
+
+    const spellfireSorc = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'sorcerer-xphb', subclassId: 'sorcerer-spellfire-frhof', level: 18 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 18 },
+      }),
+      compendium
+    );
+    expect(spellfireSorc.subclassMeta.spellfireSorcery?.bolsteringFlatBonus).toBe(22); // 4 CHA + 18 Lv
+    expect(spellfireSorc.subclassMeta.spellfireSorcery?.radiantFireDice).toBe('1d8');
+    expect(spellfireSorc.resources.find((r) => r.id === 'sorcerer-crown-of-spellfire')?.max).toBe(1);
+
+    // 2. Warlock: Hexblade, Fiend, Celestial, Genie, Fathomless, Archfey, GOO, Undead, Undying
+    const hexblade = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'warlock-phb', subclassId: 'warlock-hexblade-xge', level: 5 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 10, wis: 10, cha: 18 },
+        inventory: [{ instanceId: 'hb-w1', itemId: longsword.id, quantity: 1, equipped: true }],
+        activeBuffs: ['hexblades-curse'],
+      }),
+      compendium
+    );
+    expect(hexblade.armorProficiencies.medium).toBe(true);
+    expect(hexblade.armorProficiencies.shield).toBe(true);
+    expect(hexblade.attacks[0].abilityUsed).toBe('cha');
+    expect(hexblade.attacks[0].critRange).toBe(19);
+    expect(hexblade.attacks[0].damage).toBe('1d8 + 7'); // +4 CHA + 3 PB
+    expect(hexblade.resources.find((r) => r.id === 'warlock-hexblades-curse')?.max).toBe(1);
+
+    const fiend2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: 'warlock-fiend-xphb', level: 6 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 18 },
+      }),
+      compendium
+    );
+    expect(fiend2024.subclassMeta.fiendWarlock?.darkOnesBlessingTempHp).toBe(10); // 4 CHA + 6 Lv
+    expect(fiend2024.resources.find((r) => r.id === 'warlock-dark-ones-own-luck')?.max).toBe(4);
+    expect(fiend2024.resources.find((r) => r.id === 'warlock-dark-ones-own-luck')?.recharge).toBe(
+      'long'
+    );
+
+    const celestial = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: 'warlock-celestial-xphb', level: 6 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 18 },
+      }),
+      compendium
+    );
+    expect(celestial.resources.find((r) => r.id === 'warlock-healing-light')?.max).toBe(7);
+    expect(celestial.defenses.resistances).toContain('Radiant');
+    expect(celestial.subclassMeta.celestialWarlock?.radiantSoulBonus).toBe(4);
+    const radiantFireball = computeSpellUpcastSummary(fireball, 3, { radiantSoulBonus: 4 });
+    expect(radiantFireball.scaledFormula).toContain('+ 4 (Radiant Soul)');
+
+    const genie = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'warlock-phb', subclassId: 'warlock-genie-tce', level: 6 }],
+        subclassTrackers: { genieKind: 'dao' },
+        activeBuffs: ['genies-wrath'],
+      }),
+      compendium
+    );
+    expect(genie.defenses.resistances).toContain('Bludgeoning');
+    expect(genie.resources.find((r) => r.id === 'warlock-elemental-gift-fly')?.max).toBe(3);
+
+    const fathomless = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'warlock-phb', subclassId: 'warlock-fathomless-tce', level: 6 }],
+      }),
+      compendium
+    );
+    expect(fathomless.speed.swim).toBe(40);
+    expect(fathomless.defenses.resistances).toContain('Cold');
+    expect(fathomless.attacks.some((a) => a.name === 'Tentacle of the Deeps')).toBe(true);
+    expect(fathomless.resources.find((r) => r.id === 'warlock-tentacle-of-the-deeps')?.max).toBe(3);
+
+    const archfey2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: 'warlock-archfey-xphb', level: 3 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 18 },
+      }),
+      compendium
+    );
+    expect(archfey2024.resources.find((r) => r.id === 'warlock-steps-of-the-fey')?.max).toBe(4);
+    expect(archfey2024.spellcasting.innateSpells.some((s) => s.name === 'Misty Step')).toBe(true);
+
+    const goo2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'warlock-phb', subclassId: 'warlock-great-old-one-phb', level: 6 }],
+      }),
+      compendium
+    );
+    expect(goo2014.senses).toContain('Telepathy 30 ft (Awakened Mind)');
+    expect(goo2014.resources.find((r) => r.id === 'warlock-entropic-ward')?.max).toBe(1);
+
+    const undead = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'warlock-phb', subclassId: 'warlock-undead-vrgr', level: 5 }],
+        activeBuffs: ['undead-form-of-dread'],
+      }),
+      compendium
+    );
+    expect(undead.defenses.conditionImmunities).toContain('Frightened');
+    expect(undead.resources.find((r) => r.id === 'warlock-form-of-dread')?.max).toBe(3);
+
+    const undying = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'warlock-phb', subclassId: 'warlock-undying-scag', level: 6 }],
+      }),
+      compendium
+    );
+    expect(undying.spellcasting.innateSpells.some((s) => s.name === 'Spare the Dying')).toBe(true);
+    expect(undying.resources.find((r) => r.id === 'warlock-defy-death')?.max).toBe(1);
+
+    // 3. Wizard: Evocation, Scribes, Necromancy, Illusion, Conjuration, Enchantment, Transmutation, Graviturgy
+    const evoker = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: 'wizard-evoker-xphb', level: 10 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 20, wis: 12, cha: 10 },
+      }),
+      compendium
+    );
+    expect(evoker.subclassMeta.evocationWizard?.empoweredIntBonus).toBe(5);
+    const evocFireball = computeSpellUpcastSummary(fireball, 3, { empoweredEvocationBonus: 5 });
+    expect(evocFireball.scaledFormula).toContain('+ 5 (Evoker)');
+
+    const scribes = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-scribes-tce', level: 6 }],
+      }),
+      compendium
+    );
+    expect(scribes.subclassMeta.companion?.kind).toBe('manifest-mind');
+    expect(scribes.resources.find((r) => r.id === 'wizard-manifest-mind-casts')?.max).toBe(3);
+
+    const necromancer = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-necromancy-phb', level: 6 }],
+      }),
+      compendium
+    );
+    expect(necromancer.subclassMeta.necromancyWizard?.hasUndeadThralls).toBe(true);
+
+    const illusionist = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: 'wizard-illusionist-xphb', level: 10 }],
+      }),
+      compendium
+    );
+    expect(illusionist.spellcasting.innateSpells.some((s) => s.name === 'Minor Illusion')).toBe(true);
+    expect(illusionist.resources.find((r) => r.id === 'wizard-illusory-self')?.max).toBe(1);
+
+    const conjurer = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-conjuration-phb', level: 10 }],
+      }),
+      compendium
+    );
+    expect(conjurer.resources.find((r) => r.id === 'wizard-benign-transposition')?.max).toBe(1);
+    expect(
+      conjurer.concentrationMeta.bonusNotes.some((n) => n.includes('Focused Conjuration'))
+    ).toBe(true);
+
+    const enchanter = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-enchantment-phb', level: 6 }],
+      }),
+      compendium
+    );
+    expect(enchanter.subclassMeta.enchantmentWizard?.hasInstinctiveCharm).toBe(true);
+
+    const transmuterCon = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-transmutation-phb', level: 6 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 18, wis: 10, cha: 10 },
+        subclassTrackers: { transmutersStone: 'con-save' },
+      }),
+      compendium
+    );
+    expect(transmuterCon.savingThrows.con.proficient).toBe(true);
+    expect(transmuterCon.savingThrows.con.bonus).toBe(5); // +2 CON + 3 PB
+    expect(transmuterCon.concentrationMeta.conSaveBonus).toBe(5);
+
+    const transmuterFire = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-transmutation-phb', level: 6 }],
+        subclassTrackers: { transmutersStone: 'fire' },
+      }),
+      compendium
+    );
+    expect(transmuterFire.defenses.resistances).toContain('Fire');
+
+    const graviturgyHalve = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-graviturgy-egw', level: 6 }],
+        activeBuffs: ['graviturgy-adjust-density'],
+        subclassTrackers: { adjustDensityMode: 'halve' },
+      }),
+      compendium
+    );
+    expect(graviturgyHalve.speed.walk).toBe(40); // 30 + 10
+    expect(graviturgyHalve.savingThrows.str.disadvantage).toBe(true);
+    expect(graviturgyHalve.skills.find((s) => s.key === 'athletics')?.disadvantage).toBe(true);
+
+    const graviturgyDouble = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-graviturgy-egw', level: 6 }],
+        activeBuffs: ['graviturgy-adjust-density'],
+        subclassTrackers: { adjustDensityMode: 'double' },
+      }),
+      compendium
+    );
+    expect(graviturgyDouble.speed.walk).toBe(20); // 30 - 10
+    expect(graviturgyDouble.savingThrows.str.advantage).toBe(true);
+    expect(graviturgyDouble.skills.find((s) => s.key === 'athletics')?.advantage).toBe(true);
+  });
+
+  it('enforces 2024 Level 3 unlock levels, per-subclass edition checks, Pyromancer, and Vestige Patron', () => {
+    // 1. 2024 Level 3 Subclass Gating (even for legacy Lv 1 subclasses on a 2024 class)
+    const sorc2024Lv2 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'sorcerer-xphb', subclassId: 'sorcerer-divine-soul-xge', level: 2 }],
+      }),
+      compendium
+    );
+    expect(sorc2024Lv2.subclassMeta.divineSoul).toBeUndefined();
+    expect(sorc2024Lv2.spellcasting.subclassSpells).toHaveLength(0);
+    const sorc2024Lv2Spells = sorc2024Lv2.choiceSlots.find((s) => s.id === 'spells-sorcerer-xphb');
+    expect(sorc2024Lv2Spells?.options.some((o) => o.label.includes('Cure Wounds'))).toBe(false);
+
+    const sorc2014Lv1 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'sorcerer-phb', subclassId: 'sorcerer-divine-soul-xge', level: 1 }],
+      }),
+      compendium
+    );
+    expect(sorc2014Lv1.subclassMeta.divineSoul?.bonusSpellName).toBe('Cure Wounds');
+
+    // 2. Per-subclass edition checks: Legacy 2014 Warlock subclass on a 2024 Warlock uses 2014 features
+    const legacyArchfeyOn2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: 'warlock-archfey-phb', level: 3 }],
+      }),
+      compendium
+    );
+    expect(legacyArchfeyOn2024.resources.some((r) => r.id === 'warlock-fey-presence')).toBe(true);
+    expect(legacyArchfeyOn2024.resources.some((r) => r.id === 'warlock-steps-of-the-fey')).toBe(
+      false
+    );
+
+    const legacyFiendOn2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: 'warlock-fiend-phb', level: 6 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 18 },
+      }),
+      compendium
+    );
+    expect(legacyFiendOn2024.resources.find((r) => r.id === 'warlock-dark-ones-own-luck')?.max).toBe(
+      1
+    );
+    expect(
+      legacyFiendOn2024.resources.find((r) => r.id === 'warlock-dark-ones-own-luck')?.recharge
+    ).toBe('short');
+
+    // 3. 2024 Wizard Unlock Levels (Evoker, Conjurer, Transmuter, Enchanter, Illusionist)
+    const evoker2024Lv3 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: 'wizard-evoker-xphb', level: 3 }],
+      }),
+      compendium
+    );
+    expect(evoker2024Lv3.subclassMeta.evocationWizard?.hasPotentCantrip).toBe(true);
+    expect(evoker2024Lv3.subclassMeta.evocationWizard?.hasSculptSpells).toBe(false);
+
+    const conjurer2024Lv3 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: 'wizard-conjurer-au', level: 3 }],
+      }),
+      compendium
+    );
+    expect(conjurer2024Lv3.resources.find((r) => r.id === 'wizard-benign-transposition')?.max).toBe(
+      1
+    );
+
+    const transmuter2024Lv3 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: 'wizard-transmuter-au', level: 3 }],
+        subclassTrackers: { transmutersStone: 'con-save' },
+      }),
+      compendium
+    );
+    expect(transmuter2024Lv3.subclassMeta.transmutationWizard?.hasStone).toBe(true);
+    expect(transmuter2024Lv3.savingThrows.con.proficient).toBe(true);
+
+    const enchanter2024Lv6 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: 'wizard-enchanter-au', level: 6 }],
+      }),
+      compendium
+    );
+    expect(enchanter2024Lv6.subclassMeta.enchantmentWizard?.hasSplitEnchantment).toBe(true);
+    expect(enchanter2024Lv6.subclassMeta.enchantmentWizard?.hasInstinctiveCharm).toBe(false);
+
+    const illusionist2024Lv6 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: 'wizard-illusionist-xphb', level: 6 }],
+      }),
+      compendium
+    );
+    expect(illusionist2024Lv6.subclassMeta.illusionWizard?.hasPhantasmalCreatures).toBe(true);
+    expect(illusionist2024Lv6.subclassMeta.illusionWizard?.hasMalleable).toBe(false);
+
+    // 4. Sorcerer Pyromancer (PSK)
+    const pyro6 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'sorcerer-phb', subclassId: 'sorcerer-pyromancer-psk-psk', level: 6 }],
+      }),
+      compendium
+    );
+    expect(pyro6.defenses.resistances).toContain('Fire');
+    expect(pyro6.subclassMeta.pyromancerSorcery?.heartOfFireDamage).toBe(3);
+
+    const pyro18 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'sorcerer-phb', subclassId: 'sorcerer-pyromancer-psk-psk', level: 18 }],
+      }),
+      compendium
+    );
+    expect(pyro18.defenses.immunities).toContain('Fire');
+    expect(pyro18.subclassMeta.pyromancerSorcery?.pyromancersFuryDamage).toBe(18);
+
+    // 5. Warlock Vestige Patron (AU)
+    const vestige = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: 'warlock-vestige-au', level: 10 }],
+        subclassTrackers: { vestigeDomain: 'life', vestigeType: 'undead' },
+      }),
+      compendium
+    );
+    expect(vestige.spellcasting.subclassSpells.some((s) => s.name === 'Revivify')).toBe(true);
+    expect(vestige.spellcasting.subclassSpells.some((s) => s.name === 'Fireball')).toBe(false);
+    expect(vestige.defenses.resistances).toContain('Necrotic');
+    expect(vestige.subclassMeta.companion?.kind).toBe('vestige-companion');
+    expect(vestige.subclassMeta.companion?.maxHp).toBe(55); // 5 + 5*10
+    expect(vestige.resources.find((r) => r.id === 'warlock-vestige-divine-power')?.recharge).toBe(
+      'short'
+    );
+    expect(vestige.resources.find((r) => r.id === 'warlock-vestige-recovery')?.max).toBe(1);
+  });
 });

@@ -11,6 +11,7 @@ import type {
   ComputedResource,
 } from '../types/character';
 import { normalizeOverlayFeatureId } from './mechanicsOverlay';
+import { getEffectiveSubclassUnlockLevel, isSubclass2024 } from './subclassMechanics';
 
 export interface ResourceClassEntry {
   cls: CompendiumClass;
@@ -65,7 +66,11 @@ export function computeClassResources(
 
   for (const { cls, subclass, level } of resolvedClasses) {
     const className = cls.name.toLowerCase();
-    const subName = (subclass?.shortName ?? subclass?.name ?? '').toLowerCase();
+    const subName = `${subclass?.id ?? ''} ${subclass?.shortName ?? ''} ${subclass?.name ?? ''}`.toLowerCase();
+    const subclassUnlocked = Boolean(
+      subclass && level >= getEffectiveSubclassUnlockLevel(cls, ruleset)
+    );
+    const subIs2024 = isSubclass2024(subclass, ruleset);
 
     // 1. Barbarian
     if (className === 'barbarian') {
@@ -81,19 +86,35 @@ export function computeClassResources(
         note: `+${rageDmg} Rage Damage`,
         unlimited: ruleset === '2014' && level >= 20,
       });
+
+      if (subclassUnlocked && subName.includes('wild magic') && level >= 6) {
+        push({
+          id: 'barbarian-bolstering-magic',
+          name: 'Bolstering Magic',
+          sourceLabel: 'Path of Wild Magic',
+          max: proficiencyBonus,
+          recharge: 'long',
+          note: '+1d3 attacks/checks or restore 1d3 slot',
+        });
+      }
     }
 
     // 2. Fighter
     if (className === 'fighter') {
       const swMax =
         ruleset === '2024' ? (level >= 10 ? 4 : level >= 4 ? 3 : 2) : 1;
+      const isBanneret =
+        subclassUnlocked &&
+        (subName.includes('banneret') || subName.includes('purple dragon'));
       push({
         id: 'fighter-second-wind',
         name: 'Second Wind',
         sourceLabel: `Fighter Lv ${level}`,
         max: swMax,
         recharge: ruleset === '2024' ? 'short-1-long-all' : 'short',
-        note: `1d10 + ${level} HP`,
+        note: isBanneret
+          ? `1d10 + ${level} HP · Rallying Cry (+${level} HP to 3 allies)`
+          : `1d10 + ${level} HP`,
       });
 
       if (level >= 2) {
@@ -256,6 +277,40 @@ export function computeClassResources(
         recharge: 'short',
         note: `Martial Arts ${maDie}`,
       });
+
+      if (subclassUnlocked && subName.includes('open hand') && level >= 6) {
+        if (subIs2024) {
+          push({
+            id: 'monk-wholeness-of-body',
+            name: 'Wholeness of Body',
+            sourceLabel: 'Open Hand (2024)',
+            max: Math.max(1, abilities.wis.modifier),
+            recharge: 'long',
+            note: `BA heal ${maDie} + ${abilities.wis.modifier} WIS`,
+          });
+        } else {
+          push({
+            id: 'monk-wholeness-of-body',
+            name: 'Wholeness of Body',
+            sourceLabel: 'Way of the Open Hand',
+            max: 1,
+            recharge: 'long',
+            note: `Heal ${3 * level} HP`,
+          });
+        }
+      }
+
+      if (subclassUnlocked && subName.includes('ascendant dragon')) {
+        const breathCount = level >= 17 ? 4 : level >= 11 ? 3 : 2;
+        push({
+          id: 'monk-breath-of-the-dragon',
+          name: 'Breath of the Dragon',
+          sourceLabel: 'Ascendant Dragon',
+          max: proficiencyBonus,
+          recharge: 'long',
+          note: `${breathCount}${maDie} cone/line (DEX DC ${8 + proficiencyBonus + abilities.wis.modifier})`,
+        });
+      }
     }
 
     // 4. Sorcerer
@@ -279,6 +334,56 @@ export function computeClassResources(
           recharge: 'long',
         });
       }
+      if (subclassUnlocked && /\bwild\b/.test(subName)) {
+        push({
+          id: 'sorcerer-tides-of-chaos',
+          name: 'Tides of Chaos',
+          sourceLabel: 'Wild Magic',
+          max: 1,
+          recharge: 'long',
+          note: 'Adv. on 1 d20 · resets on Surge',
+        });
+      }
+      if (subclassUnlocked && /divine[\s-]?soul/.test(subName)) {
+        push({
+          id: 'sorcerer-favored-by-the-gods',
+          name: 'Favored by the Gods',
+          sourceLabel: 'Divine Soul',
+          max: 1,
+          recharge: 'short',
+          note: '+2d4 to failed save or missed attack',
+        });
+      }
+      if (subclassUnlocked && /\bshadow\b/.test(subName)) {
+        push({
+          id: 'sorcerer-strength-of-the-grave',
+          name: 'Strength of the Grave',
+          sourceLabel: 'Shadow Magic',
+          max: 1,
+          recharge: 'long',
+          note: 'CHA save (DC 5 + dmg) to drop to 1 HP',
+        });
+      }
+      if (subclassUnlocked && /\blunar\b/.test(subName)) {
+        push({
+          id: 'sorcerer-lunar-free-cast',
+          name: 'Lunar Embodiment (Free Cast)',
+          sourceLabel: 'Lunar Sorcery',
+          max: level >= 6 ? 3 : 1,
+          recharge: 'long',
+          note: 'Free 1st-lv spell from active Lunar Phase',
+        });
+      }
+      if (subclassUnlocked && subName.includes('spellfire') && level >= 18) {
+        push({
+          id: 'sorcerer-crown-of-spellfire',
+          name: 'Crown of Spellfire',
+          sourceLabel: 'Spellfire Sorcery',
+          max: 1,
+          recharge: 'long',
+          note: 'BA: 60 ft Fly, spell resistance & radiant aura',
+        });
+      }
     }
 
     // 5. Bard
@@ -292,27 +397,95 @@ export function computeClassResources(
         recharge: level >= 5 ? 'short' : 'long',
         note: biDie,
       });
+
+      if (subclassUnlocked && /\bmoon\b/.test(subName) && level >= 6) {
+        push({
+          id: 'bard-blessing-of-moonlight',
+          name: 'Blessing of Moonlight',
+          sourceLabel: 'College of the Moon',
+          max: 1,
+          recharge: 'long',
+          note: 'Free Moonbeam · glow heal 2d4',
+        });
+      }
     }
 
     // 6. Cleric
-    if (className === 'cleric' && level >= 2) {
-      const cdMax =
-        ruleset === '2024'
-          ? level >= 6
-            ? 3
-            : 2
-          : level >= 18
-            ? 3
-            : level >= 6
-              ? 2
-              : 1;
-      push({
-        id: 'cleric-channel-divinity',
-        name: 'Channel Divinity',
-        sourceLabel: `Cleric Lv ${level}`,
-        max: cdMax,
-        recharge: ruleset === '2024' ? 'short-1-long-all' : 'short',
-      });
+    if (className === 'cleric') {
+      if (level >= 2) {
+        const cdMax =
+          ruleset === '2024'
+            ? level >= 6
+              ? 3
+              : 2
+            : level >= 18
+              ? 3
+              : level >= 6
+                ? 2
+                : 1;
+        push({
+          id: 'cleric-channel-divinity',
+          name: 'Channel Divinity',
+          sourceLabel: `Cleric Lv ${level}`,
+          max: cdMax,
+          recharge: ruleset === '2024' ? 'short-1-long-all' : 'short',
+        });
+      }
+
+      if (subclassUnlocked && /\bpeace\b/.test(subName)) {
+        push({
+          id: 'cleric-emboldening-bond',
+          name: 'Emboldening Bond',
+          sourceLabel: 'Peace Domain',
+          max: proficiencyBonus,
+          recharge: 'long',
+          note: '+1d4 once/turn (10 min)',
+        });
+      }
+
+      if (subclassUnlocked && /\blight\b/.test(subName) && !subName.includes('twilight')) {
+        push({
+          id: 'cleric-warding-flare',
+          name: 'Warding Flare',
+          sourceLabel: 'Light Domain',
+          max: Math.max(1, abilities.wis.modifier),
+          recharge: subIs2024 && level >= 6 ? 'short' : 'long',
+          note: 'Reaction: impose Disadv.',
+        });
+      }
+
+      if (subclassUnlocked && /\bgrave\b/.test(subName)) {
+        push({
+          id: 'cleric-eyes-of-the-grave',
+          name: 'Eyes of the Grave',
+          sourceLabel: 'Grave Domain',
+          max: Math.max(1, abilities.wis.modifier),
+          recharge: 'long',
+          note: 'Detect Undead (60 ft)',
+        });
+      }
+
+      if (subclassUnlocked && /\btempest\b/.test(subName)) {
+        push({
+          id: 'cleric-wrath-of-the-storm',
+          name: 'Wrath of the Storm',
+          sourceLabel: 'Tempest Domain',
+          max: Math.max(1, abilities.wis.modifier),
+          recharge: 'long',
+          note: 'Reaction: 2d8 Lightning/Thunder',
+        });
+      }
+
+      if (subclassUnlocked && /\bwar\b/.test(subName)) {
+        push({
+          id: 'cleric-war-priest',
+          name: 'War Priest',
+          sourceLabel: 'War Domain',
+          max: Math.max(1, abilities.wis.modifier),
+          recharge: subIs2024 ? 'short' : 'long',
+          note: 'BA weapon/unarmed attack',
+        });
+      }
     }
 
     // 7. Paladin
@@ -337,6 +510,17 @@ export function computeClassResources(
           recharge: ruleset === '2024' ? 'short-1-long-all' : 'short',
         });
       }
+
+      if (subclassUnlocked && /noble[\s-]?genies/.test(subName) && level >= 20) {
+        push({
+          id: 'paladin-noble-scion',
+          name: 'Noble Scion',
+          sourceLabel: 'Oath of the Noble Genies',
+          max: 1,
+          recharge: 'long',
+          note: 'Fly 60 ft · Minor Wish (10 min)',
+        });
+      }
     }
 
     // 8. Druid
@@ -351,6 +535,50 @@ export function computeClassResources(
         recharge: ruleset === '2024' ? 'short-1-long-all' : 'short',
         unlimited: ruleset === '2014' && level >= 20,
       });
+
+      if (subclassUnlocked && /\bstars\b/.test(subName)) {
+        push({
+          id: 'druid-star-map-guiding-bolt',
+          name: 'Star Map (Guiding Bolt)',
+          sourceLabel: 'Circle of Stars',
+          max: proficiencyBonus,
+          recharge: 'long',
+          note: 'Free Guiding Bolt casts',
+        });
+      }
+
+      if (subclassUnlocked && /\bland\b/.test(subName)) {
+        push({
+          id: 'druid-natural-recovery',
+          name: 'Natural Recovery',
+          sourceLabel: 'Circle of the Land',
+          max: 1,
+          recharge: 'long',
+          note: `Recover up to ${Math.ceil(level / 2)} slot lv`,
+        });
+      }
+
+      if (subclassUnlocked && /\bdreams\b/.test(subName)) {
+        push({
+          id: 'druid-balm-of-the-summer-court',
+          name: 'Balm of the Summer Court',
+          sourceLabel: 'Circle of Dreams',
+          max: level,
+          recharge: 'long',
+          note: 'd6 healing pool (BA 120 ft)',
+        });
+      }
+
+      if (subclassUnlocked && /\bshepherd\b/.test(subName)) {
+        push({
+          id: 'druid-spirit-totem',
+          name: 'Spirit Totem',
+          sourceLabel: 'Circle of the Shepherd',
+          max: 1,
+          recharge: 'short',
+          note: 'Bear / Hawk / Unicorn (60 ft)',
+        });
+      }
     }
 
     // 9. Wizard
@@ -363,6 +591,47 @@ export function computeClassResources(
         recharge: 'long',
         note: `Up to ${Math.ceil(level / 2)} slot lv`,
       });
+
+      if (subclassUnlocked && subName.includes('chronurgy')) {
+        push({
+          id: 'wizard-chronal-shift',
+          name: 'Chronal Shift',
+          sourceLabel: 'Chronurgy Magic',
+          max: 2,
+          recharge: 'long',
+          note: 'Reaction: force reroll (30 ft)',
+        });
+      }
+      if (subclassUnlocked && subName.includes('scribes') && level >= 6) {
+        push({
+          id: 'wizard-manifest-mind-casts',
+          name: 'Manifest Mind Casts',
+          sourceLabel: 'Order of Scribes',
+          max: proficiencyBonus,
+          recharge: 'long',
+          note: 'Cast Wizard spell from Manifest Mind space',
+        });
+      }
+      if (subclassUnlocked && /\billus/.test(subName) && level >= 10) {
+        push({
+          id: 'wizard-illusory-self',
+          name: 'Illusory Self',
+          sourceLabel: 'School of Illusion',
+          max: 1,
+          recharge: 'short',
+          note: 'Reaction: interpose duplicate so attack misses',
+        });
+      }
+      if (subclassUnlocked && /\bconjur/.test(subName) && level >= (subIs2024 ? 3 : 6)) {
+        push({
+          id: 'wizard-benign-transposition',
+          name: 'Benign Transposition',
+          sourceLabel: subIs2024 ? 'Conjurer (2024)' : 'School of Conjuration',
+          max: 1,
+          recharge: 'long',
+          note: 'Teleport 30 ft or swap with ally (resets on Conj. spell)',
+        });
+      }
     }
 
     // 10. Warlock
@@ -377,31 +646,312 @@ export function computeClassResources(
           note: 'Recover half Pact slots',
         });
       }
+      if (subclassUnlocked && subName.includes('hexblade')) {
+        push({
+          id: 'warlock-hexblades-curse',
+          name: "Hexblade's Curse",
+          sourceLabel: 'The Hexblade',
+          max: 1,
+          recharge: 'short',
+          note: `BA 30 ft: crit 19–20, +${proficiencyBonus} dmg, heal ${level + Math.max(1, abilities.cha.modifier)} on kill`,
+        });
+      }
+      if (subclassUnlocked && /\bfiend\b/.test(subName) && level >= 6) {
+        push({
+          id: 'warlock-dark-ones-own-luck',
+          name: "Dark One's Own Luck",
+          sourceLabel: subIs2024 ? 'Fiend Patron (2024)' : 'The Fiend',
+          max: subIs2024 ? Math.max(1, abilities.cha.modifier) : 1,
+          recharge: subIs2024 ? 'long' : 'short',
+          note: '+1d10 to an ability check or saving throw',
+        });
+      }
+      if (subclassUnlocked && subName.includes('celestial')) {
+        const hlMax = 1 + level;
+        push({
+          id: 'warlock-healing-light',
+          name: 'Healing Light',
+          sourceLabel: 'The Celestial',
+          max: hlMax,
+          recharge: 'long',
+          note: `d6 BA heal pool (60 ft · max ${Math.max(1, abilities.cha.modifier)}d6/use)`,
+          useCounter: hlMax > 10,
+        });
+      }
+      if (subclassUnlocked && /\bgenie\b/.test(subName) && level >= 6) {
+        push({
+          id: 'warlock-elemental-gift-fly',
+          name: 'Elemental Gift (Flight)',
+          sourceLabel: 'The Genie',
+          max: proficiencyBonus,
+          recharge: 'long',
+          note: 'BA: 30 ft Fly + Hover (10 min)',
+        });
+      }
+      if (subclassUnlocked && subName.includes('fathomless')) {
+        push({
+          id: 'warlock-tentacle-of-the-deeps',
+          name: 'Tentacle of the Deeps',
+          sourceLabel: 'The Fathomless',
+          max: proficiencyBonus,
+          recharge: 'long',
+          note: `BA 60 ft: ${level >= 10 ? '2d8' : '1d8'} Cold & -10 ft speed`,
+        });
+      }
+      if (subclassUnlocked && subName.includes('archfey')) {
+        if (subIs2024) {
+          push({
+            id: 'warlock-steps-of-the-fey',
+            name: 'Steps of the Fey (Misty Step)',
+            sourceLabel: 'Archfey (2024)',
+            max: Math.max(1, abilities.cha.modifier),
+            recharge: 'long',
+            note: 'Free Misty Step + Refreshing/Taunting Step',
+          });
+        } else {
+          push({
+            id: 'warlock-fey-presence',
+            name: 'Fey Presence',
+            sourceLabel: 'The Archfey',
+            max: 1,
+            recharge: 'short',
+            note: '10 ft cube: WIS save or Charmed/Frightened',
+          });
+        }
+      }
+      if (subclassUnlocked && subName.includes('great old one') && !subIs2024 && level >= 6) {
+        push({
+          id: 'warlock-entropic-ward',
+          name: 'Entropic Ward',
+          sourceLabel: 'Great Old One',
+          max: 1,
+          recharge: 'short',
+          note: 'Reaction: Disadv. on attack; if miss, Adv. on next attack',
+        });
+      }
+      if (subclassUnlocked && /\bundead\b/.test(subName)) {
+        push({
+          id: 'warlock-form-of-dread',
+          name: 'Form of Dread',
+          sourceLabel: 'The Undead',
+          max: proficiencyBonus,
+          recharge: 'long',
+          note: `BA: 1d10+${level} Temp HP, Frighten on hit, Frightened immune`,
+        });
+      }
+      if (subclassUnlocked && /\bundying\b/.test(subName) && level >= 6) {
+        push({
+          id: 'warlock-defy-death',
+          name: 'Defy Death',
+          sourceLabel: 'The Undying',
+          max: 1,
+          recharge: 'long',
+          note: `Regain 1d8+${Math.max(1, abilities.con.modifier)} HP on Death Save / Spare the Dying`,
+        });
+      }
+      if (subclassUnlocked && /\bvestige\b/.test(subName)) {
+        push({
+          id: 'warlock-vestige-divine-power',
+          name: 'Vestige Divine Power',
+          sourceLabel: 'Vestige Patron',
+          max: 1,
+          recharge: level >= 6 ? 'short' : 'long',
+          note: 'BA: Vestige Companion Divine Power (recharges on Magical Cunning at Lv 6+)',
+        });
+        if (level >= 10) {
+          push({
+            id: 'warlock-vestige-recovery',
+            name: 'Vestige Recovery',
+            sourceLabel: 'Vestige Patron Lv 10',
+            max: 1,
+            recharge: 'long',
+            note: 'Reaction + Pact slot: restore Vestige to max HP & teleport 30 ft',
+          });
+        }
+        if (level >= 14) {
+          push({
+            id: 'warlock-vestige-semblance',
+            name: 'Semblance of Life',
+            sourceLabel: 'Vestige Patron Lv 14',
+            max: 1,
+            recharge: 'long',
+            note: 'Action: transform Vestige into Celestial/Fiendish/Undead Spirit (1 hr)',
+          });
+        }
+      }
     }
 
-    // 11. Ranger (2024 Favored Enemy free Hunter's Mark casts)
-    if (className === 'ranger' && ruleset === '2024') {
-      const hmUses =
-        level >= 17 ? 6 : level >= 13 ? 5 : level >= 9 ? 4 : level >= 5 ? 3 : 2;
-      push({
-        id: 'ranger-favored-enemy',
-        name: "Favored Enemy (Hunter's Mark)",
-        sourceLabel: `Ranger Lv ${level}`,
-        max: hmUses,
-        recharge: 'long',
-      });
+    // 11. Ranger (2024 Favored Enemy free Hunter's Mark casts & Subclass Pools)
+    if (className === 'ranger') {
+      if (ruleset === '2024') {
+        const hmUses =
+          level >= 17 ? 6 : level >= 13 ? 5 : level >= 9 ? 4 : level >= 5 ? 3 : 2;
+        push({
+          id: 'ranger-favored-enemy',
+          name: "Favored Enemy (Hunter's Mark)",
+          sourceLabel: `Ranger Lv ${level}`,
+          max: hmUses,
+          recharge: 'long',
+        });
+
+        if (subclassUnlocked && subName.includes('gloom stalker') && subIs2024) {
+          push({
+            id: 'ranger-dreadful-strike',
+            name: 'Dreadful Strike',
+            sourceLabel: 'Gloom Stalker (2024)',
+            max: Math.max(1, abilities.wis.modifier),
+            recharge: 'long',
+            note: '+2d6 Psychic on hit (1/turn)',
+          });
+        }
+      }
+
+      if (subclassUnlocked && subName.includes('horizon walker')) {
+        push({
+          id: 'ranger-detect-portal',
+          name: 'Detect Portal',
+          sourceLabel: 'Horizon Walker',
+          max: 1,
+          recharge: 'short',
+          note: 'Sense planar portal (1 mile)',
+        });
+      }
+
+      if (subclassUnlocked && subName.includes('monster slayer')) {
+        push({
+          id: 'ranger-hunters-sense',
+          name: "Hunter's Sense",
+          sourceLabel: 'Monster Slayer',
+          max: Math.max(1, abilities.wis.modifier),
+          recharge: 'long',
+          note: 'Learn immunities/resistances (60 ft)',
+        });
+      }
+
+      if (subclassUnlocked && subName.includes('winter walker')) {
+        if (level >= 7) {
+          push({
+            id: 'ranger-fortifying-soul',
+            name: 'Fortifying Soul',
+            sourceLabel: 'Winter Walker',
+            max: 1,
+            recharge: 'long',
+            note: `Heal ${Math.max(1, abilities.wis.modifier)} allies 1d10+${level} HP`,
+          });
+        }
+        if (level >= 11) {
+          push({
+            id: 'ranger-chilling-retribution',
+            name: 'Chilling Retribution',
+            sourceLabel: 'Winter Walker',
+            max: Math.max(1, abilities.wis.modifier),
+            recharge: 'long',
+            note: 'Reaction: WIS save or Stunned',
+          });
+        }
+        if (level >= 15) {
+          push({
+            id: 'ranger-frozen-haunt',
+            name: 'Frozen Haunt',
+            sourceLabel: 'Winter Walker',
+            max: 1,
+            recharge: 'long',
+            note: "Ghostly form on Hunter's Mark",
+          });
+        }
+      }
     }
 
-    // 12. Artificer (Flash of Genius at Level 7+)
-    if (className === 'artificer' && level >= 7) {
-      push({
-        id: 'artificer-flash-of-genius',
-        name: 'Flash of Genius',
-        sourceLabel: `Artificer Lv ${level}`,
-        max: Math.max(1, abilities.int.modifier),
-        recharge: 'long',
-        note: `+${Math.max(1, abilities.int.modifier)} to check/save (Reaction)`,
-      });
+    // 11b. Rogue Subclass Pools (Soulknife, Phantom, Scion of the Three)
+    if (className === 'rogue' && subclassUnlocked) {
+      if (subName.includes('soulknife')) {
+        const psiDie = level >= 17 ? 'd12' : level >= 11 ? 'd10' : level >= 5 ? 'd8' : 'd6';
+        push({
+          id: 'rogue-psionic-energy-dice',
+          name: 'Psionic Energy Dice',
+          sourceLabel: 'Soulknife',
+          max: proficiencyBonus * 2,
+          recharge: 'short-1-long-all',
+          note: psiDie,
+        });
+      }
+
+      if (subName.includes('phantom')) {
+        const halfSneak = Math.max(1, Math.ceil(Math.ceil(level / 2) / 2));
+        push({
+          id: 'rogue-wails-from-the-grave',
+          name: 'Wails from the Grave',
+          sourceLabel: 'Phantom',
+          max: proficiencyBonus,
+          recharge: 'long',
+          note: `${halfSneak}d6 Necrotic to 2nd target (30 ft)`,
+        });
+        if (level >= 9) {
+          push({
+            id: 'rogue-soul-trinkets',
+            name: 'Soul Trinkets',
+            sourceLabel: 'Phantom Lv 9',
+            max: proficiencyBonus,
+            recharge: 'long',
+            note: 'Adv. CON & Death saves · fuel Wails',
+          });
+        }
+      }
+
+      if (subName.includes('scion of the three')) {
+        push({
+          id: 'rogue-bloodthirst',
+          name: 'Bloodthirst',
+          sourceLabel: 'Scion of the Three',
+          max: Math.max(1, abilities.int.modifier),
+          recharge: level >= 17 ? 'short-1-long-all' : 'long',
+          note: 'Reaction: teleport 30 ft to Bloodied foe & melee atk',
+        });
+      }
+    }
+
+    // 12. Artificer (Flash of Genius at Level 7+ & Subclass Pools)
+    if (className === 'artificer') {
+      if (level >= 7) {
+        push({
+          id: 'artificer-flash-of-genius',
+          name: 'Flash of Genius',
+          sourceLabel: `Artificer Lv ${level}`,
+          max: Math.max(1, abilities.int.modifier),
+          recharge: 'long',
+          note: `+${Math.max(1, abilities.int.modifier)} to check/save (Reaction)`,
+        });
+      }
+      if (subclassUnlocked && subName.includes('armorer')) {
+        push({
+          id: 'artificer-defensive-field',
+          name: 'Defensive Field (Guardian)',
+          sourceLabel: 'Armorer',
+          max: proficiencyBonus,
+          recharge: 'long',
+          note: `BA: ${level} Temp HP`,
+        });
+      }
+      if (subclassUnlocked && subName.includes('artillerist')) {
+        push({
+          id: 'artificer-eldritch-cannon-free',
+          name: 'Eldritch Cannon (Free)',
+          sourceLabel: 'Artillerist',
+          max: 1,
+          recharge: 'long',
+          note: 'Extra summons cost 1 slot',
+        });
+      }
+      if (subclassUnlocked && subName.includes('cartographer')) {
+        push({
+          id: 'artificer-illuminated-cartography',
+          name: 'Illuminated Cartography',
+          sourceLabel: 'Cartographer',
+          max: Math.max(1, abilities.int.modifier),
+          recharge: 'long',
+          note: 'Free Faerie Fire casts',
+        });
+      }
     }
   }
 

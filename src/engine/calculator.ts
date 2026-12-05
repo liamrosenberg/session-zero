@@ -28,6 +28,7 @@ import type {
   ComputedAttack,
   ComputedClassSpellcasting,
   ComputedClassSummary,
+  ComputedCompanionStatblock,
   ComputedHitDiePool,
   ComputedInnateSpell,
   ComputedInventoryItem,
@@ -36,8 +37,10 @@ import type {
   ComputedSpeciesInfo,
   ComputedSpellEntry,
   ComputedSpellcasting,
+  ComputedSubclassMeta,
   ConcentrationMeta,
   CustomItemDefinition,
+  PortentDieEntry,
 } from '../types/character';
 import {
   ABILITY_LABELS,
@@ -55,6 +58,34 @@ import {
 } from './constants';
 import { computeClassResources, type MagicItemChargeResource } from './resources';
 import { buildChoiceSlots, type ResolvedClassSlotMeta } from './choiceSlots';
+import {
+  BARBARIAN_WILD_MAGIC_TABLE,
+  DIVINE_SOUL_AFFINITIES,
+  GENIE_KINDS,
+  LAND_DRUID_SPELLS_2014,
+  LAND_DRUID_SPELLS_2024,
+  LAND_TERRAINS_2014,
+  LAND_TERRAINS_2024,
+  LUNAR_PHASES,
+  SCION_DREAD_ALLEGIANCES,
+  VESTIGE_COMPANION_TYPES,
+  VESTIGE_DOMAINS,
+  getBardicInspirationDie,
+  getEffectiveSubclassUnlockLevel,
+  getPaladinChannelDivinityActions,
+  getSorcererBonusSwapRules,
+  isSubclass2024,
+  matchClassSubclass,
+  type DivineSoulAffinityKey,
+  type GenieKindKey,
+  type LandTerrain2014,
+  type LandTerrain2024,
+  type LunarPhaseKey,
+  type ScionAllegianceKey,
+  type TransmutersStoneMode,
+  type VestigeCompanionType,
+  type VestigeDomainKey,
+} from './subclassMechanics';
 import {
   INVOCATION_SPELL_FALLBACKS,
   evaluateMechanicsOverlays,
@@ -695,7 +726,10 @@ export function computeCharacterSheet(
         activeFeatures.push({ ...f, className: entry.cls.name });
       }
     }
-    if (entry.subclass) {
+    if (
+      entry.subclass &&
+      entry.level >= getEffectiveSubclassUnlockLevel(entry.cls, state.ruleset)
+    ) {
       for (const f of entry.subclass.features) {
         if (f.level <= entry.level) {
           activeFeatures.push({
@@ -758,6 +792,29 @@ export function computeCharacterSheet(
         entry.isStarting ? `fighting-style-lv-${fsLevel}` : undefined
       );
       for (const id of selectedIds.slice(0, 1)) {
+        const opt =
+          compendium.optionalFeatures.find((o) => o.id === id) ??
+          compendium.feats.find(
+            (f) => f.id === id && (f.category === 'FS' || f.category?.startsWith('FS:'))
+          );
+        if (opt) {
+          activeFightingStyles.push({ id: opt.id, name: opt.name, description: opt.description });
+        }
+      }
+    }
+
+    // Bard College of Swords Fighting Style (Lv 3+)
+    if (
+      clsLower === 'bard' &&
+      entry.subclass &&
+      entry.level >= getEffectiveSubclassUnlockLevel(entry.cls, state.ruleset) &&
+      (entry.subclass.shortName ?? entry.subclass.name).toLowerCase().includes('swords')
+    ) {
+      const swordsFsIds = readSelection(
+        state.choices.selections,
+        `fighting-style-${entry.cls.id}-swords`
+      );
+      for (const id of swordsFsIds.slice(0, 1)) {
         const opt =
           compendium.optionalFeatures.find((o) => o.id === id) ??
           compendium.feats.find(
@@ -1019,15 +1076,193 @@ export function computeCharacterSheet(
     });
   }
 
-  // 5b. Active Combat Buffs (Class-unlocked + Party buffs)
+  // 5b. Active Combat Buffs (Class-unlocked + Subclass + Party buffs)
   const rawBuffSet = new Set(state.activeBuffs ?? []);
+  const trackers = state.subclassTrackers ?? {};
   const barbLevel = classLevels['barbarian'] ?? 0;
   const rogueLevel = classLevels['rogue'] ?? 0;
-  const hasBladesinger = resolvedClasses.some(
+  const rangerLevel = classLevels['ranger'] ?? 0;
+  const monkLevel = classLevels['monk'] ?? 0;
+
+  const findUnlockedSubclass = (classNameLower: string, pattern: RegExp) =>
+    resolvedClasses.find(
+      (e) =>
+        e.level >= getEffectiveSubclassUnlockLevel(e.cls, state.ruleset) &&
+        matchClassSubclass(e.cls, e.subclass, classNameLower, pattern)
+    ) ?? null;
+
+  const hasBladesinger = Boolean(findUnlockedSubclass('wizard', /bladesing/));
+  // 0. Artificer subclasses
+  const alchemistEntry = findUnlockedSubclass('artificer', /alchemist/);
+  const armorerEntry = findUnlockedSubclass('artificer', /armorer/);
+  const artilleristEntry = findUnlockedSubclass('artificer', /artillerist/);
+  const battleSmithEntry = findUnlockedSubclass('artificer', /battle[\s-]?smith/);
+  const cartographerEntry = findUnlockedSubclass('artificer', /cartographer/);
+  // 1. Barbarian subclasses
+  const wildHeartEntry = findUnlockedSubclass('barbarian', /totem[\s-]?warrior|wild[\s-]?heart/);
+  const zealotEntry = findUnlockedSubclass('barbarian', /zealot/);
+  const giantEntry = findUnlockedSubclass('barbarian', /giant/);
+  const barbWildMagicEntry = findUnlockedSubclass('barbarian', /wild[\s-]?magic/);
+  const berserkerEntry = findUnlockedSubclass('barbarian', /berserker/);
+  const worldTreeEntry = findUnlockedSubclass('barbarian', /world[\s-]?tree/);
+  const ancestralGuardianEntry = findUnlockedSubclass('barbarian', /ancestral[\s-]?guardian/);
+  const beastBarbEntry = findUnlockedSubclass('barbarian', /\bbeast\b/);
+  const stormHeraldEntry = findUnlockedSubclass('barbarian', /storm[\s-]?herald/);
+  const battleragerEntry = findUnlockedSubclass('barbarian', /battlerager/);
+  // 1b. Bard subclasses
+  const danceBardEntry = findUnlockedSubclass('bard', /\bdance\b/);
+  const eloquenceBardEntry = findUnlockedSubclass('bard', /eloquence/);
+  const glamourBardEntry = findUnlockedSubclass('bard', /glamour/);
+  const valorBardEntry = findUnlockedSubclass('bard', /\bvalor\b/);
+  const swordsBardEntry = findUnlockedSubclass('bard', /\bswords\b/);
+  const creationBardEntry = findUnlockedSubclass('bard', /creation/);
+  const spiritsBardEntry = findUnlockedSubclass('bard', /spirits/);
+  const whispersBardEntry = findUnlockedSubclass('bard', /whispers/);
+  const moonBardEntry = findUnlockedSubclass('bard', /\bmoon\b/);
+  // 2. Cleric subclasses
+  const lifeClericEntry = findUnlockedSubclass('cleric', /\blife\b/);
+  const twilightClericEntry = findUnlockedSubclass('cleric', /twilight/);
+  const peaceClericEntry = findUnlockedSubclass('cleric', /\bpeace\b/);
+  const lightClericEntry = resolvedClasses.find(
     (e) =>
-      e.cls.name.toLowerCase() === 'wizard' &&
+      e.level >= getEffectiveSubclassUnlockLevel(e.cls, state.ruleset) &&
+      e.cls.name.toLowerCase() === 'cleric' &&
       e.subclass &&
-      (e.subclass.shortName ?? e.subclass.name).toLowerCase().includes('bladesing')
+      /\blight\b/.test(`${e.subclass.id} ${e.subclass.name}`.toLowerCase()) &&
+      !/twilight/i.test(`${e.subclass.id} ${e.subclass.name}`)
+  ) ?? null;
+  const forgeClericEntry = findUnlockedSubclass('cleric', /\bforge\b/);
+  const graveClericEntry = findUnlockedSubclass('cleric', /\bgrave\b/);
+  const tempestClericEntry = findUnlockedSubclass('cleric', /\btempest\b/);
+  const warClericEntry = findUnlockedSubclass('cleric', /\bwar\b/);
+  const trickeryClericEntry = findUnlockedSubclass('cleric', /trickery/);
+  const knowledgeClericEntry = findUnlockedSubclass('cleric', /knowledge/);
+  const natureClericEntry = findUnlockedSubclass('cleric', /\bnature\b/);
+  const orderClericEntry = findUnlockedSubclass('cleric', /\border\b/);
+  const arcanaClericEntry = findUnlockedSubclass('cleric', /\barcana\b/);
+  const deathClericEntry = findUnlockedSubclass('cleric', /\bdeath\b/);
+  // 3. Druid subclasses
+  const moonDruidEntry = findUnlockedSubclass('druid', /\bmoon\b/);
+  const starsDruidEntry = findUnlockedSubclass('druid', /\bstars\b/);
+  const wildfireDruidEntry = findUnlockedSubclass('druid', /wildfire/);
+  const landDruidEntry = findUnlockedSubclass('druid', /\bland\b/);
+  const sporesDruidEntry = findUnlockedSubclass('druid', /\bspores\b/);
+  const seaDruidEntry = findUnlockedSubclass('druid', /\bsea\b/);
+  const dreamsDruidEntry = findUnlockedSubclass('druid', /\bdreams\b/);
+  const shepherdDruidEntry = findUnlockedSubclass('druid', /shepherd/);
+  // 3b. Fighter subclasses
+  const banneretEntry = findUnlockedSubclass('fighter', /banneret|purple[\s-]?dragon/);
+  // 4. Monk subclasses
+  const mercyMonkEntry = findUnlockedSubclass('monk', /mercy/);
+  const shadowMonkEntry = findUnlockedSubclass('monk', /shadow/);
+  const openHandMonkEntry = findUnlockedSubclass('monk', /open[\s-]?hand/);
+  const elementsMonk2024Entry =
+    resolvedClasses.find(
+      (e) =>
+        e.level >= getEffectiveSubclassUnlockLevel(e.cls, state.ruleset) &&
+        e.cls.name.toLowerCase() === 'monk' &&
+        e.subclass &&
+        /elements/i.test(`${e.subclass.id} ${e.subclass.name}`) &&
+        !/four[\s-]?elements/i.test(`${e.subclass.id} ${e.subclass.name}`)
+    ) ?? null;
+  const astralSelfEntry = findUnlockedSubclass('monk', /astral[\s-]?self/);
+  const ascendantDragonEntry = findUnlockedSubclass('monk', /ascendant[\s-]?dragon/);
+  const kenseiEntry = findUnlockedSubclass('monk', /kensei/);
+  const drunkenMasterEntry = findUnlockedSubclass('monk', /drunken[\s-]?master/);
+  const longDeathEntry = findUnlockedSubclass('monk', /long[\s-]?death/);
+  const sunSoulEntry = findUnlockedSubclass('monk', /sun[\s-]?soul/);
+  // 5. Paladin subclasses
+  const paladinSubclassEntry =
+    resolvedClasses.find(
+      (e) =>
+        e.cls.name.toLowerCase() === 'paladin' &&
+        e.subclass &&
+        e.level >= getEffectiveSubclassUnlockLevel(e.cls, state.ruleset)
+    ) ?? null;
+  const devotionPaladinEntry = findUnlockedSubclass('paladin', /devotion/);
+  const ancientsPaladinEntry = findUnlockedSubclass('paladin', /ancients/);
+  const vengeancePaladinEntry = findUnlockedSubclass('paladin', /vengeance/);
+  const watchersPaladinEntry = findUnlockedSubclass('paladin', /watchers/);
+  const gloryPaladinEntry = findUnlockedSubclass('paladin', /glory/);
+  const conquestPaladinEntry = findUnlockedSubclass('paladin', /conquest/);
+  const redemptionPaladinEntry = findUnlockedSubclass('paladin', /redemption/);
+  const oathbreakerPaladinEntry = findUnlockedSubclass('paladin', /oathbreaker/);
+  const nobleGeniesEntry = findUnlockedSubclass('paladin', /noble[\s-]?genies/);
+  // 6. Ranger subclasses
+  const gloomStalkerEntry = findUnlockedSubclass('ranger', /gloom[\s-]?stalker/);
+  const hunterRangerEntry = findUnlockedSubclass('ranger', /hunter/);
+  const beastMasterEntry = findUnlockedSubclass('ranger', /beast[\s-]?master/);
+  const drakewardenEntry = findUnlockedSubclass('ranger', /drakewarden/);
+  const feyWandererEntry = findUnlockedSubclass('ranger', /fey[\s-]?wanderer/);
+  const swarmkeeperEntry = findUnlockedSubclass('ranger', /swarmkeeper/);
+  const horizonWalkerEntry = findUnlockedSubclass('ranger', /horizon[\s-]?walker/);
+  const monsterSlayerEntry = findUnlockedSubclass('ranger', /monster[\s-]?slayer/);
+  const winterWalkerEntry = findUnlockedSubclass('ranger', /winter[\s-]?walker/);
+  const hollowWardenEntry = findUnlockedSubclass('ranger', /hollow[\s-]?warden/);
+  // 7. Rogue subclasses
+  const swashbucklerEntry = findUnlockedSubclass('rogue', /swashbuckler/);
+  const soulknifeEntry = findUnlockedSubclass('rogue', /soulknife/);
+  const assassinEntry = findUnlockedSubclass('rogue', /assassin/);
+  const thiefEntry = findUnlockedSubclass('rogue', /\bthief\b/);
+  const scoutEntry = findUnlockedSubclass('rogue', /\bscout\b/);
+  const phantomEntry = findUnlockedSubclass('rogue', /phantom/);
+  const inquisitiveEntry = findUnlockedSubclass('rogue', /inquisitive/);
+  const mastermindEntry = findUnlockedSubclass('rogue', /mastermind/);
+  const scionEntry = findUnlockedSubclass('rogue', /scion[\s-]?of[\s-]?the[\s-]?three/);
+  // 8. Sorcerer subclasses
+  const sorcWildMagicEntry = findUnlockedSubclass('sorcerer', /\bwild\b/);
+  const divineSoulEntry = findUnlockedSubclass('sorcerer', /divine[\s-]?soul/);
+  const shadowSorcEntry = findUnlockedSubclass('sorcerer', /\bshadow\b/);
+  const lunarSorcEntry = findUnlockedSubclass('sorcerer', /\blunar\b/);
+  const stormSorcEntry = findUnlockedSubclass('sorcerer', /\bstorm\b/);
+  const spellfireSorcEntry = findUnlockedSubclass('sorcerer', /spellfire/);
+  const pyromancerSorcEntry = findUnlockedSubclass('sorcerer', /pyromancer/);
+  // 8b. Warlock subclasses
+  const hexbladeEntry = findUnlockedSubclass('warlock', /hexblade/);
+  const fiendWarlockEntry = findUnlockedSubclass('warlock', /\bfiend\b/);
+  const celestialWarlockEntry = findUnlockedSubclass('warlock', /celestial/);
+  const genieWarlockEntry = findUnlockedSubclass('warlock', /\bgenie\b/);
+  const fathomlessWarlockEntry = findUnlockedSubclass('warlock', /fathomless/);
+  const archfeyWarlockEntry = findUnlockedSubclass('warlock', /archfey/);
+  const gooWarlockEntry = findUnlockedSubclass('warlock', /great[\s-]?old[\s-]?one/);
+  const undeadWarlockEntry = findUnlockedSubclass('warlock', /\bundead\b/);
+  const undyingWarlockEntry = findUnlockedSubclass('warlock', /\bundying\b/);
+  const vestigeWarlockEntry = findUnlockedSubclass('warlock', /\bvestige\b/);
+  // 9. Wizard subclasses
+  const abjurationEntry = findUnlockedSubclass('wizard', /abjur/);
+  const divinationEntry = findUnlockedSubclass('wizard', /divin/);
+  const chronurgyEntry = findUnlockedSubclass('wizard', /chronurgy/);
+  const warMagicEntry = findUnlockedSubclass('wizard', /\bwar\b/);
+  const evocationEntry = findUnlockedSubclass('wizard', /evok|evocat/);
+  const scribesEntry = findUnlockedSubclass('wizard', /scribes/);
+  const necromancyEntry = findUnlockedSubclass('wizard', /necroman/);
+  const illusionEntry = findUnlockedSubclass('wizard', /illus/);
+  const conjurationEntry = findUnlockedSubclass('wizard', /conjur/);
+  const enchantmentEntry = findUnlockedSubclass('wizard', /enchant/);
+  const transmutationEntry = findUnlockedSubclass('wizard', /transmut/);
+  const graviturgyEntry = findUnlockedSubclass('wizard', /graviturgy/);
+
+  // Per-subclass edition flags (respects legacy 2014 subclasses picked on a 2024 class)
+  const wildHeartIs2024 = isSubclass2024(wildHeartEntry?.subclass, state.ruleset);
+  const berserkerIs2024 = isSubclass2024(berserkerEntry?.subclass, state.ruleset);
+  const glamourIs2024 = isSubclass2024(glamourBardEntry?.subclass, state.ruleset);
+  const warClericIs2024 = isSubclass2024(warClericEntry?.subclass, state.ruleset);
+  const moonDruidIs2024 = isSubclass2024(moonDruidEntry?.subclass, state.ruleset);
+  const landDruidIs2024 = isSubclass2024(landDruidEntry?.subclass, state.ruleset);
+  const openHandIs2024 = isSubclass2024(openHandMonkEntry?.subclass, state.ruleset);
+  const shadowMonkIs2024 = isSubclass2024(shadowMonkEntry?.subclass, state.ruleset);
+  const ancientsIs2024 = isSubclass2024(ancientsPaladinEntry?.subclass, state.ruleset);
+  const gloomStalkerIs2024 = isSubclass2024(gloomStalkerEntry?.subclass, state.ruleset);
+  const assassinIs2024 = isSubclass2024(assassinEntry?.subclass, state.ruleset);
+  const archfeyIs2024 = isSubclass2024(archfeyWarlockEntry?.subclass, state.ruleset);
+  const gooIs2024 = isSubclass2024(gooWarlockEntry?.subclass, state.ruleset);
+  const evocationIs2024 = isSubclass2024(evocationEntry?.subclass, state.ruleset);
+  const illusionIs2024 = isSubclass2024(illusionEntry?.subclass, state.ruleset);
+  const conjurationIs2024 = isSubclass2024(conjurationEntry?.subclass, state.ruleset);
+  const enchantmentIs2024 = isSubclass2024(enchantmentEntry?.subclass, state.ruleset);
+  const transmutationIs2024 = isSubclass2024(transmutationEntry?.subclass, state.ruleset);
+  const transmutationHasStone = Boolean(
+    transmutationEntry && transmutationEntry.level >= (transmutationIs2024 ? 3 : 6)
   );
 
   const rageDamageBonus = barbLevel >= 16 ? 4 : barbLevel >= 9 ? 3 : 2;
@@ -1042,6 +1277,162 @@ export function computeCharacterSheet(
   const blessActive = rawBuffSet.has('bless');
   const shieldOfFaithActive = rawBuffSet.has('shield-of-faith');
 
+  // Subclass-specific buff states
+  const bearAspectActive = Boolean(wildHeartEntry) && trackers.barbarianBearAspect !== false;
+  const bear2024Resistances =
+    trackers.barbarianBear2024Resistances && trackers.barbarianBear2024Resistances.length > 0
+      ? trackers.barbarianBear2024Resistances.slice(0, 2)
+      : ['Fire', 'Cold'];
+  const zealotDamageType: 'Radiant' | 'Necrotic' =
+    trackers.zealotDamageType === 'Necrotic' ? 'Necrotic' : 'Radiant';
+  const zealotFlatBonus = zealotEntry ? Math.floor(zealotEntry.level / 2) : 0;
+  const divineFuryActive = Boolean(zealotEntry) && rawBuffSet.has('zealot-divine-fury');
+
+  const giantElementType: 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Thunder' =
+    trackers.giantElementType ?? 'Fire';
+  const giantReachBonus = giantEntry ? (giantEntry.level >= 14 ? 10 : 5) : 0;
+  const giantSize: 'Large' | 'Huge' = giantEntry && giantEntry.level >= 14 ? 'Huge' : 'Large';
+  const giantHasCleaver = Boolean(giantEntry && giantEntry.level >= 6);
+  const giantCleaverDice = giantEntry && giantEntry.level >= 14 ? '2d6' : '1d6';
+  const elementalCleaverActive = giantHasCleaver && rawBuffSet.has('giant-elemental-cleaver');
+
+  const activeWildMagicRoll =
+    barbWildMagicEntry && rageActive && trackers.wildMagicSurgeRoll
+      ? trackers.wildMagicSurgeRoll
+      : null;
+
+  const twilightSanctuaryActive =
+    Boolean(twilightClericEntry && twilightClericEntry.level >= 2) &&
+    rawBuffSet.has('twilight-sanctuary');
+  const emboldeningBondActive = Boolean(peaceClericEntry) && rawBuffSet.has('emboldening-bond');
+  const moonWildShapeActive =
+    Boolean(moonDruidEntry && moonDruidIs2024) && rawBuffSet.has('moon-wild-shape');
+  const activeStarryForm = starsDruidEntry ? trackers.starryForm ?? null : null;
+  const starsDieLabel = starsDruidEntry && starsDruidEntry.level >= 10 ? '2d8' : '1d8';
+
+  const sacredWeaponActive = Boolean(devotionPaladinEntry) && rawBuffSet.has('sacred-weapon');
+  const vowOfEnmityActive = Boolean(vengeancePaladinEntry) && rawBuffSet.has('vow-of-enmity');
+  const huntersMarkActive = rangerLevel >= 1 && rawBuffSet.has('hunters-mark');
+  const colossusSlayerActive = Boolean(hunterRangerEntry) && rawBuffSet.has('colossus-slayer');
+
+  // Artificer, Barbarian, and Bard subclass tracker states & buffs
+  const armorerModel: 'guardian' | 'infiltrator' =
+    trackers.armorerModel === 'infiltrator' ? 'infiltrator' : 'guardian';
+  const artilleristCannonMode: 'flamethrower' | 'force-ballista' | 'protector' =
+    trackers.artilleristCannonMode ?? 'force-ballista';
+  const hasArcaneFirearm = Boolean(artilleristEntry && artilleristEntry.level >= 5);
+  const arcaneFirearmActive = hasArcaneFirearm && rawBuffSet.has('arcane-firearm');
+
+  const frenzyActive = Boolean(berserkerEntry) && rawBuffSet.has('berserker-frenzy');
+  const beastFormWeapon: 'bite' | 'claws' | 'tail' = trackers.beastFormWeapon ?? 'claws';
+  const stormHeraldAura: 'desert' | 'sea' | 'tundra' = trackers.stormHeraldAura ?? 'desert';
+
+  const bardLevel = classLevels['bard'] ?? 0;
+  const bardBiDie = getBardicInspirationDie(bardLevel || 1);
+  const psychicBladesDice = whispersBardEntry
+    ? whispersBardEntry.level >= 15
+      ? '8d6'
+      : whispersBardEntry.level >= 10
+        ? '5d6'
+        : whispersBardEntry.level >= 5
+          ? '3d6'
+          : '2d6'
+    : '2d6';
+  const psychicBladesActive = Boolean(whispersBardEntry) && rawBuffSet.has('whispers-psychic-blades');
+
+  // Cleric, Druid, Fighter, Paladin new subclass tracker states & buffs
+  const forgeBlessingMode: 'none' | 'armor' | 'weapon' =
+    trackers.forgeBlessingMode ?? 'none';
+  const invokeDuplicityActive =
+    Boolean(trickeryClericEntry && trickeryClericEntry.level >= 2) &&
+    rawBuffSet.has('trickery-invoke-duplicity');
+  const blessingTricksterActive =
+    Boolean(trickeryClericEntry) && rawBuffSet.has('trickery-blessing');
+
+  const resolvedLandTerrain: string = (() => {
+    const raw = (trackers.landDruidTerrain ?? '').toLowerCase();
+    if (landDruidIs2024) {
+      return (LAND_TERRAINS_2024 as readonly string[]).includes(raw) ? raw : 'temperate';
+    }
+    return (LAND_TERRAINS_2014 as readonly string[]).includes(raw) ? raw : 'forest';
+  })();
+  const symbioticEntityActive =
+    Boolean(sporesDruidEntry) && rawBuffSet.has('spores-symbiotic-entity');
+  const wrathOfTheSeaActive =
+    Boolean(seaDruidEntry) && rawBuffSet.has('sea-wrath-of-the-sea');
+  const shepherdTotem: 'bear' | 'hawk' | 'unicorn' = trackers.shepherdTotem ?? 'bear';
+  const nobleGeniesAuraElement: 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Thunder' =
+    trackers.nobleGeniesAuraElement ?? 'Fire';
+
+  // Monk, Ranger, Rogue new subclass tracker states & buffs
+  const monkElementType: 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Thunder' =
+    trackers.monkElementType ?? 'Fire';
+  const elementalAttunementActive =
+    Boolean(elementsMonk2024Entry) && rawBuffSet.has('monk-elemental-attunement');
+  const astralArmsActive = Boolean(astralSelfEntry) && rawBuffSet.has('monk-astral-arms');
+  const ascendantDragonElement:
+    | 'Bludgeoning'
+    | 'Acid'
+    | 'Cold'
+    | 'Fire'
+    | 'Lightning'
+    | 'Poison' = trackers.ascendantDragonElement ?? 'Bludgeoning';
+  const agileParryActive = Boolean(kenseiEntry) && rawBuffSet.has('monk-agile-parry');
+
+  const kenseiWeaponNames = new Set<string>();
+  if (kenseiEntry) {
+    const kIds = [
+      ...readSelection(state.choices.selections, `kensei-melee-${kenseiEntry.cls.id}`).slice(0, 1),
+      ...readSelection(state.choices.selections, `kensei-ranged-${kenseiEntry.cls.id}`).slice(0, 1),
+      ...readSelection(state.choices.selections, `kensei-extra-${kenseiEntry.cls.id}`),
+    ];
+    for (const w of kIds) kenseiWeaponNames.add(w.toLowerCase());
+  }
+
+  const dreadfulStrikesDice = feyWandererEntry && feyWandererEntry.level >= 11 ? '1d6' : '1d4';
+  const dreadfulStrikesActive =
+    Boolean(feyWandererEntry) && rawBuffSet.has('ranger-dreadful-strikes');
+  const swarmkeeperMode: 'damage' | 'push' | 'move' = trackers.swarmkeeperMode ?? 'damage';
+  const gatheredSwarmActive =
+    Boolean(swarmkeeperEntry) && rawBuffSet.has('ranger-gathered-swarm');
+  const planarWarriorDice = horizonWalkerEntry && horizonWalkerEntry.level >= 11 ? '2d8' : '1d8';
+  const planarWarriorActive =
+    Boolean(horizonWalkerEntry) && rawBuffSet.has('ranger-planar-warrior');
+  const slayersPreyActive = Boolean(monsterSlayerEntry) && rawBuffSet.has('ranger-slayers-prey');
+  const wrathOfTheWildActive =
+    Boolean(hollowWardenEntry) && rawBuffSet.has('ranger-wrath-of-the-wild');
+  const hollowWardenAcBonus = hollowWardenEntry
+    ? hollowWardenEntry.level >= 11
+      ? 2
+      : 1
+    : 0;
+  const winterWalkerPolarDice = winterWalkerEntry && winterWalkerEntry.level >= 11 ? '1d6' : '1d4';
+
+  const insightfulFightingActive =
+    Boolean(inquisitiveEntry) && rawBuffSet.has('rogue-insightful-fighting');
+  const phantomWhisperProficiency = trackers.phantomWhisperProficiency ?? 'history';
+  const scionAllegiance: ScionAllegianceKey = trackers.scionAllegiance ?? 'bane';
+  const scionSpec = SCION_DREAD_ALLEGIANCES[scionAllegiance];
+
+  // Sorcerer, Warlock, Wizard new subclass tracker states & buffs
+  const divineSoulAffinity: DivineSoulAffinityKey = trackers.divineSoulAffinity ?? 'good';
+  const divineSoulSpec = DIVINE_SOUL_AFFINITIES[divineSoulAffinity];
+  const lunarPhase: LunarPhaseKey = trackers.lunarPhase ?? 'full';
+  const lunarPhaseSpec = LUNAR_PHASES[lunarPhase];
+  const genieKind: GenieKindKey = trackers.genieKind ?? 'efreeti';
+  const genieSpec = GENIE_KINDS[genieKind];
+  const transmutersStone: TransmutersStoneMode = trackers.transmutersStone ?? 'con-save';
+  const adjustDensityMode: 'halve' | 'double' = trackers.adjustDensityMode ?? 'halve';
+  const vestigeDomain: VestigeDomainKey = trackers.vestigeDomain ?? 'war';
+  const vestigeType: VestigeCompanionType = trackers.vestigeType ?? 'celestial';
+  const vestigeTypeSpec = VESTIGE_COMPANION_TYPES[vestigeType];
+
+  const hexbladeCurseActive = Boolean(hexbladeEntry) && rawBuffSet.has('hexblades-curse');
+  const geniesWrathActive = Boolean(genieWarlockEntry) && rawBuffSet.has('genies-wrath');
+  const undeadFormActive = Boolean(undeadWarlockEntry) && rawBuffSet.has('undead-form-of-dread');
+  const adjustDensityActive =
+    Boolean(graviturgyEntry) && rawBuffSet.has('graviturgy-adjust-density');
+
   const availableBuffs: AvailableCombatBuff[] = [];
   if (barbLevel >= 1) {
     availableBuffs.push({
@@ -1050,6 +1441,53 @@ export function computeCharacterSheet(
       category: 'class',
       summary: `+${rageDamageBonus} STR melee dmg · B/P/S resist · Adv. STR checks/saves`,
       active: rageActive,
+    });
+  }
+  if (zealotEntry) {
+    availableBuffs.push({
+      id: 'zealot-divine-fury',
+      label: `Divine Fury (+1d6+${zealotFlatBonus})`,
+      category: 'class',
+      summary: `While Raging: +1d6 + ${zealotFlatBonus} ${zealotDamageType} damage on 1st hit each turn`,
+      active: divineFuryActive,
+    });
+  }
+  if (giantHasCleaver) {
+    availableBuffs.push({
+      id: 'giant-elemental-cleaver',
+      label: `Elemental Cleaver (+${giantCleaverDice})`,
+      category: 'class',
+      summary: `While Raging: +${giantCleaverDice} ${giantElementType} damage & Thrown (20/60) on weapon`,
+      active: elementalCleaverActive,
+    });
+  }
+  if (berserkerEntry) {
+    availableBuffs.push({
+      id: 'berserker-frenzy',
+      label: berserkerIs2024 ? `Frenzy (+${rageDamageBonus}d6)` : 'Frenzy',
+      category: 'class',
+      summary: berserkerIs2024
+        ? `While Raging & using Reckless Attack: +${rageDamageBonus}d6 extra damage on 1st hit each turn`
+        : 'While Raging: Bonus Action melee weapon attack (+1 Exhaustion when Rage ends)',
+      active: frenzyActive,
+    });
+  }
+  if (hasArcaneFirearm) {
+    availableBuffs.push({
+      id: 'arcane-firearm',
+      label: 'Arcane Firearm (+1d8)',
+      category: 'class',
+      summary: '+1d8 bonus damage to one damage roll of any Artificer spell cast through your Arcane Firearm',
+      active: arcaneFirearmActive,
+    });
+  }
+  if (whispersBardEntry) {
+    availableBuffs.push({
+      id: 'whispers-psychic-blades',
+      label: `Psychic Blades (+${psychicBladesDice})`,
+      category: 'class',
+      summary: `Expend 1 Bardic Inspiration on weapon hit for +${psychicBladesDice} Psychic damage (1/turn)`,
+      active: psychicBladesActive,
     });
   }
   if (barbLevel >= 2) {
@@ -1061,12 +1499,243 @@ export function computeCharacterSheet(
       active: recklessActive,
     });
   }
+  if (twilightClericEntry && twilightClericEntry.level >= 2) {
+    availableBuffs.push({
+      id: 'twilight-sanctuary',
+      label: 'Twilight Sanctuary',
+      category: 'class',
+      summary: `End of turn: 1d6 + ${twilightClericEntry.level} Temp HP (30 ft sphere) or end Charmed/Frightened`,
+      active: twilightSanctuaryActive,
+    });
+  }
+  if (peaceClericEntry) {
+    availableBuffs.push({
+      id: 'emboldening-bond',
+      label: 'Emboldening Bond (+1d4)',
+      category: 'class',
+      summary: '+1d4 once per turn on an attack roll, ability check, or saving throw (within 30 ft of bonded ally)',
+      active: emboldeningBondActive,
+    });
+  }
+  if (trickeryClericEntry) {
+    if (trickeryClericEntry.level >= 2) {
+      availableBuffs.push({
+        id: 'trickery-invoke-duplicity',
+        label: 'Invoke Duplicity',
+        category: 'class',
+        summary: 'Adv. on attacks when both you & illusion are within 5 ft of target; cast spells from illusion',
+        active: invokeDuplicityActive,
+      });
+    }
+    availableBuffs.push({
+      id: 'trickery-blessing',
+      label: 'Blessing of the Trickster',
+      category: 'class',
+      summary: 'Advantage on Dexterity (Stealth) checks',
+      active: blessingTricksterActive,
+    });
+  }
+  if (sporesDruidEntry) {
+    availableBuffs.push({
+      id: 'spores-symbiotic-entity',
+      label: 'Symbiotic Entity (+1d6)',
+      category: 'class',
+      summary: `${sporesDruidEntry.level * 4} Temp HP · +1d6 Necrotic on melee weapon hits · doubled Halo of Spores`,
+      active: symbioticEntityActive,
+    });
+  }
+  if (seaDruidEntry) {
+    const seaDice = `${Math.max(1, abilities.wis.modifier)}d6`;
+    availableBuffs.push({
+      id: 'sea-wrath-of-the-sea',
+      label: `Wrath of the Sea (${seaDice})`,
+      category: 'class',
+      summary: `Bonus Action aura: ${seaDice} Cold damage + 15 ft push (CON save)`,
+      active: wrathOfTheSeaActive,
+    });
+  }
+  if (moonDruidEntry && moonDruidIs2024) {
+    availableBuffs.push({
+      id: 'moon-wild-shape',
+      label: `Moon Form (AC ${13 + abilities.wis.modifier})`,
+      category: 'class',
+      summary: `Circle of the Moon Wild Shape: AC 13 + WIS (${13 + abilities.wis.modifier}) & ${moonDruidEntry.level * 3} Temp HP`,
+      active: moonWildShapeActive,
+    });
+  }
+  if (devotionPaladinEntry) {
+    const swBonus = Math.max(1, abilities.cha.modifier);
+    availableBuffs.push({
+      id: 'sacred-weapon',
+      label: `Sacred Weapon (+${swBonus})`,
+      category: 'class',
+      summary: `+${swBonus} (CHA mod) to weapon attack rolls & bright light`,
+      active: sacredWeaponActive,
+    });
+  }
+  if (vengeancePaladinEntry) {
+    availableBuffs.push({
+      id: 'vow-of-enmity',
+      label: 'Vow of Enmity',
+      category: 'class',
+      summary: 'Advantage on attack rolls against your vowed target for 1 minute',
+      active: vowOfEnmityActive,
+    });
+  }
+  if (rangerLevel >= 1) {
+    availableBuffs.push({
+      id: 'hunters-mark',
+      label: "Hunter's Mark (+1d6)",
+      category: 'class',
+      summary: '+1d6 extra damage on weapon hits against your marked quarry',
+      active: huntersMarkActive,
+    });
+  }
+  if (colossusSlayerActive) {
+    availableBuffs.push({
+      id: 'colossus-slayer',
+      label: 'Colossus Slayer (+1d8)',
+      category: 'class',
+      summary: '+1d8 extra weapon damage once per turn against a target below HP max',
+      active: colossusSlayerActive,
+    });
+  } else if (hunterRangerEntry) {
+    availableBuffs.push({
+      id: 'colossus-slayer',
+      label: 'Colossus Slayer (+1d8)',
+      category: 'class',
+      summary: '+1d8 extra weapon damage once per turn against a target below HP max',
+      active: false,
+    });
+  }
+  if (elementsMonk2024Entry) {
+    availableBuffs.push({
+      id: 'monk-elemental-attunement',
+      label: `Elemental Attunement (${monkElementType})`,
+      category: 'class',
+      summary: `+10 ft Reach on Unarmed Strikes · ${monkElementType} damage · Push/Pull 10 ft (STR save)`,
+      active: elementalAttunementActive,
+    });
+  }
+  if (astralSelfEntry) {
+    availableBuffs.push({
+      id: 'monk-astral-arms',
+      label: 'Arms of the Astral Self',
+      category: 'class',
+      summary: 'Use WIS for Unarmed Strikes (+5 ft Reach, Force dmg) & STR checks/saves',
+      active: astralArmsActive,
+    });
+  }
+  if (kenseiEntry) {
+    availableBuffs.push({
+      id: 'monk-agile-parry',
+      label: 'Agile Parry (+2 AC)',
+      category: 'class',
+      summary: '+2 AC until start of next turn when making an Unarmed Strike while holding a melee Kensei weapon',
+      active: agileParryActive,
+    });
+  }
+  if (feyWandererEntry) {
+    availableBuffs.push({
+      id: 'ranger-dreadful-strikes',
+      label: `Dreadful Strikes (+${dreadfulStrikesDice})`,
+      category: 'class',
+      summary: `+${dreadfulStrikesDice} Psychic damage on weapon hit (once per creature per turn)`,
+      active: dreadfulStrikesActive,
+    });
+  }
+  if (swarmkeeperEntry) {
+    availableBuffs.push({
+      id: 'ranger-gathered-swarm',
+      label: 'Gathered Swarm',
+      category: 'class',
+      summary: 'Once/turn on hit: +1d6 Piercing, Push 15 ft (STR save), or Move yourself 5 ft',
+      active: gatheredSwarmActive,
+    });
+  }
+  if (horizonWalkerEntry) {
+    availableBuffs.push({
+      id: 'ranger-planar-warrior',
+      label: `Planar Warrior (+${planarWarriorDice})`,
+      category: 'class',
+      summary: `BA: next weapon hit deals all Force damage + ${planarWarriorDice} Force`,
+      active: planarWarriorActive,
+    });
+  }
+  if (monsterSlayerEntry) {
+    availableBuffs.push({
+      id: 'ranger-slayers-prey',
+      label: "Slayer's Prey (+1d6)",
+      category: 'class',
+      summary: '+1d6 extra weapon damage once/turn against your designated prey',
+      active: slayersPreyActive,
+    });
+  }
+  if (hollowWardenEntry) {
+    availableBuffs.push({
+      id: 'ranger-wrath-of-the-wild',
+      label: `Wrath of the Wild (+${hollowWardenAcBonus} AC)`,
+      category: 'class',
+      summary: `+${hollowWardenAcBonus} AC (Ancient Armor) · 10 ft Unnerving Aura (Frightened) · Prowling Retribution OA`,
+      active: wrathOfTheWildActive,
+    });
+  }
+  if (inquisitiveEntry) {
+    availableBuffs.push({
+      id: 'rogue-insightful-fighting',
+      label: 'Insightful Fighting',
+      category: 'class',
+      summary: 'Sneak Attack eligible against analyzed target without Advantage for 1 min',
+      active: insightfulFightingActive,
+    });
+  }
+  if (hexbladeEntry) {
+    availableBuffs.push({
+      id: 'hexblades-curse',
+      label: `Hexblade's Curse (+${proficiencyBonus} dmg)`,
+      category: 'class',
+      summary: `Crit on 19–20 · +${proficiencyBonus} (PB) damage vs cursed target · heal ${hexbladeEntry.level + Math.max(1, abilities.cha.modifier)} HP on kill`,
+      active: hexbladeCurseActive,
+    });
+  }
+  if (genieWarlockEntry) {
+    availableBuffs.push({
+      id: 'genies-wrath',
+      label: `Genie's Wrath (+${proficiencyBonus} ${genieSpec.damageType})`,
+      category: 'class',
+      summary: `Once/turn on attack hit: +${proficiencyBonus} (PB) ${genieSpec.damageType} damage (${genieSpec.label})`,
+      active: geniesWrathActive,
+    });
+  }
+  if (undeadWarlockEntry) {
+    availableBuffs.push({
+      id: 'undead-form-of-dread',
+      label: 'Form of Dread',
+      category: 'class',
+      summary: `1d10 + ${undeadWarlockEntry.level} Temp HP · 1/turn Frighten on hit (WIS save) · Immune to Frightened`,
+      active: undeadFormActive,
+    });
+  }
+  if (graviturgyEntry) {
+    availableBuffs.push({
+      id: 'graviturgy-adjust-density',
+      label: `Adjust Density (${adjustDensityMode === 'halve' ? 'Halve' : 'Double'})`,
+      category: 'class',
+      summary:
+        adjustDensityMode === 'halve'
+          ? '+10 ft Speed · Disadvantage on STR checks & saving throws'
+          : '−10 ft Speed · Advantage on STR checks & saving throws',
+      active: adjustDensityActive,
+    });
+  }
   if (rogueLevel >= 1) {
     availableBuffs.push({
       id: 'sneak-attack',
       label: `Sneak Attack (+${sneakAttackDice}d6)`,
       category: 'class',
-      summary: `Appends +${sneakAttackDice}d6 to Finesse & Ranged weapon damage`,
+      summary: swashbucklerEntry
+        ? `Appends +${sneakAttackDice}d6 to Finesse & Ranged weapon damage (Rakish Audacity: solo melee eligible)`
+        : `Appends +${sneakAttackDice}d6 to Finesse & Ranged weapon damage`,
       active: sneakAttackActive,
     });
   }
@@ -1108,6 +1777,856 @@ export function computeCharacterSheet(
       featureId: 'buff-rage',
       label: 'Rage (Active)',
       effect: `+${rageDamageBonus} STR melee damage, B/P/S resistance, Advantage on STR checks & saves`,
+    });
+  }
+  if (wildHeartEntry && bearAspectActive && rageActive) {
+    customMechanicNotes.push({
+      featureId: 'sub-wild-heart-bear',
+      label: wildHeartIs2024 ? 'Wild Heart — Bear (Active)' : 'Totem Spirit — Bear (Active)',
+      effect: wildHeartIs2024
+        ? `Resistance to ${bear2024Resistances.join(' & ')} damage (plus B/P/S) while Raging`
+        : 'Resistance to all damage except Psychic while Raging',
+    });
+  }
+  if (zealotEntry && rageActive) {
+    customMechanicNotes.push({
+      featureId: 'sub-zealot-divine-fury',
+      label: 'Divine Fury (Path of the Zealot)',
+      effect: `+1d6 + ${zealotFlatBonus} ${zealotDamageType} damage on the first creature hit each turn while Raging`,
+    });
+  }
+  if (giantEntry && rageActive) {
+    customMechanicNotes.push({
+      featureId: 'sub-giant-havoc',
+      label: "Giant's Havoc (Active)",
+      effect: `Size ${giantSize} · +${giantReachBonus} ft Reach${
+        giantHasCleaver
+          ? ` · Elemental Cleaver (+${giantCleaverDice} ${giantElementType} & Thrown 20/60)`
+          : ''
+      }`,
+    });
+  }
+  if (activeWildMagicRoll) {
+    const surge = BARBARIAN_WILD_MAGIC_TABLE.find((e) => e.roll === activeWildMagicRoll);
+    if (surge) {
+      customMechanicNotes.push({
+        featureId: 'sub-barb-wild-magic',
+        label: `Wild Magic Surge #${surge.roll}: ${surge.title}`,
+        effect: surge.summary,
+      });
+      if (surge.roll === 6) {
+        customAcBonuses.push({ bonus: 1, label: 'Wild Magic (Protective Lights)' });
+      }
+    }
+  }
+  if (lifeClericEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-life-disciple',
+      label: 'Disciple of Life',
+      effect: 'Healing spells restore an extra +2 + spell level Hit Points',
+    });
+  }
+  if (twilightClericEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-twilight-vigilant',
+      label: 'Vigilant Blessing & Eyes of Night',
+      effect: 'Darkvision 300 ft; grant Advantage on next Initiative roll',
+    });
+  }
+  if (twilightSanctuaryActive && twilightClericEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-twilight-sanctuary',
+      label: 'Twilight Sanctuary (Active)',
+      effect: `End of turn: grant 1d6 + ${twilightClericEntry.level} Temp HP or end Charmed/Frightened (30 ft sphere)`,
+    });
+  }
+  if (emboldeningBondActive) {
+    customMechanicNotes.push({
+      featureId: 'sub-peace-bond',
+      label: 'Emboldening Bond (Active)',
+      effect: '+1d4 once per turn to an attack roll, ability check, or saving throw while within 30 ft of a bonded ally',
+    });
+  }
+  if (lightClericEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-light-warding-flare',
+      label: 'Warding Flare',
+      effect: 'Reaction (30 ft): impose Disadvantage on an attack roll against you (or an ally at Lv 6+)',
+    });
+  }
+  if (forgeClericEntry) {
+    if (forgeBlessingMode === 'armor' && effectiveArmorCategory !== 'none') {
+      customAcBonuses.push({ bonus: 1, label: 'Blessing of the Forge' });
+    }
+    if (forgeClericEntry.level >= 6 && effectiveArmorCategory === 'heavy') {
+      customAcBonuses.push({ bonus: 1, label: 'Soul of the Forge' });
+    }
+    customMechanicNotes.push({
+      featureId: 'sub-forge-domain',
+      label: 'Blessing of the Forge' + (forgeClericEntry.level >= 6 ? ' & Soul of the Forge' : ''),
+      effect: `Grant +1 AC or +1 Weapon to a nonmagical item${
+        forgeClericEntry.level >= 6 ? ' · Soul of the Forge: +1 AC in Heavy Armor & Fire Resistance' : ''
+      }`,
+    });
+  }
+  if (graveClericEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-grave-domain',
+      label: 'Circle of Mortality (Grave Domain)',
+      effect: 'Healing spells restore maximum possible HP to creatures at 0 HP; Spare the Dying as BA (30 ft)',
+    });
+  }
+  if (tempestClericEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-tempest-domain',
+      label: 'Destructive Wrath & Wrath of the Storm',
+      effect: 'Channel Divinity: maximize Thunder/Lightning damage · Reaction: 2d8 Lightning/Thunder (DEX save)',
+    });
+  }
+  if (warClericEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-war-domain',
+      label: 'War Priest & Guided Strike',
+      effect: `BA weapon/unarmed attack (${Math.max(1, abilities.wis.modifier)}/${warClericIs2024 ? 'SR' : 'LR'}) · Channel Divinity: +10 to hit`,
+    });
+  }
+  if (invokeDuplicityActive) {
+    customMechanicNotes.push({
+      featureId: 'sub-trickery-duplicity',
+      label: 'Invoke Duplicity (Active)',
+      effect: 'Advantage on attack rolls when both you and your illusory duplicate are within 5 ft of the target',
+    });
+  }
+  if (blessingTricksterActive) {
+    customMechanicNotes.push({
+      featureId: 'sub-trickery-blessing',
+      label: 'Blessing of the Trickster (Active)',
+      effect: 'Advantage on Dexterity (Stealth) checks',
+    });
+  }
+  if (knowledgeClericEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-knowledge-domain',
+      label: 'Blessings of Knowledge' + (knowledgeClericEntry.level >= 17 ? ' & Visions of the Past' : ''),
+      effect: `Double proficiency (Expertise) on 2 Knowledge skills + 2 extra languages${
+        knowledgeClericEntry.level >= 17 ? ' · Visions of the Past: object/area reading (1/SR)' : ''
+      }`,
+    });
+  }
+  if (natureClericEntry && natureClericEntry.level >= 6) {
+    customMechanicNotes.push({
+      featureId: 'sub-nature-dampen',
+      label: 'Dampen Elements (Nature Domain)',
+      effect: 'Reaction (30 ft): grant Resistance to Acid, Cold, Fire, Lightning, or Thunder damage to you or an ally',
+    });
+  }
+  if (orderClericEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-order-voice',
+      label: 'Voice of Authority (Order Domain)',
+      effect: 'When you cast a leveled spell targeting an ally, 1 ally may use their Reaction to make 1 weapon attack',
+    });
+  }
+  if (deathClericEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-death-reaper',
+      label: 'Reaper & Touch of Death',
+      effect: `Necromancy cantrips can target 2 creatures within 5 ft of each other · Touch of Death: +${5 + 2 * deathClericEntry.level} Necrotic`,
+    });
+  }
+  if (sporesDruidEntry && symbioticEntityActive) {
+    const haloBase =
+      sporesDruidEntry.level >= 14
+        ? '2d10'
+        : sporesDruidEntry.level >= 10
+          ? '2d8'
+          : sporesDruidEntry.level >= 6
+            ? '2d6'
+            : '2d4';
+    customMechanicNotes.push({
+      featureId: 'sub-spores-symbiotic',
+      label: 'Symbiotic Entity (Active)',
+      effect: `+1d6 Necrotic on melee weapon hits · Halo of Spores doubled to ${haloBase} Necrotic · ${sporesDruidEntry.level * 4} Temp HP`,
+    });
+  }
+  if (seaDruidEntry && wrathOfTheSeaActive) {
+    const seaDice = `${Math.max(1, abilities.wis.modifier)}d6`;
+    customMechanicNotes.push({
+      featureId: 'sub-sea-wrath',
+      label: 'Wrath of the Sea (Active)',
+      effect: `${seaDruidEntry.level >= 6 ? '10 ft' : '5 ft'} Emanation: BA ${seaDice} Cold damage & push 15 ft (CON save)`,
+    });
+  }
+  if (dreamsDruidEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-dreams-balm',
+      label: 'Balm of the Summer Court (Circle of Dreams)',
+      effect: `${dreamsDruidEntry.level}d6 healing pool (Long Rest): Bonus Action (120 ft) spend up to ${Math.max(1, Math.floor(dreamsDruidEntry.level / 2))} dice + 1 Temp HP per die`,
+    });
+  }
+  if (banneretEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-fighter-banneret',
+      label: 'Rallying Cry' + (banneretEntry.level >= 10 ? ' & Inspiring Surge' : ''),
+      effect: `Second Wind heals up to 3 allies (60 ft) for ${banneretEntry.level} HP${
+        banneretEntry.level >= 10
+          ? ` · Action Surge grants ${banneretEntry.level >= 18 ? '2 allies' : '1 ally'} a Reaction weapon attack`
+          : ''
+      }`,
+    });
+  }
+  if (nobleGeniesEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-pal-noble-genies',
+      label: "Genie's Splendor" + (nobleGeniesEntry.level >= 7 ? ' & Aura of Elemental Shielding' : ''),
+      effect: `Unarmored AC 10 + DEX + CHA (Shield allowed)${
+        nobleGeniesEntry.level >= 7
+          ? ` · Aura Resistance: ${nobleGeniesAuraElement} (switchable start of turn)`
+          : ''
+      }${
+        nobleGeniesEntry.level >= 15
+          ? ` · Elemental Rebuke (Reaction): halve dmg & deal 2d10 + ${abilities.cha.modifier}`
+          : ''
+      }`,
+    });
+  }
+  if (activeStarryForm === 'archer') {
+    customMechanicNotes.push({
+      featureId: 'sub-stars-archer',
+      label: 'Starry Form: Archer (Active)',
+      effect: `Bonus Action ranged spell attack (60 ft) for ${starsDieLabel} + ${abilities.wis.modifier} Radiant damage`,
+    });
+  } else if (activeStarryForm === 'chalice') {
+    customMechanicNotes.push({
+      featureId: 'sub-stars-chalice',
+      label: 'Starry Form: Chalice (Active)',
+      effect: `When casting a healing spell with a slot, restore an extra ${starsDieLabel} + ${abilities.wis.modifier} HP (30 ft)`,
+    });
+  } else if (activeStarryForm === 'dragon') {
+    customMechanicNotes.push({
+      featureId: 'sub-stars-dragon',
+      label: 'Starry Form: Dragon (Active)',
+      effect: 'Treat any d20 roll of 9 or lower as a 10 on Concentration saves, INT checks, and WIS checks',
+    });
+  }
+  if (openHandMonkEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-open-hand-tech',
+      label: 'Open Hand Technique',
+      effect: openHandIs2024
+        ? 'Flurry of Blows hits can Addle (no OAs), Push 15 ft (STR save), or Topple Prone (DEX save)'
+        : 'Flurry of Blows hits can knock Prone (DEX save), Push 15 ft (STR save), or block Reactions',
+    });
+  }
+  if (ancientsPaladinEntry && ancientsPaladinEntry.level >= 7) {
+    customMechanicNotes.push({
+      featureId: 'sub-pal-aura-warding',
+      label: 'Aura of Warding (Lv 7)',
+      effect: ancientsIs2024
+        ? 'You and allies in your Aura have Resistance to Necrotic, Psychic, and Radiant damage'
+        : 'You and allies in your Aura have Resistance to damage from spells',
+    });
+  }
+  if (watchersPaladinEntry && watchersPaladinEntry.level >= 7) {
+    customMechanicNotes.push({
+      featureId: 'sub-pal-aura-sentinel',
+      label: 'Aura of the Sentinel (Lv 7)',
+      effect: `+${proficiencyBonus} (PB) bonus to Initiative for you and allies within your Aura`,
+    });
+  }
+  if (devotionPaladinEntry && devotionPaladinEntry.level >= 7) {
+    customMechanicNotes.push({
+      featureId: 'sub-pal-aura-devotion',
+      label: 'Aura of Devotion (Lv 7)',
+      effect: 'You and allies within your Aura are Immune to the Charmed condition',
+    });
+  }
+  if (gloryPaladinEntry && gloryPaladinEntry.level >= 7) {
+    customMechanicNotes.push({
+      featureId: 'sub-pal-aura-alacrity',
+      label: 'Aura of Alacrity (Lv 7)',
+      effect: '+10 ft walking speed for you and allies starting their turn in your Aura',
+    });
+  }
+  if (conquestPaladinEntry && conquestPaladinEntry.level >= 7) {
+    customMechanicNotes.push({
+      featureId: 'sub-pal-aura-conquest',
+      label: 'Aura of Conquest (Lv 7)',
+      effect: `Frightened enemies in your Aura have Speed 0 and take ${Math.floor(conquestPaladinEntry.level / 2)} Psychic damage at start of turn`,
+    });
+  }
+  if (redemptionPaladinEntry && redemptionPaladinEntry.level >= 7) {
+    customMechanicNotes.push({
+      featureId: 'sub-pal-aura-guardian',
+      label: 'Aura of the Guardian (Lv 7)',
+      effect: 'Reaction: take the damage dealt to an ally within your Aura instead',
+    });
+  }
+  if (oathbreakerPaladinEntry && oathbreakerPaladinEntry.level >= 7) {
+    customMechanicNotes.push({
+      featureId: 'sub-pal-aura-hate',
+      label: 'Aura of Hate (Lv 7)',
+      effect: `+${Math.max(1, abilities.cha.modifier)} (CHA mod) bonus to melee weapon damage rolls`,
+    });
+  }
+  if (gloomStalkerEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-gloom-stalker',
+      label: 'Dread Ambusher (Gloom Stalker)',
+      effect: gloomStalkerIs2024
+        ? `+${abilities.wis.modifier} WIS to Initiative · Umbral Sight Darkvision · Dreadful Strike (+2d6 Psychic)`
+        : `+${abilities.wis.modifier} WIS to Initiative · Turn 1: +10 ft Speed & extra weapon attack (+1d8 dmg)`,
+    });
+  }
+  if (swashbucklerEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-swashbuckler-rakish',
+      label: 'Rakish Audacity (Swashbuckler)',
+      effect: `+${abilities.cha.modifier} CHA to Initiative; Sneak Attack eligible in 1v1 melee without an ally`,
+    });
+  }
+  if (assassinEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-rogue-assassinate',
+      label: 'Assassinate (Assassin)',
+      effect: assassinIs2024
+        ? `Advantage on Initiative · Advantage vs creatures that haven't acted · +${assassinEntry.level} damage on 1st hit in Round 1`
+        : "Advantage on attacks vs creatures that haven't acted; hits against Surprised creatures are automatic Critical Hits",
+    });
+  }
+  if (chronurgyEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-wizard-temporal-awareness',
+      label: 'Temporal Awareness (Chronurgy)',
+      effect: `+${abilities.int.modifier} INT mod to Initiative; Chronal Shift (2/LR Reaction reroll)`,
+    });
+  }
+  if (warMagicEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-wizard-war-magic',
+      label: 'Tactical Wit & Arcane Deflection (War Magic)',
+      effect: `+${abilities.int.modifier} INT mod to Initiative · Reaction: +2 AC against one attack or +4 to a failed saving throw`,
+    });
+  }
+  if (huntersMarkActive) {
+    customMechanicNotes.push({
+      featureId: 'buff-hunters-mark',
+      label: "Hunter's Mark (Active)",
+      effect: '+1d6 extra damage on weapon attacks against your marked target',
+    });
+  }
+  if (colossusSlayerActive) {
+    customMechanicNotes.push({
+      featureId: 'buff-colossus-slayer',
+      label: 'Colossus Slayer (Active)',
+      effect: '+1d8 extra weapon damage once per turn against a creature below its HP maximum',
+    });
+  }
+  if (alchemistEntry && alchemistEntry.level >= 5) {
+    customMechanicNotes.push({
+      featureId: 'sub-alchemist-savant',
+      label: 'Alchemical Savant',
+      effect: `+${Math.max(1, abilities.int.modifier)} (INT mod) to Acid, Fire, Necrotic, Poison spell damage & healing spells`,
+    });
+  }
+  if (armorerEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-armorer-model',
+      label: `Arcane Armor (${armorerModel === 'guardian' ? 'Guardian' : 'Infiltrator'})`,
+      effect:
+        armorerModel === 'guardian'
+          ? `Thunder Gauntlets (1d8 Thunder, Disadv. vs others) · Defensive Field (BA: ${armorerEntry.level} Temp HP)`
+          : 'Lightning Launcher (1d6+1d6 Lightning, 90/300 ft) · +5 ft Speed · Dampening Field (Adv. Stealth / cancels Heavy Armor Stealth Disadv.)',
+    });
+  }
+  if (arcaneFirearmActive) {
+    customMechanicNotes.push({
+      featureId: 'sub-artillerist-firearm',
+      label: 'Arcane Firearm (Active)',
+      effect: '+1d8 bonus damage on one damage roll of Artificer spells cast through your Arcane Firearm',
+    });
+  }
+  if (battleSmithEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-battle-smith-ready',
+      label: 'Battle Ready (Battle Smith)',
+      effect: 'Proficient with Martial weapons; use INT for attack & damage rolls with magic weapons',
+    });
+  }
+  if (cartographerEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-cartographer-atlas',
+      label: "Adventurer's Atlas & Mapping Magic (Cartographer)",
+      effect: `Magical maps for up to ${1 + Math.max(0, abilities.int.modifier)} creatures; free Faerie Fire (${Math.max(1, abilities.int.modifier)}/LR)${
+        cartographerEntry.level >= 5
+          ? ` · Guided Precision (+${Math.max(1, abilities.int.modifier)} INT dmg on Cartographer spells / Faerie Fire targets; unbreakable Faerie Fire conc.)`
+          : ''
+      }`,
+    });
+  }
+  if (berserkerEntry && frenzyActive) {
+    customMechanicNotes.push({
+      featureId: 'sub-berserker-frenzy',
+      label: 'Frenzy (Active)',
+      effect: berserkerIs2024
+        ? `While Raging & Reckless: +${rageDamageBonus}d6 extra damage on the first hit each turn`
+        : 'Bonus Action melee weapon attack while Raging (gain 1 level of Exhaustion when Rage ends)',
+    });
+  }
+  if (worldTreeEntry && rageActive) {
+    customMechanicNotes.push({
+      featureId: 'sub-world-tree-vitality',
+      label: 'Vitality of the Tree (Active)',
+      effect: `Gain ${worldTreeEntry.level} Temp HP on Rage; at start of turn grant an ally within 10 ft ${rageDamageBonus}d6 Temp HP`,
+    });
+  }
+  if (ancestralGuardianEntry) {
+    const shieldDice =
+      ancestralGuardianEntry.level >= 14
+        ? '4d6'
+        : ancestralGuardianEntry.level >= 10
+          ? '3d6'
+          : ancestralGuardianEntry.level >= 6
+            ? '2d6'
+            : null;
+    customMechanicNotes.push({
+      featureId: 'sub-ancestral-guardian',
+      label: 'Ancestral Protectors' + (shieldDice ? ' & Spirit Shield' : ''),
+      effect: `While Raging, 1st target hit has Disadv. vs others & allies resist its damage${
+        shieldDice ? ` · Spirit Shield (Reaction, 30 ft): reduce damage by ${shieldDice}` : ''
+      }`,
+    });
+  }
+  if (stormHeraldEntry && rageActive) {
+    const stormLv = stormHeraldEntry.level;
+    const desertDmg = stormLv >= 20 ? 6 : stormLv >= 15 ? 5 : stormLv >= 10 ? 4 : stormLv >= 5 ? 3 : 2;
+    const seaDice = stormLv >= 20 ? '4d6' : stormLv >= 15 ? '3d6' : stormLv >= 10 ? '2d6' : '1d6';
+    const tundraTemp = stormLv >= 20 ? 6 : stormLv >= 15 ? 5 : stormLv >= 10 ? 4 : stormLv >= 5 ? 3 : 2;
+    customMechanicNotes.push({
+      featureId: 'sub-storm-herald',
+      label: `Storm Aura: ${stormHeraldAura.charAt(0).toUpperCase() + stormHeraldAura.slice(1)} (Active)`,
+      effect:
+        stormHeraldAura === 'desert'
+          ? `10 ft aura: creatures take ${desertDmg} Fire damage (Bonus Action)`
+          : stormHeraldAura === 'sea'
+            ? `10 ft aura: 1 target takes ${seaDice} Lightning (DEX save DC ${8 + proficiencyBonus + abilities.con.modifier})`
+            : `10 ft aura: chosen allies gain ${tundraTemp} Temp HP (Bonus Action)`,
+    });
+  }
+  if (battleragerEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-battlerager',
+      label: 'Battlerager Armor',
+      effect: `Bonus Action Spiked Armor attack (1d4 + STR) while Raging${
+        battleragerEntry.level >= 6
+          ? ` · Reckless Abandon: gain ${Math.max(1, abilities.con.modifier)} Temp HP when using Reckless Attack`
+          : ''
+      }`,
+    });
+  }
+  if (danceBardEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-dance-bard',
+      label: 'Dazzling Footwork (College of Dance)',
+      effect: `Unarmored AC 10 + DEX + CHA (${10 + abilities.dex.modifier + abilities.cha.modifier}); Unarmed Strikes use BI die (${bardBiDie.label}) + DEX`,
+    });
+  }
+  if (eloquenceBardEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-eloquence-bard',
+      label: 'Silver Tongue & Unsettling Words',
+      effect: `Min 10 on Persuasion & Deception d20 rolls · BA (1 BI): subtract ${bardBiDie.label} from a creature's next saving throw`,
+    });
+  }
+  if (valorBardEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-valor-bard',
+      label: 'Combat Inspiration (College of Valor)',
+      effect: `Allies can add BI die (${bardBiDie.label}) to weapon damage or Reaction AC vs an attack`,
+    });
+  }
+  if (swordsBardEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-swords-bard',
+      label: 'Blade Flourish (College of Swords)',
+      effect: `+10 ft speed on Attack action; spend 1 BI (${bardBiDie.label}${swordsBardEntry.level >= 14 ? ' or free d6' : ''}) for Defensive (+AC), Slashing (cleave), or Mobile (push)`,
+    });
+  }
+  if (creationBardEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-creation-bard',
+      label: 'Mote of Potential (College of Creation)',
+      effect: `BI (${bardBiDie.label}): Check = roll twice take higher · Attack = 5 ft Thunder burst · Save = BI + ${Math.max(1, abilities.cha.modifier)} Temp HP`,
+    });
+  }
+  if (whispersBardEntry && psychicBladesActive) {
+    customMechanicNotes.push({
+      featureId: 'sub-whispers-blades',
+      label: 'Psychic Blades (Active)',
+      effect: `+${psychicBladesDice} Psychic damage on weapon hit (1 Bardic Inspiration, 1/turn)`,
+    });
+  }
+  if (moonBardEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-moon-bard',
+      label: "Moon's Inspiration (College of the Moon)",
+      effect: `Inspired Eclipse (BA give BI: Invisible + 30 ft teleport) · Lunar Vitality (heal with ${bardBiDie.label})${
+        moonBardEntry.level >= 6 ? ' · Blessing of Moonlight (Moonbeam always prepared)' : ''
+      }`,
+    });
+  }
+  if (agileParryActive) {
+    customAcBonuses.push({ bonus: 2, label: 'Agile Parry' });
+    customMechanicNotes.push({
+      featureId: 'sub-kensei-agile-parry',
+      label: 'Agile Parry (Active)',
+      effect: '+2 AC while holding a melee Kensei weapon after making an Unarmed Strike',
+    });
+  }
+  if (wrathOfTheWildActive) {
+    customAcBonuses.push({ bonus: hollowWardenAcBonus, label: 'Ancient Armor (Wrath of the Wild)' });
+    customMechanicNotes.push({
+      featureId: 'sub-hollow-warden-wrath',
+      label: 'Wrath of the Wild (Active)',
+      effect: `+${hollowWardenAcBonus} AC · 10 ft Unnerving Aura (WIS save or Frightened) · Prowling Retribution OA`,
+    });
+  }
+  if (hollowWardenEntry && hollowWardenEntry.level >= 7) {
+    customMechanicNotes.push({
+      featureId: 'sub-hollow-warden-might',
+      label: 'Hungering Might (Hollow Warden)',
+      effect: `+${Math.max(1, abilities.wis.modifier)} (WIS mod) to Constitution saving throws; while Bloodied & in Wrath of the Wild, heal 1d10 + WIS on hit (1/turn)`,
+    });
+  }
+  if (elementalAttunementActive) {
+    customMechanicNotes.push({
+      featureId: 'sub-monk-elements-2024',
+      label: `Elemental Attunement — ${monkElementType} (Active)`,
+      effect: `+10 ft Reach on Unarmed Strikes · ${monkElementType} damage · 10 ft Push/Pull (STR save)`,
+    });
+  }
+  if (astralArmsActive) {
+    customMechanicNotes.push({
+      featureId: 'sub-monk-astral-arms',
+      label: 'Arms of the Astral Self (Active)',
+      effect: 'Use WIS for Unarmed Strike attack/damage (+5 ft Reach, Force damage) and STR checks & saves',
+    });
+  }
+  if (drunkenMasterEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-monk-drunken-technique',
+      label: 'Drunken Technique (Drunken Master)',
+      effect: 'Flurry of Blows grants the benefits of Disengage and +10 ft walking speed until end of turn',
+    });
+  }
+  if (feyWandererEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-fey-wanderer-glamour',
+      label: 'Otherworldly Glamour (Fey Wanderer)',
+      effect: `+${Math.max(1, abilities.wis.modifier)} (WIS mod, min +1) to all Charisma checks`,
+    });
+  }
+  if (winterWalkerEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-winter-walker',
+      label: "Frigid Explorer & Hunter's Rime (Winter Walker)",
+      effect: `Cold Resistance · Polar Strikes (+${winterWalkerPolarDice} Cold, ignores Cold Resistance) · Hunter's Mark grants 1d10 + ${winterWalkerEntry.level} Temp HP & blocks Disengage`,
+    });
+  }
+  if (thiefEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-rogue-thief',
+      label: 'Fast Hands & Second-Story Work (Thief)',
+      effect: `Cunning Action: Sleight of Hand / Use an Object · Climb Speed = Walk Speed · +${Math.max(0, abilities.dex.modifier)} ft running jump`,
+    });
+  }
+  if (scoutEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-rogue-scout',
+      label: 'Skirmisher & Survivalist (Scout)',
+      effect: 'Reaction: move up to half speed (no OAs) when an enemy ends its turn within 5 ft · Expertise in Nature & Survival',
+    });
+  }
+  if (inquisitiveEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-rogue-inquisitive',
+      label: 'Ear for Deceit & Insightful Fighting',
+      effect: 'Min 8 on Insight checks to detect lies · Bonus Action Insight vs Deception to enable Sneak Attack without Advantage',
+    });
+  }
+  if (mastermindEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-rogue-mastermind',
+      label: 'Master of Tactics (Mastermind)',
+      effect: 'Use the Help action as a Bonus Action at 30 ft range for ally attacks',
+    });
+  }
+  if (scionEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-rogue-scion',
+      label: `Dread Allegiance: ${scionSpec.label} (Scion of the Three)`,
+      effect: `${scionSpec.resistance} Resistance & ${scionSpec.cantrip} cantrip · Bloodthirst Reaction teleport + melee atk${
+        scionEntry.level >= 9 ? ' · Strike Fear (1d6 Cunning Strike: Frighten)' : ''
+      }${scionEntry.level >= 17 ? ' · Murderous Intent (treat 1s & 2s on Sneak Attack as 3)' : ''}`,
+    });
+  }
+  if (divineSoulEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-sorc-divine-soul',
+      label: `Divine Magic (${divineSoulSpec.label})`,
+      effect: `Cleric spell list unlocked · Bonus spell: ${divineSoulSpec.spellName} · Favored by the Gods (+2d4, 1/SR)`,
+    });
+  }
+  if (shadowSorcEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-sorc-shadow',
+      label: 'Eyes of the Dark & Strength of the Grave',
+      effect: `120 ft Darkvision · 1/LR CHA save (DC 5 + dmg) to drop to 1 HP${
+        shadowSorcEntry.level >= 6 ? ' · Hound of Ill Omen (3 SP: target has Disadv. on saves vs your spells)' : ''
+      }`,
+    });
+  }
+  if (lunarSorcEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-sorc-lunar',
+      label: `Lunar Embodiment — ${lunarPhaseSpec.label}`,
+      effect: `Active schools: ${lunarPhaseSpec.schools} · Moon Fire (Sacred Flame can target 2 creatures within 5 ft)`,
+    });
+  }
+  if (stormSorcEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-sorc-storm',
+      label: 'Tempestuous Magic' + (stormSorcEntry.level >= 6 ? ' & Heart of the Storm' : ''),
+      effect: `BA before/after leveled spell: fly 10 ft without OAs${
+        stormSorcEntry.level >= 6
+          ? ` · Lightning & Thunder Resistance · +${Math.floor(stormSorcEntry.level / 2)} AoE dmg (10 ft) on Lightning/Thunder cast`
+          : ''
+      }`,
+    });
+  }
+  if (spellfireSorcEntry) {
+    const honed = spellfireSorcEntry.level >= 14;
+    const bolsteringFlat = Math.max(1, abilities.cha.modifier) + (honed ? spellfireSorcEntry.level : 0);
+    customMechanicNotes.push({
+      featureId: 'sub-sorc-spellfire',
+      label: 'Spellfire Burst (Spellfire Sorcery)',
+      effect: `Spend SP: Bolstering Flames (1d4 + ${bolsteringFlat} Temp HP) or Radiant Fire (${honed ? '1d8' : '1d4'} Fire/Radiant)${
+        spellfireSorcEntry.level >= 6 ? ' · Absorb Spells (Counterspell prepared; regain 1d4 SP on failed save)' : ''
+      }`,
+    });
+  }
+  if (hexbladeEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-warlock-hexblade',
+      label: "Hex Warrior & Hexblade's Curse",
+      effect: `Medium Armor, Shields, Martial Weapons · Use CHA for non-two-handed weapons${
+        hexbladeCurseActive
+          ? ` · Curse Active: Crit 19–20, +${proficiencyBonus} dmg, heal ${hexbladeEntry.level + Math.max(1, abilities.cha.modifier)} on kill`
+          : ''
+      }`,
+    });
+  }
+  if (fiendWarlockEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-warlock-fiend',
+      label: "Dark One's Blessing (The Fiend)",
+      effect: `Gain ${Math.max(1, abilities.cha.modifier + fiendWarlockEntry.level)} Temp HP when a hostile creature drops to 0 HP${
+        fiendWarlockEntry.level >= 6 ? " · Dark One's Own Luck (+1d10 to check or save)" : ''
+      }`,
+    });
+  }
+  if (celestialWarlockEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-warlock-celestial',
+      label: 'Healing Light' + (celestialWarlockEntry.level >= 6 ? ' & Radiant Soul' : ''),
+      effect: `${1 + celestialWarlockEntry.level}d6 BA healing pool (60 ft)${
+        celestialWarlockEntry.level >= 6
+          ? ` · Radiant Resistance & +${Math.max(1, abilities.cha.modifier)} (CHA) to Radiant/Fire spell damage`
+          : ''
+      }`,
+    });
+  }
+  if (genieWarlockEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-warlock-genie',
+      label: `Genie Patron (${genieSpec.label})`,
+      effect: `Genie's Wrath: +${proficiencyBonus} ${genieSpec.damageType} damage once/turn${
+        genieWarlockEntry.level >= 6
+          ? ` · ${genieSpec.damageType} Resistance & PB/LR 30 ft Fly (Hover)`
+          : ''
+      }`,
+    });
+  }
+  if (fathomlessWarlockEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-warlock-fathomless',
+      label: 'Gift of the Sea & Tentacle of the Deeps',
+      effect: `40 ft Swim Speed & breathe underwater · BA Tentacle (${fathomlessWarlockEntry.level >= 10 ? '2d8' : '1d8'} Cold & −10 ft speed)${
+        fathomlessWarlockEntry.level >= 6 ? ' · Cold Resistance & Guardian Coil (Reaction −1d8/2d8 dmg)' : ''
+      }`,
+    });
+  }
+  if (pyromancerSorcEntry) {
+    const heartDmg = Math.max(1, Math.floor(pyromancerSorcEntry.level / 2));
+    customMechanicNotes.push({
+      featureId: 'sub-sorc-pyromancer',
+      label: 'Heart of Fire (Pyromancer)',
+      effect: `Leveled Fire spell erupts (10 ft): ${heartDmg} Fire dmg${
+        pyromancerSorcEntry.level >= 6 ? ' · Fire in the Veins (Fire Res. & spells ignore Fire Res.)' : ''
+      }${
+        pyromancerSorcEntry.level >= 14
+          ? ` · Pyromancer's Fury (Reaction: ${pyromancerSorcEntry.level} Fire dmg on melee hit)`
+          : ''
+      }${
+        pyromancerSorcEntry.level >= 18
+          ? ' · Fiery Soul (Fire Immunity & treat enemy Fire Immunity as Resistance)'
+          : ''
+      }`,
+    });
+  }
+  if (archfeyWarlockEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-warlock-archfey',
+      label: archfeyIs2024 ? 'Steps of the Fey (Archfey)' : 'Fey Presence (Archfey)',
+      effect: archfeyIs2024
+        ? `${Math.max(1, abilities.cha.modifier)}/LR free Misty Step with Refreshing (1d10 Temp HP) or Taunting Step`
+        : 'Action (1/SR): 10 ft cube WIS save or Charmed/Frightened until end of next turn',
+    });
+  }
+  if (gooWarlockEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-warlock-goo',
+      label: 'Awakened Mind (Great Old One)',
+      effect: gooIs2024
+        ? 'Telepathy 30 ft · Psychic Spells: deal Psychic damage & cast Enchantment/Illusion without V/S components'
+        : `Telepathy 30 ft${gooWarlockEntry.level >= 6 ? ' · Entropic Ward (1/SR Reaction: impose Disadv., gain Adv. on miss)' : ''}`,
+    });
+  }
+  if (undeadWarlockEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-warlock-undead',
+      label: `Form of Dread${undeadFormActive ? ' (Active)' : ''}`,
+      effect: `BA (PB/LR): 1d10 + ${undeadWarlockEntry.level} Temp HP · 1/turn Frighten on hit (WIS save) · Immune to Frightened`,
+    });
+  }
+  if (undyingWarlockEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-warlock-undying',
+      label: 'Among the Dead (The Undying)',
+      effect: `Spare the Dying cantrip · Adv. on saves vs Disease · Undead must make WIS save to target you${
+        undyingWarlockEntry.level >= 6 ? ' · Defy Death (1/LR heal on Death Save / Spare the Dying)' : ''
+      }`,
+    });
+  }
+  if (vestigeWarlockEntry) {
+    const domLabel = VESTIGE_DOMAINS[vestigeDomain].label;
+    customMechanicNotes.push({
+      featureId: 'sub-warlock-vestige',
+      label: `Vestige Patron (${vestigeTypeSpec.label} · ${domLabel} Domain)`,
+      effect: `Vestige Companion (${vestigeTypeSpec.damageType}) · ${domLabel} Domain spells always prepared${
+        vestigeWarlockEntry.level >= 6
+          ? ` · Vestige Power (${vestigeTypeSpec.damageType} Resistance within 30 ft & SR Divine Power)`
+          : ''
+      }`,
+    });
+  }
+  if (evocationEntry) {
+    const hasSculpt = evocationIs2024 ? evocationEntry.level >= 6 : true;
+    const hasPotent = evocationIs2024 ? true : evocationEntry.level >= 6;
+    const parts: string[] = [];
+    if (hasSculpt) parts.push('Sculpt Spells (protect 1 + spell lv allies)');
+    if (hasPotent) parts.push('Potent Cantrip (half dmg on successful save)');
+    if (evocationEntry.level >= 10) {
+      parts.push(`Empowered Evocation (+${Math.max(1, abilities.int.modifier)} INT to 1 Evocation dmg roll)`);
+    }
+    customMechanicNotes.push({
+      featureId: 'sub-wiz-evocation',
+      label: evocationIs2024 ? 'Evoker' : 'School of Evocation',
+      effect: parts.join(' · '),
+    });
+  }
+  if (scribesEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-wiz-scribes',
+      label: 'Awakened Spellbook (Order of Scribes)',
+      effect: `Swap leveled Wizard spell damage type to any damage type in another spellbook spell of the same level${
+        scribesEntry.level >= 6 ? ' · Manifest Mind (cast spells from spectral mind space, PB/LR)' : ''
+      }`,
+    });
+  }
+  if (necromancyEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-wiz-necromancy',
+      label: 'Grim Harvest' + (necromancyEntry.level >= 6 ? ' & Undead Thralls' : ''),
+      effect: `Kill with leveled spell: heal 2× spell lv (3× for Necromancy)${
+        necromancyEntry.level >= 6
+          ? ` · Undead Thralls: +${necromancyEntry.level} HP & +${proficiencyBonus} weapon damage`
+          : ''
+      }`,
+    });
+  }
+  if (illusionEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-wiz-illusion',
+      label: illusionIs2024 ? 'Improved Illusions (Illusionist)' : 'Improved Minor Illusion (Illusion)',
+      effect: illusionIs2024
+        ? `Cast Illusion spells without Verbal components & +60 ft range · BA Minor Illusion${
+            illusionEntry.level >= 6 ? ' · Phantasmal Creatures (free Summon Beast / Fey)' : ''
+          }${illusionEntry.level >= 10 ? ' · Illusory Self (1/SR Reaction: negate hit)' : ''}`
+        : `Minor Illusion creates both sound and image${
+            illusionEntry.level >= 6 ? ' · Malleable Illusions (Action: reshape ongoing illusion)' : ''
+          }${illusionEntry.level >= 10 ? ' · Illusory Self (1/SR Reaction: negate hit)' : ''}`,
+    });
+  }
+  if (conjurationEntry) {
+    const hasBenign = conjurationEntry.level >= (conjurationIs2024 ? 3 : 6);
+    customMechanicNotes.push({
+      featureId: 'sub-wiz-conjuration',
+      label: conjurationIs2024 ? 'Conjurer' : 'School of Conjuration',
+      effect: `${conjurationIs2024 ? 'Conjuration Savant' : 'Minor Conjuration'}${
+        hasBenign ? ' · Benign Transposition (1/LR 30 ft teleport/swap)' : ''
+      }${conjurationEntry.level >= 10 ? ' · Focused Conjuration (damage cannot break Conjuration Concentration)' : ''}`,
+    });
+  }
+  if (enchantmentEntry) {
+    const hasSplit = enchantmentEntry.level >= (enchantmentIs2024 ? 6 : 10);
+    const hasInstinctive = enchantmentEntry.level >= (enchantmentIs2024 ? 10 : 6);
+    customMechanicNotes.push({
+      featureId: 'sub-wiz-enchantment',
+      label: enchantmentIs2024 ? 'Enchanter' : 'School of Enchantment',
+      effect: `${
+        enchantmentIs2024
+          ? 'Hypnotic Presence (Action, 10 ft: WIS save or Charmed & Incapacitated)'
+          : 'Hypnotic Gaze (Action, 5 ft: WIS save or Charmed & Incapacitated)'
+      }${hasSplit ? ' · Split Enchantment (target 2nd creature with single-target Enchantment)' : ''}${
+        hasInstinctive ? ' · Instinctive Charm (Reaction, 30 ft: WIS save or redirect attack)' : ''
+      }`,
+    });
+  }
+  if (transmutationHasStone) {
+    const stoneLabels: Record<TransmutersStoneMode, string> = {
+      darkvision: 'Darkvision 60 ft',
+      speed: '+10 ft Walking Speed',
+      'con-save': 'CON Save Proficiency',
+      acid: 'Acid Resistance',
+      cold: 'Cold Resistance',
+      fire: 'Fire Resistance',
+      lightning: 'Lightning Resistance',
+      thunder: 'Thunder Resistance',
+    };
+    customMechanicNotes.push({
+      featureId: 'sub-wiz-transmutation',
+      label: `Transmuter's Stone (${stoneLabels[transmutersStone]})`,
+      effect: `Active stone effect: ${stoneLabels[transmutersStone]} (changeable on Transmutation spell cast)`,
+    });
+  }
+  if (graviturgyEntry) {
+    customMechanicNotes.push({
+      featureId: 'sub-wiz-graviturgy',
+      label: `Adjust Density${adjustDensityActive ? ` (${adjustDensityMode === 'halve' ? 'Halve' : 'Double'})` : ''}`,
+      effect: `Halve (+10 ft Speed, Disadv. STR) or Double (−10 ft Speed, Adv. STR)${
+        graviturgyEntry.level >= 6 ? ' · Gravity Well (move target 5 ft when spell hits or fails save)' : ''
+      }`,
     });
   }
   if (recklessActive) {
@@ -1162,14 +2681,41 @@ export function computeCharacterSheet(
     ...(subOption?.armorProficiencies ?? []),
     ...(clericDivineOrder === 'protector' ? ['heavy'] : []),
     ...(druidPrimalOrder === 'warden' ? ['medium'] : []),
+    ...(armorerEntry ? ['heavy'] : []),
+    ...(state.ruleset === '2014' &&
+    (forgeClericEntry ||
+      tempestClericEntry ||
+      warClericEntry ||
+      natureClericEntry ||
+      orderClericEntry)
+      ? ['heavy']
+      : []),
+    ...(valorBardEntry ? ['medium', 'shields'] : []),
+    ...(swordsBardEntry ? ['medium'] : []),
+    ...(hexbladeEntry ? ['medium', 'shields'] : []),
   ];
   const rawWeaponProfs: string[] = [
     ...startingClass.cls.weaponProficiencies,
     ...(species?.weaponProficiencies ?? []),
     ...(subOption?.weaponProficiencies ?? []),
     ...(clericDivineOrder === 'protector' || druidPrimalOrder === 'warden' ? ['martial'] : []),
+    ...(battleSmithEntry || valorBardEntry || hexbladeEntry ? ['martial'] : []),
+    ...(state.ruleset === '2014' && (tempestClericEntry || warClericEntry || deathClericEntry)
+      ? ['martial']
+      : []),
+    ...(swordsBardEntry ? ['scimitar'] : []),
+    ...kenseiWeaponNames,
   ];
-  const rawToolProfs: string[] = [...(background?.toolProficiencies ?? [])];
+  const rawToolProfs: string[] = [
+    ...(background?.toolProficiencies ?? []),
+    ...(cartographerEntry ? ["Calligrapher's Supplies", "Cartographer's Tools"] : []),
+    ...(forgeClericEntry ? ["Smith's Tools"] : []),
+    ...(drunkenMasterEntry ? ["Brewer's Supplies"] : []),
+    ...(mastermindEntry ? ['Disguise Kit', 'Forgery Kit', 'Gaming Set'] : []),
+    ...(phantomEntry && !SKILLS.some((s) => s.key === phantomWhisperProficiency)
+      ? [phantomWhisperProficiency]
+      : []),
+  ];
 
   for (const entry of resolvedClasses) {
     if (entry.isStarting) continue;
@@ -1371,6 +2917,33 @@ export function computeCharacterSheet(
           },
         ]
       : []),
+    ...(moonWildShapeActive
+      ? [
+          {
+            ac: 13 + abilities.wis.modifier,
+            label: `Moon Wild Shape (13 + WIS ${formatSigned(abilities.wis.modifier)})`,
+            allowShield: false,
+          },
+        ]
+      : []),
+    ...(danceBardEntry && effectiveArmorCategory === 'none' && !effectiveHasShield
+      ? [
+          {
+            ac: 10 + dexMod + abilities.cha.modifier,
+            label: `Dazzling Footwork (10 + DEX ${formatSigned(dexMod)} + CHA ${formatSigned(abilities.cha.modifier)})`,
+            allowShield: false,
+          },
+        ]
+      : []),
+    ...(nobleGeniesEntry && effectiveArmorCategory === 'none'
+      ? [
+          {
+            ac: 10 + dexMod + abilities.cha.modifier,
+            label: `Genie's Splendor (10 + DEX ${formatSigned(dexMod)} + CHA ${formatSigned(abilities.cha.modifier)})`,
+            allowShield: true,
+          },
+        ]
+      : []),
   ];
 
   for (const formula of allAcFormulas) {
@@ -1415,10 +2988,12 @@ export function computeCharacterSheet(
     const isThrown = lowerProps.includes('thrown');
     const isLight = lowerProps.includes('light');
     const isPactWeapon = hasPactOfTheBlade && !isRanged && Boolean(entry.isPactWeapon);
+    const isKenseiWeapon = kenseiWeaponNames.has(item.name.toLowerCase());
     const isMonkWeapon =
-      isMonkUnarmored &&
-      !isRanged &&
-      (item.weaponCategory === 'simple' || item.name.toLowerCase() === 'shortsword');
+      isKenseiWeapon ||
+      (isMonkUnarmored &&
+        !isRanged &&
+        (item.weaponCategory === 'simple' || item.name.toLowerCase() === 'shortsword'));
 
     let abilityUsed: AbilityKey = 'str';
     if (isRanged) {
@@ -1435,12 +3010,32 @@ export function computeCharacterSheet(
       } else {
         notes.push('Pact Weapon');
       }
+    } else if (
+      hexbladeEntry &&
+      !isTwoHanded &&
+      abilities.cha.modifier > abilities[abilityUsed].modifier
+    ) {
+      abilityUsed = 'cha';
+      notes.push('Hex Warrior (CHA)');
+    }
+
+    const abModPre = abilities[abilityUsed].modifier;
+    const magicApplies = !item.requiresAttunement || isItemEffectivelyAttuned(entry, item);
+    const magicBonus = magicApplies ? item.magicBonus ?? 0 : 0;
+
+    // Artificer Battle Smith: Battle Ready allows INT for magic weapons
+    const isMagicWeaponForBattleReady = Boolean(item.isMagic || magicBonus > 0);
+    if (
+      battleSmithEntry &&
+      isMagicWeaponForBattleReady &&
+      abilities.int.modifier > abModPre
+    ) {
+      abilityUsed = 'int';
+      notes.push('Battle Ready (INT)');
     }
 
     const abMod = abilities[abilityUsed].modifier;
     const proficient = isPactWeapon || isWeaponProficient(item, rawWeaponProfs);
-    const magicApplies = !item.requiresAttunement || isItemEffectivelyAttuned(entry, item);
-    const magicBonus = magicApplies ? item.magicBonus ?? 0 : 0;
 
     const isBondedWeapon = hasWeaponBond && Boolean(entry.isBondedWeapon);
     if (isBondedWeapon) notes.push('Weapon Bond');
@@ -1459,18 +3054,124 @@ export function computeCharacterSheet(
     const rageBonus = rageActive && isStrMelee ? rageDamageBonus : 0;
     if (rageBonus > 0) notes.push(`Rage +${rageBonus} dmg`);
 
-    const attackHasAdv = recklessActive && isStrMelee;
-    if (attackHasAdv) notes.push('Reckless (Adv. · enemies have Adv.)');
+    if (zealotEntry && rageActive && divineFuryActive) {
+      notes.push(`Divine Fury +1d6+${zealotFlatBonus} ${zealotDamageType} (1st hit/turn)`);
+    }
+    if (giantEntry && rageActive && !isRanged) {
+      notes.push(`+${giantReachBonus} ft Reach (${giantSize})`);
+    }
+    if (giantEntry && rageActive && elementalCleaverActive && !isRanged) {
+      notes.push(`Elemental Cleaver +${giantCleaverDice} ${giantElementType} · Thrown (20/60)`);
+    }
+    if (berserkerEntry && frenzyActive) {
+      if (berserkerIs2024 && rageActive && recklessActive && isStrMelee) {
+        notes.push(`Frenzy +${rageDamageBonus}d6 (1st hit/turn)`);
+      } else if (!berserkerIs2024 && rageActive && !isRanged) {
+        notes.push('Frenzy (BA melee atk · +1 Exhaustion)');
+      }
+    }
+    if (ancestralGuardianEntry && rageActive) {
+      notes.push('Ancestral Protectors (1st target Disadv. vs others)');
+    }
+    if (whispersBardEntry && psychicBladesActive) {
+      notes.push(`Psychic Blades +${psychicBladesDice} Psychic (1 BI)`);
+    }
+
+    const sacredWeaponBonus = sacredWeaponActive ? Math.max(1, abilities.cha.modifier) : 0;
+    if (sacredWeaponBonus > 0) notes.push(`Sacred Weapon +${sacredWeaponBonus}`);
+
+    const forgeWeaponBonus =
+      forgeClericEntry && forgeBlessingMode === 'weapon' && !item.isMagic && magicBonus === 0
+        ? 1
+        : 0;
+    if (forgeWeaponBonus > 0) notes.push('Blessing of the Forge (+1)');
+
+    if (invokeDuplicityActive) {
+      notes.push('Invoke Duplicity (Adv. when illusion within 5 ft)');
+    }
+    if (symbioticEntityActive && !isRanged) {
+      notes.push('Symbiotic Entity +1d6 Necrotic');
+    }
+
+    const auraOfHateBonus =
+      !isRanged && oathbreakerPaladinEntry && oathbreakerPaladinEntry.level >= 7
+        ? Math.max(1, abilities.cha.modifier)
+        : 0;
+    if (auraOfHateBonus > 0) notes.push(`Aura of Hate +${auraOfHateBonus} dmg`);
+
+    const attackHasAdv = (recklessActive && isStrMelee) || vowOfEnmityActive;
+    if (recklessActive && isStrMelee) notes.push('Reckless (Adv. · enemies have Adv.)');
+    if (vowOfEnmityActive) notes.push('Vow of Enmity (Adv. vs target)');
+
+    if (emboldeningBondActive) notes.push('Emboldening Bond (+1d4 1/turn)');
+    if (huntersMarkActive) notes.push("Hunter's Mark +1d6");
+    if (colossusSlayerActive) notes.push('Colossus Slayer +1d8 (1/turn)');
+    if (gloomStalkerEntry) {
+      notes.push(
+        gloomStalkerIs2024
+          ? 'Dreadful Strike (+2d6 Psychic 1/turn)'
+          : 'Dread Ambusher (Turn 1: +10 ft · Extra atk +1d8)'
+      );
+    }
+    if (dreadfulStrikesActive) {
+      notes.push(`Dreadful Strikes +${dreadfulStrikesDice} Psychic (1/target/turn)`);
+    }
+    if (gatheredSwarmActive) {
+      notes.push(
+        swarmkeeperMode === 'damage'
+          ? 'Gathered Swarm +1d6 Piercing (1/turn)'
+          : swarmkeeperMode === 'push'
+            ? 'Gathered Swarm: Push 15 ft (STR save)'
+            : 'Gathered Swarm: Move yourself 5 ft'
+      );
+    }
+    if (planarWarriorActive) {
+      notes.push(`Planar Warrior +${planarWarriorDice} Force (all Force dmg)`);
+    }
+    if (slayersPreyActive) {
+      notes.push("Slayer's Prey +1d6 (1/turn)");
+    }
+    if (winterWalkerEntry) {
+      notes.push(`Polar Strikes +${winterWalkerPolarDice} Cold (ignores Cold Res.)`);
+    }
+    if (insightfulFightingActive && (isFinesse || isRanged)) {
+      notes.push('Insightful Fighting (Solo Sneak Attack)');
+    }
+    if (isKenseiWeapon) {
+      notes.push('Kensei Weapon');
+    }
 
     const sneakApplies = sneakAttackActive && (isFinesse || isRanged) && sneakAttackDice > 0;
     if (sneakApplies) notes.push(`Sneak Attack +${sneakAttackDice}d6`);
+    if (swashbucklerEntry && isFinesse && !isRanged) {
+      notes.push('Rakish Audacity (Solo Sneak Attack)');
+    }
+    if (assassinEntry) {
+      notes.push(
+        assassinIs2024
+          ? `Assassinate (Adv. vs unacted · +${assassinEntry.level} dmg R1)`
+          : 'Assassinate (Adv. vs unacted · Auto-Crit Surprised)'
+      );
+    }
 
     if (overlays.twoWeaponFighting && isLight && !isRanged) {
       notes.push('Two-Weapon (+mod off-hand)');
     }
 
-    if (overlays.critRange < 20) {
-      notes.push(`Crit ${overlays.critRange}–20`);
+    const hexCurseDmgBonus = hexbladeCurseActive ? proficiencyBonus : 0;
+    if (hexbladeCurseActive) {
+      notes.push(`Hexblade's Curse (+${proficiencyBonus} dmg · Crit 19–20)`);
+    }
+    if (geniesWrathActive) {
+      notes.push(`Genie's Wrath (+${proficiencyBonus} ${genieSpec.damageType} 1/turn)`);
+    }
+    if (undeadFormActive) {
+      notes.push('Form of Dread (1/turn: WIS save or Frightened)');
+    }
+
+    const effectiveCritRange = Math.min(overlays.critRange, hexbladeCurseActive ? 19 : 20);
+    if (effectiveCritRange < 20) {
+      notes.push(`Crit ${effectiveCritRange}–20`);
     }
 
     if (exhaustionD20Penalty2024 > 0) {
@@ -1481,9 +3182,19 @@ export function computeCharacterSheet(
       abMod +
       (proficient ? proficiencyBonus : 0) +
       magicBonus +
-      archeryBonus -
+      forgeWeaponBonus +
+      archeryBonus +
+      sacredWeaponBonus -
       exhaustionD20Penalty2024;
-    const dmgBonus = abMod + magicBonus + duelingBonus + thrownBonus + rageBonus;
+    const dmgBonus =
+      abMod +
+      magicBonus +
+      forgeWeaponBonus +
+      duelingBonus +
+      thrownBonus +
+      rageBonus +
+      auraOfHateBonus +
+      hexCurseDmgBonus;
     let baseDmg = item.damage ?? '1';
     if (isMonkWeapon && classLevels['monk']) {
       const maDie = getMonkMartialArtsDie(classLevels['monk'], state.ruleset);
@@ -1496,7 +3207,41 @@ export function computeCharacterSheet(
     }
     const dmgSuffix =
       dmgBonus === 0 ? '' : dmgBonus > 0 ? ` + ${dmgBonus}` : ` - ${Math.abs(dmgBonus)}`;
-    const sneakSuffix = sneakApplies ? ` + ${sneakAttackDice}d6` : '';
+    const extraDiceParts: string[] = [];
+    if (sneakApplies) extraDiceParts.push(`${sneakAttackDice}d6`);
+    if (huntersMarkActive) extraDiceParts.push('1d6');
+    if (giantEntry && rageActive && elementalCleaverActive && !isRanged) {
+      extraDiceParts.push(giantCleaverDice);
+    }
+    if (
+      berserkerEntry &&
+      berserkerIs2024 &&
+      frenzyActive &&
+      rageActive &&
+      recklessActive &&
+      isStrMelee
+    ) {
+      extraDiceParts.push(`${rageDamageBonus}d6`);
+    }
+    if (whispersBardEntry && psychicBladesActive) {
+      extraDiceParts.push(psychicBladesDice);
+    }
+    if (symbioticEntityActive && !isRanged) {
+      extraDiceParts.push('1d6');
+    }
+    if (dreadfulStrikesActive) {
+      extraDiceParts.push(dreadfulStrikesDice);
+    }
+    if (gatheredSwarmActive && swarmkeeperMode === 'damage') {
+      extraDiceParts.push('1d6');
+    }
+    if (planarWarriorActive) {
+      extraDiceParts.push(planarWarriorDice);
+    }
+    if (slayersPreyActive) {
+      extraDiceParts.push('1d6');
+    }
+    const extraDiceSuffix = extraDiceParts.length > 0 ? ` + ${extraDiceParts.join(' + ')}` : '';
 
     // Check if character has Weapon Mastery with this weapon in 2024 rules
     const itemNameLower = item.name.toLowerCase();
@@ -1515,9 +3260,9 @@ export function computeCharacterSheet(
       itemId: item.id,
       name: item.name,
       attackBonus,
-      damage: `${baseDmg}${dmgSuffix}${sneakSuffix}`,
+      damage: `${baseDmg}${dmgSuffix}${extraDiceSuffix}`,
       versatileDamage: item.versatileDamage
-        ? `${item.versatileDamage}${dmgSuffix}${sneakSuffix}`
+        ? `${item.versatileDamage}${dmgSuffix}${extraDiceSuffix}`
         : undefined,
       damageType: item.damageType ?? 'Bludgeoning',
       abilityUsed,
@@ -1528,7 +3273,7 @@ export function computeCharacterSheet(
       masteryDescription,
       isPactWeapon,
       isBondedWeapon: isBondedWeapon || undefined,
-      critRange: overlays.critRange < 20 ? overlays.critRange : undefined,
+      critRange: effectiveCritRange < 20 ? effectiveCritRange : undefined,
       advantage: attackHasAdv || undefined,
       disadvantage: exhaustion2014AttackSaveDisadv || undefined,
       bonusDieNote: blessActive ? '+1d4' : undefined,
@@ -1536,13 +3281,20 @@ export function computeCharacterSheet(
     };
   });
 
-  // Always include Unarmed Strike (scales with Monk Martial Arts, Unarmed Fighting Style, or Tavern Brawler)
+  // Always include Unarmed Strike (scales with Monk Martial Arts, Astral Self, Elements, Ascendant Dragon, College of Dance, Unarmed Fighting Style, or Tavern Brawler)
   {
     const monkLevel = classLevels['monk'] ?? 0;
-    const unarmedAbility: AbilityKey =
-      isMonkUnarmored && abilities.dex.modifier > abilities.str.modifier ? 'dex' : 'str';
+    const canUseDexUnarmed =
+      (isMonkUnarmored || Boolean(danceBardEntry)) &&
+      abilities.dex.modifier > abilities.str.modifier;
+    let unarmedAbility: AbilityKey = canUseDexUnarmed ? 'dex' : 'str';
+    if (astralArmsActive && abilities.wis.modifier >= abilities[unarmedAbility].modifier) {
+      unarmedAbility = 'wis';
+    }
     const unarmedMod = abilities[unarmedAbility].modifier;
     const unarmedNotes: string[] = [];
+    let unarmedDamageType = 'Bludgeoning';
+    const unarmedProps: string[] = ['Melee'];
 
     let bestDie = '1';
     let bestMax = 1;
@@ -1555,6 +3307,30 @@ export function computeCharacterSheet(
         bestMax = maMax;
       }
       unarmedNotes.push(`Martial Arts (${maDie})`);
+    }
+    if (elementalAttunementActive) {
+      unarmedDamageType = monkElementType;
+      unarmedProps.push('Reach (+10 ft)');
+      unarmedNotes.push(`Elemental Attunement (${monkElementType} · Push/Pull 10 ft)`);
+    }
+    if (astralArmsActive) {
+      unarmedDamageType = 'Force';
+      unarmedProps.push('Reach (+5 ft)');
+      unarmedNotes.push('Arms of the Astral Self (WIS · Force · +5 ft Reach)');
+    }
+    if (ascendantDragonEntry && ascendantDragonElement !== 'Bludgeoning') {
+      unarmedDamageType = ascendantDragonElement;
+      unarmedNotes.push(`Draconic Strike (${ascendantDragonElement})`);
+    }
+    if (drunkenMasterEntry) {
+      unarmedNotes.push('Drunken Technique: Flurry grants Disengage & +10 ft Speed');
+    }
+    if (danceBardEntry) {
+      if (bardBiDie.faces > bestMax) {
+        bestDie = bardBiDie.label;
+        bestMax = bardBiDie.faces;
+      }
+      unarmedNotes.push(`Dazzling Footwork (${bardBiDie.label} + DEX)`);
     }
     if (overlays.unarmedFighting) {
       const handsFree = equippedWeapons.length === 0 && !effectiveHasShield;
@@ -1576,17 +3352,42 @@ export function computeCharacterSheet(
     const unarmedStr = unarmedAbility === 'str';
     const unarmedRageBonus = rageActive && unarmedStr ? rageDamageBonus : 0;
     if (unarmedRageBonus > 0) unarmedNotes.push(`Rage +${unarmedRageBonus} dmg`);
-    const unarmedAdv = recklessActive && unarmedStr;
-    if (unarmedAdv) unarmedNotes.push('Reckless (Adv. · enemies have Adv.)');
+    if (zealotEntry && rageActive && divineFuryActive) {
+      unarmedNotes.push(`Divine Fury +1d6+${zealotFlatBonus} ${zealotDamageType} (1st hit/turn)`);
+    }
+    if (giantEntry && rageActive) {
+      unarmedNotes.push(`+${giantReachBonus} ft Reach (${giantSize})`);
+    }
+    if (openHandMonkEntry) {
+      unarmedNotes.push(
+        openHandIs2024
+          ? 'Open Hand Technique: Flurry (Addle / Push 15 ft / Topple Prone)'
+          : 'Open Hand Technique: Flurry (Prone / Push 15 ft / No Reactions)'
+      );
+    }
+    const unarmedAdv = (recklessActive && unarmedStr) || vowOfEnmityActive;
+    if (recklessActive && unarmedStr) unarmedNotes.push('Reckless (Adv. · enemies have Adv.)');
+    if (vowOfEnmityActive) unarmedNotes.push('Vow of Enmity (Adv. vs target)');
+    if (emboldeningBondActive) unarmedNotes.push('Emboldening Bond (+1d4 1/turn)');
+    if (hexbladeCurseActive) {
+      unarmedNotes.push(`Hexblade's Curse (+${proficiencyBonus} dmg · Crit 19–20)`);
+    }
+    if (geniesWrathActive) {
+      unarmedNotes.push(`Genie's Wrath (+${proficiencyBonus} ${genieSpec.damageType} 1/turn)`);
+    }
+    if (undeadFormActive) {
+      unarmedNotes.push('Form of Dread (1/turn: WIS save or Frightened)');
+    }
 
-    if (overlays.critRange < 20) {
-      unarmedNotes.push(`Crit ${overlays.critRange}–20`);
+    const unarmedCritRange = Math.min(overlays.critRange, hexbladeCurseActive ? 19 : 20);
+    if (unarmedCritRange < 20) {
+      unarmedNotes.push(`Crit ${unarmedCritRange}–20`);
     }
     if (exhaustionD20Penalty2024 > 0) {
       unarmedNotes.push(`Exhaustion −${exhaustionD20Penalty2024}`);
     }
 
-    const totalUnarmedMod = unarmedMod + unarmedRageBonus;
+    const totalUnarmedMod = unarmedMod + unarmedRageBonus + (hexbladeCurseActive ? proficiencyBonus : 0);
     const unarmedDamage =
       bestDie === '1'
         ? String(Math.max(1, 1 + totalUnarmedMod))
@@ -1598,16 +3399,364 @@ export function computeCharacterSheet(
       name: 'Unarmed Strike',
       attackBonus: unarmedMod + proficiencyBonus - exhaustionD20Penalty2024,
       damage: unarmedDamage,
-      damageType: 'Bludgeoning',
+      damageType: unarmedDamageType,
       abilityUsed: unarmedAbility,
       proficient: true,
-      properties: ['Melee'],
+      properties: unarmedProps,
       isUnarmedStrike: true,
-      critRange: overlays.critRange < 20 ? overlays.critRange : undefined,
+      critRange: unarmedCritRange < 20 ? unarmedCritRange : undefined,
       advantage: unarmedAdv || undefined,
       disadvantage: exhaustion2014AttackSaveDisadv || undefined,
       bonusDieNote: blessActive ? '+1d4' : undefined,
       notes: unarmedNotes.length > 0 ? unarmedNotes : undefined,
+    });
+  }
+
+  // Monk Way of the Sun Soul: Radiant Sun Bolt
+  if (sunSoulEntry) {
+    const maDie = getMonkMartialArtsDie(monkLevel || sunSoulEntry.level, state.ruleset);
+    const dexSuffix = dexMod === 0 ? '' : dexMod > 0 ? ` + ${dexMod}` : ` - ${Math.abs(dexMod)}`;
+    attacks.push({
+      instanceId: 'subclass-sun-soul-bolt',
+      itemId: 'sun-soul-radiant-bolt',
+      name: 'Radiant Sun Bolt',
+      attackBonus: dexMod + proficiencyBonus - exhaustionD20Penalty2024,
+      damage: `${maDie}${dexSuffix}`,
+      damageType: 'Radiant',
+      abilityUsed: 'dex',
+      proficient: true,
+      properties: ['Ranged Spell/Monk Attack'],
+      range: '30 ft',
+      isSpellAttack: true,
+      bonusDieNote: blessActive ? '+1d4' : undefined,
+      notes: ['Way of the Sun Soul: spend 1 Ki/Focus to fire 2 bolts as a Bonus Action'],
+    });
+  }
+
+  // Subclass Synthetic Attacks & Actions (Armorer, Beast Barbarian, Battlerager, Stars Archer, Mercy Monk, Soulknife, Paladin Channel Divinity)
+  if (armorerEntry) {
+    if (armorerModel === 'guardian') {
+      const ab: AbilityKey =
+        abilities.int.modifier >= abilities.str.modifier ? 'int' : 'str';
+      const mod = abilities[ab].modifier;
+      const suffix = mod === 0 ? '' : mod > 0 ? ` + ${mod}` : ` - ${Math.abs(mod)}`;
+      attacks.push({
+        instanceId: 'subclass-armorer-gauntlets',
+        itemId: 'armorer-thunder-gauntlets',
+        name: 'Thunder Gauntlets',
+        attackBonus: mod + proficiencyBonus - exhaustionD20Penalty2024,
+        damage: `1d8${suffix}`,
+        damageType: 'Thunder',
+        abilityUsed: ab,
+        proficient: true,
+        properties: ['Guardian Armor', 'Melee'],
+        bonusDieNote: blessActive ? '+1d4' : undefined,
+        notes: ['Target has Disadvantage on attack rolls against targets other than you'],
+      });
+    } else {
+      const ab: AbilityKey =
+        abilities.int.modifier >= abilities.dex.modifier ? 'int' : 'dex';
+      const mod = abilities[ab].modifier;
+      const suffix = mod === 0 ? '' : mod > 0 ? ` + ${mod}` : ` - ${Math.abs(mod)}`;
+      attacks.push({
+        instanceId: 'subclass-armorer-launcher',
+        itemId: 'armorer-lightning-launcher',
+        name: 'Lightning Launcher',
+        attackBonus: mod + proficiencyBonus - exhaustionD20Penalty2024,
+        damage: `1d6${suffix}`,
+        damageType: 'Lightning',
+        abilityUsed: ab,
+        proficient: true,
+        properties: ['Infiltrator Armor', 'Ranged'],
+        range: '90/300 ft',
+        bonusDieNote: blessActive ? '+1d4' : undefined,
+        notes: ['+1d6 extra Lightning damage once on each of your turns on a hit'],
+      });
+    }
+  }
+
+  if (beastBarbEntry && rageActive) {
+    const strMod = abilities.str.modifier;
+    const totalMod = strMod + rageDamageBonus;
+    const suffix = totalMod === 0 ? '' : totalMod > 0 ? ` + ${totalMod}` : ` - ${Math.abs(totalMod)}`;
+    if (beastFormWeapon === 'bite') {
+      attacks.push({
+        instanceId: 'subclass-beast-bite',
+        itemId: 'beast-bite',
+        name: 'Form of the Beast: Bite',
+        attackBonus: strMod + proficiencyBonus - exhaustionD20Penalty2024,
+        damage: `1d8${suffix}`,
+        damageType: 'Piercing',
+        abilityUsed: 'str',
+        proficient: true,
+        properties: ['Natural Weapon', 'Melee'],
+        advantage: recklessActive || undefined,
+        notes: [`Once/turn if <= half HP, regain +${proficiencyBonus} HP (PB)`],
+      });
+    } else if (beastFormWeapon === 'claws') {
+      attacks.push({
+        instanceId: 'subclass-beast-claws',
+        itemId: 'beast-claws',
+        name: 'Form of the Beast: Claws',
+        attackBonus: strMod + proficiencyBonus - exhaustionD20Penalty2024,
+        damage: `1d6${suffix}`,
+        damageType: 'Slashing',
+        abilityUsed: 'str',
+        proficient: true,
+        properties: ['Natural Weapon', 'Melee'],
+        advantage: recklessActive || undefined,
+        notes: ['Once on each of your turns when you attack with Claws, make 1 additional Claw attack'],
+      });
+    } else {
+      attacks.push({
+        instanceId: 'subclass-beast-tail',
+        itemId: 'beast-tail',
+        name: 'Form of the Beast: Tail',
+        attackBonus: strMod + proficiencyBonus - exhaustionD20Penalty2024,
+        damage: `1d8${suffix}`,
+        damageType: 'Piercing',
+        abilityUsed: 'str',
+        proficient: true,
+        properties: ['Natural Weapon', 'Reach (10 ft)'],
+        advantage: recklessActive || undefined,
+        notes: ['Reaction (10 ft): add +1d8 to AC against an attack that hits you'],
+      });
+    }
+  }
+
+  if (battleragerEntry) {
+    const strMod = abilities.str.modifier;
+    const totalMod = strMod + (rageActive ? rageDamageBonus : 0);
+    const suffix = totalMod === 0 ? '' : totalMod > 0 ? ` + ${totalMod}` : ` - ${Math.abs(totalMod)}`;
+    attacks.push({
+      instanceId: 'subclass-battlerager-spikes',
+      itemId: 'battlerager-spiked-armor',
+      name: 'Spiked Armor',
+      attackBonus: strMod + proficiencyBonus - exhaustionD20Penalty2024,
+      damage: `1d4${suffix}`,
+      damageType: 'Piercing',
+      abilityUsed: 'str',
+      proficient: true,
+      properties: ['Bonus Action', 'Melee'],
+      advantage: recklessActive || undefined,
+      notes: ['Bonus Action attack while Raging · +3 Piercing when you Grapple a creature'],
+    });
+  }
+
+  if (starsDruidEntry && activeStarryForm === 'archer') {
+    const wisMod = abilities.wis.modifier;
+    const wisSuffix = wisMod === 0 ? '' : wisMod > 0 ? ` + ${wisMod}` : ` - ${Math.abs(wisMod)}`;
+    attacks.push({
+      instanceId: 'subclass-stars-archer',
+      itemId: 'stars-archer',
+      name: 'Starry Form: Luminous Arrow',
+      attackBonus: wisMod + proficiencyBonus + totalItemSpellAttackBonus - exhaustionD20Penalty2024,
+      damage: `${starsDieLabel}${wisSuffix}`,
+      damageType: 'Radiant',
+      abilityUsed: 'wis',
+      proficient: true,
+      properties: ['Bonus Action', 'Ranged Spell Attack'],
+      range: '60 ft',
+      isSpellAttack: true,
+      bonusDieNote: blessActive ? '+1d4' : undefined,
+      notes: ['Circle of Stars (Archer Form)'],
+    });
+  }
+
+  if (mercyMonkEntry) {
+    const maDie = getMonkMartialArtsDie(monkLevel || mercyMonkEntry.level, state.ruleset);
+    const wisMod = abilities.wis.modifier;
+    const wisSuffix = wisMod === 0 ? '' : wisMod > 0 ? ` + ${wisMod}` : ` - ${Math.abs(wisMod)}`;
+    const costLabel = state.ruleset === '2024' ? '1 Focus' : '1 Ki';
+    attacks.push(
+      {
+        instanceId: 'subclass-mercy-healing',
+        itemId: 'mercy-hands-of-healing',
+        name: 'Hands of Healing',
+        attackBonus: wisMod + proficiencyBonus,
+        damage: `${maDie}${wisSuffix}`,
+        damageType: 'Healing',
+        abilityUsed: 'wis',
+        proficient: true,
+        properties: [costLabel, 'Touch'],
+        notes: [
+          'Way of Mercy: Replace 1 Flurry of Blows strike or Action to restore HP',
+          ...(mercyMonkEntry.level >= 6 ? ["Physician's Touch: also end disease or condition"] : []),
+        ],
+      },
+      {
+        instanceId: 'subclass-mercy-harm',
+        itemId: 'mercy-hands-of-harm',
+        name: 'Hands of Harm',
+        attackBonus:
+          Math.max(abilities.dex.modifier, abilities.str.modifier) +
+          proficiencyBonus -
+          exhaustionD20Penalty2024,
+        damage: `+${maDie}${wisSuffix}`,
+        damageType: 'Necrotic',
+        abilityUsed: abilities.dex.modifier >= abilities.str.modifier ? 'dex' : 'str',
+        proficient: true,
+        properties: [costLabel, '1/Turn on Unarmed Hit'],
+        notes: [
+          'Way of Mercy: Add extra Necrotic damage on an Unarmed Strike hit',
+          ...(mercyMonkEntry.level >= 6 ? ["Physician's Touch: target is Poisoned until end of next turn"] : []),
+        ],
+      }
+    );
+  }
+
+  if (soulknifeEntry) {
+    const psiAbility: AbilityKey =
+      abilities.dex.modifier >= abilities.str.modifier ? 'dex' : 'str';
+    const psiMod = abilities[psiAbility].modifier;
+    const psiSuffix = psiMod === 0 ? '' : psiMod > 0 ? ` + ${psiMod}` : ` - ${Math.abs(psiMod)}`;
+    const sneakPart = sneakAttackActive && sneakAttackDice > 0 ? ` + ${sneakAttackDice}d6` : '';
+    const bladeNotes = [
+      'Soulknife: Leaves no mark; vanishes after hit or miss',
+      ...(sneakAttackActive && sneakAttackDice > 0 ? [`Sneak Attack +${sneakAttackDice}d6`] : []),
+      ...(assassinEntry ? [] : []),
+    ];
+    attacks.push(
+      {
+        instanceId: 'subclass-soulknife-main',
+        itemId: 'soulknife-psychic-blade',
+        name: 'Psychic Blades',
+        attackBonus: psiMod + proficiencyBonus - exhaustionD20Penalty2024,
+        damage: `1d6${psiSuffix}${sneakPart}`,
+        damageType: 'Psychic',
+        abilityUsed: psiAbility,
+        proficient: true,
+        properties: ['Finesse', 'Thrown'],
+        range: '60 ft',
+        bonusDieNote: blessActive ? '+1d4' : undefined,
+        notes: bladeNotes,
+      },
+      {
+        instanceId: 'subclass-soulknife-ba',
+        itemId: 'soulknife-psychic-blade-ba',
+        name: 'Psychic Blades (Bonus Action)',
+        attackBonus: psiMod + proficiencyBonus - exhaustionD20Penalty2024,
+        damage: `1d4${psiSuffix}`,
+        damageType: 'Psychic',
+        abilityUsed: psiAbility,
+        proficient: true,
+        properties: ['Bonus Action', 'Finesse', 'Thrown'],
+        range: '60 ft',
+        bonusDieNote: blessActive ? '+1d4' : undefined,
+        notes: ['Bonus Action attack when you attack with Psychic Blades (other hand free)'],
+      }
+    );
+  }
+
+  if (paladinSubclassEntry && paladinSubclassEntry.subclass) {
+    const palSpellDc = 8 + proficiencyBonus + abilities.cha.modifier + totalItemSpellSaveDcBonus;
+    const cdActions = getPaladinChannelDivinityActions(
+      paladinSubclassEntry.subclass,
+      abilities.cha.modifier,
+      palSpellDc,
+      paladinSubclassEntry.level,
+      isSubclass2024(paladinSubclassEntry.subclass, state.ruleset) ? '2024' : '2014'
+    );
+    cdActions.forEach((act, idx) => {
+      attacks.push({
+        instanceId: `subclass-paladin-cd-${idx}`,
+        itemId: `paladin-cd-${idx}`,
+        name: act.name,
+        attackBonus: proficiencyBonus + abilities.cha.modifier,
+        damage: 'Channel Divinity',
+        damageType: paladinSubclassEntry.subclass?.shortName ?? paladinSubclassEntry.subclass?.name ?? 'Oath',
+        abilityUsed: 'cha',
+        proficient: true,
+        properties: [act.actionType],
+        notes: [act.summary],
+      });
+    });
+  }
+
+  // Cleric Subclass Channel Divinity Actions (Grave, Tempest, War, Death)
+  if (graveClericEntry && graveClericEntry.level >= 2) {
+    attacks.push({
+      instanceId: 'subclass-cleric-path-grave',
+      itemId: 'cleric-path-grave',
+      name: 'Channel Divinity: Path to the Grave',
+      attackBonus: proficiencyBonus + abilities.wis.modifier,
+      damage: 'Vulnerability',
+      damageType: 'Next Attack',
+      abilityUsed: 'wis',
+      proficient: true,
+      properties: ['Action', '30 ft'],
+      notes: ['Curse 1 creature until end of your next turn: Vulnerability to all damage of the next attack that hits it'],
+    });
+  }
+  if (tempestClericEntry && tempestClericEntry.level >= 2) {
+    attacks.push({
+      instanceId: 'subclass-cleric-destructive-wrath',
+      itemId: 'cleric-destructive-wrath',
+      name: 'Channel Divinity: Destructive Wrath',
+      attackBonus: proficiencyBonus + abilities.wis.modifier,
+      damage: 'Max Dice',
+      damageType: 'Lightning / Thunder',
+      abilityUsed: 'wis',
+      proficient: true,
+      properties: ['No Action'],
+      notes: ['Deal maximum damage instead of rolling when dealing Lightning or Thunder damage'],
+    });
+  }
+  if (warClericEntry && warClericEntry.level >= 2) {
+    attacks.push({
+      instanceId: 'subclass-cleric-guided-strike',
+      itemId: 'cleric-guided-strike',
+      name: 'Channel Divinity: Guided Strike',
+      attackBonus: 10,
+      damage: '+10 to Hit',
+      damageType: 'Attack Bonus',
+      abilityUsed: 'wis',
+      proficient: true,
+      properties: ['No Action (or Reaction for Ally at Lv 6)'],
+      notes: ['Add +10 bonus to an attack roll after seeing the d20 roll'],
+    });
+  }
+  if (deathClericEntry && deathClericEntry.level >= 2) {
+    const todBonus = 5 + 2 * deathClericEntry.level;
+    attacks.push({
+      instanceId: 'subclass-cleric-touch-of-death',
+      itemId: 'cleric-touch-of-death',
+      name: 'Channel Divinity: Touch of Death',
+      attackBonus: proficiencyBonus + abilities.wis.modifier,
+      damage: `+${todBonus}`,
+      damageType: 'Necrotic',
+      abilityUsed: 'wis',
+      proficient: true,
+      properties: ['On Melee Hit'],
+      notes: [`Add 5 + 2 × Cleric Lv (+${todBonus}) extra Necrotic damage on a melee attack hit`],
+    });
+  }
+
+  // Warlock Fathomless: Tentacle of the Deeps Bonus Action Attack
+  if (fathomlessWarlockEntry) {
+    const warlockSpellAtk = proficiencyBonus + abilities.cha.modifier + totalItemSpellAttackBonus;
+    const tentacleDice = fathomlessWarlockEntry.level >= 10 ? '2d8' : '1d8';
+    attacks.push({
+      instanceId: 'subclass-fathomless-tentacle',
+      itemId: 'fathomless-tentacle-of-the-deeps',
+      name: 'Tentacle of the Deeps',
+      attackBonus: warlockSpellAtk - exhaustionD20Penalty2024,
+      damage: tentacleDice,
+      damageType: 'Cold',
+      abilityUsed: 'cha',
+      proficient: true,
+      properties: ['Bonus Action', 'Melee Spell Attack'],
+      range: '60 ft',
+      isSpellAttack: true,
+      bonusDieNote: blessActive ? '+1d4' : undefined,
+      notes: [
+        'Reduces target speed by 10 ft until start of your next turn',
+        ...(fathomlessWarlockEntry.level >= 6
+          ? [
+              `Guardian Coil (Reaction, 10 ft): reduce damage by ${fathomlessWarlockEntry.level >= 10 ? '2d8' : '1d8'}`,
+            ]
+          : []),
+      ],
     });
   }
 
@@ -1676,7 +3825,8 @@ export function computeCharacterSheet(
           : 'Spell';
       }
 
-      const agonizingAdd = hasAgonizingBlast ? chaMod : 0;
+      const agonizingAdd =
+        (hasAgonizingBlast ? chaMod : 0) + (hexbladeCurseActive ? proficiencyBonus : 0);
       const dmgSuffix =
         agonizingAdd === 0
           ? ''
@@ -1692,9 +3842,20 @@ export function computeCharacterSheet(
       if (sameRepelling) {
         spellNotes.push('Repelling Blast (Push 10 ft)');
       }
+      if (hexbladeCurseActive) {
+        spellNotes.push(`Hexblade's Curse (+${proficiencyBonus} dmg · Crit 19–20)`);
+      }
+      if (geniesWrathActive) {
+        spellNotes.push(`Genie's Wrath (+${proficiencyBonus} ${genieSpec.damageType} 1/turn)`);
+      }
+      if (undeadFormActive) {
+        spellNotes.push('Form of Dread (1/turn: WIS save or Frightened)');
+      }
       if (exhaustionD20Penalty2024 > 0) {
         spellNotes.push(`Exhaustion −${exhaustionD20Penalty2024}`);
       }
+
+      const spellCritRange = Math.min(overlays.critRange, hexbladeCurseActive ? 19 : 20);
 
       attacks.push({
         instanceId: `invocation-spell-${primarySpell.id}`,
@@ -1708,6 +3869,7 @@ export function computeCharacterSheet(
         properties: ['Spell Attack', primarySpell.castingTime],
         range: primarySpell.range,
         isSpellAttack: true,
+        critRange: spellCritRange < 20 ? spellCritRange : undefined,
         disadvantage: exhaustion2014AttackSaveDisadv || undefined,
         bonusDieNote: blessActive ? '+1d4' : undefined,
         notes: spellNotes,
@@ -1768,29 +3930,65 @@ export function computeCharacterSheet(
   const allSaveBonus = allSaveBonusesList.reduce((sum, b) => sum + b.bonus, 0);
   const savingThrows = {} as Record<AbilityKey, ComputedSavingThrow>;
 
+  const transmutationConSaveProf = Boolean(
+    transmutationHasStone && transmutersStone === 'con-save'
+  );
+
   for (const key of ABILITY_ORDER) {
-    const proficient = startingClass.cls.savingThrows.includes(key) || resilientSaves.has(key);
-    const mod = abilities[key].modifier;
+    const proficient =
+      startingClass.cls.savingThrows.includes(key) ||
+      resilientSaves.has(key) ||
+      (key === 'con' && transmutationConSaveProf);
+    const useAstralWisSave =
+      astralArmsActive && key === 'str' && abilities.wis.modifier > abilities.str.modifier;
+    const mod = useAstralWisSave ? abilities.wis.modifier : abilities[key].modifier;
     const pbAdd = proficient ? proficiencyBonus : 0;
-    const bonus = mod + pbAdd + allSaveBonus - exhaustionD20Penalty2024;
-    const parts = [`${key.toUpperCase()} ${formatSigned(mod)}`];
-    if (proficient) parts.push(`PB ${formatSigned(pbAdd)}`);
+    const hungeringMightConBonus =
+      key === 'con' && hollowWardenEntry && hollowWardenEntry.level >= 7
+        ? Math.max(1, abilities.wis.modifier)
+        : 0;
+    const bonus = mod + pbAdd + allSaveBonus + hungeringMightConBonus - exhaustionD20Penalty2024;
+    const parts = [
+      useAstralWisSave
+        ? `WIS (Astral Self) ${formatSigned(mod)}`
+        : `${key.toUpperCase()} ${formatSigned(mod)}`,
+    ];
+    if (proficient) {
+      parts.push(
+        key === 'con' &&
+          transmutationConSaveProf &&
+          !startingClass.cls.savingThrows.includes('con') &&
+          !resilientSaves.has('con')
+          ? `PB (Transmuter's Stone) ${formatSigned(pbAdd)}`
+          : `PB ${formatSigned(pbAdd)}`
+      );
+    }
+    if (hungeringMightConBonus > 0) {
+      parts.push(`Hungering Might ${formatSigned(hungeringMightConBonus)}`);
+    }
     for (const s of allSaveBonusesList) {
       parts.push(`${s.label} ${formatSigned(s.bonus)}`);
     }
     if (exhaustionD20Penalty2024 > 0) {
       parts.push(`Exhaustion −${exhaustionD20Penalty2024}`);
     }
-    const saveHasAdv = rageActive && key === 'str';
+    const saveAdvReasons: string[] = [];
+    if (rageActive && key === 'str') saveAdvReasons.push('Rage');
+    if (adjustDensityActive && adjustDensityMode === 'double' && key === 'str') {
+      saveAdvReasons.push('Adjust Density (Double)');
+    }
+    const saveHasDisadv =
+      exhaustion2014AttackSaveDisadv ||
+      (adjustDensityActive && adjustDensityMode === 'halve' && key === 'str');
     savingThrows[key] = {
       ability: key,
       label: ABILITY_LABELS[key],
       proficient,
       bonus,
       breakdown: parts.join(' '),
-      advantage: saveHasAdv || undefined,
-      advantageReason: saveHasAdv ? 'Rage' : undefined,
-      disadvantage: exhaustion2014AttackSaveDisadv || undefined,
+      advantage: saveAdvReasons.length > 0 || undefined,
+      advantageReason: saveAdvReasons.length > 0 ? saveAdvReasons.join(' · ') : undefined,
+      disadvantage: saveHasDisadv || undefined,
       bonusDieNote: blessActive ? '+1d4' : undefined,
     };
   }
@@ -1809,6 +4007,15 @@ export function computeCharacterSheet(
   }
   if (blessActive) {
     concBonusNotes.push('Bless (+1d4)');
+  }
+  if (emboldeningBondActive) {
+    concBonusNotes.push('Emboldening Bond (+1d4 1/turn)');
+  }
+  if (activeStarryForm === 'dragon') {
+    concBonusNotes.push('Starry Form (Dragon): Min 10 on roll');
+  }
+  if (conjurationEntry && conjurationEntry.level >= 10) {
+    concBonusNotes.push('Focused Conjuration: Damage cannot break Concentration on Conjuration spells');
   }
   for (const s of allSaveBonusesList) {
     concBonusNotes.push(`${s.label} (${formatSigned(s.bonus)})`);
@@ -1853,15 +4060,65 @@ export function computeCharacterSheet(
     for (const sk of chosen) multiclassChosenSkills.set(sk, entry.cls.name);
   }
 
+  const subclassBonusSkills = new Set<SkillKey>();
+  const subclassExpertiseSkills = new Set<SkillKey>();
+  if (moonBardEntry) {
+    const chosenMoonSkills = readSelection(
+      state.choices.selections,
+      `skill-moon-bard-${moonBardEntry.cls.id}`
+    ) as SkillKey[];
+    for (const sk of chosenMoonSkills.slice(0, 1)) subclassBonusSkills.add(sk);
+  }
+  if (knowledgeClericEntry) {
+    const chosenKnow = readSelection(
+      state.choices.selections,
+      `expertise-knowledge-cleric-${knowledgeClericEntry.cls.id}`
+    ) as SkillKey[];
+    for (const sk of chosenKnow.slice(0, 2)) {
+      subclassBonusSkills.add(sk);
+      subclassExpertiseSkills.add(sk);
+    }
+  }
+  if (natureClericEntry) {
+    const chosenNat = readSelection(
+      state.choices.selections,
+      `skill-nature-cleric-${natureClericEntry.cls.id}`
+    ) as SkillKey[];
+    for (const sk of chosenNat.slice(0, 1)) subclassBonusSkills.add(sk);
+  }
+  if (arcanaClericEntry) {
+    subclassBonusSkills.add('arcana');
+  }
+  if (nobleGeniesEntry) {
+    const chosenGenie = readSelection(
+      state.choices.selections,
+      `skill-noble-genies-${nobleGeniesEntry.cls.id}`
+    ) as SkillKey[];
+    for (const sk of chosenGenie.slice(0, 1)) subclassBonusSkills.add(sk);
+  }
+  if (drunkenMasterEntry) {
+    subclassBonusSkills.add('performance');
+  }
+  if (scoutEntry) {
+    subclassBonusSkills.add('nature');
+    subclassBonusSkills.add('survival');
+    subclassExpertiseSkills.add('nature');
+    subclassExpertiseSkills.add('survival');
+  }
+  if (phantomEntry && SKILLS.some((s) => s.key === phantomWhisperProficiency)) {
+    subclassBonusSkills.add(phantomWhisperProficiency as SkillKey);
+  }
+
   const allProficientSkills = new Set<SkillKey>([
     ...backgroundSkills,
     ...speciesFixedSkills,
     ...speciesChosenSkills,
     ...startingClassSkills,
     ...multiclassChosenSkills.keys(),
+    ...subclassBonusSkills,
   ]);
 
-  const expertiseSkills = new Set<SkillKey>();
+  const expertiseSkills = new Set<SkillKey>(subclassExpertiseSkills);
   for (const entry of resolvedClasses) {
     for (const exp of entry.cls.expertiseLevels) {
       if (entry.level < exp.level) continue;
@@ -1926,6 +4183,18 @@ export function computeCharacterSheet(
       sources.push(`Primal Order (Magician +${magBonus})`);
     }
 
+    if (feyWandererEntry && def.ability === 'cha') {
+      const glamourBonus = Math.max(1, abilities.wis.modifier);
+      bonus += glamourBonus;
+      sources.push(`Otherworldly Glamour (+${glamourBonus} WIS)`);
+    }
+
+    if (astralArmsActive && def.ability === 'str' && abilities.wis.modifier > abilities.str.modifier) {
+      const diff = abilities.wis.modifier - abilities.str.modifier;
+      bonus += diff;
+      sources.push(`Astral Self (+${diff} WIS)`);
+    }
+
     if (exhaustionD20Penalty2024 > 0) {
       bonus -= exhaustionD20Penalty2024;
       sources.push(`Exhaustion −${exhaustionD20Penalty2024}`);
@@ -1935,17 +4204,40 @@ export function computeCharacterSheet(
     if (rageActive && def.ability === 'str') {
       advReasons.push('Rage');
     }
+    if (adjustDensityActive && adjustDensityMode === 'double' && def.ability === 'str') {
+      advReasons.push('Adjust Density (Double)');
+    }
     if (bladesongActive && def.key === 'acrobatics') {
       advReasons.push('Bladesong');
     }
 
+    const infiltratorArmorActive = Boolean(armorerEntry && armorerModel === 'infiltrator');
+    const stealthDisadvFromArmor = Boolean(equippedArmorItem?.stealthDisadvantage);
+
     const disadvReasons: string[] = [];
-    if (def.key === 'stealth' && equippedArmorItem?.stealthDisadvantage) {
-      disadvReasons.push(equippedArmorItem.name);
+    if (adjustDensityActive && adjustDensityMode === 'halve' && def.ability === 'str') {
+      disadvReasons.push('Adjust Density (Halve)');
+    }
+    if (def.key === 'stealth') {
+      if (blessingTricksterActive) {
+        advReasons.push('Blessing of the Trickster');
+      }
+      if (infiltratorArmorActive) {
+        if (!stealthDisadvFromArmor) {
+          advReasons.push('Infiltrator Armor');
+        }
+        // If wearing Heavy Armor with Stealth Disadvantage, Infiltrator's Dampening Field cancels it
+      } else if (stealthDisadvFromArmor) {
+        disadvReasons.push(equippedArmorItem!.name);
+      }
     }
     if (exhaustion2014CheckDisadv) {
       disadvReasons.push(`Exhaustion Lv ${exhaustionLevel}`);
     }
+
+    const isSilverTongue =
+      Boolean(eloquenceBardEntry) && (def.key === 'persuasion' || def.key === 'deception');
+    const isEarForDeceit = Boolean(inquisitiveEntry) && def.key === 'insight';
 
     return {
       key: def.key,
@@ -1958,24 +4250,80 @@ export function computeCharacterSheet(
       advantageReason: advReasons.length > 0 ? advReasons.join(' · ') : undefined,
       disadvantage: disadvReasons.length > 0 || undefined,
       disadvantageReason: disadvReasons.length > 0 ? disadvReasons.join(' · ') : undefined,
+      minRoll: isSilverTongue ? 10 : isEarForDeceit ? 8 : undefined,
+      minRollReason: isSilverTongue
+        ? 'Silver Tongue'
+        : isEarForDeceit
+          ? 'Ear for Deceit'
+          : undefined,
     };
   });
 
   // 13. Initiative, Speed (Heavy Armor STR penalty + Exhaustion), Passive Perception
-  const initOverlayTotal = overlays.initiativeBonuses.reduce((sum, b) => sum + b.bonus, 0);
+  const subclassInitiativeBonuses: Array<{ bonus: number; label: string }> = [];
+  if (watchersPaladinEntry && watchersPaladinEntry.level >= 7) {
+    subclassInitiativeBonuses.push({ bonus: proficiencyBonus, label: 'Aura of the Sentinel' });
+  }
+  if (gloomStalkerEntry) {
+    subclassInitiativeBonuses.push({ bonus: abilities.wis.modifier, label: 'Dread Ambusher' });
+  }
+  if (swashbucklerEntry) {
+    subclassInitiativeBonuses.push({ bonus: abilities.cha.modifier, label: 'Rakish Audacity' });
+  }
+  if (chronurgyEntry) {
+    subclassInitiativeBonuses.push({ bonus: abilities.int.modifier, label: 'Temporal Awareness' });
+  }
+  if (warMagicEntry) {
+    subclassInitiativeBonuses.push({ bonus: abilities.int.modifier, label: 'Tactical Wit' });
+  }
+
+  const initiativeAdvantageSources: string[] = [];
+  if (twilightClericEntry) initiativeAdvantageSources.push('Vigilant Blessing');
+  if (assassinEntry && assassinIs2024) initiativeAdvantageSources.push('Assassinate');
+
+  const initOverlayTotal =
+    overlays.initiativeBonuses.reduce((sum, b) => sum + b.bonus, 0) +
+    subclassInitiativeBonuses.reduce((sum, b) => sum + b.bonus, 0);
   const initiative = dexMod + initOverlayTotal - exhaustionD20Penalty2024;
   const initiativeBreakdown = [
     `DEX ${formatSigned(dexMod)}`,
     ...overlays.initiativeBonuses.map((b) => `${b.label} ${formatSigned(b.bonus)}`),
+    ...subclassInitiativeBonuses.map((b) => `${b.label} ${formatSigned(b.bonus)}`),
     ...(exhaustionD20Penalty2024 > 0 ? [`Exhaustion −${exhaustionD20Penalty2024}`] : []),
   ];
 
   const speedOverlayTotal = overlays.speedBonuses.reduce((sum, b) => sum + b.bonus, 0);
-  let walkSpeed = mergedSpeciesSpeed.walk + speedOverlayTotal + (bladesongActive ? 10 : 0);
+  const auraAlacrityBonus = gloryPaladinEntry && gloryPaladinEntry.level >= 7 ? 10 : 0;
+  const infiltratorSpeedBonus = armorerEntry && armorerModel === 'infiltrator' ? 5 : 0;
+  const transmutationSpeedBonus =
+    transmutationHasStone && transmutersStone === 'speed' ? 10 : 0;
+  const adjustDensitySpeedDelta = adjustDensityActive
+    ? adjustDensityMode === 'halve'
+      ? 10
+      : -10
+    : 0;
+  let walkSpeed = Math.max(
+    0,
+    mergedSpeciesSpeed.walk +
+      speedOverlayTotal +
+      (bladesongActive ? 10 : 0) +
+      auraAlacrityBonus +
+      infiltratorSpeedBonus +
+      transmutationSpeedBonus +
+      adjustDensitySpeedDelta
+  );
   const speedBreakdown = [
     `${species ? species.name : 'Base'} ${mergedSpeciesSpeed.walk} ft`,
     ...overlays.speedBonuses.map((b) => `${b.label} +${b.bonus} ft`),
     ...(bladesongActive ? ['Bladesong +10 ft'] : []),
+    ...(auraAlacrityBonus > 0 ? ['Aura of Alacrity +10 ft'] : []),
+    ...(infiltratorSpeedBonus > 0 ? ['Infiltrator Armor +5 ft'] : []),
+    ...(transmutationSpeedBonus > 0 ? ["Transmuter's Stone +10 ft"] : []),
+    ...(adjustDensitySpeedDelta > 0
+      ? ['Adjust Density (Halve) +10 ft']
+      : adjustDensitySpeedDelta < 0
+        ? ['Adjust Density (Double) −10 ft']
+        : []),
   ];
   const speedPenaltyNotes: string[] = [];
 
@@ -2015,7 +4363,18 @@ export function computeCharacterSheet(
   const speed: SpeciesSpeed = {
     ...mergedSpeciesSpeed,
     walk: walkSpeed,
+    ...(seaDruidEntry && seaDruidEntry.level >= 6
+      ? { swim: Math.max(mergedSpeciesSpeed.swim ?? 0, walkSpeed) }
+      : fathomlessWarlockEntry
+        ? { swim: Math.max(mergedSpeciesSpeed.swim ?? 0, 40) }
+        : {}),
+    ...(thiefEntry ? { climb: Math.max(mergedSpeciesSpeed.climb ?? 0, walkSpeed) } : {}),
   };
+  if (thiefEntry) {
+    speedBreakdown.push(
+      `Second-Story Work: Climb ${speed.climb} ft · Jump +${Math.max(0, dexMod)} ft`
+    );
+  }
   const speedPenaltyNote = speedPenaltyNotes.length > 0 ? speedPenaltyNotes.join(' · ') : null;
 
   const perceptionSkill = skills.find((s) => s.key === 'perception')!;
@@ -2115,17 +4474,102 @@ export function computeCharacterSheet(
       spellListClass,
     });
 
-    // Extract unlocked Subclass Spells (Cleric, Paladin, Sorcerer, 2024 Warlock Always-Prepared, 2014 Warlock Expanded)
-    if (entry.subclass?.additionalSpells) {
-      for (const grant of entry.subclass.additionalSpells) {
-        if (grant.mode === 'prepared' || grant.mode === 'known') {
-          if (entry.level >= grant.unlockLevel) {
+    // Extract unlocked Subclass Spells (Cleric, Paladin, Sorcerer with Clockwork/Aberrant Swap, Land Druid Terrain, Vestige Domain, 2024 Warlock, 2014 Warlock Expanded)
+    const entrySubclassUnlocked = Boolean(
+      entry.subclass && entry.level >= getEffectiveSubclassUnlockLevel(entry.cls, state.ruleset)
+    );
+    const isLandDruid =
+      entry.cls.name.toLowerCase() === 'druid' &&
+      entrySubclassUnlocked &&
+      entry.subclass &&
+      /\bland\b/i.test(`${entry.subclass.id} ${entry.subclass.name}`);
+
+    const isLunarSorcerer =
+      entry.cls.name.toLowerCase() === 'sorcerer' &&
+      entrySubclassUnlocked &&
+      entry.subclass &&
+      /\blunar\b/i.test(`${entry.subclass.id} ${entry.subclass.name}`);
+
+    const isVestigeWarlock =
+      entry.cls.name.toLowerCase() === 'warlock' &&
+      entrySubclassUnlocked &&
+      entry.subclass &&
+      /\bvestige\b/i.test(`${entry.subclass.id} ${entry.subclass.name}`);
+
+    if (isLandDruid && entry.subclass) {
+      const terrainGrants = landDruidIs2024
+        ? LAND_DRUID_SPELLS_2024[resolvedLandTerrain as LandTerrain2024] ??
+          LAND_DRUID_SPELLS_2024.temperate
+        : LAND_DRUID_SPELLS_2014[resolvedLandTerrain as LandTerrain2014] ??
+          LAND_DRUID_SPELLS_2014.forest;
+      const terrainTitle =
+        resolvedLandTerrain.charAt(0).toUpperCase() + resolvedLandTerrain.slice(1);
+      for (const grant of terrainGrants) {
+        if (entry.level >= grant.level) {
+          const matched = lookupSpellByName(grant.spellName);
+          subclassSpells.push({
+            ...(matched
+              ? toSpellEntry(matched)
+              : { id: `land-${slugifyId(grant.spellName)}`, name: grant.spellName, level: 1 }),
+            subclassName: `Circle of the Land (${terrainTitle})`,
+            className: entry.cls.name,
+          });
+        }
+      }
+    } else if (isVestigeWarlock && entry.subclass) {
+      const domainDef = VESTIGE_DOMAINS[vestigeDomain];
+      for (const grant of domainDef.spells) {
+        if (entry.level >= grant.level) {
+          const matched = lookupSpellByName(grant.spellName);
+          subclassSpells.push({
+            ...(matched
+              ? toSpellEntry(matched)
+              : { id: `vestige-${slugifyId(grant.spellName)}`, name: grant.spellName, level: 1 }),
+            subclassName: `Vestige (${domainDef.label} Domain)`,
+            className: entry.cls.name,
+          });
+        }
+      }
+    } else if (isLunarSorcerer && entry.subclass) {
+      // Lunar Embodiment: learn all 3 phases' spells; highlight the active Lunar Phase
+      for (const phaseKey of ['full', 'new', 'crescent'] as const) {
+        const pDef = LUNAR_PHASES[phaseKey];
+        const isActivePhase = phaseKey === lunarPhase;
+        for (const grant of pDef.spells) {
+          if (entry.level >= grant.level) {
             const matched = lookupSpellByName(grant.spellName);
             subclassSpells.push({
               ...(matched
                 ? toSpellEntry(matched)
+                : { id: `lunar-${slugifyId(grant.spellName)}`, name: grant.spellName, level: 1 }),
+              subclassName: isActivePhase
+                ? `Lunar Sorcery (★ ${pDef.label})`
+                : `Lunar Sorcery (${pDef.label})`,
+              className: entry.cls.name,
+            });
+          }
+        }
+      }
+    } else if (entrySubclassUnlocked && entry.subclass?.additionalSpells) {
+      const swapRules =
+        entry.cls.name.toLowerCase() === 'sorcerer'
+          ? getSorcererBonusSwapRules(entry.subclass)
+          : null;
+      const bonusSwaps = swapRules ? trackers.sorcererBonusSpellSwaps ?? {} : {};
+
+      for (const grant of entry.subclass.additionalSpells) {
+        if (grant.mode === 'prepared' || grant.mode === 'known') {
+          if (entry.level >= grant.unlockLevel) {
+            const swappedId = swapRules ? bonusSwaps[grant.spellName.toLowerCase()] : undefined;
+            const swappedSpell = swappedId
+              ? compendium.spells.find((sp) => sp.id === swappedId)
+              : undefined;
+            const matched = swappedSpell ?? lookupSpellByName(grant.spellName);
+            subclassSpells.push({
+              ...(matched
+                ? toSpellEntry(matched)
                 : { id: `sub-${slugifyId(grant.spellName)}`, name: grant.spellName, level: 1 }),
-              subclassName: entry.subclass.name,
+              subclassName: swappedSpell ? `${entry.subclass.name} · Swapped` : entry.subclass.name,
               className: entry.cls.name,
             });
           }
@@ -2298,6 +4742,235 @@ export function computeCharacterSheet(
       if (g.unlockLevel <= totalLevel) {
         rawInnateGrants.push({ ...g, sourceLabel: `Invocation (${opt.name})` });
       }
+    }
+  }
+
+  // Subclass Innate & Feature Spells: Circle of Stars Star Map, Way of Shadow Shadow Arts, Cartographer, College of the Moon
+  if (cartographerEntry) {
+    rawInnateGrants.push({
+      spellName: 'Faerie Fire',
+      unlockLevel: 3,
+      usage: `${Math.max(1, abilities.int.modifier)}/Long Rest Free`,
+      sourceLabel: 'Illuminated Cartography',
+    });
+  }
+  if (moonBardEntry) {
+    const moonCantripId = readSelection(
+      state.choices.selections,
+      `cantrip-moon-bard-${moonBardEntry.cls.id}`
+    )[0];
+    if (moonCantripId) {
+      const moonCantrip = compendium.spells.find((sp) => sp.id === moonCantripId);
+      if (moonCantrip) {
+        rawInnateGrants.push({
+          spellName: moonCantrip.name,
+          unlockLevel: 3,
+          usage: 'Cantrip',
+          sourceLabel: 'Primal Lore (Moon)',
+        });
+      }
+    }
+    if (moonBardEntry.level >= 6) {
+      const moonbeam = lookupSpellByName('Moonbeam');
+      if (
+        moonbeam &&
+        !uniqueSubclassSpells.some((s) => s.name.toLowerCase() === 'moonbeam')
+      ) {
+        uniqueSubclassSpells.push({
+          ...toSpellEntry(moonbeam),
+          subclassName: 'College of the Moon',
+          className: 'Bard',
+        });
+      }
+    }
+  }
+  // Cleric Nature / Arcana / Death Bonus Cantrips & Lv 17 Arcane Mastery Spells
+  if (natureClericEntry) {
+    const natCantripId = readSelection(
+      state.choices.selections,
+      `cantrip-nature-cleric-${natureClericEntry.cls.id}`
+    )[0];
+    if (natCantripId) {
+      const sp = compendium.spells.find((x) => x.id === natCantripId);
+      if (sp) {
+        rawInnateGrants.push({
+          spellName: sp.name,
+          unlockLevel: 1,
+          usage: 'Cantrip',
+          sourceLabel: 'Acolyte of Nature',
+        });
+      }
+    }
+  }
+  if (arcanaClericEntry) {
+    const arcCantripIds = readSelection(
+      state.choices.selections,
+      `cantrip-arcana-cleric-${arcanaClericEntry.cls.id}`
+    ).slice(0, 2);
+    for (const id of arcCantripIds) {
+      const sp = compendium.spells.find((x) => x.id === id);
+      if (sp) {
+        rawInnateGrants.push({
+          spellName: sp.name,
+          unlockLevel: 1,
+          usage: 'Cantrip',
+          sourceLabel: 'Arcane Initiate',
+        });
+      }
+    }
+    if (arcanaClericEntry.level >= 17) {
+      for (const spLv of [6, 7, 8, 9] as const) {
+        const chosenId = readSelection(
+          state.choices.selections,
+          `arcane-mastery-${arcanaClericEntry.cls.id}-lv-${spLv}`
+        )[0];
+        if (chosenId) {
+          const sp = compendium.spells.find((x) => x.id === chosenId);
+          if (sp && !uniqueSubclassSpells.some((s) => s.id === sp.id)) {
+            uniqueSubclassSpells.push({
+              ...toSpellEntry(sp),
+              subclassName: 'Arcane Mastery',
+              className: 'Cleric',
+            });
+          }
+        }
+      }
+    }
+  }
+  if (deathClericEntry) {
+    const deathCantripId = readSelection(
+      state.choices.selections,
+      `cantrip-death-cleric-${deathClericEntry.cls.id}`
+    )[0];
+    if (deathCantripId) {
+      const sp = compendium.spells.find((x) => x.id === deathCantripId);
+      if (sp) {
+        rawInnateGrants.push({
+          spellName: sp.name,
+          unlockLevel: 1,
+          usage: 'Cantrip · Twin 5 ft',
+          sourceLabel: 'Reaper (Death)',
+        });
+      }
+    }
+  }
+  if (scionEntry) {
+    rawInnateGrants.push({
+      spellName: scionSpec.cantrip,
+      unlockLevel: 3,
+      usage: 'Cantrip (INT)',
+      sourceLabel: `Dread Allegiance (${scionSpec.label})`,
+    });
+  }
+  if (divineSoulEntry) {
+    const affSpell = lookupSpellByName(divineSoulSpec.spellName);
+    if (!uniqueSubclassSpells.some((s) => s.name.toLowerCase() === divineSoulSpec.spellName.toLowerCase())) {
+      uniqueSubclassSpells.push({
+        ...(affSpell
+          ? toSpellEntry(affSpell)
+          : { id: `divine-${slugifyId(divineSoulSpec.spellName)}`, name: divineSoulSpec.spellName, level: 1 }),
+        subclassName: `Divine Soul (${divineSoulSpec.label})`,
+        className: 'Sorcerer',
+      });
+    }
+  }
+  if (lunarSorcEntry) {
+    rawInnateGrants.push({
+      spellName: 'Sacred Flame',
+      unlockLevel: 1,
+      usage: 'Cantrip · Twin 5 ft',
+      sourceLabel: 'Moon Fire (Lunar)',
+    });
+  }
+  if (archfeyWarlockEntry && archfeyIs2024) {
+    rawInnateGrants.push({
+      spellName: 'Misty Step',
+      unlockLevel: 3,
+      usage: `${Math.max(1, abilities.cha.modifier)}/Long Rest Free`,
+      sourceLabel: 'Steps of the Fey',
+    });
+  }
+  if (undyingWarlockEntry) {
+    rawInnateGrants.push({
+      spellName: 'Spare the Dying',
+      unlockLevel: 1,
+      usage: 'Cantrip',
+      sourceLabel: 'Among the Dead',
+    });
+  }
+  if (illusionEntry) {
+    rawInnateGrants.push({
+      spellName: 'Minor Illusion',
+      unlockLevel: illusionIs2024 ? 3 : 2,
+      usage: illusionIs2024 ? 'Cantrip · Bonus Action' : 'Cantrip · Sound + Image',
+      sourceLabel: illusionIs2024 ? 'Improved Illusions' : 'Improved Minor Illusion',
+    });
+  }
+  if (starsDruidEntry) {
+    rawInnateGrants.push(
+      {
+        spellName: 'Guidance',
+        unlockLevel: starsDruidEntry.cls.subclassLevel,
+        usage: 'Cantrip',
+        sourceLabel: 'Star Map',
+      },
+      {
+        spellName: 'Guiding Bolt',
+        unlockLevel: starsDruidEntry.cls.subclassLevel,
+        usage: `${proficiencyBonus}/Long Rest Free`,
+        sourceLabel: 'Star Map',
+      }
+    );
+  }
+  if (shadowMonkEntry) {
+    if (shadowMonkIs2024) {
+      rawInnateGrants.push(
+        {
+          spellName: 'Darkness',
+          unlockLevel: 3,
+          usage: '1 Focus',
+          sourceLabel: 'Shadow Arts',
+        },
+        {
+          spellName: 'Minor Illusion',
+          unlockLevel: 3,
+          usage: 'Cantrip',
+          sourceLabel: 'Shadow Arts',
+        }
+      );
+    } else {
+      rawInnateGrants.push(
+        {
+          spellName: 'Darkness',
+          unlockLevel: 3,
+          usage: '2 Ki',
+          sourceLabel: 'Shadow Arts',
+        },
+        {
+          spellName: 'Darkvision',
+          unlockLevel: 3,
+          usage: '2 Ki',
+          sourceLabel: 'Shadow Arts',
+        },
+        {
+          spellName: 'Pass without Trace',
+          unlockLevel: 3,
+          usage: '2 Ki',
+          sourceLabel: 'Shadow Arts',
+        },
+        {
+          spellName: 'Silence',
+          unlockLevel: 3,
+          usage: '2 Ki',
+          sourceLabel: 'Shadow Arts',
+        },
+        {
+          spellName: 'Minor Illusion',
+          unlockLevel: 3,
+          usage: 'Cantrip',
+          sourceLabel: 'Shadow Arts',
+        }
+      );
     }
   }
 
@@ -2532,17 +5205,87 @@ export function computeCharacterSheet(
     return out;
   };
 
+  const bearRageResistances: string[] =
+    wildHeartEntry && bearAspectActive && rageActive
+      ? wildHeartIs2024
+        ? bear2024Resistances
+        : ['All Damage except Psychic']
+      : [];
+
+  const auraOfWardingResistances: string[] =
+    ancientsPaladinEntry && ancientsPaladinEntry.level >= 7
+      ? ancientsIs2024
+        ? ['Necrotic', 'Psychic', 'Radiant']
+        : ['Damage from Spells']
+      : [];
+
+  const auraOfDevotionCondImm: string[] =
+    devotionPaladinEntry && devotionPaladinEntry.level >= 7 ? ['Charmed'] : [];
+
+  const forgeFireRes: string[] =
+    forgeClericEntry && forgeClericEntry.level >= 6 ? ['Fire'] : [];
+  const seaResistances: string[] =
+    seaDruidEntry && seaDruidEntry.level >= 6 ? ['Cold', 'Lightning', 'Thunder'] : [];
+  const nobleGeniesAuraRes: string[] =
+    nobleGeniesEntry && nobleGeniesEntry.level >= 7 ? [nobleGeniesAuraElement] : [];
+  const winterWalkerRes: string[] = winterWalkerEntry ? ['Cold'] : [];
+  const scionRes: string[] = scionEntry ? [scionSpec.resistance] : [];
+  const stormSorcRes: string[] =
+    stormSorcEntry && stormSorcEntry.level >= 6 ? ['Lightning', 'Thunder'] : [];
+  const pyromancerRes: string[] =
+    pyromancerSorcEntry && pyromancerSorcEntry.level >= 6 && pyromancerSorcEntry.level < 18
+      ? ['Fire']
+      : [];
+  const pyromancerImm: string[] =
+    pyromancerSorcEntry && pyromancerSorcEntry.level >= 18 ? ['Fire'] : [];
+  const celestialRes: string[] =
+    celestialWarlockEntry && celestialWarlockEntry.level >= 6 ? ['Radiant'] : [];
+  const genieRes: string[] =
+    genieWarlockEntry && genieWarlockEntry.level >= 6 ? [genieSpec.damageType] : [];
+  const fathomlessRes: string[] =
+    fathomlessWarlockEntry && fathomlessWarlockEntry.level >= 6 ? ['Cold'] : [];
+  const vestigeRes: string[] =
+    vestigeWarlockEntry && vestigeWarlockEntry.level >= 6 ? [vestigeTypeSpec.damageType] : [];
+  const transmutationStoneRes: string[] = (() => {
+    if (!transmutationHasStone) return [];
+    const resMap: Partial<Record<TransmutersStoneMode, string>> = {
+      acid: 'Acid',
+      cold: 'Cold',
+      fire: 'Fire',
+      lightning: 'Lightning',
+      thunder: 'Thunder',
+    };
+    const r = resMap[transmutersStone];
+    return r ? [r] : [];
+  })();
+  const undeadCondImm: string[] = undeadFormActive ? ['Frightened'] : [];
+
   const defenses: DefenseProfile = {
     resistances: mergeUnique(
       species?.defenses?.resistances,
       subOption?.defenses?.resistances,
       overlays.defenses.resistances,
-      rageActive ? ['Bludgeoning', 'Piercing', 'Slashing'] : []
+      rageActive ? ['Bludgeoning', 'Piercing', 'Slashing'] : [],
+      bearRageResistances,
+      auraOfWardingResistances,
+      forgeFireRes,
+      seaResistances,
+      nobleGeniesAuraRes,
+      winterWalkerRes,
+      scionRes,
+      stormSorcRes,
+      pyromancerRes,
+      celestialRes,
+      genieRes,
+      fathomlessRes,
+      vestigeRes,
+      transmutationStoneRes
     ),
     immunities: mergeUnique(
       species?.defenses?.immunities,
       subOption?.defenses?.immunities,
-      overlays.defenses.immunities
+      overlays.defenses.immunities,
+      pyromancerImm
     ),
     vulnerabilities: mergeUnique(
       species?.defenses?.vulnerabilities,
@@ -2552,14 +5295,810 @@ export function computeCharacterSheet(
     conditionImmunities: mergeUnique(
       species?.defenses?.conditionImmunities,
       subOption?.defenses?.conditionImmunities,
-      overlays.defenses.conditionImmunities
+      overlays.defenses.conditionImmunities,
+      auraOfDevotionCondImm,
+      undeadCondImm
     ),
   };
 
+  let effectiveDarkvisionFt = mergedSpeciesDarkvision ?? 0;
+  if (gloomStalkerEntry) {
+    effectiveDarkvisionFt = effectiveDarkvisionFt > 0 ? effectiveDarkvisionFt + 30 : 60;
+  }
+  if (shadowSorcEntry) {
+    effectiveDarkvisionFt = Math.max(effectiveDarkvisionFt, 120);
+  }
+  if (transmutationHasStone && transmutersStone === 'darkvision') {
+    effectiveDarkvisionFt = Math.max(effectiveDarkvisionFt, 60);
+  }
+  if (twilightClericEntry) {
+    effectiveDarkvisionFt = Math.max(effectiveDarkvisionFt, 300);
+  }
+
   const senses = mergeUnique(
-    mergedSpeciesDarkvision ? [`Darkvision ${mergedSpeciesDarkvision} ft`] : [],
+    effectiveDarkvisionFt > 0 ? [`Darkvision ${effectiveDarkvisionFt} ft`] : [],
+    gooWarlockEntry ? ['Telepathy 30 ft (Awakened Mind)'] : [],
     overlays.senses
   );
+
+  // 16c. Computed Subclass Metadata & Companions for Play Mode Trackers
+  let companion: ComputedCompanionStatblock | null = null;
+  if (artilleristEntry) {
+    const alv = artilleristEntry.level;
+    const maxHp = 5 * alv;
+    const artCaster = casters.find((c) => c.className.toLowerCase() === 'artificer');
+    const atkBonus = artCaster?.spellAttackBonus ?? abilities.int.modifier + proficiencyBonus;
+    const saveDc = artCaster?.spellSaveDC ?? 8 + proficiencyBonus + abilities.int.modifier;
+    const cannonDice = alv >= 9 ? '3d8' : '2d8';
+    const modeSpec =
+      artilleristCannonMode === 'flamethrower'
+        ? {
+            name: 'Eldritch Cannon (Flamethrower)',
+            attackName: 'Flamethrower (15 ft Cone)',
+            damage: `${cannonDice} Fire (DEX DC ${saveDc})`,
+            specialTitle: 'Explosive Cone',
+            specialSummary: 'Ignites flammable objects; half damage on successful DEX save',
+            tempHpAction: undefined,
+          }
+        : artilleristCannonMode === 'protector'
+          ? {
+              name: 'Eldritch Cannon (Protector)',
+              attackName: 'Protective Pulse (10 ft Aura)',
+              damage: `1d8 + ${Math.max(1, abilities.int.modifier)} Temp HP`,
+              specialTitle: 'Bonus Action Shield',
+              specialSummary: `Grants 1d8 + ${Math.max(1, abilities.int.modifier)} (INT) Temp HP to you and allies within 10 ft`,
+              tempHpAction: {
+                dieFaces: 8,
+                flatBonus: Math.max(1, abilities.int.modifier),
+                label: `1d8 + ${Math.max(1, abilities.int.modifier)} Temp HP`,
+              },
+            }
+          : {
+              name: 'Eldritch Cannon (Force Ballista)',
+              attackName: 'Force Ballista (Ranged 120 ft)',
+              damage: `${cannonDice} Force`,
+              specialTitle: 'Knockback',
+              specialSummary: 'Ranged spell attack; pushes target 5 ft away on hit',
+              tempHpAction: undefined,
+            };
+    companion = {
+      id: `eldritch-cannon-${artilleristCannonMode}`,
+      kind: 'eldritch-cannon',
+      name: modeSpec.name,
+      subtitle: 'Small or Tiny Object · Artillerist',
+      maxHp,
+      currentHp:
+        typeof trackers.companionHp === 'number'
+          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
+          : maxHp,
+      ac: 18,
+      speed: '15 ft (walk / climb)',
+      attackName: modeSpec.attackName,
+      attackBonus: atkBonus,
+      attackDamage: modeSpec.damage,
+      specialTitle: modeSpec.specialTitle,
+      specialSummary: modeSpec.specialSummary,
+      variantKind: 'artillerist-cannon',
+      activeVariant: artilleristCannonMode,
+      tempHpAction: modeSpec.tempHpAction,
+    };
+  } else if (battleSmithEntry) {
+    const alv = battleSmithEntry.level;
+    const maxHp = 2 + abilities.int.modifier + 5 * alv;
+    const artCaster = casters.find((c) => c.className.toLowerCase() === 'artificer');
+    const atkBonus = artCaster?.spellAttackBonus ?? abilities.int.modifier + proficiencyBonus;
+    companion = {
+      id: 'steel-defender',
+      kind: 'steel-defender',
+      name: 'Steel Defender',
+      subtitle: 'Medium Construct · Battle Smith',
+      maxHp,
+      currentHp:
+        typeof trackers.companionHp === 'number'
+          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
+          : maxHp,
+      ac: 15,
+      speed: '40 ft',
+      attackName: 'Force-Empowered Rend',
+      attackBonus: atkBonus,
+      attackDamage: `1d8 + ${proficiencyBonus} Force`,
+      specialTitle: 'Deflect Attack & Repair (3/Day)',
+      specialSummary: 'Reaction (5 ft): impose Disadvantage on an attack against another creature · Repair restores 2d8 + PB HP',
+    };
+  } else if (creationBardEntry && creationBardEntry.level >= 6) {
+    const blv = creationBardEntry.level;
+    const maxHp = 10 + 5 * blv;
+    const bardCaster = casters.find((c) => c.className.toLowerCase() === 'bard');
+    const atkBonus = bardCaster?.spellAttackBonus ?? abilities.cha.modifier + proficiencyBonus;
+    companion = {
+      id: 'dancing-item',
+      kind: 'dancing-item',
+      name: 'Dancing Item',
+      subtitle: 'Large or Smaller Construct · College of Creation',
+      maxHp,
+      currentHp:
+        typeof trackers.companionHp === 'number'
+          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
+          : maxHp,
+      ac: 16,
+      speed: '30 ft · Fly 30 ft (hover)',
+      attackName: 'Force-Empowered Slam',
+      attackBonus: atkBonus,
+      attackDamage: `1d10 + ${proficiencyBonus} Force`,
+      specialTitle: 'Irrepressible Dance (10 ft Aura)',
+      specialSummary: 'Allies starting turn within 10 ft gain +10 ft speed; enemies suffer −10 ft speed',
+    };
+  } else if (wildfireDruidEntry) {
+    const dlv = wildfireDruidEntry.level;
+    const maxHp = 5 + 5 * dlv;
+    const druidCaster = casters.find((c) => c.className.toLowerCase() === 'druid');
+    const atkBonus = druidCaster?.spellAttackBonus ?? abilities.wis.modifier + proficiencyBonus;
+    const saveDc = druidCaster?.spellSaveDC ?? 8 + proficiencyBonus + abilities.wis.modifier;
+    companion = {
+      id: 'wildfire-spirit',
+      kind: 'wildfire-spirit',
+      name: 'Wildfire Spirit',
+      subtitle: 'Small Elemental · Circle of Wildfire',
+      maxHp,
+      currentHp:
+        typeof trackers.companionHp === 'number'
+          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
+          : maxHp,
+      ac: 13,
+      speed: '30 ft · Fly 30 ft (hover)',
+      attackName: 'Flame Seed (Ranged 60 ft)',
+      attackBonus: atkBonus,
+      attackDamage: `1d6 + ${proficiencyBonus} Fire`,
+      specialTitle: 'Fiery Teleportation',
+      specialSummary: `Teleport spirit & willing allies within 5 ft up to 15 ft; 5 ft burst deals 1d6 + ${proficiencyBonus} Fire (DEX save DC ${saveDc})`,
+    };
+  } else if (beastMasterEntry) {
+    const rlv = beastMasterEntry.level;
+    const form = trackers.beastMasterForm ?? 'land';
+    const maxHp = form === 'sky' ? 4 + 4 * rlv : 5 + 5 * rlv;
+    const rangerCaster = casters.find((c) => c.className.toLowerCase() === 'ranger');
+    const atkBonus = rangerCaster?.spellAttackBonus ?? abilities.wis.modifier + proficiencyBonus;
+    const formSpec =
+      form === 'sky'
+        ? {
+            name: 'Beast of the Sky',
+            speed: '10 ft · Fly 60 ft',
+            attackName: 'Shred',
+            damage: `1d4 + 3 + ${proficiencyBonus} Slashing`,
+            specialTitle: 'Flyby',
+            specialSummary: "Doesn't provoke Opportunity Attacks when flying out of enemy reach",
+          }
+        : form === 'sea'
+          ? {
+              name: 'Beast of the Sea',
+              speed: '5 ft · Swim 60 ft',
+              attackName: 'Binding Strike',
+              damage: `1d6 + 2 + ${proficiencyBonus} Piercing/Bludgeoning`,
+              specialTitle: 'Amphibious & Grapple',
+              specialSummary: 'Breathes air & water; target is Grappled on hit',
+            }
+          : {
+              name: 'Beast of the Land',
+              speed: '40 ft · Climb 40 ft',
+              attackName: 'Maul',
+              damage: `1d8 + 2 + ${proficiencyBonus} Slashing`,
+              specialTitle: 'Charge',
+              specialSummary: 'Move 20 ft straight before hit: +1d6 damage & Prone (STR save)',
+            };
+    companion = {
+      id: `primal-companion-${form}`,
+      kind: 'primal-companion',
+      name: formSpec.name,
+      subtitle: 'Primal Companion · Beast Master',
+      maxHp,
+      currentHp:
+        typeof trackers.companionHp === 'number'
+          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
+          : maxHp,
+      ac: 13 + proficiencyBonus,
+      speed: formSpec.speed,
+      attackName: formSpec.attackName,
+      attackBonus: atkBonus,
+      attackDamage: formSpec.damage,
+      specialTitle: formSpec.specialTitle,
+      specialSummary: formSpec.specialSummary,
+      variantKind: 'beast-master',
+      activeVariant: form,
+    };
+  } else if (drakewardenEntry) {
+    const rlv = drakewardenEntry.level;
+    const essence = trackers.drakeEssence ?? 'Fire';
+    const maxHp = 5 + 5 * rlv;
+    const extraEssenceDice = rlv >= 7 ? ` + 1d6 ${essence}` : '';
+    companion = {
+      id: 'drake-companion',
+      kind: 'drake-companion',
+      name: `Drake Companion (${essence})`,
+      subtitle: `${rlv >= 15 ? 'Large' : rlv >= 7 ? 'Medium' : 'Small'} Dragon · Drakewarden`,
+      maxHp,
+      currentHp:
+        typeof trackers.companionHp === 'number'
+          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
+          : maxHp,
+      ac: 14 + proficiencyBonus,
+      speed: rlv >= 7 ? '40 ft · Fly 40 ft' : '40 ft',
+      attackName: 'Bite',
+      attackBonus: 3 + proficiencyBonus,
+      attackDamage: `1d6 + ${proficiencyBonus} Piercing${extraEssenceDice}`,
+      specialTitle: 'Infused Strikes (Reaction)',
+      specialSummary: `Add +1d6 ${essence} damage to a weapon hit within 30 ft; Drake is immune to ${essence}`,
+      variantKind: 'drakewarden',
+      activeVariant: essence,
+    };
+  } else if (shadowSorcEntry && shadowSorcEntry.level >= 6) {
+    const slv = shadowSorcEntry.level;
+    const houndTemp = Math.floor(slv / 2);
+    const maxHp = 37;
+    companion = {
+      id: 'hound-of-ill-omen',
+      kind: 'hound-of-ill-omen',
+      name: 'Hound of Ill Omen',
+      subtitle: 'Medium Monstrosity (Dire Wolf) · Shadow Magic',
+      maxHp,
+      currentHp:
+        typeof trackers.companionHp === 'number'
+          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
+          : maxHp,
+      ac: 14,
+      speed: '50 ft (moves through creatures/objects)',
+      attackName: 'Bite (Prone DC 13 STR)',
+      attackBonus: 5,
+      attackDamage: '2d6 + 3 Piercing',
+      specialTitle: `Shadow Hound (3 Sorcery Points · +${houndTemp} Temp HP)`,
+      specialSummary:
+        'While the Hound is within 5 ft of its target, the target has Disadvantage on saving throws against any spell you cast.',
+    };
+  } else if (scribesEntry && scribesEntry.level >= 6) {
+    const wizCaster = casters.find((c) => c.className.toLowerCase() === 'wizard');
+    const atkBonus = wizCaster?.spellAttackBonus ?? abilities.int.modifier + proficiencyBonus;
+    companion = {
+      id: 'manifest-mind',
+      kind: 'manifest-mind',
+      name: 'Manifest Mind',
+      subtitle: 'Tiny Spectral Object · Order of Scribes',
+      maxHp: 1,
+      currentHp: 1,
+      ac: 10,
+      speed: '30 ft Fly (Hover · up to 300 ft away)',
+      attackName: 'Cast Wizard Spell from Mind',
+      attackBonus: atkBonus,
+      attackDamage: `${proficiencyBonus}/Long Rest`,
+      specialTitle: 'Spectral Senses & Spell Projection',
+      specialSummary:
+        'Intangible, Darkvision 60 ft, sheds 10 ft dim light. Telepathically share its senses and cast Wizard spells as if in its space (PB/LR).',
+    };
+  } else if (vestigeWarlockEntry) {
+    const wlv = vestigeWarlockEntry.level;
+    const maxHp = 5 + 5 * wlv;
+    const warlockCaster = casters.find((c) => c.className.toLowerCase() === 'warlock');
+    const atkBonus = warlockCaster?.spellAttackBonus ?? abilities.cha.modifier + proficiencyBonus;
+    companion = {
+      id: `vestige-companion-${vestigeType}`,
+      kind: 'vestige-companion',
+      name: `Vestige Companion (${vestigeTypeSpec.label})`,
+      subtitle: `Small ${vestigeTypeSpec.label} · Vestige Patron`,
+      maxHp,
+      currentHp:
+        typeof trackers.companionHp === 'number'
+          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
+          : maxHp,
+      ac: 13 + proficiencyBonus,
+      speed: '5 ft · Fly 30 ft (hover)',
+      attackName: "Vestige's Strike",
+      attackBonus: atkBonus,
+      attackDamage: `1d8 + ${proficiencyBonus} ${vestigeTypeSpec.damageType}`,
+      specialTitle: 'Divine Power & Vestige Bond',
+      specialSummary: `Command with Bonus Action or replace 1 Attack · Resistant to ${vestigeTypeSpec.damageType}${
+        wlv >= 6 ? ' (shared within 30 ft)' : ''
+      } · Divine Power recharges on ${wlv >= 6 ? 'SR/LR or Magical Cunning' : 'Long Rest'}.`,
+      variantKind: 'vestige-type',
+      activeVariant: vestigeType,
+    };
+  }
+
+  const arcaneWardMax = abjurationEntry
+    ? Math.max(1, abjurationEntry.level * 2 + abilities.int.modifier)
+    : 0;
+  const portentSlotCount = divinationEntry ? (divinationEntry.level >= 14 ? 3 : 2) : 0;
+  const portentDice: PortentDieEntry[] = Array.from({ length: portentSlotCount }, (_, idx) => {
+    const existing = trackers.portentDice?.[idx];
+    return existing ? { roll: existing.roll, used: existing.used } : { roll: null, used: false };
+  });
+
+  const tidesRes = resources.find((r) => r.id === 'sorcerer-tides-of-chaos');
+
+  const alchemistFreeCount = alchemistEntry
+    ? alchemistEntry.level >= 15
+      ? 3
+      : alchemistEntry.level >= 6
+        ? 2
+        : 1
+    : 0;
+  const stormLv = stormHeraldEntry?.level ?? 0;
+  const stormDesertDmg =
+    stormLv >= 20 ? 6 : stormLv >= 15 ? 5 : stormLv >= 10 ? 4 : stormLv >= 5 ? 3 : 2;
+  const stormSeaDice =
+    stormLv >= 20 ? '4d6' : stormLv >= 15 ? '3d6' : stormLv >= 10 ? '2d6' : '1d6';
+  const stormTundraTemp =
+    stormLv >= 20 ? 6 : stormLv >= 15 ? 5 : stormLv >= 10 ? 4 : stormLv >= 5 ? 3 : 2;
+
+  const glamourFlatTempHp = glamourBardEntry
+    ? glamourBardEntry.level >= 15
+      ? 14
+      : glamourBardEntry.level >= 10
+        ? 11
+        : glamourBardEntry.level >= 5
+          ? 8
+          : 5
+    : 5;
+
+  const subclassMeta: ComputedSubclassMeta = {
+    alchemist: alchemistEntry
+      ? {
+          freeElixirCount: alchemistFreeCount,
+          elixirs: trackers.alchemistElixirs ?? [],
+          alchemicalSavantBonus:
+            alchemistEntry.level >= 5 ? Math.max(1, abilities.int.modifier) : null,
+        }
+      : undefined,
+    armorer: armorerEntry
+      ? {
+          model: armorerModel,
+          defensiveFieldTempHp: armorerEntry.level,
+        }
+      : undefined,
+    artillerist: artilleristEntry
+      ? {
+          cannonMode: artilleristCannonMode,
+          hasArcaneFirearm,
+          arcaneFirearmActive,
+        }
+      : undefined,
+    cartographer: cartographerEntry
+      ? {
+          atlasHolders: 1 + Math.max(0, abilities.int.modifier),
+          guidedPrecisionBonus:
+            cartographerEntry.level >= 5 ? Math.max(1, abilities.int.modifier) : null,
+        }
+      : undefined,
+    hasWildHeartBear: Boolean(wildHeartEntry) || undefined,
+    bearAspectActive: wildHeartEntry ? bearAspectActive : undefined,
+    bear2024Resistances: wildHeartEntry && wildHeartIs2024 ? bear2024Resistances : undefined,
+    zealot: zealotEntry
+      ? {
+          level: zealotEntry.level,
+          bonusDice: '1d6',
+          flatBonus: zealotFlatBonus,
+          damageType: zealotDamageType,
+        }
+      : undefined,
+    giant: giantEntry
+      ? {
+          level: giantEntry.level,
+          rageReachBonus: giantReachBonus,
+          rageSize: giantSize,
+          hasElementalCleaver: giantHasCleaver,
+          cleaverDice: giantCleaverDice,
+          elementType: giantElementType,
+        }
+      : undefined,
+    barbarianWildMagic: barbWildMagicEntry
+      ? {
+          activeRoll: trackers.wildMagicSurgeRoll ?? null,
+        }
+      : undefined,
+    worldTree: worldTreeEntry
+      ? {
+          selfTempHp: worldTreeEntry.level,
+          allyTempHpDice: `${rageDamageBonus}d6`,
+        }
+      : undefined,
+    ancestralGuardian: ancestralGuardianEntry
+      ? {
+          spiritShieldDice:
+            ancestralGuardianEntry.level >= 14
+              ? '4d6'
+              : ancestralGuardianEntry.level >= 10
+                ? '3d6'
+                : ancestralGuardianEntry.level >= 6
+                  ? '2d6'
+                  : null,
+        }
+      : undefined,
+    beastBarbarian: beastBarbEntry
+      ? {
+          weapon: beastFormWeapon,
+          pb: proficiencyBonus,
+        }
+      : undefined,
+    stormHerald: stormHeraldEntry
+      ? {
+          aura: stormHeraldAura,
+          desertDamage: stormDesertDmg,
+          seaDice: stormSeaDice,
+          tundraTempHp: stormTundraTemp,
+          saveDc: 8 + proficiencyBonus + abilities.con.modifier,
+        }
+      : undefined,
+    battlerager: battleragerEntry
+      ? {
+          recklessAbandonTempHp:
+            battleragerEntry.level >= 6 ? Math.max(1, abilities.con.modifier) : null,
+        }
+      : undefined,
+    eloquenceBard: eloquenceBardEntry
+      ? {
+          biDieLabel: bardBiDie.label,
+        }
+      : undefined,
+    glamourBard: glamourBardEntry
+      ? {
+          is2024: glamourIs2024,
+          flatTempHp: glamourFlatTempHp,
+          biDieFaces: bardBiDie.faces,
+          label: glamourIs2024 ? `2 × BI (2d${bardBiDie.faces})` : `${glamourFlatTempHp} Temp HP`,
+        }
+      : undefined,
+    valorBard: valorBardEntry
+      ? {
+          biDieLabel: bardBiDie.label,
+        }
+      : undefined,
+    swordsBard: swordsBardEntry
+      ? {
+          biDieLabel: bardBiDie.label,
+          hasMastersFlourish: swordsBardEntry.level >= 14,
+        }
+      : undefined,
+    creationBard: creationBardEntry
+      ? {
+          biDieLabel: bardBiDie.label,
+        }
+      : undefined,
+    spiritsBard: spiritsBardEntry
+      ? {
+          biDieFaces: bardBiDie.faces,
+          biDieLabel: bardBiDie.label,
+          activeTaleRoll: trackers.spiritsActiveTaleRoll ?? null,
+        }
+      : undefined,
+    moonBard: moonBardEntry
+      ? {
+          biDieLabel: bardBiDie.label,
+          hasBlessingOfMoonlight: moonBardEntry.level >= 6,
+        }
+      : undefined,
+    lifeDomainDisciple: Boolean(lifeClericEntry) || undefined,
+    forgeDomain: forgeClericEntry
+      ? {
+          blessingMode: forgeBlessingMode,
+          hasSoulOfTheForge: forgeClericEntry.level >= 6,
+        }
+      : undefined,
+    graveDomain: Boolean(graveClericEntry) || undefined,
+    tempestDomain: Boolean(tempestClericEntry) || undefined,
+    warDomain: Boolean(warClericEntry) || undefined,
+    knowledgeDomain: knowledgeClericEntry
+      ? {
+          hasVisionsOfThePast: knowledgeClericEntry.level >= 17,
+        }
+      : undefined,
+    natureDomain: natureClericEntry
+      ? {
+          hasDampenElements: natureClericEntry.level >= 6,
+        }
+      : undefined,
+    orderDomain: Boolean(orderClericEntry) || undefined,
+    deathDomain: deathClericEntry
+      ? {
+          touchOfDeathBonus: 5 + 2 * deathClericEntry.level,
+        }
+      : undefined,
+    twilightSanctuary:
+      twilightClericEntry && twilightClericEntry.level >= 2
+        ? {
+            clericLevel: twilightClericEntry.level,
+            formula: `1d6 + ${twilightClericEntry.level}`,
+            active: twilightSanctuaryActive,
+          }
+        : undefined,
+    landDruid: landDruidEntry
+      ? {
+          ruleset: landDruidIs2024 ? '2024' : '2014',
+          terrain: resolvedLandTerrain,
+          naturalRecoveryMaxLevels: Math.ceil(landDruidEntry.level / 2),
+        }
+      : undefined,
+    sporesDruid: sporesDruidEntry
+      ? {
+          symbioticActive: symbioticEntityActive,
+          symbioticTempHp: sporesDruidEntry.level * 4,
+          haloDice: (() => {
+            const base =
+              sporesDruidEntry.level >= 14
+                ? 10
+                : sporesDruidEntry.level >= 10
+                  ? 8
+                  : sporesDruidEntry.level >= 6
+                    ? 6
+                    : 4;
+            return symbioticEntityActive ? `2d${base}` : `1d${base}`;
+          })(),
+        }
+      : undefined,
+    seaDruid: seaDruidEntry
+      ? {
+          wrathActive: wrathOfTheSeaActive,
+          wrathDice: `${Math.max(1, abilities.wis.modifier)}d6`,
+          saveDc: 8 + proficiencyBonus + abilities.wis.modifier + totalItemSpellSaveDcBonus,
+          emanationFeet: seaDruidEntry.level >= 6 ? 10 : 5,
+        }
+      : undefined,
+    shepherdDruid: shepherdDruidEntry
+      ? {
+          totem: shepherdTotem,
+          bearTempHp: 5 + shepherdDruidEntry.level,
+          unicornHeal: shepherdDruidEntry.level,
+        }
+      : undefined,
+    banneret: banneretEntry
+      ? {
+          rallyingCryHeal: banneretEntry.level,
+          inspiringSurgeAllies:
+            banneretEntry.level >= 18 ? 2 : banneretEntry.level >= 10 ? 1 : 0,
+        }
+      : undefined,
+    nobleGenies: nobleGeniesEntry
+      ? {
+          hasAura: nobleGeniesEntry.level >= 7,
+          auraElement: nobleGeniesAuraElement,
+          hasElementalRebuke: nobleGeniesEntry.level >= 15,
+          rebukeChaMod: abilities.cha.modifier,
+        }
+      : undefined,
+    elementsMonk2024: elementsMonk2024Entry
+      ? {
+          attuned: elementalAttunementActive,
+          element: monkElementType,
+        }
+      : undefined,
+    ascendantDragonMonk: ascendantDragonEntry
+      ? {
+          element: ascendantDragonElement,
+          breathDice: `${ascendantDragonEntry.level >= 17 ? 4 : ascendantDragonEntry.level >= 11 ? 3 : 2}${getMonkMartialArtsDie(ascendantDragonEntry.level, state.ruleset)}`,
+          saveDc: 8 + proficiencyBonus + abilities.wis.modifier,
+        }
+      : undefined,
+    drunkenMaster: Boolean(drunkenMasterEntry) || undefined,
+    longDeathMonk: longDeathEntry
+      ? {
+          touchOfDeathTempHp: Math.max(1, abilities.wis.modifier + longDeathEntry.level),
+        }
+      : undefined,
+    swarmkeeper: swarmkeeperEntry
+      ? {
+          active: gatheredSwarmActive,
+          mode: swarmkeeperMode,
+          saveDc: 8 + proficiencyBonus + abilities.wis.modifier + totalItemSpellSaveDcBonus,
+        }
+      : undefined,
+    winterWalker: winterWalkerEntry
+      ? {
+          rangerLevel: winterWalkerEntry.level,
+          polarDice: winterWalkerPolarDice,
+          huntersRimeFormula: `1d10 + ${winterWalkerEntry.level}`,
+        }
+      : undefined,
+    hollowWarden: hollowWardenEntry
+      ? {
+          wrathActive: wrathOfTheWildActive,
+          acBonus: hollowWardenAcBonus,
+          hasHungeringMight: hollowWardenEntry.level >= 7,
+          wisMod: Math.max(1, abilities.wis.modifier),
+        }
+      : undefined,
+    thiefRogue: thiefEntry
+      ? {
+          jumpBonusFt: Math.max(0, dexMod),
+        }
+      : undefined,
+    scoutRogue: Boolean(scoutEntry) || undefined,
+    phantomRogue: phantomEntry
+      ? {
+          floatingProficiency: phantomWhisperProficiency,
+          wailsDice: `${Math.max(1, Math.ceil(sneakAttackDice / 2))}d6`,
+        }
+      : undefined,
+    mastermindRogue: Boolean(mastermindEntry) || undefined,
+    scionRogue: scionEntry
+      ? {
+          allegiance: scionAllegiance,
+          resistance: scionSpec.resistance,
+          cantrip: scionSpec.cantrip,
+          hasStrikeFear: scionEntry.level >= 9,
+          hasMurderousIntent: scionEntry.level >= 17,
+        }
+      : undefined,
+    divineSoul: divineSoulEntry
+      ? {
+          affinity: divineSoulAffinity,
+          bonusSpellName: divineSoulSpec.spellName,
+        }
+      : undefined,
+    lunarSorcery: lunarSorcEntry
+      ? {
+          phase: lunarPhase,
+          phaseLabel: lunarPhaseSpec.label,
+          schools: lunarPhaseSpec.schools,
+        }
+      : undefined,
+    stormSorcery: stormSorcEntry
+      ? {
+          hasHeartOfTheStorm: stormSorcEntry.level >= 6,
+          heartDamage: Math.floor(stormSorcEntry.level / 2),
+        }
+      : undefined,
+    spellfireSorcery: spellfireSorcEntry
+      ? {
+          bolsteringFormula: `1d4 + ${Math.max(1, abilities.cha.modifier) + (spellfireSorcEntry.level >= 14 ? spellfireSorcEntry.level : 0)}`,
+          bolsteringFlatBonus:
+            Math.max(1, abilities.cha.modifier) +
+            (spellfireSorcEntry.level >= 14 ? spellfireSorcEntry.level : 0),
+          radiantFireDice: spellfireSorcEntry.level >= 14 ? '1d8' : '1d4',
+          hasAbsorbSpells: spellfireSorcEntry.level >= 6,
+        }
+      : undefined,
+    hexblade: hexbladeEntry
+      ? {
+          curseActive: hexbladeCurseActive,
+          curseHealOnKill: hexbladeEntry.level + Math.max(1, abilities.cha.modifier),
+        }
+      : undefined,
+    fiendWarlock: fiendWarlockEntry
+      ? {
+          darkOnesBlessingTempHp: Math.max(1, abilities.cha.modifier + fiendWarlockEntry.level),
+        }
+      : undefined,
+    celestialWarlock: celestialWarlockEntry
+      ? {
+          radiantSoulBonus:
+            celestialWarlockEntry.level >= 6 ? Math.max(1, abilities.cha.modifier) : null,
+        }
+      : undefined,
+    genieWarlock: genieWarlockEntry
+      ? {
+          kind: genieKind,
+          damageType: genieSpec.damageType,
+          wrathBonus: proficiencyBonus,
+        }
+      : undefined,
+    gooWarlock: gooWarlockEntry
+      ? {
+          is2024: gooIs2024,
+        }
+      : undefined,
+    undeadWarlock: undeadWarlockEntry
+      ? {
+          formActive: undeadFormActive,
+          tempHpFormula: `1d10 + ${undeadWarlockEntry.level}`,
+          warlockLevel: undeadWarlockEntry.level,
+        }
+      : undefined,
+    undyingWarlock: Boolean(undyingWarlockEntry) || undefined,
+    pyromancerSorcery: pyromancerSorcEntry
+      ? {
+          heartOfFireDamage: Math.max(1, Math.floor(pyromancerSorcEntry.level / 2)),
+          hasFireInTheVeins: pyromancerSorcEntry.level >= 6,
+          pyromancersFuryDamage:
+            pyromancerSorcEntry.level >= 14 ? pyromancerSorcEntry.level : null,
+          hasFierySoul: pyromancerSorcEntry.level >= 18,
+        }
+      : undefined,
+    vestigeWarlock: vestigeWarlockEntry
+      ? {
+          domain: vestigeDomain,
+          type: vestigeType,
+          damageType: vestigeTypeSpec.damageType,
+          hasVestigePower: vestigeWarlockEntry.level >= 6,
+        }
+      : undefined,
+    evocationWizard: evocationEntry
+      ? {
+          hasSculptSpells: evocationIs2024 ? evocationEntry.level >= 6 : true,
+          hasPotentCantrip: evocationIs2024 ? true : evocationEntry.level >= 6,
+          empoweredIntBonus:
+            evocationEntry.level >= 10 ? Math.max(1, abilities.int.modifier) : null,
+        }
+      : undefined,
+    scribesWizard: Boolean(scribesEntry) || undefined,
+    necromancyWizard: necromancyEntry
+      ? {
+          wizardLevel: necromancyEntry.level,
+          pb: proficiencyBonus,
+          hasUndeadThralls: necromancyEntry.level >= 6,
+        }
+      : undefined,
+    illusionWizard: illusionEntry
+      ? {
+          is2024: illusionIs2024,
+          hasMalleable: !illusionIs2024 && illusionEntry.level >= 6,
+          hasPhantasmalCreatures: illusionIs2024 && illusionEntry.level >= 6,
+        }
+      : undefined,
+    enchantmentWizard: enchantmentEntry
+      ? {
+          is2024: enchantmentIs2024,
+          hasSplitEnchantment: enchantmentEntry.level >= (enchantmentIs2024 ? 6 : 10),
+          hasInstinctiveCharm: enchantmentEntry.level >= (enchantmentIs2024 ? 10 : 6),
+        }
+      : undefined,
+    transmutationWizard: transmutationEntry
+      ? {
+          hasStone: transmutationHasStone,
+          stoneMode: transmutersStone,
+        }
+      : undefined,
+    graviturgyWizard: graviturgyEntry
+      ? {
+          adjustActive: adjustDensityActive,
+          mode: adjustDensityMode,
+          hasGravityWell: graviturgyEntry.level >= 6,
+        }
+      : undefined,
+    moonDruid: moonDruidEntry
+      ? {
+          is2024: moonDruidIs2024,
+          druidLevel: moonDruidEntry.level,
+          maxCr: Math.max(1, Math.floor(moonDruidEntry.level / 3)),
+          moonlightTempHp: moonDruidEntry.level * 3,
+          circleFormsAc: 13 + abilities.wis.modifier,
+          beastHpMax: trackers.moonBeastHpMax ?? 34,
+          beastHpCurrent: Math.min(
+            trackers.moonBeastHpMax ?? 34,
+            trackers.moonBeastHpCurrent ?? trackers.moonBeastHpMax ?? 34
+          ),
+          beastFormName: trackers.moonBeastFormName ?? 'Brown Bear',
+        }
+      : undefined,
+    starsDruid: starsDruidEntry
+      ? {
+          druidLevel: starsDruidEntry.level,
+          activeForm: activeStarryForm,
+          dieLabel: starsDieLabel,
+          wisMod: abilities.wis.modifier,
+        }
+      : undefined,
+    companion,
+    sorcererWildMagic: sorcWildMagicEntry
+      ? {
+          tidesOfChaosExpended: Boolean(tidesRes && tidesRes.remaining <= 0),
+        }
+      : undefined,
+    arcaneWard: abjurationEntry
+      ? {
+          maxHp: arcaneWardMax,
+          currentHp:
+            typeof trackers.arcaneWardHp === 'number'
+              ? Math.max(0, Math.min(arcaneWardMax, trackers.arcaneWardHp))
+              : arcaneWardMax,
+          wizardLevel: abjurationEntry.level,
+        }
+      : undefined,
+    portent: divinationEntry
+      ? {
+          slotCount: portentSlotCount,
+          dice: portentDice,
+        }
+      : undefined,
+    arcaneDeflection: Boolean(warMagicEntry) || undefined,
+    initiativeAdvantageSources:
+      initiativeAdvantageSources.length > 0 ? initiativeAdvantageSources : undefined,
+  };
 
   // 17. Summaries & Multiclass Prerequisite Validation
   const isMulticlassed = resolvedClasses.length > 1;
@@ -2616,7 +6155,13 @@ export function computeCharacterSheet(
         size: species.size,
         speed: mergedSpeciesSpeed,
         darkvision: mergedSpeciesDarkvision,
-        languages: mergedSpeciesLanguages.length > 0 ? mergedSpeciesLanguages : ['Common'],
+        languages: mergeUnique(
+          mergedSpeciesLanguages.length > 0 ? mergedSpeciesLanguages : ['Common'],
+          moonBardEntry ? ['Druidic'] : [],
+          knowledgeClericEntry ? ['+2 Chosen Languages (Knowledge)'] : [],
+          mastermindEntry ? ['+2 Chosen Languages (Mastermind)'] : [],
+          gooWarlockEntry ? ['Telepathy 30 ft (Awakened Mind)'] : []
+        ),
         traits: mergedSpeciesTraits,
       }
     : null;
@@ -2698,11 +6243,18 @@ export function computeCharacterSheet(
       categoryLabel: o.categoryLabel,
     })),
     activeMechanics: [...overlays.activeNotes, ...customMechanicNotes],
+    subclassMeta,
     proficiencies: {
       armor: formattedArmorProfLabels,
       weapons: [...new Set(rawWeaponProfs)],
       tools: [...new Set(rawToolProfs)],
-      languages: mergedSpeciesLanguages.length > 0 ? mergedSpeciesLanguages : ['Common'],
+      languages: mergeUnique(
+        mergedSpeciesLanguages.length > 0 ? mergedSpeciesLanguages : ['Common'],
+        moonBardEntry ? ['Druidic'] : [],
+        knowledgeClericEntry ? ['+2 Chosen Languages (Knowledge)'] : [],
+        mastermindEntry ? ['+2 Chosen Languages (Mastermind)'] : [],
+        gooWarlockEntry ? ['Telepathy 30 ft (Awakened Mind)'] : []
+      ),
     },
   };
 }

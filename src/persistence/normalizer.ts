@@ -1,5 +1,6 @@
 import type { AbilityKey, Ruleset } from '../types/compendium';
 import type {
+  AlchemistElixirEntry,
   ArmorPresetId,
   AsiChoiceValue,
   CharacterClassEntry,
@@ -10,6 +11,8 @@ import type {
   CustomResourceEntry,
   HpMethod,
   InventoryItemEntry,
+  PortentDieEntry,
+  SubclassTrackerState,
 } from '../types/character';
 import { generateCharacterId } from '../data/defaultCharacter';
 
@@ -390,6 +393,257 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
         flaws: typeof r.flaws === 'string' ? r.flaws : '',
         appearance: typeof r.appearance === 'string' ? r.appearance : '',
       };
+    })(),
+    subclassTrackers: ((): SubclassTrackerState | undefined => {
+      if (!raw.subclassTrackers || typeof raw.subclassTrackers !== 'object') return undefined;
+      const st = raw.subclassTrackers as RawAny;
+      const out: SubclassTrackerState = {};
+      if (typeof st.barbarianBearAspect === 'boolean') {
+        out.barbarianBearAspect = st.barbarianBearAspect;
+      }
+      if (Array.isArray(st.barbarianBear2024Resistances)) {
+        out.barbarianBear2024Resistances = st.barbarianBear2024Resistances
+          .filter((x: unknown): x is string => typeof x === 'string' && x.trim().length > 0)
+          .slice(0, 2);
+      }
+      if (st.zealotDamageType === 'Radiant' || st.zealotDamageType === 'Necrotic') {
+        out.zealotDamageType = st.zealotDamageType;
+      }
+      if (
+        st.giantElementType === 'Acid' ||
+        st.giantElementType === 'Cold' ||
+        st.giantElementType === 'Fire' ||
+        st.giantElementType === 'Lightning' ||
+        st.giantElementType === 'Thunder'
+      ) {
+        out.giantElementType = st.giantElementType;
+      }
+      if (
+        typeof st.wildMagicSurgeRoll === 'number' &&
+        st.wildMagicSurgeRoll >= 1 &&
+        st.wildMagicSurgeRoll <= 8
+      ) {
+        out.wildMagicSurgeRoll = Math.floor(st.wildMagicSurgeRoll);
+      } else if (st.wildMagicSurgeRoll === null) {
+        out.wildMagicSurgeRoll = null;
+      }
+      if (
+        st.beastFormWeapon === 'bite' ||
+        st.beastFormWeapon === 'claws' ||
+        st.beastFormWeapon === 'tail'
+      ) {
+        out.beastFormWeapon = st.beastFormWeapon;
+      }
+      if (
+        st.stormHeraldAura === 'desert' ||
+        st.stormHeraldAura === 'sea' ||
+        st.stormHeraldAura === 'tundra'
+      ) {
+        out.stormHeraldAura = st.stormHeraldAura;
+      }
+      if (Array.isArray(st.alchemistElixirs)) {
+        out.alchemistElixirs = st.alchemistElixirs
+          .filter((e: RawAny) => Boolean(e && typeof e === 'object'))
+          .slice(0, 12)
+          .map((e: RawAny): AlchemistElixirEntry => ({
+            id: typeof e.id === 'string' && e.id ? e.id : generateCharacterId(),
+            roll: Math.max(1, Math.min(6, Math.floor(Number(e.roll) || 1))),
+            used: Boolean(e.used),
+          }));
+      }
+      if (st.armorerModel === 'guardian' || st.armorerModel === 'infiltrator') {
+        out.armorerModel = st.armorerModel;
+      }
+      if (
+        st.artilleristCannonMode === 'flamethrower' ||
+        st.artilleristCannonMode === 'force-ballista' ||
+        st.artilleristCannonMode === 'protector'
+      ) {
+        out.artilleristCannonMode = st.artilleristCannonMode;
+      }
+      if (
+        typeof st.spiritsActiveTaleRoll === 'number' &&
+        st.spiritsActiveTaleRoll >= 1 &&
+        st.spiritsActiveTaleRoll <= 12
+      ) {
+        out.spiritsActiveTaleRoll = Math.floor(st.spiritsActiveTaleRoll);
+      } else if (st.spiritsActiveTaleRoll === null) {
+        out.spiritsActiveTaleRoll = null;
+      }
+      if (
+        st.forgeBlessingMode === 'none' ||
+        st.forgeBlessingMode === 'armor' ||
+        st.forgeBlessingMode === 'weapon'
+      ) {
+        out.forgeBlessingMode = st.forgeBlessingMode;
+      }
+      if (typeof st.landDruidTerrain === 'string' && st.landDruidTerrain.trim()) {
+        out.landDruidTerrain = st.landDruidTerrain.trim().toLowerCase();
+      }
+      if (
+        st.shepherdTotem === 'bear' ||
+        st.shepherdTotem === 'hawk' ||
+        st.shepherdTotem === 'unicorn'
+      ) {
+        out.shepherdTotem = st.shepherdTotem;
+      }
+      if (
+        st.nobleGeniesAuraElement === 'Acid' ||
+        st.nobleGeniesAuraElement === 'Cold' ||
+        st.nobleGeniesAuraElement === 'Fire' ||
+        st.nobleGeniesAuraElement === 'Lightning' ||
+        st.nobleGeniesAuraElement === 'Thunder'
+      ) {
+        out.nobleGeniesAuraElement = st.nobleGeniesAuraElement;
+      }
+      if (
+        st.monkElementType === 'Acid' ||
+        st.monkElementType === 'Cold' ||
+        st.monkElementType === 'Fire' ||
+        st.monkElementType === 'Lightning' ||
+        st.monkElementType === 'Thunder'
+      ) {
+        out.monkElementType = st.monkElementType;
+      }
+      if (
+        st.ascendantDragonElement === 'Bludgeoning' ||
+        st.ascendantDragonElement === 'Acid' ||
+        st.ascendantDragonElement === 'Cold' ||
+        st.ascendantDragonElement === 'Fire' ||
+        st.ascendantDragonElement === 'Lightning' ||
+        st.ascendantDragonElement === 'Poison'
+      ) {
+        out.ascendantDragonElement = st.ascendantDragonElement;
+      }
+      if (
+        st.swarmkeeperMode === 'damage' ||
+        st.swarmkeeperMode === 'push' ||
+        st.swarmkeeperMode === 'move'
+      ) {
+        out.swarmkeeperMode = st.swarmkeeperMode;
+      }
+      if (typeof st.phantomWhisperProficiency === 'string' && st.phantomWhisperProficiency.trim()) {
+        out.phantomWhisperProficiency = st.phantomWhisperProficiency.trim();
+      }
+      if (
+        st.scionAllegiance === 'bane' ||
+        st.scionAllegiance === 'bhaal' ||
+        st.scionAllegiance === 'myrkul'
+      ) {
+        out.scionAllegiance = st.scionAllegiance;
+      }
+      if (
+        st.divineSoulAffinity === 'good' ||
+        st.divineSoulAffinity === 'evil' ||
+        st.divineSoulAffinity === 'law' ||
+        st.divineSoulAffinity === 'chaos' ||
+        st.divineSoulAffinity === 'neutral'
+      ) {
+        out.divineSoulAffinity = st.divineSoulAffinity;
+      }
+      if (st.lunarPhase === 'full' || st.lunarPhase === 'new' || st.lunarPhase === 'crescent') {
+        out.lunarPhase = st.lunarPhase;
+      }
+      if (
+        st.genieKind === 'dao' ||
+        st.genieKind === 'djinni' ||
+        st.genieKind === 'efreeti' ||
+        st.genieKind === 'marid'
+      ) {
+        out.genieKind = st.genieKind;
+      }
+      if (
+        st.transmutersStone === 'darkvision' ||
+        st.transmutersStone === 'speed' ||
+        st.transmutersStone === 'con-save' ||
+        st.transmutersStone === 'acid' ||
+        st.transmutersStone === 'cold' ||
+        st.transmutersStone === 'fire' ||
+        st.transmutersStone === 'lightning' ||
+        st.transmutersStone === 'thunder'
+      ) {
+        out.transmutersStone = st.transmutersStone;
+      }
+      if (st.adjustDensityMode === 'halve' || st.adjustDensityMode === 'double') {
+        out.adjustDensityMode = st.adjustDensityMode;
+      }
+      if (typeof st.moonBeastHpCurrent === 'number' && !Number.isNaN(st.moonBeastHpCurrent)) {
+        out.moonBeastHpCurrent = Math.max(0, Math.floor(st.moonBeastHpCurrent));
+      }
+      if (typeof st.moonBeastHpMax === 'number' && !Number.isNaN(st.moonBeastHpMax)) {
+        out.moonBeastHpMax = Math.max(1, Math.floor(st.moonBeastHpMax));
+      }
+      if (typeof st.moonBeastFormName === 'string') {
+        out.moonBeastFormName = st.moonBeastFormName;
+      }
+      if (
+        st.starryForm === 'archer' ||
+        st.starryForm === 'chalice' ||
+        st.starryForm === 'dragon' ||
+        st.starryForm === null
+      ) {
+        out.starryForm = st.starryForm;
+      }
+      if (typeof st.companionHp === 'number' && !Number.isNaN(st.companionHp)) {
+        out.companionHp = Math.max(0, Math.floor(st.companionHp));
+      } else if (st.companionHp === null) {
+        out.companionHp = null;
+      }
+      if (
+        st.beastMasterForm === 'land' ||
+        st.beastMasterForm === 'sky' ||
+        st.beastMasterForm === 'sea'
+      ) {
+        out.beastMasterForm = st.beastMasterForm;
+      }
+      if (
+        st.drakeEssence === 'Acid' ||
+        st.drakeEssence === 'Cold' ||
+        st.drakeEssence === 'Fire' ||
+        st.drakeEssence === 'Lightning' ||
+        st.drakeEssence === 'Poison'
+      ) {
+        out.drakeEssence = st.drakeEssence;
+      }
+      if (st.sorcererBonusSpellSwaps && typeof st.sorcererBonusSpellSwaps === 'object') {
+        const swaps: Record<string, string> = {};
+        for (const [k, v] of Object.entries(st.sorcererBonusSpellSwaps as RawAny)) {
+          if (typeof v === 'string' && v.trim()) {
+            swaps[k.toLowerCase()] = v.trim();
+          }
+        }
+        out.sorcererBonusSpellSwaps = swaps;
+      }
+      if (typeof st.arcaneWardHp === 'number' && !Number.isNaN(st.arcaneWardHp)) {
+        out.arcaneWardHp = Math.max(0, Math.floor(st.arcaneWardHp));
+      } else if (st.arcaneWardHp === null) {
+        out.arcaneWardHp = null;
+      }
+      if (Array.isArray(st.portentDice)) {
+        out.portentDice = st.portentDice.slice(0, 3).map((d: RawAny): PortentDieEntry => {
+          const r =
+            typeof d?.roll === 'number' && d.roll >= 1 && d.roll <= 20
+              ? Math.floor(d.roll)
+              : null;
+          return { roll: r, used: Boolean(d?.used) };
+        });
+      }
+      if (
+        st.vestigeDomain === 'life' ||
+        st.vestigeDomain === 'light' ||
+        st.vestigeDomain === 'trickery' ||
+        st.vestigeDomain === 'war'
+      ) {
+        out.vestigeDomain = st.vestigeDomain;
+      }
+      if (
+        st.vestigeType === 'celestial' ||
+        st.vestigeType === 'fiend' ||
+        st.vestigeType === 'undead'
+      ) {
+        out.vestigeType = st.vestigeType;
+      }
+      return out;
     })(),
     choices: {
       selections,

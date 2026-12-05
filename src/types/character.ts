@@ -121,6 +121,100 @@ export interface DeathSavesState {
   failures: number;
 }
 
+export interface PortentDieEntry {
+  roll: number | null;
+  used: boolean;
+}
+
+export interface AlchemistElixirEntry {
+  id: string;
+  roll: number;
+  used: boolean;
+}
+
+export interface SubclassTrackerState {
+  /** Barbarian Wild Heart / Totem Warrior Bear aspect toggle (default true) */
+  barbarianBearAspect?: boolean;
+  /** 2024 Wild Heart Bear chosen damage resistances (2 types) */
+  barbarianBear2024Resistances?: string[];
+  /** Barbarian Zealot Divine Fury damage type */
+  zealotDamageType?: 'Radiant' | 'Necrotic';
+  /** Barbarian Path of the Giant Elemental Cleaver damage type */
+  giantElementType?: 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Thunder';
+  /** Barbarian Path of Wild Magic active Surge roll (1..8) */
+  wildMagicSurgeRoll?: number | null;
+  /** Barbarian Path of the Beast Form of the Beast weapon */
+  beastFormWeapon?: 'bite' | 'claws' | 'tail';
+  /** Barbarian Path of the Storm Herald chosen Storm Aura environment */
+  stormHeraldAura?: 'desert' | 'sea' | 'tundra';
+  /** Artificer Alchemist Experimental Elixirs inventory */
+  alchemistElixirs?: AlchemistElixirEntry[];
+  /** Artificer Armorer Armor Model */
+  armorerModel?: 'guardian' | 'infiltrator';
+  /** Artificer Artillerist Eldritch Cannon mode */
+  artilleristCannonMode?: 'flamethrower' | 'force-ballista' | 'protector';
+  /** Bard College of Spirits active rolled Tale from Beyond (1..12) */
+  spiritsActiveTaleRoll?: number | null;
+  /** Cleric Forge Domain Blessing of the Forge mode */
+  forgeBlessingMode?: 'none' | 'armor' | 'weapon';
+  /** Druid Circle of the Land active Terrain / Land Type */
+  landDruidTerrain?: string;
+  /** Druid Circle of the Shepherd active Spirit Totem */
+  shepherdTotem?: 'bear' | 'hawk' | 'unicorn';
+  /** Paladin Oath of the Noble Genies Lv 7 Aura of Elemental Shielding damage type */
+  nobleGeniesAuraElement?: 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Thunder';
+  /** Monk Warrior of the Elements (2024) Elemental Attunement damage type */
+  monkElementType?: 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Thunder';
+  /** Monk Way of the Ascendant Dragon Draconic Strike damage type */
+  ascendantDragonElement?: 'Bludgeoning' | 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Poison';
+  /** Ranger Swarmkeeper Gathered Swarm active mode */
+  swarmkeeperMode?: 'damage' | 'push' | 'move';
+  /** Rogue Phantom Whispers of the Dead floating skill/tool proficiency */
+  phantomWhisperProficiency?: string;
+  /** Rogue Scion of the Three (FRHoF) Dread Allegiance */
+  scionAllegiance?: 'bane' | 'bhaal' | 'myrkul';
+  /** Sorcerer Divine Soul affinity */
+  divineSoulAffinity?: 'good' | 'evil' | 'law' | 'chaos' | 'neutral';
+  /** Sorcerer Lunar Sorcery active phase */
+  lunarPhase?: 'full' | 'new' | 'crescent';
+  /** Warlock The Genie patron kind */
+  genieKind?: 'dao' | 'djinni' | 'efreeti' | 'marid';
+  /** Wizard School of Transmutation Transmuter's Stone active mode */
+  transmutersStone?:
+    | 'darkvision'
+    | 'speed'
+    | 'con-save'
+    | 'acid'
+    | 'cold'
+    | 'fire'
+    | 'lightning'
+    | 'thunder';
+  /** Wizard Graviturgy Adjust Density mode */
+  adjustDensityMode?: 'halve' | 'double';
+  /** Warlock Vestige Patron (AU) chosen Cleric domain for Vestige Spells */
+  vestigeDomain?: 'life' | 'light' | 'trickery' | 'war';
+  /** Warlock Vestige Patron (AU) companion creature type */
+  vestigeType?: 'celestial' | 'fiend' | 'undead';
+  /** Druid Circle of the Moon 2014 Beast Form HP pool */
+  moonBeastHpCurrent?: number;
+  moonBeastHpMax?: number;
+  moonBeastFormName?: string;
+  /** Druid Circle of Stars active Starry Form */
+  starryForm?: 'archer' | 'chalice' | 'dragon' | null;
+  /** Wildfire Spirit / Beast Master / Drakewarden companion current HP */
+  companionHp?: number | null;
+  /** Ranger Beast Master Primal Companion form */
+  beastMasterForm?: 'land' | 'sky' | 'sea';
+  /** Ranger Drakewarden Draconic Essence */
+  drakeEssence?: 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Poison';
+  /** Sorcerer Clockwork Soul / Aberrant Mind bonus spell swaps (lowercase orig name -> spell ID) */
+  sorcererBonusSpellSwaps?: Record<string, string>;
+  /** Wizard School of Abjuration Arcane Ward current HP */
+  arcaneWardHp?: number | null;
+  /** Wizard School of Divination Portent dice slots */
+  portentDice?: PortentDieEntry[];
+}
+
 export interface CharacterState {
   id: string;
   name: string;
@@ -174,6 +268,8 @@ export interface CharacterState {
   notes: string;
   /** Structured roleplay & session notes (backward-compatible default) */
   rpNotes?: CharacterRpNotes;
+  /** Subclass-specific live play trackers & configuration */
+  subclassTrackers?: SubclassTrackerState;
   choices: CharacterChoices;
 }
 
@@ -249,6 +345,8 @@ export interface ComputedSkill {
   advantageReason?: string;
   disadvantage?: boolean;
   disadvantageReason?: string;
+  minRoll?: number;
+  minRollReason?: string;
 }
 
 export interface ComputedClassSummary {
@@ -447,6 +545,428 @@ export interface ActiveMechanicNote {
   effect: string;
 }
 
+export interface ComputedCompanionStatblock {
+  id: string;
+  kind:
+    | 'wildfire-spirit'
+    | 'primal-companion'
+    | 'drake-companion'
+    | 'eldritch-cannon'
+    | 'steel-defender'
+    | 'dancing-item'
+    | 'hound-of-ill-omen'
+    | 'manifest-mind'
+    | 'vestige-companion';
+  name: string;
+  subtitle: string;
+  maxHp: number;
+  currentHp: number;
+  ac: number;
+  speed: string;
+  attackName: string;
+  attackBonus: number;
+  attackDamage: string;
+  specialTitle?: string;
+  specialSummary?: string;
+  variantKind?: 'beast-master' | 'drakewarden' | 'artillerist-cannon' | 'vestige-type';
+  activeVariant?: string;
+  /** Optional Temp HP roll formula (e.g., Artillerist Protector Cannon) */
+  tempHpAction?: {
+    dieFaces: number;
+    flatBonus: number;
+    label: string;
+  };
+}
+
+export interface ComputedSubclassMeta {
+  /** Artificer Alchemist */
+  alchemist?: {
+    freeElixirCount: number;
+    elixirs: AlchemistElixirEntry[];
+    alchemicalSavantBonus: number | null;
+  };
+  /** Artificer Armorer */
+  armorer?: {
+    model: 'guardian' | 'infiltrator';
+    defensiveFieldTempHp: number;
+  };
+  /** Artificer Artillerist */
+  artillerist?: {
+    cannonMode: 'flamethrower' | 'force-ballista' | 'protector';
+    hasArcaneFirearm: boolean;
+    arcaneFirearmActive: boolean;
+  };
+  /** Artificer Cartographer (EFA) */
+  cartographer?: {
+    atlasHolders: number;
+    guidedPrecisionBonus: number | null;
+  };
+  /** Barbarian Wild Heart / Totem Warrior */
+  hasWildHeartBear?: boolean;
+  bearAspectActive?: boolean;
+  bear2024Resistances?: string[];
+  /** Barbarian Zealot */
+  zealot?: {
+    level: number;
+    bonusDice: string;
+    flatBonus: number;
+    damageType: 'Radiant' | 'Necrotic';
+  };
+  /** Barbarian Path of the Giant */
+  giant?: {
+    level: number;
+    rageReachBonus: number;
+    rageSize: 'Large' | 'Huge';
+    hasElementalCleaver: boolean;
+    cleaverDice: string;
+    elementType: 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Thunder';
+  };
+  /** Barbarian Path of Wild Magic */
+  barbarianWildMagic?: {
+    activeRoll: number | null;
+  };
+  /** Barbarian Path of the World Tree (2024) */
+  worldTree?: {
+    selfTempHp: number;
+    allyTempHpDice: string;
+  };
+  /** Barbarian Path of the Ancestral Guardian */
+  ancestralGuardian?: {
+    spiritShieldDice: string | null;
+  };
+  /** Barbarian Path of the Beast */
+  beastBarbarian?: {
+    weapon: 'bite' | 'claws' | 'tail';
+    pb: number;
+  };
+  /** Barbarian Path of the Storm Herald */
+  stormHerald?: {
+    aura: 'desert' | 'sea' | 'tundra';
+    desertDamage: number;
+    seaDice: string;
+    tundraTempHp: number;
+    saveDc: number;
+  };
+  /** Barbarian Path of the Battlerager */
+  battlerager?: {
+    recklessAbandonTempHp: number | null;
+  };
+  /** Bard College of Eloquence */
+  eloquenceBard?: {
+    biDieLabel: string;
+  };
+  /** Bard College of Glamour */
+  glamourBard?: {
+    is2024: boolean;
+    flatTempHp: number;
+    biDieFaces: number;
+    label: string;
+  };
+  /** Bard College of Valor */
+  valorBard?: {
+    biDieLabel: string;
+  };
+  /** Bard College of Swords */
+  swordsBard?: {
+    biDieLabel: string;
+    hasMastersFlourish: boolean;
+  };
+  /** Bard College of Creation */
+  creationBard?: {
+    biDieLabel: string;
+  };
+  /** Bard College of Spirits */
+  spiritsBard?: {
+    biDieFaces: number;
+    biDieLabel: string;
+    activeTaleRoll: number | null;
+  };
+  /** Bard College of the Moon (FRHoF) */
+  moonBard?: {
+    biDieLabel: string;
+    hasBlessingOfMoonlight: boolean;
+  };
+  /** Cleric Life Domain */
+  lifeDomainDisciple?: boolean;
+  /** Cleric Forge Domain */
+  forgeDomain?: {
+    blessingMode: 'none' | 'armor' | 'weapon';
+    hasSoulOfTheForge: boolean;
+  };
+  /** Cleric Grave Domain */
+  graveDomain?: boolean;
+  /** Cleric Tempest Domain */
+  tempestDomain?: boolean;
+  /** Cleric War Domain */
+  warDomain?: boolean;
+  /** Cleric Knowledge Domain */
+  knowledgeDomain?: {
+    hasVisionsOfThePast: boolean;
+  };
+  /** Cleric Nature Domain */
+  natureDomain?: {
+    hasDampenElements: boolean;
+  };
+  /** Cleric Order Domain */
+  orderDomain?: boolean;
+  /** Cleric Death Domain */
+  deathDomain?: {
+    touchOfDeathBonus: number;
+  };
+  /** Cleric Twilight Domain */
+  twilightSanctuary?: {
+    clericLevel: number;
+    formula: string;
+    active: boolean;
+  };
+  /** Druid Circle of the Land */
+  landDruid?: {
+    ruleset: '2014' | '2024';
+    terrain: string;
+    naturalRecoveryMaxLevels: number;
+  };
+  /** Druid Circle of Spores */
+  sporesDruid?: {
+    symbioticActive: boolean;
+    symbioticTempHp: number;
+    haloDice: string;
+  };
+  /** Druid Circle of the Sea (2024) */
+  seaDruid?: {
+    wrathActive: boolean;
+    wrathDice: string;
+    saveDc: number;
+    emanationFeet: number;
+  };
+  /** Druid Circle of the Shepherd */
+  shepherdDruid?: {
+    totem: 'bear' | 'hawk' | 'unicorn';
+    bearTempHp: number;
+    unicornHeal: number;
+  };
+  /** Fighter Banneret / Purple Dragon Knight */
+  banneret?: {
+    rallyingCryHeal: number;
+    inspiringSurgeAllies: number;
+  };
+  /** Paladin Oath of the Noble Genies (FRHoF) */
+  nobleGenies?: {
+    hasAura: boolean;
+    auraElement: 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Thunder';
+    hasElementalRebuke: boolean;
+    rebukeChaMod: number;
+  };
+  /** Monk Warrior of the Elements (2024) */
+  elementsMonk2024?: {
+    attuned: boolean;
+    element: 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Thunder';
+  };
+  /** Monk Way of the Ascendant Dragon */
+  ascendantDragonMonk?: {
+    element: 'Bludgeoning' | 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Poison';
+    breathDice: string;
+    saveDc: number;
+  };
+  /** Monk Way of the Drunken Master */
+  drunkenMaster?: boolean;
+  /** Monk Way of the Long Death */
+  longDeathMonk?: {
+    touchOfDeathTempHp: number;
+  };
+  /** Ranger Swarmkeeper */
+  swarmkeeper?: {
+    active: boolean;
+    mode: 'damage' | 'push' | 'move';
+    saveDc: number;
+  };
+  /** Ranger Winter Walker (FRHoF) */
+  winterWalker?: {
+    rangerLevel: number;
+    polarDice: string;
+    huntersRimeFormula: string;
+  };
+  /** Ranger Hollow Warden (RHW) */
+  hollowWarden?: {
+    wrathActive: boolean;
+    acBonus: number;
+    hasHungeringMight: boolean;
+    wisMod: number;
+  };
+  /** Rogue Thief */
+  thiefRogue?: {
+    jumpBonusFt: number;
+  };
+  /** Rogue Scout */
+  scoutRogue?: boolean;
+  /** Rogue Phantom */
+  phantomRogue?: {
+    floatingProficiency: string;
+    wailsDice: string;
+  };
+  /** Rogue Mastermind */
+  mastermindRogue?: boolean;
+  /** Rogue Scion of the Three (FRHoF) */
+  scionRogue?: {
+    allegiance: 'bane' | 'bhaal' | 'myrkul';
+    resistance: string;
+    cantrip: string;
+    hasStrikeFear: boolean;
+    hasMurderousIntent: boolean;
+  };
+  /** Sorcerer Divine Soul */
+  divineSoul?: {
+    affinity: 'good' | 'evil' | 'law' | 'chaos' | 'neutral';
+    bonusSpellName: string;
+  };
+  /** Sorcerer Lunar Sorcery */
+  lunarSorcery?: {
+    phase: 'full' | 'new' | 'crescent';
+    phaseLabel: string;
+    schools: string;
+  };
+  /** Sorcerer Storm Sorcery */
+  stormSorcery?: {
+    hasHeartOfTheStorm: boolean;
+    heartDamage: number;
+  };
+  /** Sorcerer Spellfire Sorcery (FRHoF) */
+  spellfireSorcery?: {
+    bolsteringFormula: string;
+    bolsteringFlatBonus: number;
+    radiantFireDice: string;
+    hasAbsorbSpells: boolean;
+  };
+  /** Warlock The Hexblade */
+  hexblade?: {
+    curseActive: boolean;
+    curseHealOnKill: number;
+  };
+  /** Warlock The Fiend */
+  fiendWarlock?: {
+    darkOnesBlessingTempHp: number;
+  };
+  /** Warlock The Celestial */
+  celestialWarlock?: {
+    radiantSoulBonus: number | null;
+  };
+  /** Warlock The Genie */
+  genieWarlock?: {
+    kind: 'dao' | 'djinni' | 'efreeti' | 'marid';
+    damageType: string;
+    wrathBonus: number;
+  };
+  /** Warlock The Great Old One */
+  gooWarlock?: {
+    is2024: boolean;
+  };
+  /** Warlock The Undead */
+  undeadWarlock?: {
+    formActive: boolean;
+    tempHpFormula: string;
+    warlockLevel: number;
+  };
+  /** Warlock The Undying */
+  undyingWarlock?: boolean;
+  /** Sorcerer Pyromancer (PSK) */
+  pyromancerSorcery?: {
+    heartOfFireDamage: number;
+    hasFireInTheVeins: boolean;
+    pyromancersFuryDamage: number | null;
+    hasFierySoul: boolean;
+  };
+  /** Warlock Vestige Patron (AU) */
+  vestigeWarlock?: {
+    domain: 'life' | 'light' | 'trickery' | 'war';
+    type: 'celestial' | 'fiend' | 'undead';
+    damageType: string;
+    hasVestigePower: boolean;
+  };
+  /** Wizard School of Evocation / Evoker */
+  evocationWizard?: {
+    hasSculptSpells: boolean;
+    hasPotentCantrip: boolean;
+    empoweredIntBonus: number | null;
+  };
+  /** Wizard Order of Scribes */
+  scribesWizard?: boolean;
+  /** Wizard School of Necromancy */
+  necromancyWizard?: {
+    wizardLevel: number;
+    pb: number;
+    hasUndeadThralls: boolean;
+  };
+  /** Wizard School of Illusion / Illusionist */
+  illusionWizard?: {
+    is2024: boolean;
+    hasMalleable: boolean;
+    hasPhantasmalCreatures: boolean;
+  };
+  /** Wizard School of Enchantment / Enchanter */
+  enchantmentWizard?: {
+    is2024: boolean;
+    hasSplitEnchantment: boolean;
+    hasInstinctiveCharm: boolean;
+  };
+  /** Wizard School of Transmutation */
+  transmutationWizard?: {
+    hasStone: boolean;
+    stoneMode:
+      | 'darkvision'
+      | 'speed'
+      | 'con-save'
+      | 'acid'
+      | 'cold'
+      | 'fire'
+      | 'lightning'
+      | 'thunder';
+  };
+  /** Wizard Graviturgy Magic */
+  graviturgyWizard?: {
+    adjustActive: boolean;
+    mode: 'halve' | 'double';
+    hasGravityWell: boolean;
+  };
+  /** Druid Circle of the Moon */
+  moonDruid?: {
+    is2024: boolean;
+    druidLevel: number;
+    maxCr: number;
+    moonlightTempHp: number;
+    circleFormsAc: number;
+    beastHpCurrent: number;
+    beastHpMax: number;
+    beastFormName: string;
+  };
+  /** Druid Circle of Stars */
+  starsDruid?: {
+    druidLevel: number;
+    activeForm: 'archer' | 'chalice' | 'dragon' | null;
+    dieLabel: string;
+    wisMod: number;
+  };
+  /** Companion Statblock (Wildfire Spirit, Beast Master Primal Companion, Drakewarden Drake) */
+  companion?: ComputedCompanionStatblock | null;
+  /** Sorcerer Wild Magic */
+  sorcererWildMagic?: {
+    tidesOfChaosExpended: boolean;
+  };
+  /** Wizard School of Abjuration */
+  arcaneWard?: {
+    maxHp: number;
+    currentHp: number;
+    wizardLevel: number;
+  };
+  /** Wizard School of Divination */
+  portent?: {
+    slotCount: number;
+    dice: PortentDieEntry[];
+  };
+  /** Wizard War Magic */
+  arcaneDeflection?: boolean;
+  /** Initiative Advantage sources (Twilight Vigilant Blessing, 2024 Assassin, etc.) */
+  initiativeAdvantageSources?: string[];
+}
+
 export interface CharacterSheet {
   state: CharacterState;
   totalLevel: number;
@@ -509,6 +1029,7 @@ export interface CharacterSheet {
     categoryLabel?: string;
   }>;
   activeMechanics: ActiveMechanicNote[];
+  subclassMeta: ComputedSubclassMeta;
   proficiencies: {
     armor: string[];
     weapons: string[];

@@ -1,4 +1,10 @@
 import type { CharacterSheet, ComputedSpellEntry } from '../types/character';
+import {
+  isAlchemicalSavantSpell,
+  isEvocationDamageSpell,
+  isHealingSpell,
+  isRadiantOrFireSpell,
+} from './subclassMechanics';
 
 export interface SpellUpcastSummary {
   castLevel: number;
@@ -7,6 +13,16 @@ export interface SpellUpcastSummary {
   scaledFormula: string | null;
   /** Optional delta badge e.g. "+1d6", "+2 darts", "+10" */
   deltaNote: string | null;
+  /** Optional Life Domain Disciple of Life flat bonus (+2 + castLevel) on healing spells */
+  discipleOfLifeBonus?: number;
+  /** Optional Alchemist Alchemical Savant flat bonus (+INT mod) */
+  alchemicalSavantBonus?: number;
+  /** Optional Artillerist Arcane Firearm (+1d8) bonus */
+  arcaneFirearmBonus?: boolean;
+  /** Optional Celestial Warlock Radiant Soul flat bonus (+CHA mod) on Radiant/Fire spells */
+  radiantSoulBonus?: number;
+  /** Optional Evoker Empowered Evocation flat bonus (+INT mod) on Evocation damage spells */
+  empoweredEvocationBonus?: number;
   /** Original "At Higher Levels" rules text if present */
   higherLevelText: string | null;
 }
@@ -168,7 +184,14 @@ export function computeCantripScaling(
  */
 export function computeSpellUpcastSummary(
   spell: ComputedSpellEntry,
-  castLevel: number
+  castLevel: number,
+  options?: {
+    discipleOfLife?: boolean;
+    alchemicalSavantBonus?: number | null;
+    arcaneFirearmActive?: boolean;
+    radiantSoulBonus?: number | null;
+    empoweredEvocationBonus?: number | null;
+  }
 ): SpellUpcastSummary {
   const effectiveLevel = Math.max(spell.level, castLevel);
   const levelsAbove = Math.max(0, effectiveLevel - spell.level);
@@ -176,17 +199,64 @@ export function computeSpellUpcastSummary(
   const desc = spell.description ?? '';
   const hl = spell.atHigherLevels?.trim() || null;
 
+  const discipleBonus =
+    options?.discipleOfLife && isHealingSpell(spell) ? 2 + effectiveLevel : undefined;
+  const savantBonus =
+    options?.alchemicalSavantBonus &&
+    options.alchemicalSavantBonus > 0 &&
+    isAlchemicalSavantSpell(spell)
+      ? options.alchemicalSavantBonus
+      : undefined;
+  const firearmBonus =
+    Boolean(options?.arcaneFirearmActive) && /\bdamage\b/i.test(desc) ? true : undefined;
+  const radiantBonus =
+    options?.radiantSoulBonus &&
+    options.radiantSoulBonus > 0 &&
+    isRadiantOrFireSpell(spell)
+      ? options.radiantSoulBonus
+      : undefined;
+  const evocBonus =
+    options?.empoweredEvocationBonus &&
+    options.empoweredEvocationBonus > 0 &&
+    isEvocationDamageSpell(spell)
+      ? options.empoweredEvocationBonus
+      : undefined;
+
+  const finalize = (summary: SpellUpcastSummary): SpellUpcastSummary => {
+    if (!discipleBonus && !savantBonus && !firearmBonus && !radiantBonus && !evocBonus) {
+      return summary;
+    }
+    const extras: string[] = [];
+    if (discipleBonus) extras.push(`+ ${discipleBonus} (Disciple)`);
+    if (savantBonus) extras.push(`+ ${savantBonus} (Savant)`);
+    if (firearmBonus) extras.push('+ 1d8 (Firearm)');
+    if (radiantBonus) extras.push(`+ ${radiantBonus} (Radiant Soul)`);
+    if (evocBonus) extras.push(`+ ${evocBonus} (Evoker)`);
+    const formula = summary.scaledFormula
+      ? `${summary.scaledFormula} ${extras.join(' ')}`
+      : extras.join(' ');
+    return {
+      ...summary,
+      scaledFormula: formula,
+      discipleOfLifeBonus: discipleBonus,
+      alchemicalSavantBonus: savantBonus,
+      arcaneFirearmBonus: firearmBonus,
+      radiantSoulBonus: radiantBonus,
+      empoweredEvocationBonus: evocBonus,
+    };
+  };
+
   // 1. Structured scalingLevelDice if provided on the spell
   if (spell.scalingLevelDice?.scaling) {
     const exact = spell.scalingLevelDice.scaling[String(effectiveLevel)];
     if (exact) {
-      return {
+      return finalize({
         castLevel: effectiveLevel,
         isUpcast,
         scaledFormula: exact,
         deltaNote: isUpcast ? `Lv ${effectiveLevel}` : null,
         higherLevelText: hl,
-      };
+      });
     }
   }
 
@@ -208,23 +278,23 @@ export function computeSpellUpcastSummary(
         const totalCount = base.count + addedCount;
         const flatPart = base.flatBonus > 0 ? ` + ${base.flatBonus}` : '';
         const modPart = base.hasSpellMod ? ' + MOD' : '';
-        return {
+        return finalize({
           castLevel: effectiveLevel,
           isUpcast,
           scaledFormula: `${totalCount}d${faces}${flatPart}${modPart}`,
           deltaNote: addedCount > 0 ? `+${addedCount}d${faces}` : null,
           higherLevelText: hl,
-        };
+        });
       }
 
       if (addedCount > 0) {
-        return {
+        return finalize({
           castLevel: effectiveLevel,
           isUpcast,
           scaledFormula: `+${addedCount}d${faces}`,
           deltaNote: `+${addedCount}d${faces}`,
           higherLevelText: hl,
-        };
+        });
       }
     }
 
@@ -244,25 +314,25 @@ export function computeSpellUpcastSummary(
       if (baseCount !== null) {
         const totalUnits = baseCount + addedUnits;
         const countLabel = `${totalUnits} ${pluralizeUnit(unit, totalUnits)}`;
-        return {
+        return finalize({
           castLevel: effectiveLevel,
           isUpcast,
           scaledFormula: perHitDice ? `${countLabel} (${perHitDice.formula} each)` : countLabel,
           deltaNote:
             addedUnits > 0 ? `+${addedUnits} ${pluralizeUnit(unit, addedUnits)}` : null,
           higherLevelText: hl,
-        };
+        });
       }
 
       if (addedUnits > 0) {
         const delta = `+${addedUnits} ${pluralizeUnit(unit, addedUnits)}`;
-        return {
+        return finalize({
           castLevel: effectiveLevel,
           isUpcast,
           scaledFormula: delta,
           deltaNote: delta,
           higherLevelText: hl,
-        };
+        });
       }
     }
 
@@ -283,36 +353,36 @@ export function computeSpellUpcastSummary(
       if (baseAmount !== null) {
         const total = baseAmount + addedAmount;
         const suffix = isTempHpAndDmg ? ' Temp HP & Dmg' : isHp ? ' HP' : '';
-        return {
+        return finalize({
           castLevel: effectiveLevel,
           isUpcast,
           scaledFormula: `${total}${suffix}`,
           deltaNote: addedAmount > 0 ? `+${addedAmount}` : null,
           higherLevelText: hl,
-        };
+        });
       }
 
       if (addedAmount > 0) {
-        return {
+        return finalize({
           castLevel: effectiveLevel,
           isUpcast,
           scaledFormula: `+${addedAmount}`,
           deltaNote: `+${addedAmount}`,
           higherLevelText: hl,
-        };
+        });
       }
     }
   }
 
   // Fallback: show base dice at base level if present
   const baseDice = findFirstDiceInDescription(desc);
-  return {
+  return finalize({
     castLevel: effectiveLevel,
     isUpcast,
     scaledFormula: !isUpcast ? baseDice?.formula ?? null : null,
     deltaNote: null,
     higherLevelText: hl,
-  };
+  });
 }
 
 /**

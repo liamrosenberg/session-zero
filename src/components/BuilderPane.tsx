@@ -20,6 +20,19 @@ import {
 } from '../data/sources';
 import { ChoiceSlotCard } from './ChoiceSlotCard';
 import { InventoryPanel } from './InventoryPanel';
+import {
+  DIVINE_SOUL_AFFINITIES,
+  GENIE_KINDS,
+  LAND_TERRAINS_2014,
+  LAND_TERRAINS_2024,
+  VESTIGE_COMPANION_TYPES,
+  VESTIGE_DOMAINS,
+  getSorcererBonusSwapRules,
+  type DivineSoulAffinityKey,
+  type GenieKindKey,
+  type VestigeCompanionType,
+  type VestigeDomainKey,
+} from '../engine/subclassMechanics';
 
 interface BuilderPaneProps {
   state: CharacterState;
@@ -233,6 +246,56 @@ export function BuilderPane({
   }, [compendium.items, state.ruleset, effectiveSourceSet]);
 
   const wizardMaxSpellLevel = sheet.spellcasting.wizardMaxSpellLevel ?? 1;
+
+  // Sorcerer Clockwork Soul / Aberrant Mind Bonus Spell Swap metadata
+  const sorcererBonusSwapMeta = useMemo(() => {
+    for (const cEntry of state.classes) {
+      const cls = compendium.classes.find((c) => c.id === cEntry.classId);
+      if (!cls || cls.name.toLowerCase() !== 'sorcerer') continue;
+      if (!cEntry.subclassId || cEntry.level < cls.subclassLevel) continue;
+      const subclass = cls.subclasses.find((sc) => sc.id === cEntry.subclassId);
+      const rules = getSorcererBonusSwapRules(subclass);
+      if (!subclass || !rules || !subclass.additionalSpells) continue;
+
+      const unlockedGrants = subclass.additionalSpells
+        .filter((g) => (g.mode === 'prepared' || g.mode === 'known') && cEntry.level >= g.unlockLevel)
+        .map((g) => {
+          const matched =
+            compendium.spells.find(
+              (sp) =>
+                sp.edition === state.ruleset &&
+                sp.name.toLowerCase() === g.spellName.toLowerCase()
+            ) ??
+            compendium.spells.find(
+              (sp) => sp.name.toLowerCase() === g.spellName.toLowerCase()
+            );
+          return {
+            originalName: g.spellName,
+            spellLevel: matched?.level ?? 1,
+          };
+        })
+        .filter((g) => g.spellLevel >= 1);
+
+      const allowedSchools = new Set(rules.schools.map((s) => s.toLowerCase()));
+      const allowedClasses = new Set(rules.classes.map((c) => c.toLowerCase()));
+
+      const editionSpells = compendium.spells.filter(
+        (sp) =>
+          sp.edition === state.ruleset &&
+          sp.level >= 1 &&
+          allowedSchools.has(sp.school.toLowerCase()) &&
+          sp.classes.some((c) => allowedClasses.has(c.toLowerCase()))
+      );
+
+      return {
+        subclassName: subclass.name,
+        rules,
+        unlockedGrants,
+        eligibleSpells: editionSpells,
+      };
+    }
+    return null;
+  }, [state.classes, state.ruleset, compendium.classes, compendium.spells]);
   const maxVisibleSpellbookLevel = showHigherWizardSpells ? 9 : wizardMaxSpellLevel;
   const effectiveSpellbookLevelFilter =
     spellbookLevelFilter !== 'all' && spellbookLevelFilter > maxVisibleSpellbookLevel
@@ -920,6 +983,280 @@ export function BuilderPane({
         backgroundStartingPackages={activeBackground?.startingEquipment}
         onImportStartingEquipment={onImportStartingEquipment}
       />
+
+      {/* Druid Circle of the Land Terrain Selector */}
+      {sheet.subclassMeta.landDruid && (
+        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                Circle of the Land — Terrain
+              </h2>
+              <p className="mt-0.5 text-[10px] text-zinc-500">
+                Select your Land type to automatically prepare its Circle Spells
+                {sheet.subclassMeta.landDruid.ruleset === '2024'
+                  ? ' (switchable on Long Rest)'
+                  : ''}
+                .
+              </p>
+            </div>
+            <select
+              aria-label="Circle of the Land Terrain"
+              value={sheet.subclassMeta.landDruid.terrain}
+              onChange={(e) =>
+                onPatchState({
+                  subclassTrackers: {
+                    ...(state.subclassTrackers ?? {}),
+                    landDruidTerrain: e.target.value,
+                  },
+                })
+              }
+              className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs capitalize text-zinc-100 outline-none focus:border-zinc-500"
+            >
+              {(sheet.subclassMeta.landDruid.ruleset === '2024'
+                ? LAND_TERRAINS_2024
+                : LAND_TERRAINS_2014
+              ).map((t) => (
+                <option key={t} value={t}>
+                  {t.charAt(0).toUpperCase() + t.slice(1)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+
+      {/* Sorcerer Bonus Spell Swap (Clockwork Soul & Aberrant Mind) */}
+      {sorcererBonusSwapMeta && sorcererBonusSwapMeta.unlockedGrants.length > 0 && (
+        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                Bonus Spell Swaps — {sorcererBonusSwapMeta.subclassName}
+              </h2>
+              <p className="mt-0.5 text-[10px] text-zinc-500">
+                Swap any origin spell for a same-level{' '}
+                {sorcererBonusSwapMeta.rules.schools.join(' or ')} spell from the Sorcerer, Warlock,
+                or Wizard list.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            {sorcererBonusSwapMeta.unlockedGrants.map((grant) => {
+              const swapKey = grant.originalName.toLowerCase();
+              const currentSwapId =
+                state.subclassTrackers?.sorcererBonusSpellSwaps?.[swapKey] ?? '';
+              const options = sorcererBonusSwapMeta.eligibleSpells
+                .filter(
+                  (sp) =>
+                    sp.level === grant.spellLevel &&
+                    (sp.id === currentSwapId || isSourceAllowed(sp.source, effectiveSourceSet))
+                )
+                .sort((a, b) => a.name.localeCompare(b.name));
+
+              return (
+                <div
+                  key={swapKey}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-2.5 py-1.5 text-xs"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono text-[10px] text-zinc-500">
+                      L{grant.spellLevel}
+                    </span>
+                    <span className="text-[11px] text-zinc-300">{grant.originalName}</span>
+                  </div>
+
+                  <select
+                    aria-label={`Swap ${grant.originalName}`}
+                    value={currentSwapId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const prevSwaps = {
+                        ...(state.subclassTrackers?.sorcererBonusSpellSwaps ?? {}),
+                      };
+                      if (nextId) prevSwaps[swapKey] = nextId;
+                      else delete prevSwaps[swapKey];
+                      onPatchState({
+                        subclassTrackers: {
+                          ...(state.subclassTrackers ?? {}),
+                          sorcererBonusSpellSwaps: prevSwaps,
+                        },
+                      });
+                    }}
+                    className="max-w-[230px] rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100 outline-none focus:border-zinc-500"
+                  >
+                    <option value="">Default: {grant.originalName}</option>
+                    {options.map((sp) => (
+                      <option key={sp.id} value={sp.id}>
+                        {sp.name} ({sp.school.slice(0, 4)} · {sp.source})
+                        {!isSourceAllowed(sp.source, effectiveSourceSet) ? ' [Off-Filter]' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Divine Soul Affinity Picker (Edit Mode) */}
+      {sheet.subclassMeta.divineSoul && (
+        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                Divine Magic Affinity
+              </h2>
+              <p className="mt-0.5 text-[11px] text-zinc-400">
+                Bonus spell:{' '}
+                <strong className="font-medium text-zinc-200">
+                  {sheet.subclassMeta.divineSoul.bonusSpellName}
+                </strong>{' '}
+                (Cleric list unlocked in Sorcerer spell pickers)
+              </p>
+            </div>
+            <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+              {(Object.keys(DIVINE_SOUL_AFFINITIES) as DivineSoulAffinityKey[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() =>
+                    onPatchState({
+                      subclassTrackers: {
+                        ...(state.subclassTrackers ?? {}),
+                        divineSoulAffinity: key,
+                      },
+                    })
+                  }
+                  className={`rounded px-2 py-0.5 font-medium transition ${
+                    sheet.subclassMeta.divineSoul!.affinity === key
+                      ? 'bg-zinc-100 text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  {DIVINE_SOUL_AFFINITIES[key].label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Genie Warlock Patron Kind Picker (Edit Mode) */}
+      {sheet.subclassMeta.genieWarlock && (
+        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                Genie Patron Kind
+              </h2>
+              <p className="mt-0.5 text-[11px] text-zinc-400">
+                Genie&apos;s Wrath &amp; Lv 6 Resistance:{' '}
+                <strong className="font-medium text-zinc-200">
+                  {sheet.subclassMeta.genieWarlock.damageType}
+                </strong>
+              </p>
+            </div>
+            <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+              {(Object.keys(GENIE_KINDS) as GenieKindKey[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() =>
+                    onPatchState({
+                      subclassTrackers: {
+                        ...(state.subclassTrackers ?? {}),
+                        genieKind: key,
+                      },
+                    })
+                  }
+                  className={`rounded px-2 py-0.5 font-medium transition ${
+                    sheet.subclassMeta.genieWarlock!.kind === key
+                      ? 'bg-zinc-100 text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  {GENIE_KINDS[key].label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Vestige Patron Domain & Form Picker (Edit Mode) */}
+      {sheet.subclassMeta.vestigeWarlock && (
+        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                Vestige Patron Domain &amp; Form
+              </h2>
+              <p className="mt-0.5 text-[11px] text-zinc-400">
+                Domain Spells:{' '}
+                <strong className="font-medium text-zinc-200">
+                  {VESTIGE_DOMAINS[sheet.subclassMeta.vestigeWarlock.domain].label}
+                </strong>{' '}
+                · Companion:{' '}
+                <strong className="font-medium text-zinc-200">
+                  {VESTIGE_COMPANION_TYPES[sheet.subclassMeta.vestigeWarlock.type].label} (
+                  {sheet.subclassMeta.vestigeWarlock.damageType})
+                </strong>
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+              {(Object.keys(VESTIGE_DOMAINS) as VestigeDomainKey[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() =>
+                    onPatchState({
+                      subclassTrackers: {
+                        ...(state.subclassTrackers ?? {}),
+                        vestigeDomain: key,
+                      },
+                    })
+                  }
+                  className={`rounded px-2 py-0.5 font-medium transition ${
+                    sheet.subclassMeta.vestigeWarlock!.domain === key
+                      ? 'bg-zinc-100 text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  {VESTIGE_DOMAINS[key].label}
+                </button>
+              ))}
+            </div>
+            <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+              {(Object.keys(VESTIGE_COMPANION_TYPES) as VestigeCompanionType[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() =>
+                    onPatchState({
+                      subclassTrackers: {
+                        ...(state.subclassTrackers ?? {}),
+                        vestigeType: key,
+                      },
+                    })
+                  }
+                  className={`rounded px-2 py-0.5 font-medium transition ${
+                    sheet.subclassMeta.vestigeWarlock!.type === key
+                      ? 'bg-zinc-100 text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  {VESTIGE_COMPANION_TYPES[key].label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Wizard Spellbook Manager (when character has Wizard levels) */}
       {sheet.spellcasting.wizardClassId && (

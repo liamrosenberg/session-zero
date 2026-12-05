@@ -28,6 +28,7 @@ import type {
   ComputedSpellEntry,
   CurrencyPouch,
   CustomResourceEntry,
+  SubclassTrackerState,
 } from '../types/character';
 import {
   ABILITY_ORDER,
@@ -44,11 +45,22 @@ import {
   getDefaultCastSlotOption,
   type SpellSlotCastOption,
 } from '../engine/spellCasting';
+import {
+  LAND_TERRAINS_2014,
+  LAND_TERRAINS_2024,
+  LUNAR_PHASES,
+  isAlchemicalSavantSpell,
+  isEvocationDamageSpell,
+  isHealingSpell,
+  isRadiantOrFireSpell,
+  type LunarPhaseKey,
+} from '../engine/subclassMechanics';
 
 import type { CastSpellRequest, ConcentrationPromptState } from '../App';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
 import { PlayModeInventoryTab } from './PlayModeInventoryTab';
 import { PlayModeNotesTab } from './PlayModeNotesTab';
+import { ArcaneWardHudStrip, SubclassCombatTrackers } from './SubclassTrackers';
 
 export type PlayModeTab =
   | 'combat'
@@ -104,6 +116,9 @@ interface SheetPaneProps {
   onToggleMysticArcanum: (spellLevel: number) => void;
   onToggleWizardPrepared: (spellId: string) => void;
   onCastSpell?: (req: CastSpellRequest) => void;
+  onPatchSubclassTrackers?: (patch: Partial<SubclassTrackerState>) => void;
+  onApplyTempHpWithNotice?: (tempHp: number, notice?: string) => void;
+  onResetResourceWithNotice?: (resourceId: string, notice?: string) => void;
   onShortRest: () => void;
   onLongRest: () => void;
 }
@@ -206,6 +221,13 @@ function ExpandableSpellRow({
   innateUsage,
   readOnly = false,
   castBlockedReason,
+  discipleOfLife = false,
+  graveMaxHeal = false,
+  deathReaper = false,
+  alchemicalSavantBonus = null,
+  arcaneFirearmActive = false,
+  radiantSoulBonus = null,
+  empoweredEvocationBonus = null,
   characterLevel = 1,
   slotOptions = [],
   onCastSpell,
@@ -221,6 +243,13 @@ function ExpandableSpellRow({
   innateUsage?: string;
   readOnly?: boolean;
   castBlockedReason?: string;
+  discipleOfLife?: boolean;
+  graveMaxHeal?: boolean;
+  deathReaper?: boolean;
+  alchemicalSavantBonus?: number | null;
+  arcaneFirearmActive?: boolean;
+  radiantSoulBonus?: number | null;
+  empoweredEvocationBonus?: number | null;
   characterLevel?: number;
   slotOptions?: SpellSlotCastOption[];
   onCastSpell?: (req: CastSpellRequest) => void;
@@ -347,7 +376,31 @@ function ExpandableSpellRow({
     ? spell.level
     : selectedSlotOption?.slotLevel ?? spell.level;
   const upcastSummary =
-    spell.level > 0 ? computeSpellUpcastSummary(spell, previewCastLevel) : null;
+    spell.level > 0
+      ? computeSpellUpcastSummary(spell, previewCastLevel, {
+          discipleOfLife,
+          alchemicalSavantBonus,
+          arcaneFirearmActive,
+          radiantSoulBonus,
+          empoweredEvocationBonus,
+        })
+      : null;
+  const showDiscipleBadge = discipleOfLife && isHealingSpell(spell);
+  const showGraveMaxBadge = graveMaxHeal && isHealingSpell(spell);
+  const showDeathTwinBadge =
+    deathReaper &&
+    spell.level === 0 &&
+    Boolean(spell.school && spell.school.toLowerCase() === 'necromancy');
+  const showSavantBadge =
+    Boolean(alchemicalSavantBonus && alchemicalSavantBonus > 0) &&
+    isAlchemicalSavantSpell(spell);
+  const showFirearmBadge =
+    arcaneFirearmActive && Boolean(spell.description && /\bdamage\b/i.test(spell.description));
+  const showRadiantSoulBadge =
+    Boolean(radiantSoulBonus && radiantSoulBonus > 0) && isRadiantOrFireSpell(spell);
+  const showEmpoweredEvocBadge =
+    Boolean(empoweredEvocationBonus && empoweredEvocationBonus > 0) &&
+    isEvocationDamageSpell(spell);
 
   const isSimpleConfirmDrawer =
     castMode === 'cantrip' ||
@@ -437,6 +490,62 @@ function ExpandableSpellRow({
             {badge && (
               <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 text-[10px] text-zinc-400">
                 {badge}
+              </span>
+            )}
+            {showDiscipleBadge && (
+              <span
+                title={`Disciple of Life: +${2 + spell.level} extra HP (or +2 + slot level when upcast)`}
+                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+              >
+                +{2 + spell.level} Life
+              </span>
+            )}
+            {showGraveMaxBadge && (
+              <span
+                title="Circle of Mortality: restore maximum possible dice HP to creatures at 0 HP"
+                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+              >
+                Max @ 0 HP
+              </span>
+            )}
+            {showDeathTwinBadge && (
+              <span
+                title="Reaper: Necromancy cantrip can target two creatures within 5 ft of each other"
+                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+              >
+                Twin 5 ft
+              </span>
+            )}
+            {showSavantBadge && (
+              <span
+                title={`Alchemical Savant: +${alchemicalSavantBonus} (INT mod) to Acid/Fire/Necrotic/Poison damage or healing`}
+                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+              >
+                +{alchemicalSavantBonus} Savant
+              </span>
+            )}
+            {showFirearmBadge && (
+              <span
+                title="Arcane Firearm: +1d8 bonus damage to one spell damage roll"
+                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+              >
+                +1d8 Firearm
+              </span>
+            )}
+            {showRadiantSoulBadge && (
+              <span
+                title={`Radiant Soul: +${radiantSoulBonus} (CHA mod) to one Radiant or Fire damage roll`}
+                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+              >
+                +{radiantSoulBonus} Radiant
+              </span>
+            )}
+            {showEmpoweredEvocBadge && (
+              <span
+                title={`Empowered Evocation: +${empoweredEvocationBonus} (INT mod) to one Evocation damage roll`}
+                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+              >
+                +{empoweredEvocationBonus} Evoc.
               </span>
             )}
             {spell.concentration && (
@@ -907,6 +1016,9 @@ export function SheetPane({
   onToggleMysticArcanum,
   onToggleWizardPrepared,
   onCastSpell,
+  onPatchSubclassTrackers,
+  onApplyTempHpWithNotice,
+  onResetResourceWithNotice,
   onShortRest,
   onLongRest,
 }: SheetPaneProps) {
@@ -1248,8 +1360,17 @@ export function SheetPane({
           </div>
 
           <div title={sheet.initiativeBreakdown.join(' + ')} className="bg-zinc-950 p-3">
-            <div className="text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
-              Initiative
+            <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
+              <span>Initiative</span>
+              {sheet.subclassMeta.initiativeAdvantageSources &&
+                sheet.subclassMeta.initiativeAdvantageSources.length > 0 && (
+                  <span
+                    title={`Advantage (${sheet.subclassMeta.initiativeAdvantageSources.join(', ')})`}
+                    className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[8px] text-zinc-100"
+                  >
+                    Adv
+                  </span>
+                )}
             </div>
             <div className="mt-1 font-mono text-2xl font-semibold text-zinc-50 tabular-nums">
               {formatSigned(sheet.initiative)}
@@ -1270,7 +1391,14 @@ export function SheetPane({
             </div>
             <div className="mt-0.5 truncate text-[10px] text-zinc-500">
               {sheet.speedPenaltyNote ??
-                (extraSpeeds.length > 0 ? extraSpeeds.join(' · ') : sheet.species?.size ?? 'Medium')}
+                (sheet.subclassMeta.giant &&
+                sheet.availableBuffs.some((b) => b.id === 'rage' && b.active)
+                  ? `${sheet.subclassMeta.giant.rageSize} (Giant's Havoc)${
+                      extraSpeeds.length > 0 ? ` · ${extraSpeeds.join(' · ')}` : ''
+                    }`
+                  : extraSpeeds.length > 0
+                    ? extraSpeeds.join(' · ')
+                    : sheet.species?.size ?? 'Medium')}
             </div>
           </div>
 
@@ -1374,6 +1502,13 @@ export function SheetPane({
             </>
           )}
         </div>
+
+        {/* Wizard School of Abjuration Arcane Ward HP Bar */}
+        <ArcaneWardHudStrip
+          sheet={sheet}
+          readOnly={readOnly}
+          onPatchSubclassTrackers={onPatchSubclassTrackers}
+        />
 
         {/* Active Concentration Banner & Automatic Concentration Check Prompt */}
         {sheet.state.concentratingSpell && (
@@ -2016,6 +2151,17 @@ export function SheetPane({
         </nav>
       )}
 
+      {/* Subclass Combat Trackers (Wild Heart, Zealot, Giant, Wild Magic, Twilight, Moon, Stars, Companions, Portent, War Magic) */}
+      {(!isPlayMode || playTab === 'combat') && (
+        <SubclassCombatTrackers
+          sheet={sheet}
+          readOnly={readOnly}
+          onPatchSubclassTrackers={onPatchSubclassTrackers}
+          onApplyTempHp={onApplyTempHpWithNotice}
+          onResetResource={onResetResourceWithNotice}
+        />
+      )}
+
       {/* Class, Feat & Custom Resources Panel */}
       {(!isPlayMode || playTab === 'combat') && (
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
@@ -2462,6 +2608,26 @@ export function SheetPane({
                     {buff.label}
                   </button>
                 ))}
+                {sheet.subclassMeta.barbarianWildMagic && onPatchSubclassTrackers && (
+                  <button
+                    type="button"
+                    title="Roll d8 on the Wild Magic Surge table"
+                    onClick={() =>
+                      onPatchSubclassTrackers({
+                        wildMagicSurgeRoll: Math.floor(Math.random() * 8) + 1,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-zinc-50"
+                  >
+                    <Dices className="h-2.5 w-2.5" />
+                    <span>
+                      Surge d8
+                      {sheet.subclassMeta.barbarianWildMagic.activeRoll
+                        ? ` (#${sheet.subclassMeta.barbarianWildMagic.activeRoll})`
+                        : ''}
+                    </span>
+                  </button>
+                )}
                 {inactivePartyBuffs.length > 0 && (
                   <select
                     aria-label="Add combat buff"
@@ -2755,6 +2921,18 @@ export function SheetPane({
                           Disadv
                         </span>
                       )}
+                      {skill.minRoll && (
+                        <span
+                          title={
+                            skill.minRollReason
+                              ? `${skill.minRollReason}: treat d20 rolls of ${skill.minRoll - 1} or lower as ${skill.minRoll}`
+                              : `Minimum d20 roll ${skill.minRoll}`
+                          }
+                          className="rounded border border-zinc-500 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-100"
+                        >
+                          Min {skill.minRoll}
+                        </span>
+                      )}
                     </div>
                     <span
                       className={`font-mono tabular-nums ${
@@ -3039,6 +3217,18 @@ export function SheetPane({
                         Disadv
                       </span>
                     )}
+                    {skill.minRoll && (
+                      <span
+                        title={
+                          skill.minRollReason
+                            ? `${skill.minRollReason}: treat d20 rolls of ${skill.minRoll - 1} or lower as ${skill.minRoll}`
+                            : `Minimum d20 roll ${skill.minRoll}`
+                        }
+                        className="rounded border border-zinc-500 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-100"
+                      >
+                        Min {skill.minRoll}
+                      </span>
+                    )}
                   </div>
                   <span
                     className={`font-mono tabular-nums ${
@@ -3105,6 +3295,25 @@ export function SheetPane({
                 <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
                   Multiclass Caster Lv {sheet.spellcasting.effectiveCasterLevel}
                 </span>
+              )}
+              {sheet.subclassMeta.landDruid && !readOnly && onPatchSubclassTrackers && (
+                <select
+                  aria-label="Circle of the Land Terrain"
+                  value={sheet.subclassMeta.landDruid.terrain}
+                  onChange={(e) =>
+                    onPatchSubclassTrackers({ landDruidTerrain: e.target.value })
+                  }
+                  className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] capitalize text-zinc-200 outline-none focus:border-zinc-500"
+                >
+                  {(sheet.subclassMeta.landDruid.ruleset === '2024'
+                    ? LAND_TERRAINS_2024
+                    : LAND_TERRAINS_2014
+                  ).map((t) => (
+                    <option key={t} value={t}>
+                      Land: {t.charAt(0).toUpperCase() + t.slice(1)}
+                    </option>
+                  ))}
+                </select>
               )}
             </div>
             <div className="flex items-center gap-2.5">
@@ -3181,6 +3390,58 @@ export function SheetPane({
                   <span>Override</span>
                 </label>
               )}
+            </div>
+          )}
+
+          {sheet.subclassMeta.orderDomain && (
+            <div className="mb-3 rounded-md border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-[11px] text-zinc-400">
+              <strong className="font-medium text-zinc-200">Voice of Authority:</strong> Casting a
+              leveled spell targeting an ally lets 1 targeted ally use their Reaction to make 1
+              weapon attack.
+            </div>
+          )}
+
+          {sheet.subclassMeta.lunarSorcery && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 text-zinc-400">
+                <strong className="font-medium text-zinc-200">Lunar Phase:</strong>
+                <span>{sheet.subclassMeta.lunarSorcery.schools}</span>
+              </div>
+              <div className="inline-flex rounded border border-zinc-800 bg-zinc-900 p-0.5 text-[10px]">
+                {(Object.keys(LUNAR_PHASES) as LunarPhaseKey[]).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={readOnly}
+                    onClick={() => onPatchSubclassTrackers?.({ lunarPhase: key })}
+                    className={`rounded px-2 py-0.5 font-medium transition ${
+                      sheet.subclassMeta.lunarSorcery!.phase === key
+                        ? 'bg-zinc-100 text-zinc-950'
+                        : readOnly
+                          ? 'cursor-default text-zinc-600'
+                          : 'text-zinc-400 hover:text-zinc-100'
+                    }`}
+                  >
+                    {LUNAR_PHASES[key].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {sheet.subclassMeta.scribesWizard && (
+            <div className="mb-3 rounded-md border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-[11px] text-zinc-400">
+              <strong className="font-medium text-zinc-200">Awakened Spellbook:</strong> Swap a
+              leveled Wizard spell&apos;s damage type to any damage type appearing in another
+              spellbook spell of the same level.
+            </div>
+          )}
+
+          {sheet.subclassMeta.graviturgyWizard?.hasGravityWell && (
+            <div className="mb-3 rounded-md border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-[11px] text-zinc-400">
+              <strong className="font-medium text-zinc-200">Gravity Well:</strong> Whenever you cast
+              a spell on a creature that hits, fails a save, or is willing, move it 5 ft to an
+              unoccupied space.
             </div>
           )}
 
@@ -3352,6 +3613,21 @@ export function SheetPane({
                             castMode="cantrip"
                             readOnly={readOnly}
                             castBlockedReason={spellcastingBlockTooltip}
+                            discipleOfLife={Boolean(sheet.subclassMeta.lifeDomainDisciple)}
+                            graveMaxHeal={Boolean(sheet.subclassMeta.graveDomain)}
+                            deathReaper={Boolean(sheet.subclassMeta.deathDomain)}
+                            alchemicalSavantBonus={
+                              sheet.subclassMeta.alchemist?.alchemicalSavantBonus ?? null
+                            }
+                            arcaneFirearmActive={Boolean(
+                              sheet.subclassMeta.artillerist?.arcaneFirearmActive
+                            )}
+                            radiantSoulBonus={
+                              sheet.subclassMeta.celestialWarlock?.radiantSoulBonus ?? null
+                            }
+                            empoweredEvocationBonus={
+                              sheet.subclassMeta.evocationWizard?.empoweredIntBonus ?? null
+                            }
                             characterLevel={sheet.totalLevel}
                             onCastSpell={onCastSpell}
                           />
@@ -3386,6 +3662,21 @@ export function SheetPane({
                             castMode={sp.level === 0 ? 'cantrip' : 'standard'}
                             readOnly={readOnly}
                             castBlockedReason={spellcastingBlockTooltip}
+                            discipleOfLife={Boolean(sheet.subclassMeta.lifeDomainDisciple)}
+                            graveMaxHeal={Boolean(sheet.subclassMeta.graveDomain)}
+                            deathReaper={Boolean(sheet.subclassMeta.deathDomain)}
+                            alchemicalSavantBonus={
+                              sheet.subclassMeta.alchemist?.alchemicalSavantBonus ?? null
+                            }
+                            arcaneFirearmActive={Boolean(
+                              sheet.subclassMeta.artillerist?.arcaneFirearmActive
+                            )}
+                            radiantSoulBonus={
+                              sheet.subclassMeta.celestialWarlock?.radiantSoulBonus ?? null
+                            }
+                            empoweredEvocationBonus={
+                              sheet.subclassMeta.evocationWizard?.empoweredIntBonus ?? null
+                            }
                             characterLevel={sheet.totalLevel}
                             slotOptions={
                               sp.level > 0 ? getAvailableCastSlotOptions(sheet, sp.level) : []
@@ -3427,6 +3718,13 @@ export function SheetPane({
                         arcanumExpended={arc.expended}
                         readOnly={readOnly}
                         castBlockedReason={spellcastingBlockTooltip}
+                        discipleOfLife={Boolean(sheet.subclassMeta.lifeDomainDisciple)}
+                        radiantSoulBonus={
+                          sheet.subclassMeta.celestialWarlock?.radiantSoulBonus ?? null
+                        }
+                        empoweredEvocationBonus={
+                          sheet.subclassMeta.evocationWizard?.empoweredIntBonus ?? null
+                        }
                         characterLevel={sheet.totalLevel}
                         onCastSpell={onCastSpell}
                       />
@@ -3522,6 +3820,21 @@ export function SheetPane({
                             castMode={spellbookCastMode}
                             readOnly={readOnly}
                             castBlockedReason={spellcastingBlockTooltip}
+                            discipleOfLife={Boolean(sheet.subclassMeta.lifeDomainDisciple)}
+                            graveMaxHeal={Boolean(sheet.subclassMeta.graveDomain)}
+                            deathReaper={Boolean(sheet.subclassMeta.deathDomain)}
+                            alchemicalSavantBonus={
+                              sheet.subclassMeta.alchemist?.alchemicalSavantBonus ?? null
+                            }
+                            arcaneFirearmActive={Boolean(
+                              sheet.subclassMeta.artillerist?.arcaneFirearmActive
+                            )}
+                            radiantSoulBonus={
+                              sheet.subclassMeta.celestialWarlock?.radiantSoulBonus ?? null
+                            }
+                            empoweredEvocationBonus={
+                              sheet.subclassMeta.evocationWizard?.empoweredIntBonus ?? null
+                            }
                             characterLevel={sheet.totalLevel}
                             slotOptions={
                               sp.prepared && sp.level > 0
@@ -3591,6 +3904,21 @@ export function SheetPane({
                     castMode={sp.level === 0 ? 'cantrip' : 'standard'}
                     readOnly={readOnly}
                     castBlockedReason={spellcastingBlockTooltip}
+                    discipleOfLife={Boolean(sheet.subclassMeta.lifeDomainDisciple)}
+                    graveMaxHeal={Boolean(sheet.subclassMeta.graveDomain)}
+                    deathReaper={Boolean(sheet.subclassMeta.deathDomain)}
+                    alchemicalSavantBonus={
+                      sheet.subclassMeta.alchemist?.alchemicalSavantBonus ?? null
+                    }
+                    arcaneFirearmActive={Boolean(
+                      sheet.subclassMeta.artillerist?.arcaneFirearmActive
+                    )}
+                    radiantSoulBonus={
+                      sheet.subclassMeta.celestialWarlock?.radiantSoulBonus ?? null
+                    }
+                    empoweredEvocationBonus={
+                      sheet.subclassMeta.evocationWizard?.empoweredIntBonus ?? null
+                    }
                     characterLevel={sheet.totalLevel}
                     slotOptions={
                       sp.level > 0 ? getAvailableCastSlotOptions(sheet, sp.level) : []
@@ -3644,6 +3972,21 @@ export function SheetPane({
                     innateUsage={sp.usage}
                     readOnly={readOnly}
                     castBlockedReason={spellcastingBlockTooltip}
+                    discipleOfLife={Boolean(sheet.subclassMeta.lifeDomainDisciple)}
+                    graveMaxHeal={Boolean(sheet.subclassMeta.graveDomain)}
+                    deathReaper={Boolean(sheet.subclassMeta.deathDomain)}
+                    alchemicalSavantBonus={
+                      sheet.subclassMeta.alchemist?.alchemicalSavantBonus ?? null
+                    }
+                    arcaneFirearmActive={Boolean(
+                      sheet.subclassMeta.artillerist?.arcaneFirearmActive
+                    )}
+                    radiantSoulBonus={
+                      sheet.subclassMeta.celestialWarlock?.radiantSoulBonus ?? null
+                    }
+                    empoweredEvocationBonus={
+                      sheet.subclassMeta.evocationWizard?.empoweredIntBonus ?? null
+                    }
                     characterLevel={sheet.totalLevel}
                     slotOptions={
                       sp.level > 0 ? getAvailableCastSlotOptions(sheet, sp.level) : []

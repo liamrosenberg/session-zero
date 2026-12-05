@@ -16,6 +16,7 @@ import type {
   CustomItemDefinition,
   CustomResourceEntry,
   HpMethod,
+  SubclassTrackerState,
 } from './types/character';
 import { computeCharacterSheet, computeHitDiceAfterLongRest } from './engine';
 import { loadCompendiumData } from './data/loader';
@@ -1115,6 +1116,44 @@ export default function App() {
     [updateCharacter]
   );
 
+  const handlePatchSubclassTrackers = useCallback(
+    (patch: Partial<SubclassTrackerState>) => {
+      if (isReadOnlySheet) return;
+      updateCharacter((prev) => ({
+        ...prev,
+        subclassTrackers: {
+          ...(prev.subclassTrackers ?? {}),
+          ...patch,
+        },
+      }));
+    },
+    [isReadOnlySheet, updateCharacter]
+  );
+
+  const handleApplyTempHpWithNotice = useCallback(
+    (tempHp: number, notice?: string) => {
+      if (isReadOnlySheet) return;
+      updateCharacter((prev) => ({ ...prev, tempHp: Math.max(0, Math.floor(tempHp)) }));
+      if (notice) flashStatus(notice, 4500);
+    },
+    [isReadOnlySheet, updateCharacter, flashStatus]
+  );
+
+  const handleResetResourceWithNotice = useCallback(
+    (resourceId: string, notice?: string) => {
+      if (isReadOnlySheet) return;
+      updateCharacter((prev) => ({
+        ...prev,
+        expendedResources: {
+          ...prev.expendedResources,
+          [resourceId]: 0,
+        },
+      }));
+      if (notice) flashStatus(notice, 4000);
+    },
+    [isReadOnlySheet, updateCharacter, flashStatus]
+  );
+
   const handleApplyDamage = useCallback(
     (amount: number) => {
       if (!sheet || !character) return;
@@ -1463,6 +1502,18 @@ export default function App() {
       customResources: prev.customResources.map((r) =>
         r.recharge === 'short' || r.recharge === 'long' ? { ...r, current: r.max } : r
       ),
+      subclassTrackers: prev.subclassTrackers
+        ? {
+            ...prev.subclassTrackers,
+            arcaneWardHp: null,
+            portentDice: [],
+            companionHp: null,
+            starryForm: null,
+            wildMagicSurgeRoll: null,
+            alchemistElixirs: [],
+            spiritsActiveTaleRoll: null,
+          }
+        : prev.subclassTrackers,
     }));
     flashStatus(
       sheet.state.ruleset === '2024'
@@ -2663,6 +2714,9 @@ export default function App() {
             onToggleMysticArcanum={handleToggleMysticArcanum}
             onToggleWizardPrepared={handleToggleWizardPrepared}
             onCastSpell={handleCastSpell}
+            onPatchSubclassTrackers={handlePatchSubclassTrackers}
+            onApplyTempHpWithNotice={handleApplyTempHpWithNotice}
+            onResetResourceWithNotice={handleResetResourceWithNotice}
             onShortRest={handleShortRest}
             onLongRest={handleLongRest}
           />
