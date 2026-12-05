@@ -409,8 +409,14 @@ export function PlayModeInventoryTab({
 
         {questItems.length === 0 ? (
           <p className="text-xs text-zinc-500">
-            No quest or key items tagged yet. Click the star icon on any item below or use{' '}
-            <strong className="font-medium text-zinc-300">+ Add Key Item</strong>.
+            {readOnly ? (
+              'No quest or key items tagged.'
+            ) : (
+              <>
+                No quest or key items tagged yet. Click the star icon on any item below or use{' '}
+                <strong className="font-medium text-zinc-300">+ Add Key Item</strong>.
+              </>
+            )}
           </p>
         ) : (
           <div className="divide-y divide-zinc-800/60">
@@ -443,7 +449,9 @@ export function PlayModeInventoryTab({
 
           {equippedGear.length === 0 ? (
             <p className="text-xs text-zinc-500">
-              No equipped gear. Switch to Edit Mode to add armor, weapons, or magic items.
+              {readOnly
+                ? 'No equipped gear.'
+                : 'No equipped gear. Switch to Edit Mode to add armor, weapons, or magic items.'}
             </p>
           ) : (
             <div className="divide-y divide-zinc-800/60">

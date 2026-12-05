@@ -66,7 +66,11 @@ export function PlayModeNotesTab({
           readOnly={readOnly}
           value={rpNotes.sessionScratchpad}
           onChange={(e) => handleChange('sessionScratchpad', e.target.value)}
-          placeholder="Jot down clues, loot splits, tavern rumors, and session recaps..."
+          placeholder={
+            readOnly
+              ? 'No session notes recorded.'
+              : 'Jot down clues, loot splits, tavern rumors, and session recaps...'
+          }
           className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
         />
       </div>
@@ -87,7 +91,11 @@ export function PlayModeNotesTab({
             readOnly={readOnly}
             value={rpNotes.activeQuests}
             onChange={(e) => handleChange('activeQuests', e.target.value)}
-            placeholder="Current objectives, mysteries, leads, and promised rewards..."
+            placeholder={
+              readOnly
+                ? 'No active quests recorded.'
+                : 'Current objectives, mysteries, leads, and promised rewards...'
+            }
             className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
           />
         </div>
@@ -106,7 +114,11 @@ export function PlayModeNotesTab({
             readOnly={readOnly}
             value={rpNotes.npcsAndFactions}
             onChange={(e) => handleChange('npcsAndFactions', e.target.value)}
-            placeholder="Allies, patrons, rivals, merchants, guild standings..."
+            placeholder={
+              readOnly
+                ? 'No NPCs or factions recorded.'
+                : 'Allies, patrons, rivals, merchants, guild standings...'
+            }
             className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
           />
         </div>
@@ -133,7 +145,7 @@ export function PlayModeNotesTab({
               readOnly={readOnly}
               value={rpNotes.personalityTraits}
               onChange={(e) => handleChange('personalityTraits', e.target.value)}
-              placeholder="Mannerisms, quirks, outlook..."
+              placeholder={readOnly ? '—' : 'Mannerisms, quirks, outlook...'}
               className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
             />
           </div>
@@ -151,7 +163,7 @@ export function PlayModeNotesTab({
               readOnly={readOnly}
               value={rpNotes.ideals}
               onChange={(e) => handleChange('ideals', e.target.value)}
-              placeholder="Core principles, beliefs, ambitions..."
+              placeholder={readOnly ? '—' : 'Core principles, beliefs, ambitions...'}
               className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
             />
           </div>
@@ -169,7 +181,9 @@ export function PlayModeNotesTab({
               readOnly={readOnly}
               value={rpNotes.bonds}
               onChange={(e) => handleChange('bonds', e.target.value)}
-              placeholder="People, places, oaths, or relics that tie you to the world..."
+              placeholder={
+                readOnly ? '—' : 'People, places, oaths, or relics that tie you to the world...'
+              }
               className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
             />
           </div>
@@ -187,7 +201,7 @@ export function PlayModeNotesTab({
               readOnly={readOnly}
               value={rpNotes.flaws}
               onChange={(e) => handleChange('flaws', e.target.value)}
-              placeholder="Weaknesses, secrets, vices, or fears..."
+              placeholder={readOnly ? '—' : 'Weaknesses, secrets, vices, or fears...'}
               className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
             />
           </div>
@@ -205,7 +219,9 @@ export function PlayModeNotesTab({
               readOnly={readOnly}
               value={rpNotes.appearance}
               onChange={(e) => handleChange('appearance', e.target.value)}
-              placeholder="Age, height, build, distinctive scars, attire, voice..."
+              placeholder={
+                readOnly ? '—' : 'Age, height, build, distinctive scars, attire, voice...'
+              }
               className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
             />
           </div>

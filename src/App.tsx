@@ -11,6 +11,7 @@ import type {
   CharacterClassEntry,
   CharacterRpNotes,
   CharacterState,
+  ComputedSpellEntry,
   CurrencyPouch,
   CustomItemDefinition,
   CustomResourceEntry,
@@ -92,6 +93,14 @@ export interface ConcentrationPromptState {
   spellName: string;
   damage: number;
   dc: number;
+}
+
+export interface CastSpellRequest {
+  spell: ComputedSpellEntry;
+  mode: 'cantrip' | 'ritual' | 'free' | 'slot' | 'pact' | 'arcanum';
+  slotLevel?: number;
+  usageLabel?: string;
+  scaledFormula?: string | null;
 }
 
 export default function App() {
@@ -1293,6 +1302,122 @@ export default function App() {
       });
     },
     [updateCharacter]
+  );
+
+  const handleCastSpell = useCallback(
+    (req: CastSpellRequest) => {
+      if (isReadOnlySheet || !sheet || !character) return;
+
+      if (req.mode === 'slot') {
+        const lv = req.slotLevel ?? req.spell.level;
+        const total = sheet.spellcasting.spellSlots[lv - 1] ?? 0;
+        const cur = character.expendedSpellSlots[lv] ?? 0;
+        if (total <= 0 || cur >= total) {
+          flashStatus(`No remaining Lv ${lv} spell slots.`);
+          return;
+        }
+      } else if (req.mode === 'pact') {
+        const pact = sheet.spellcasting.pactSlots;
+        const cur = character.expendedPactSlots ?? 0;
+        if (!pact || cur >= pact.count) {
+          flashStatus('No remaining Pact Magic slots.');
+          return;
+        }
+      } else if (req.mode === 'arcanum') {
+        const lv = req.slotLevel ?? req.spell.level;
+        if (character.expendedMysticArcanum[lv]) {
+          flashStatus(`Mystic Arcanum Lv ${lv} is already expended.`);
+          return;
+        }
+      }
+
+      const willConcentrate = Boolean(req.spell.concentration);
+      const prevConc = character.concentratingSpell;
+      const replacedConc =
+        willConcentrate &&
+        prevConc &&
+        prevConc.toLowerCase() !== req.spell.name.toLowerCase()
+          ? prevConc
+          : null;
+
+      if (willConcentrate) {
+        setConcentrationPrompt(null);
+      }
+
+      updateCharacter((prev) => {
+        const nextConc = willConcentrate ? req.spell.name : prev.concentratingSpell;
+
+        if (req.mode === 'slot') {
+          const lv = req.slotLevel ?? req.spell.level;
+          const total = sheet.spellcasting.spellSlots[lv - 1] ?? 0;
+          const cur = prev.expendedSpellSlots[lv] ?? 0;
+          return {
+            ...prev,
+            concentratingSpell: nextConc,
+            expendedSpellSlots: {
+              ...prev.expendedSpellSlots,
+              [lv]: Math.min(total, cur + 1),
+            },
+          };
+        }
+
+        if (req.mode === 'pact') {
+          const total = sheet.spellcasting.pactSlots?.count ?? 0;
+          const cur = prev.expendedPactSlots ?? 0;
+          return {
+            ...prev,
+            concentratingSpell: nextConc,
+            expendedPactSlots: Math.min(total, cur + 1),
+          };
+        }
+
+        if (req.mode === 'arcanum') {
+          const lv = req.slotLevel ?? req.spell.level;
+          return {
+            ...prev,
+            concentratingSpell: nextConc,
+            expendedMysticArcanum: {
+              ...prev.expendedMysticArcanum,
+              [lv]: true,
+            },
+          };
+        }
+
+        return {
+          ...prev,
+          concentratingSpell: nextConc,
+        };
+      });
+
+      const formulaTag = req.scaledFormula ? ` · ${req.scaledFormula}` : '';
+      let msg: string;
+      if (req.mode === 'cantrip') {
+        msg = `Cast ${req.spell.name}${req.scaledFormula ? ` — ${req.scaledFormula}` : ''}.`;
+      } else if (req.mode === 'ritual') {
+        msg = `Cast ${req.spell.name} as a Ritual (no slot expended).`;
+      } else if (req.mode === 'free') {
+        const usage = req.usageLabel ? ` (${req.usageLabel})` : '';
+        msg = `Cast ${req.spell.name}${usage}${req.scaledFormula ? ` — ${req.scaledFormula}` : ''}.`;
+      } else if (req.mode === 'pact') {
+        const lv = req.slotLevel ?? sheet.spellcasting.pactSlots?.slotLevel ?? req.spell.level;
+        msg = `Cast ${req.spell.name} (Pact Lv ${lv}${formulaTag}) — 1 Pact slot expended.`;
+      } else if (req.mode === 'arcanum') {
+        const lv = req.slotLevel ?? req.spell.level;
+        msg = `Cast ${req.spell.name} (Mystic Arcanum Lv ${lv}${formulaTag}).`;
+      } else {
+        const lv = req.slotLevel ?? req.spell.level;
+        msg = `Cast ${req.spell.name} (Lv ${lv}${formulaTag}) — 1 Lv ${lv} slot expended.`;
+      }
+
+      if (willConcentrate) {
+        msg += replacedConc
+          ? ` Concentrating (replaced ${replacedConc}).`
+          : ' Concentrating.';
+      }
+
+      flashStatus(msg, 4500);
+    },
+    [isReadOnlySheet, sheet, character, updateCharacter, flashStatus]
   );
 
   const handleShortRest = useCallback(() => {
@@ -2537,6 +2662,7 @@ export default function App() {
             onTogglePactSlot={handleTogglePactSlot}
             onToggleMysticArcanum={handleToggleMysticArcanum}
             onToggleWizardPrepared={handleToggleWizardPrepared}
+            onCastSpell={handleCastSpell}
             onShortRest={handleShortRest}
             onLongRest={handleLongRest}
           />

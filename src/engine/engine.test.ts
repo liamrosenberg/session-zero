@@ -5,6 +5,12 @@ import type { CompendiumData } from '../types/compendium';
 import type { CharacterState } from '../types/character';
 import { computeCharacterSheet } from './calculator';
 import { computeHitDiceAfterLongRest } from './resources';
+import {
+  computeCantripScaling,
+  computeSpellUpcastSummary,
+  getAvailableCastSlotOptions,
+  getDefaultCastSlotOption,
+} from './spellCasting';
 import { normalizeCharacterState } from '../persistence/normalizer';
 import {
   generateJoinCode,
@@ -1441,5 +1447,116 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(passiveCheck.passiveInsight).toBe(15);
     expect(passiveCheck.passiveInvestigation).toBe(12);
     expect(passiveCheck.inventory[0].isQuestItem).toBe(true);
+  });
+
+  it('parses upcast scaling, cantrip scaling, and eligible spell/pact slot options', () => {
+    const fireball = compendium.spells.find((s) => s.id === 'fireball-phb')!;
+    const fireballLv4 = computeSpellUpcastSummary(fireball, 4);
+    expect(fireballLv4.isUpcast).toBe(true);
+    expect(fireballLv4.scaledFormula).toBe('9d6');
+    expect(fireballLv4.deltaNote).toBe('+1d6');
+
+    const cure2014 = compendium.spells.find((s) => s.id === 'cure-wounds-phb')!;
+    const cure2014Lv3 = computeSpellUpcastSummary(cure2014, 3);
+    expect(cure2014Lv3.scaledFormula).toBe('3d8 + MOD');
+    expect(cure2014Lv3.deltaNote).toBe('+2d8');
+
+    const cure2024 = compendium.spells.find((s) => s.id === 'cure-wounds-xphb')!;
+    const cure2024Lv3 = computeSpellUpcastSummary(cure2024, 3);
+    expect(cure2024Lv3.scaledFormula).toBe('6d8 + MOD');
+    expect(cure2024Lv3.deltaNote).toBe('+4d8');
+
+    const magicMissile = compendium.spells.find((s) => s.id === 'magic-missile-xphb')!;
+    const mmLv3 = computeSpellUpcastSummary(magicMissile, 3);
+    expect(mmLv3.scaledFormula).toBe('5 darts (1d4 + 1 each)');
+    expect(mmLv3.deltaNote).toBe('+2 darts');
+
+    const agathys = compendium.spells.find((s) => s.id === 'armor-of-agathys-xphb')!;
+    const agathysLv3 = computeSpellUpcastSummary(agathys, 3);
+    expect(agathysLv3.scaledFormula).toBe('15 Temp HP & Dmg');
+    expect(agathysLv3.deltaNote).toBe('+10');
+
+    const fireBolt = compendium.spells.find((s) => s.id === 'fire-bolt-xphb')!;
+    expect(computeCantripScaling(fireBolt, 1)).toBe('1d10');
+    expect(computeCantripScaling(fireBolt, 11)).toBe('3d10');
+
+    // Multiclass Wizard 5 / Warlock 3: standard Lv 1-3 slots + Pact Lv 2 slots
+    const multiclassCaster = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'wizard-xphb', subclassId: null, level: 5 },
+          { classId: 'warlock-xphb', subclassId: null, level: 3 },
+        ],
+        expendedSpellSlots: { 2: 3 }, // Lv 2 standard slots depleted (0/3)
+        expendedPactSlots: 0, // Lv 2 pact slots available (2/2)
+      }),
+      compendium
+    );
+    const lv2Options = getAvailableCastSlotOptions(multiclassCaster, 2);
+    expect(lv2Options.map((o) => `${o.kind}:${o.slotLevel}:${o.remaining}/${o.total}`)).toEqual([
+      'standard:2:0/3',
+      'standard:3:2/2',
+      'pact:2:2/2',
+    ]);
+    // Lowest available Lv >= 2 slot should pick Pact Lv 2 since Standard Lv 2 is depleted
+    const defaultOpt = getDefaultCastSlotOption(lv2Options);
+    expect(defaultOpt?.kind).toBe('pact');
+    expect(defaultOpt?.slotLevel).toBe(2);
+  });
+
+  it('detects spellcasting blockers for non-proficient armor/shield, active Rage, and incapacitating conditions', () => {
+    const plate = compendium.items.find(
+      (i) => i.edition === '2024' && i.name === 'Plate Armor'
+    )!;
+    const shield = compendium.items.find((i) => i.edition === '2024' && i.name === 'Shield')!;
+
+    // Wizard wearing Plate Armor & Shield (non-proficient) + Stunned
+    const blockedWizard = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 5 }],
+        inventory: [
+          { instanceId: 'a1', itemId: plate.id, quantity: 1, equipped: true },
+          { instanceId: 's1', itemId: shield.id, quantity: 1, equipped: true },
+        ],
+        conditions: ['Stunned', 'Poisoned'],
+      }),
+      compendium
+    );
+    expect(blockedWizard.spellcastingBlockedReasons).toEqual([
+      'Wearing Heavy Armor without proficiency',
+      'Using a Shield without proficiency',
+      'Cannot cast spells while Stunned',
+    ]);
+
+    // Barbarian / Cleric multiclass with active Rage (proficient with Shield, not Heavy Armor)
+    const ragingMulticlass = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'barbarian-xphb', subclassId: null, level: 3 },
+          { classId: 'cleric-xphb', subclassId: null, level: 2 },
+        ],
+        activeBuffs: ['rage'],
+        inventory: [{ instanceId: 's1', itemId: shield.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(ragingMulticlass.spellcastingBlockedReasons).toEqual([
+      'Cannot cast spells while Raging',
+    ]);
+
+    // Normal proficient caster with no blockers
+    const unblockedCleric = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'cleric-xphb', subclassId: null, level: 3 }],
+        inventory: [{ instanceId: 's1', itemId: shield.id, quantity: 1, equipped: true }],
+        conditions: ['Prone'],
+      }),
+      compendium
+    );
+    expect(unblockedCleric.spellcastingBlockedReasons).toEqual([]);
   });
 });

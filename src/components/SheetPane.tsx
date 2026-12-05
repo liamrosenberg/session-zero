@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Backpack,
+  BookOpen,
   ChevronDown,
   ChevronRight,
   Compass,
   Dices,
   Download,
+  Eye,
   Layers,
   Moon,
   Pencil,
@@ -17,6 +19,7 @@ import {
   Sparkles,
   Sun,
   Swords,
+  Wand2,
   X,
 } from 'lucide-react';
 import type {
@@ -34,8 +37,15 @@ import {
   formatSigned,
   getExhaustionSummary,
 } from '../engine/constants';
+import {
+  computeCantripScaling,
+  computeSpellUpcastSummary,
+  getAvailableCastSlotOptions,
+  getDefaultCastSlotOption,
+  type SpellSlotCastOption,
+} from '../engine/spellCasting';
 
-import type { ConcentrationPromptState } from '../App';
+import type { CastSpellRequest, ConcentrationPromptState } from '../App';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
 import { PlayModeInventoryTab } from './PlayModeInventoryTab';
 import { PlayModeNotesTab } from './PlayModeNotesTab';
@@ -93,6 +103,7 @@ interface SheetPaneProps {
   onTogglePactSlot: (slotIndex: number) => void;
   onToggleMysticArcanum: (spellLevel: number) => void;
   onToggleWizardPrepared: (spellId: string) => void;
+  onCastSpell?: (req: CastSpellRequest) => void;
   onShortRest: () => void;
   onLongRest: () => void;
 }
@@ -181,20 +192,45 @@ function AccordionList({ entries }: { entries: AccordionEntry[] }) {
   );
 }
 
+type SpellCastMode = 'standard' | 'cantrip' | 'innate' | 'ritual-only' | 'arcanum' | 'none';
+
 function ExpandableSpellRow({
   spell,
   badge,
   rightNote,
   concentratingSpell,
   onToggleConcentration,
+  showCastButton = false,
+  castMode = 'standard',
+  arcanumExpended = false,
+  innateUsage,
+  readOnly = false,
+  castBlockedReason,
+  characterLevel = 1,
+  slotOptions = [],
+  onCastSpell,
 }: {
   spell: ComputedSpellEntry;
   badge?: string;
   rightNote?: string;
   concentratingSpell?: string | null;
   onToggleConcentration?: (spellName: string) => void;
+  showCastButton?: boolean;
+  castMode?: SpellCastMode;
+  arcanumExpended?: boolean;
+  innateUsage?: string;
+  readOnly?: boolean;
+  castBlockedReason?: string;
+  characterLevel?: number;
+  slotOptions?: SpellSlotCastOption[];
+  onCastSpell?: (req: CastSpellRequest) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [castOpen, setCastOpen] = useState(false);
+  const [selectedChoiceKey, setSelectedChoiceKey] = useState<string>('');
+
+  const isCastBlocked = Boolean(castBlockedReason);
+
   const hasDetails = Boolean(
     spell.description || spell.range || spell.components || spell.duration
   );
@@ -202,6 +238,177 @@ function ExpandableSpellRow({
     Boolean(spell.concentration) &&
     Boolean(concentratingSpell) &&
     concentratingSpell!.toLowerCase() === spell.name.toLowerCase();
+  const activeOtherConcentration =
+    Boolean(spell.concentration) &&
+    Boolean(concentratingSpell) &&
+    concentratingSpell!.toLowerCase() !== spell.name.toLowerCase()
+      ? concentratingSpell!
+      : null;
+
+  const canRenderCast = showCastButton && castMode !== 'none';
+  const isArcanumDisabled = castMode === 'arcanum' && arcanumExpended;
+  const cantripFormula = spell.level === 0 ? computeCantripScaling(spell, characterLevel) : null;
+
+  const pickInitialChoiceKey = (): string => {
+    if (castMode === 'innate') return 'free';
+    const def = getDefaultCastSlotOption(slotOptions);
+    if (def) return `${def.kind}:${def.slotLevel}`;
+    return '';
+  };
+
+  const handlePrimaryCastClick = () => {
+    if (readOnly || !onCastSpell || isArcanumDisabled || isCastBlocked) return;
+
+    // Cantrip: instant cast unless replacing another active concentration spell
+    if (castMode === 'cantrip' || (castMode === 'innate' && spell.level === 0)) {
+      if (activeOtherConcentration) {
+        setCastOpen((v) => !v);
+        return;
+      }
+      onCastSpell({
+        spell,
+        mode: castMode === 'innate' ? 'free' : 'cantrip',
+        usageLabel: castMode === 'innate' ? innateUsage : undefined,
+        scaledFormula: cantripFormula,
+      });
+      return;
+    }
+
+    // Unprepared ritual-only spell: instant ritual cast unless replacing concentration
+    if (castMode === 'ritual-only') {
+      if (activeOtherConcentration) {
+        setCastOpen((v) => !v);
+        return;
+      }
+      onCastSpell({ spell, mode: 'ritual' });
+      return;
+    }
+
+    // Mystic Arcanum: instant 1/LR cast unless replacing concentration
+    if (castMode === 'arcanum') {
+      if (activeOtherConcentration) {
+        setCastOpen((v) => !v);
+        return;
+      }
+      const summary = computeSpellUpcastSummary(spell, spell.level);
+      onCastSpell({
+        spell,
+        mode: 'arcanum',
+        slotLevel: spell.level,
+        scaledFormula: summary.scaledFormula,
+      });
+      return;
+    }
+
+    // Innate leveled spell with no caster slots: instant free cast unless replacing concentration or ritual
+    if (castMode === 'innate' && slotOptions.length === 0 && !spell.ritual) {
+      if (activeOtherConcentration) {
+        setCastOpen((v) => !v);
+        return;
+      }
+      const summary = computeSpellUpcastSummary(spell, spell.level);
+      onCastSpell({
+        spell,
+        mode: 'free',
+        usageLabel: innateUsage,
+        scaledFormula: summary.scaledFormula,
+      });
+      return;
+    }
+
+    // Standard leveled spell (or innate leveled spell with slots/ritual): toggle inline slot/upcast drawer
+    setCastOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setSelectedChoiceKey(pickInitialChoiceKey());
+      }
+      return next;
+    });
+  };
+
+  const handleRitualCast = () => {
+    if (readOnly || !onCastSpell || isCastBlocked) return;
+    onCastSpell({ spell, mode: 'ritual' });
+    setCastOpen(false);
+  };
+
+  // Resolve currently selected slot option for leveled cast drawer
+  const selectedSlotOption: SpellSlotCastOption | null = (() => {
+    if (!selectedChoiceKey || selectedChoiceKey === 'free') return null;
+    const found = slotOptions.find(
+      (o) => `${o.kind}:${o.slotLevel}` === selectedChoiceKey && o.remaining > 0
+    );
+    if (found) return found;
+    return getDefaultCastSlotOption(slotOptions);
+  })();
+
+  const isFreeChoiceSelected = castMode === 'innate' && selectedChoiceKey === 'free';
+  const previewCastLevel = isFreeChoiceSelected
+    ? spell.level
+    : selectedSlotOption?.slotLevel ?? spell.level;
+  const upcastSummary =
+    spell.level > 0 ? computeSpellUpcastSummary(spell, previewCastLevel) : null;
+
+  const isSimpleConfirmDrawer =
+    castMode === 'cantrip' ||
+    castMode === 'ritual-only' ||
+    castMode === 'arcanum' ||
+    (castMode === 'innate' && spell.level === 0) ||
+    (castMode === 'innate' && slotOptions.length === 0 && !spell.ritual);
+
+  const handleConfirmCast = () => {
+    if (readOnly || !onCastSpell || isCastBlocked) return;
+
+    if (castMode === 'cantrip' || (castMode === 'innate' && spell.level === 0)) {
+      onCastSpell({
+        spell,
+        mode: castMode === 'innate' ? 'free' : 'cantrip',
+        usageLabel: castMode === 'innate' ? innateUsage : undefined,
+        scaledFormula: cantripFormula,
+      });
+      setCastOpen(false);
+      return;
+    }
+
+    if (castMode === 'ritual-only') {
+      onCastSpell({ spell, mode: 'ritual' });
+      setCastOpen(false);
+      return;
+    }
+
+    if (castMode === 'arcanum') {
+      const summary = computeSpellUpcastSummary(spell, spell.level);
+      onCastSpell({
+        spell,
+        mode: 'arcanum',
+        slotLevel: spell.level,
+        scaledFormula: summary.scaledFormula,
+      });
+      setCastOpen(false);
+      return;
+    }
+
+    if (isFreeChoiceSelected || (castMode === 'innate' && slotOptions.length === 0)) {
+      onCastSpell({
+        spell,
+        mode: 'free',
+        usageLabel: innateUsage,
+        scaledFormula: upcastSummary?.scaledFormula ?? null,
+      });
+      setCastOpen(false);
+      return;
+    }
+
+    if (!selectedSlotOption || selectedSlotOption.remaining <= 0) return;
+
+    onCastSpell({
+      spell,
+      mode: selectedSlotOption.kind === 'pact' ? 'pact' : 'slot',
+      slotLevel: selectedSlotOption.slotLevel,
+      scaledFormula: upcastSummary?.scaledFormula ?? null,
+    });
+    setCastOpen(false);
+  };
 
   return (
     <li className="py-1.5 first:pt-0 last:pb-0">
@@ -248,25 +455,297 @@ function ExpandableSpellRow({
           </span>
         </button>
 
-        {spell.concentration && onToggleConcentration && (
-          <button
-            type="button"
-            onClick={() => onToggleConcentration(spell.name)}
-            title={
-              isConcentratingHere
-                ? `Concentrating on ${spell.name} — click to drop`
-                : `Start concentrating on ${spell.name}`
-            }
-            className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
-              isConcentratingHere
-                ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-            }`}
-          >
-            {isConcentratingHere ? 'Concentrating' : 'Concentrate'}
-          </button>
-        )}
+        <div className="flex shrink-0 items-center gap-1">
+          {canRenderCast && (
+            <button
+              type="button"
+              disabled={readOnly || isArcanumDisabled || isCastBlocked}
+              onClick={handlePrimaryCastClick}
+              title={
+                readOnly
+                  ? 'View only'
+                  : isCastBlocked
+                    ? castBlockedReason
+                    : isArcanumDisabled
+                      ? 'Mystic Arcanum already expended'
+                      : castMode === 'ritual-only'
+                        ? `Cast ${spell.name} as a Ritual (no slot)`
+                        : `Cast ${spell.name}`
+              }
+              className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                readOnly || isArcanumDisabled || isCastBlocked
+                  ? 'cursor-not-allowed border-zinc-800/80 bg-zinc-950 text-zinc-600 opacity-50'
+                  : castOpen
+                    ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                    : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-400 hover:bg-zinc-800 hover:text-zinc-50'
+              }`}
+            >
+              <Wand2 className="h-2.5 w-2.5" />
+              <span>{castMode === 'ritual-only' ? 'Ritual' : 'Cast'}</span>
+            </button>
+          )}
+
+          {spell.concentration &&
+            (readOnly ? (
+              isConcentratingHere ? (
+                <span className="shrink-0 rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-950">
+                  Concentrating
+                </span>
+              ) : null
+            ) : (
+              onToggleConcentration && (
+                <button
+                  type="button"
+                  disabled={isCastBlocked}
+                  onClick={() => !isCastBlocked && onToggleConcentration(spell.name)}
+                  title={
+                    isCastBlocked
+                      ? castBlockedReason
+                      : isConcentratingHere
+                        ? `Concentrating on ${spell.name} — click to drop`
+                        : `Start concentrating on ${spell.name}`
+                  }
+                  className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                    isCastBlocked
+                      ? 'cursor-not-allowed border-zinc-800/80 bg-zinc-950 text-zinc-600 opacity-50'
+                      : isConcentratingHere
+                        ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                  }`}
+                >
+                  {isConcentratingHere ? 'Concentrating' : 'Concentrate'}
+                </button>
+              )
+            ))}
+        </div>
       </div>
+
+      {/* Inline Cast & Upcast Slot Picker Drawer */}
+      {!readOnly && !isCastBlocked && castOpen && onCastSpell && (
+        <div className="mt-1.5 space-y-2 rounded-md border border-zinc-700/90 bg-zinc-950/95 p-2.5 text-[11px]">
+          {isSimpleConfirmDrawer ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="font-medium text-zinc-100">
+                  Cast {spell.name}
+                  {castMode === 'ritual-only'
+                    ? ' (Ritual · No Slot)'
+                    : cantripFormula
+                      ? ` — ${cantripFormula}`
+                      : ''}
+                </div>
+                {activeOtherConcentration && (
+                  <p className="text-[10px] text-zinc-400">
+                    Replaces active concentration on{' '}
+                    <span className="font-medium text-zinc-200">{activeOtherConcentration}</span>.
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleConfirmCast}
+                  className="rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 transition hover:bg-white"
+                >
+                  Confirm Cast
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCastOpen(false)}
+                  className="rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[10px] text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                  Select Slot Level
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCastOpen(false)}
+                  aria-label="Close cast options"
+                  className="text-zinc-500 hover:text-zinc-200"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {/* Slot Pills */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {castMode === 'innate' && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedChoiceKey('free')}
+                    className={`rounded border px-2 py-1 font-mono text-[10px] font-medium transition ${
+                      isFreeChoiceSelected
+                        ? 'border-zinc-100 bg-zinc-100 text-zinc-950'
+                        : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500'
+                    }`}
+                  >
+                    Free Cast{innateUsage ? ` (${innateUsage})` : ''}
+                  </button>
+                )}
+
+                {slotOptions.map((opt) => {
+                  const key = `${opt.kind}:${opt.slotLevel}`;
+                  const depleted = opt.remaining <= 0;
+                  const isSelected =
+                    !isFreeChoiceSelected &&
+                    selectedSlotOption !== null &&
+                    selectedSlotOption.kind === opt.kind &&
+                    selectedSlotOption.slotLevel === opt.slotLevel;
+                  const isUpcastOpt = opt.slotLevel > spell.level;
+
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      disabled={depleted}
+                      onClick={() => setSelectedChoiceKey(key)}
+                      title={
+                        depleted
+                          ? `${opt.label}: 0/${opt.total} remaining`
+                          : `Expend 1 ${opt.label} slot (${opt.remaining}/${opt.total} remaining)`
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] transition ${
+                        depleted
+                          ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-600 line-through opacity-50'
+                          : isSelected
+                            ? 'border-zinc-100 bg-zinc-100 font-semibold text-zinc-950'
+                            : 'border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-500 hover:text-zinc-50'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      <span className={isSelected ? 'text-zinc-700' : 'text-zinc-500'}>
+                        {opt.remaining}/{opt.total}
+                      </span>
+                      {isUpcastOpt && !depleted && (
+                        <span
+                          className={`text-[9px] ${
+                            isSelected ? 'text-zinc-700' : 'text-zinc-400'
+                          }`}
+                        >
+                          ↑
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+
+                {slotOptions.length === 0 && castMode !== 'innate' && (
+                  <span className="text-[10px] text-zinc-500">
+                    No spell slots of level {spell.level} or higher on this character.
+                  </span>
+                )}
+              </div>
+
+              {/* Upcast Scaling Preview */}
+              {upcastSummary && (isFreeChoiceSelected || selectedSlotOption) && (
+                <div className="rounded border border-zinc-800/90 bg-zinc-900/60 px-2.5 py-2">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="font-semibold text-zinc-100">
+                      {spell.name} (
+                      {isFreeChoiceSelected
+                        ? `Lv ${spell.level} Free`
+                        : selectedSlotOption?.kind === 'pact'
+                          ? `Pact Lv ${upcastSummary.castLevel}`
+                          : `Lv ${upcastSummary.castLevel}`}
+                      )
+                    </span>
+                    {upcastSummary.scaledFormula && (
+                      <span className="font-mono font-semibold text-zinc-50">
+                        — {upcastSummary.scaledFormula}
+                      </span>
+                    )}
+                    {upcastSummary.isUpcast && upcastSummary.deltaNote && (
+                      <span className="rounded border border-zinc-600 bg-zinc-950 px-1.5 py-0.2 font-mono text-[9px] text-zinc-200">
+                        {upcastSummary.deltaNote}
+                      </span>
+                    )}
+                  </div>
+                  {upcastSummary.isUpcast && upcastSummary.higherLevelText && (
+                    <p className="mt-1 text-[10px] leading-relaxed text-zinc-400">
+                      {upcastSummary.higherLevelText}
+                    </p>
+                  )}
+                  {upcastSummary.isUpcast && !upcastSummary.higherLevelText && (
+                    <p className="mt-0.5 text-[10px] text-zinc-500">
+                      No additional higher-level scaling listed for this spell.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {!isFreeChoiceSelected && !selectedSlotOption && slotOptions.length > 0 && (
+                <p className="text-[10px] text-zinc-400">
+                  All eligible spell slots (Lv {spell.level}+) are expended.
+                </p>
+              )}
+
+              {/* Concentration Notice */}
+              {spell.concentration && (
+                <div
+                  className={`rounded border px-2 py-1 text-[10px] ${
+                    activeOtherConcentration
+                      ? 'border-zinc-600 bg-zinc-900 text-zinc-200'
+                      : 'border-zinc-800/80 bg-zinc-900/40 text-zinc-400'
+                  }`}
+                >
+                  {activeOtherConcentration ? (
+                    <>
+                      Replaces active concentration on{' '}
+                      <strong className="font-semibold text-zinc-100">
+                        {activeOtherConcentration}
+                      </strong>
+                      .
+                    </>
+                  ) : (
+                    'Requires Concentration — starts automatically on cast.'
+                  )}
+                </div>
+              )}
+
+              {/* Confirm / Ritual / Cancel Action Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!isFreeChoiceSelected && !selectedSlotOption}
+                    onClick={handleConfirmCast}
+                    className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Wand2 className="h-3 w-3" />
+                    <span>Confirm Cast</span>
+                  </button>
+
+                  {spell.ritual && (
+                    <button
+                      type="button"
+                      onClick={handleRitualCast}
+                      className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800"
+                    >
+                      <BookOpen className="h-3 w-3" />
+                      <span>Cast as Ritual (No Slot)</span>
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setCastOpen(false)}
+                  className="rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[10px] text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                >
+                  Cancel
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {open && hasDetails && (
         <div className="mt-1.5 space-y-1.5 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5 pl-3 text-[11px] leading-relaxed">
@@ -307,6 +786,77 @@ function ExpandableSpellRow({
               <span className="font-semibold text-zinc-300">At Higher Levels:</span>{' '}
               {spell.atHigherLevels}
             </p>
+          )}
+          {canRenderCast && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-800/70 pt-2">
+              <button
+                type="button"
+                disabled={readOnly || isArcanumDisabled || isCastBlocked}
+                onClick={handlePrimaryCastClick}
+                title={
+                  readOnly
+                    ? 'View only'
+                    : isCastBlocked
+                      ? castBlockedReason
+                      : isArcanumDisabled
+                        ? 'Mystic Arcanum already expended'
+                        : undefined
+                }
+                className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                  readOnly || isArcanumDisabled || isCastBlocked
+                    ? 'cursor-not-allowed border-zinc-800 bg-zinc-950 text-zinc-600 opacity-50'
+                    : 'border-zinc-200 bg-zinc-100 text-zinc-950 hover:bg-white'
+                }`}
+              >
+                <Wand2 className="h-3 w-3" />
+                <span>
+                  {castMode === 'ritual-only'
+                    ? 'Cast as Ritual (No Slot)'
+                    : castOpen
+                      ? 'Hide Cast Options'
+                      : 'Cast Spell'}
+                </span>
+              </button>
+              {!readOnly && spell.ritual && castMode !== 'ritual-only' && (
+                <button
+                  type="button"
+                  disabled={isCastBlocked}
+                  onClick={handleRitualCast}
+                  title={isCastBlocked ? castBlockedReason : undefined}
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                    isCastBlocked
+                      ? 'cursor-not-allowed border-zinc-800 bg-zinc-950 text-zinc-600 opacity-50'
+                      : 'border-zinc-700 bg-zinc-950 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
+                  }`}
+                >
+                  <BookOpen className="h-3 w-3" />
+                  <span>Cast as Ritual (No Slot)</span>
+                </button>
+              )}
+              {!readOnly && spell.concentration && onToggleConcentration && (
+                <button
+                  type="button"
+                  disabled={isCastBlocked}
+                  onClick={() => !isCastBlocked && onToggleConcentration(spell.name)}
+                  title={
+                    isCastBlocked
+                      ? castBlockedReason
+                      : isConcentratingHere
+                        ? `Concentrating on ${spell.name} — click to drop`
+                        : `Start concentrating on ${spell.name}`
+                  }
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                    isCastBlocked
+                      ? 'cursor-not-allowed border-zinc-800 bg-zinc-950 text-zinc-600 opacity-50'
+                      : isConcentratingHere
+                        ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                        : 'border-zinc-700 bg-zinc-950 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
+                  }`}
+                >
+                  {isConcentratingHere ? 'Concentrating' : 'Concentrate'}
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -356,6 +906,7 @@ export function SheetPane({
   onTogglePactSlot,
   onToggleMysticArcanum,
   onToggleWizardPrepared,
+  onCastSpell,
   onShortRest,
   onLongRest,
 }: SheetPaneProps) {
@@ -377,6 +928,18 @@ export function SheetPane({
   const [editResRecharge, setEditResRecharge] = useState<'short' | 'long' | 'none'>('long');
   const [playTab, setPlayTab] = useState<PlayModeTab>('combat');
   const [ritualsOnly, setRitualsOnly] = useState(false);
+  const [overrideSpellRestriction, setOverrideSpellRestriction] = useState(false);
+
+  const hasSpellcastingBlockers = sheet.spellcastingBlockedReasons.length > 0;
+
+  useEffect(() => {
+    setOverrideSpellRestriction(false);
+  }, [sheet.state.id, hasSpellcastingBlockers]);
+
+  const isSpellcastingBlocked = hasSpellcastingBlockers && !overrideSpellRestriction;
+  const spellcastingBlockTooltip = isSpellcastingBlocked
+    ? sheet.spellcastingBlockedReasons.join(' · ')
+    : undefined;
 
   const isPlayMode = layoutMode === 'play';
 
@@ -520,6 +1083,15 @@ export function SheetPane({
               <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
                 {sheet.state.ruleset}
               </span>
+              {readOnly && (
+                <span
+                  title="Viewing another player's character sheet — controls are read-only"
+                  className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-zinc-300"
+                >
+                  <Eye className="h-2.5 w-2.5 text-zinc-400" />
+                  View Only
+                </span>
+              )}
               {isSharedEditor && (
                 <span
                   title="Shared with you — you have edit access to this character sheet"
@@ -563,31 +1135,58 @@ export function SheetPane({
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={onToggleHeroicInspiration}
-                title="Toggle Heroic Inspiration (reroll any die / gain Advantage)"
+                disabled={readOnly}
+                onClick={() => !readOnly && onToggleHeroicInspiration()}
+                title={
+                  readOnly
+                    ? sheet.state.heroicInspiration
+                      ? 'Heroic Inspiration active (View only)'
+                      : 'Heroic Inspiration inactive (View only)'
+                    : 'Toggle Heroic Inspiration (reroll any die / gain Advantage)'
+                }
                 className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition ${
                   sheet.state.heroicInspiration
                     ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                }`}
+                    : readOnly
+                      ? 'border-zinc-800 bg-zinc-950 text-zinc-500 opacity-60'
+                      : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                } ${readOnly ? 'cursor-default' : ''}`}
               >
                 <Sparkles className="h-3 w-3" />
                 Heroic Inspiration
               </button>
               <button
                 type="button"
-                onClick={onShortRest}
-                title="Reset Pact Magic slots and short-rest class/custom resources"
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                disabled={readOnly}
+                onClick={() => !readOnly && onShortRest()}
+                title={
+                  readOnly
+                    ? 'View only'
+                    : 'Reset Pact Magic slots and short-rest class/custom resources'
+                }
+                className={`inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium transition ${
+                  readOnly
+                    ? 'cursor-not-allowed text-zinc-500 opacity-40'
+                    : 'text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                }`}
               >
                 <Sun className="h-3 w-3" />
                 Short Rest
               </button>
               <button
                 type="button"
-                onClick={onLongRest}
-                title="Restore HP, spell slots, Mystic Arcanum, class/custom resources, Death Saves, and Hit Dice"
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                disabled={readOnly}
+                onClick={() => !readOnly && onLongRest()}
+                title={
+                  readOnly
+                    ? 'View only'
+                    : 'Restore HP, spell slots, Mystic Arcanum, class/custom resources, Death Saves, and Hit Dice'
+                }
+                className={`inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium transition ${
+                  readOnly
+                    ? 'cursor-not-allowed text-zinc-500 opacity-40'
+                    : 'text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                }`}
               >
                 <Moon className="h-3 w-3" />
                 Long Rest
@@ -693,63 +1292,87 @@ export function SheetPane({
 
         {/* Live HP, Temp HP, Damage & Heal Control Bar */}
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
-              <span>Current</span>
-              <input
-                type="number"
-                min={0}
-                max={sheet.maxHp}
-                value={sheet.currentHp}
-                onChange={(e) =>
-                  onSetCurrentHp(
-                    Math.max(0, Math.min(sheet.maxHp, Math.floor(Number(e.target.value) || 0)))
-                  )
-                }
-                className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-              />
-            </label>
+          {readOnly ? (
+            <>
+              <div className="flex flex-wrap items-center gap-4 text-[11px] text-zinc-400">
+                <span className="flex items-center gap-1.5">
+                  <span>Current HP</span>
+                  <span className="rounded border border-zinc-800 bg-zinc-900/70 px-2 py-0.5 font-mono text-xs font-medium text-zinc-100 tabular-nums">
+                    {sheet.currentHp} / {sheet.maxHp}
+                  </span>
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span>Temp HP</span>
+                  <span className="rounded border border-zinc-800 bg-zinc-900/70 px-2 py-0.5 font-mono text-xs font-medium text-zinc-200 tabular-nums">
+                    {sheet.tempHp}
+                  </span>
+                </span>
+              </div>
+              <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                View Only
+              </span>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                  <span>Current</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={sheet.maxHp}
+                    value={sheet.currentHp}
+                    onChange={(e) =>
+                      onSetCurrentHp(
+                        Math.max(0, Math.min(sheet.maxHp, Math.floor(Number(e.target.value) || 0)))
+                      )
+                    }
+                    className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  />
+                </label>
 
-            <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
-              <span>Temp</span>
-              <input
-                type="number"
-                min={0}
-                value={sheet.tempHp}
-                onChange={(e) =>
-                  onSetTempHp(Math.max(0, Math.floor(Number(e.target.value) || 0)))
-                }
-                className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-              />
-            </label>
-          </div>
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                  <span>Temp</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={sheet.tempHp}
+                    onChange={(e) =>
+                      onSetTempHp(Math.max(0, Math.floor(Number(e.target.value) || 0)))
+                    }
+                    className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  />
+                </label>
+              </div>
 
-          <div className="flex items-center gap-1.5">
-            <input
-              type="number"
-              min={1}
-              value={hpDeltaInput}
-              onChange={(e) => setHpDeltaInput(e.target.value)}
-              aria-label="Damage or Heal amount"
-              className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-            />
-            <button
-              type="button"
-              disabled={parsedDelta <= 0}
-              onClick={() => parsedDelta > 0 && onApplyDamage(parsedDelta)}
-              className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
-            >
-              Damage
-            </button>
-            <button
-              type="button"
-              disabled={parsedDelta <= 0}
-              onClick={() => parsedDelta > 0 && onApplyHeal(parsedDelta)}
-              className="rounded bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
-            >
-              Heal
-            </button>
-          </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={1}
+                  value={hpDeltaInput}
+                  onChange={(e) => setHpDeltaInput(e.target.value)}
+                  aria-label="Damage or Heal amount"
+                  className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                />
+                <button
+                  type="button"
+                  disabled={parsedDelta <= 0}
+                  onClick={() => parsedDelta > 0 && onApplyDamage(parsedDelta)}
+                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
+                >
+                  Damage
+                </button>
+                <button
+                  type="button"
+                  disabled={parsedDelta <= 0}
+                  onClick={() => parsedDelta > 0 && onApplyHeal(parsedDelta)}
+                  className="rounded bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                >
+                  Heal
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Active Concentration Banner & Automatic Concentration Check Prompt */}
@@ -773,17 +1396,19 @@ export function SheetPane({
                     : ''}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={onDropConcentration}
-                className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100"
-              >
-                <X className="h-3 w-3" />
-                Drop
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={onDropConcentration}
+                  className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100"
+                >
+                  <X className="h-3 w-3" />
+                  Drop
+                </button>
+              )}
             </div>
 
-            {concentrationPrompt && (
+            {!readOnly && concentrationPrompt && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-400 bg-zinc-950 px-3 py-2">
                 <div className="space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-zinc-50">
@@ -858,12 +1483,17 @@ export function SheetPane({
                       <button
                         key={`s-${i}`}
                         type="button"
-                        onClick={() => onToggleDeathSave('successes', i)}
+                        disabled={readOnly}
+                        onClick={() => !readOnly && onToggleDeathSave('successes', i)}
                         aria-label={`Death save success ${i + 1}`}
                         className={`h-3 w-3 rounded-full border transition ${
+                          readOnly ? 'cursor-default' : ''
+                        } ${
                           filled
                             ? 'border-zinc-100 bg-zinc-100'
-                            : 'border-zinc-600 bg-transparent hover:border-zinc-400'
+                            : readOnly
+                              ? 'border-zinc-600 bg-transparent'
+                              : 'border-zinc-600 bg-transparent hover:border-zinc-400'
                         }`}
                       />
                     );
@@ -878,12 +1508,17 @@ export function SheetPane({
                       <button
                         key={`f-${i}`}
                         type="button"
-                        onClick={() => onToggleDeathSave('failures', i)}
+                        disabled={readOnly}
+                        onClick={() => !readOnly && onToggleDeathSave('failures', i)}
                         aria-label={`Death save failure ${i + 1}`}
                         className={`h-3 w-3 rounded-[2px] border transition ${
+                          readOnly ? 'cursor-default' : ''
+                        } ${
                           filled
                             ? 'border-zinc-300 bg-zinc-500'
-                            : 'border-zinc-700 bg-transparent hover:border-zinc-500'
+                            : readOnly
+                              ? 'border-zinc-700 bg-transparent'
+                              : 'border-zinc-700 bg-transparent hover:border-zinc-500'
                         }`}
                       />
                     );
@@ -891,17 +1526,18 @@ export function SheetPane({
                 </div>
               </div>
 
-              {(sheet.state.deathSaves.successes > 0 || sheet.state.deathSaves.failures > 0) && (
-                <button
-                  type="button"
-                  onClick={onResetDeathSaves}
-                  title="Reset death saves"
-                  className="inline-flex items-center gap-1 text-[10px] text-zinc-500 hover:text-zinc-200"
-                >
-                  <RotateCcw className="h-2.5 w-2.5" />
-                  Reset
-                </button>
-              )}
+              {!readOnly &&
+                (sheet.state.deathSaves.successes > 0 || sheet.state.deathSaves.failures > 0) && (
+                  <button
+                    type="button"
+                    onClick={onResetDeathSaves}
+                    title="Reset death saves"
+                    className="inline-flex items-center gap-1 text-[10px] text-zinc-500 hover:text-zinc-200"
+                  >
+                    <RotateCcw className="h-2.5 w-2.5" />
+                    Reset
+                  </button>
+                )}
             </div>
           )}
 
@@ -919,18 +1555,20 @@ export function SheetPane({
                   </span>
                 ))}
               </div>
-              <button
-                type="button"
-                disabled={totalRemainingHitDice <= 0}
-                onClick={() => setShowSpendHitDie((v) => !v)}
-                className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-600 disabled:opacity-40"
-              >
-                <Dices className="h-3 w-3" />
-                Spend
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  disabled={totalRemainingHitDice <= 0}
+                  onClick={() => setShowSpendHitDie((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-600 disabled:opacity-40"
+                >
+                  <Dices className="h-3 w-3" />
+                  Spend
+                </button>
+              )}
             </div>
 
-            {showSpendHitDie && activePool && (
+            {!readOnly && showSpendHitDie && activePool && (
               <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-zinc-800/70 pt-2">
                 {sheet.hitDicePools.length > 1 && (
                   <select
@@ -997,7 +1635,7 @@ export function SheetPane({
                 Status
               </span>
 
-              {availableConditions.length > 0 && (
+              {!readOnly && availableConditions.length > 0 && (
                 <select
                   aria-label="Add condition"
                   value=""
@@ -1013,6 +1651,10 @@ export function SheetPane({
                     </option>
                   ))}
                 </select>
+              )}
+
+              {readOnly && sheet.state.conditions.length === 0 && (
+                <span className="text-[11px] text-zinc-500">None</span>
               )}
 
               {sheet.state.conditions.map((condName) => {
@@ -1037,17 +1679,19 @@ export function SheetPane({
                     >
                       {condName}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onRemoveCondition(condName);
-                        if (isSelected) setSelectedConditionInfo(null);
-                      }}
-                      aria-label={`Remove ${condName}`}
-                      className="text-zinc-500 hover:text-zinc-100"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onRemoveCondition(condName);
+                          if (isSelected) setSelectedConditionInfo(null);
+                        }}
+                        aria-label={`Remove ${condName}`}
+                        className="text-zinc-500 hover:text-zinc-100"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
                   </span>
                 );
               })}
@@ -1061,31 +1705,41 @@ export function SheetPane({
               <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
                 Exhaustion
               </span>
-              <div className="flex items-center rounded border border-zinc-800 bg-zinc-900 text-[11px]">
-                <button
-                  type="button"
-                  disabled={sheet.state.exhaustion <= 0}
-                  onClick={() => onSetExhaustion(sheet.state.exhaustion - 1)}
-                  className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
-                >
-                  −
-                </button>
+              {readOnly ? (
                 <span
-                  className={`min-w-[26px] text-center font-mono tabular-nums ${
+                  className={`rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] tabular-nums ${
                     sheet.state.exhaustion > 0 ? 'font-semibold text-zinc-100' : 'text-zinc-500'
                   }`}
                 >
                   {sheet.state.exhaustion}/6
                 </span>
-                <button
-                  type="button"
-                  disabled={sheet.state.exhaustion >= 6}
-                  onClick={() => onSetExhaustion(sheet.state.exhaustion + 1)}
-                  className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
-                >
-                  +
-                </button>
-              </div>
+              ) : (
+                <div className="flex items-center rounded border border-zinc-800 bg-zinc-900 text-[11px]">
+                  <button
+                    type="button"
+                    disabled={sheet.state.exhaustion <= 0}
+                    onClick={() => onSetExhaustion(sheet.state.exhaustion - 1)}
+                    className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                  >
+                    −
+                  </button>
+                  <span
+                    className={`min-w-[26px] text-center font-mono tabular-nums ${
+                      sheet.state.exhaustion > 0 ? 'font-semibold text-zinc-100' : 'text-zinc-500'
+                    }`}
+                  >
+                    {sheet.state.exhaustion}/6
+                  </span>
+                  <button
+                    type="button"
+                    disabled={sheet.state.exhaustion >= 6}
+                    onClick={() => onSetExhaustion(sheet.state.exhaustion + 1)}
+                    className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                  >
+                    +
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1381,7 +2035,7 @@ export function SheetPane({
           )}
         </div>
 
-        {showAddResource && (
+        {!readOnly && showAddResource && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1441,8 +2095,9 @@ export function SheetPane({
 
         {sheet.resources.length === 0 && sheet.state.customResources.length === 0 ? (
           <p className="text-xs text-zinc-500">
-            No active class or custom resources yet. Use &ldquo;+ Add Resource&rdquo; to track item
-            charges or homebrew pools.
+            {readOnly
+              ? 'No active class or custom resources.'
+              : 'No active class or custom resources yet. Use “+ Add Resource” to track item charges or homebrew pools.'}
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1478,39 +2133,46 @@ export function SheetPane({
                   {res.unlimited ? (
                     <span className="font-mono text-sm font-semibold text-zinc-200">∞</span>
                   ) : res.useCounter ? (
-                    <div className="flex shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-xs">
-                      <button
-                        type="button"
-                        disabled={res.remaining <= 0}
-                        onClick={() => onSetResourceExpended(res.id, res.expended + 1)}
-                        className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
-                      >
-                        −
-                      </button>
-                      <input
-                        type="number"
-                        min={0}
-                        max={res.max}
-                        value={res.remaining}
-                        onChange={(e) => {
-                          const rem = Math.max(
-                            0,
-                            Math.min(res.max, Math.floor(Number(e.target.value) || 0))
-                          );
-                          onSetResourceExpended(res.id, res.max - rem);
-                        }}
-                        className="w-10 bg-transparent text-center font-mono text-xs text-zinc-100 outline-none"
-                      />
-                      <span className="font-mono text-[10px] text-zinc-500">/{res.max}</span>
-                      <button
-                        type="button"
-                        disabled={res.remaining >= res.max}
-                        onClick={() => onSetResourceExpended(res.id, Math.max(0, res.expended - 1))}
-                        className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
-                      >
-                        +
-                      </button>
-                    </div>
+                    readOnly ? (
+                      <span className="shrink-0 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-xs text-zinc-100 tabular-nums">
+                        {res.remaining}
+                        <span className="text-[10px] text-zinc-500">/{res.max}</span>
+                      </span>
+                    ) : (
+                      <div className="flex shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-xs">
+                        <button
+                          type="button"
+                          disabled={res.remaining <= 0}
+                          onClick={() => onSetResourceExpended(res.id, res.expended + 1)}
+                          className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          max={res.max}
+                          value={res.remaining}
+                          onChange={(e) => {
+                            const rem = Math.max(
+                              0,
+                              Math.min(res.max, Math.floor(Number(e.target.value) || 0))
+                            );
+                            onSetResourceExpended(res.id, res.max - rem);
+                          }}
+                          className="w-10 bg-transparent text-center font-mono text-xs text-zinc-100 outline-none"
+                        />
+                        <span className="font-mono text-[10px] text-zinc-500">/{res.max}</span>
+                        <button
+                          type="button"
+                          disabled={res.remaining >= res.max}
+                          onClick={() => onSetResourceExpended(res.id, Math.max(0, res.expended - 1))}
+                          className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                        >
+                          +
+                        </button>
+                      </div>
+                    )
                   ) : (
                     <div className="flex shrink-0 items-center gap-1">
                       {Array.from({ length: res.max }).map((_, i) => {
@@ -1519,14 +2181,27 @@ export function SheetPane({
                           <button
                             key={i}
                             type="button"
+                            disabled={readOnly}
                             onClick={() =>
-                              onSetResourceExpended(res.id, isExpended ? i : i + 1)
+                              !readOnly && onSetResourceExpended(res.id, isExpended ? i : i + 1)
                             }
-                            title={isExpended ? 'Expended — click to restore' : 'Available — click to expend'}
+                            title={
+                              readOnly
+                                ? isExpended
+                                  ? 'Expended'
+                                  : 'Available'
+                                : isExpended
+                                  ? 'Expended — click to restore'
+                                  : 'Available — click to expend'
+                            }
                             className={`h-3.5 w-3.5 rounded-[3px] border transition ${
+                              readOnly ? 'cursor-default' : ''
+                            } ${
                               isExpended
                                 ? 'border-zinc-700 bg-zinc-800/80'
-                                : 'border-zinc-300 bg-zinc-100 hover:bg-white'
+                                : readOnly
+                                  ? 'border-zinc-300 bg-zinc-100'
+                                  : 'border-zinc-300 bg-zinc-100 hover:bg-white'
                             }`}
                           />
                         );
@@ -1547,7 +2222,7 @@ export function SheetPane({
                     : 'Manual';
               const expendedCount = Math.max(0, cres.max - cres.current);
 
-              if (isEditing) {
+              if (!readOnly && isEditing) {
                 return (
                   <form
                     key={cres.id}
@@ -1625,36 +2300,43 @@ export function SheetPane({
 
                   <div className="flex shrink-0 items-center gap-1.5">
                     {cres.max > 10 ? (
-                      <div className="flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-xs">
-                        <button
-                          type="button"
-                          disabled={cres.current <= 0}
-                          onClick={() =>
-                            onUpdateCustomResource(cres.id, {
-                              current: Math.max(0, cres.current - 1),
-                            })
-                          }
-                          className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
-                        >
-                          −
-                        </button>
-                        <span className="min-w-[24px] text-center font-mono text-xs text-zinc-100 tabular-nums">
+                      readOnly ? (
+                        <span className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-xs text-zinc-100 tabular-nums">
                           {cres.current}
+                          <span className="text-[10px] text-zinc-500">/{cres.max}</span>
                         </span>
-                        <span className="font-mono text-[10px] text-zinc-500">/{cres.max}</span>
-                        <button
-                          type="button"
-                          disabled={cres.current >= cres.max}
-                          onClick={() =>
-                            onUpdateCustomResource(cres.id, {
-                              current: Math.min(cres.max, cres.current + 1),
-                            })
-                          }
-                          className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
-                        >
-                          +
-                        </button>
-                      </div>
+                      ) : (
+                        <div className="flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-xs">
+                          <button
+                            type="button"
+                            disabled={cres.current <= 0}
+                            onClick={() =>
+                              onUpdateCustomResource(cres.id, {
+                                current: Math.max(0, cres.current - 1),
+                              })
+                            }
+                            className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                          >
+                            −
+                          </button>
+                          <span className="min-w-[24px] text-center font-mono text-xs text-zinc-100 tabular-nums">
+                            {cres.current}
+                          </span>
+                          <span className="font-mono text-[10px] text-zinc-500">/{cres.max}</span>
+                          <button
+                            type="button"
+                            disabled={cres.current >= cres.max}
+                            onClick={() =>
+                              onUpdateCustomResource(cres.id, {
+                                current: Math.min(cres.max, cres.current + 1),
+                              })
+                            }
+                            className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                          >
+                            +
+                          </button>
+                        </div>
+                      )
                     ) : (
                       <div className="flex items-center gap-1">
                         {Array.from({ length: cres.max }).map((_, i) => {
@@ -1663,17 +2345,31 @@ export function SheetPane({
                             <button
                               key={i}
                               type="button"
+                              disabled={readOnly}
                               onClick={() => {
+                                if (readOnly) return;
                                 const nextExpended = isExpended ? i : i + 1;
                                 onUpdateCustomResource(cres.id, {
                                   current: Math.max(0, cres.max - nextExpended),
                                 });
                               }}
-                              title={isExpended ? 'Expended — click to restore' : 'Available — click to expend'}
+                              title={
+                                readOnly
+                                  ? isExpended
+                                    ? 'Expended'
+                                    : 'Available'
+                                  : isExpended
+                                    ? 'Expended — click to restore'
+                                    : 'Available — click to expend'
+                              }
                               className={`h-3.5 w-3.5 rounded-[3px] border transition ${
+                                readOnly ? 'cursor-default' : ''
+                              } ${
                                 isExpended
                                   ? 'border-zinc-700 bg-zinc-800/80'
-                                  : 'border-zinc-300 bg-zinc-100 hover:bg-white'
+                                  : readOnly
+                                    ? 'border-zinc-300 bg-zinc-100'
+                                    : 'border-zinc-300 bg-zinc-100 hover:bg-white'
                               }`}
                             />
                           );
@@ -1681,27 +2377,31 @@ export function SheetPane({
                       </div>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingCustomResId(cres.id);
-                        setEditResName(cres.name);
-                        setEditResMax(String(cres.max));
-                        setEditResRecharge(cres.recharge);
-                      }}
-                      title="Edit custom resource"
-                      className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
-                    >
-                      <Pencil className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteCustomResource(cres.id)}
-                      title="Delete custom resource"
-                      className="rounded p-0.5 text-zinc-600 hover:bg-zinc-800 hover:text-zinc-200"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
+                    {!readOnly && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCustomResId(cres.id);
+                            setEditResName(cres.name);
+                            setEditResMax(String(cres.max));
+                            setEditResRecharge(cres.recharge);
+                          }}
+                          title="Edit custom resource"
+                          className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteCustomResource(cres.id)}
+                          title="Delete custom resource"
+                          className="rounded p-0.5 text-zinc-600 hover:bg-zinc-800 hover:text-zinc-200"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -1721,6 +2421,24 @@ export function SheetPane({
 
           {/* Sleek Combat Buffs Toggle Strip */}
           {(() => {
+            if (readOnly) {
+              const activeBuffs = sheet.availableBuffs.filter((b) => b.active);
+              if (activeBuffs.length === 0) return null;
+              return (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {activeBuffs.map((buff) => (
+                    <span
+                      key={buff.id}
+                      title={buff.summary}
+                      className="rounded border border-zinc-200 bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950"
+                    >
+                      {buff.label}
+                    </span>
+                  ))}
+                </div>
+              );
+            }
+
             const visibleBuffs = sheet.availableBuffs.filter(
               (b) => b.category === 'class' || b.active
             );
@@ -2369,8 +3087,9 @@ export function SheetPane({
           <Sparkles className="mx-auto h-5 w-5 text-zinc-600" />
           <p className="mt-2 text-xs font-medium text-zinc-300">No Spellcasting Unlocked</p>
           <p className="mt-1 text-[11px] text-zinc-500">
-            Switch to Edit Mode to add a spellcasting class, feat, or magic item with attached
-            spells.
+            {readOnly
+              ? 'This character has no spellcasting features unlocked.'
+              : 'Switch to Edit Mode to add a spellcasting class, feat, or magic item with attached spells.'}
           </p>
         </div>
       )}
@@ -2408,6 +3127,62 @@ export function SheetPane({
               </span>
             </div>
           </div>
+
+          {/* Spellcasting Restriction Warning Banner (Non-Proficient Armor/Shield, Rage, Incapacitating Conditions) */}
+          {hasSpellcastingBlockers && (
+            <div
+              role="alert"
+              className={`mb-3 flex flex-wrap items-start justify-between gap-3 rounded-lg border px-3 py-2.5 text-xs transition ${
+                overrideSpellRestriction
+                  ? 'border-zinc-700 bg-zinc-950/60 text-zinc-400'
+                  : 'border-zinc-400 bg-zinc-950 text-zinc-100'
+              }`}
+            >
+              <div className="flex min-w-0 flex-1 items-start gap-2">
+                <AlertTriangle
+                  className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                    overrideSpellRestriction ? 'text-zinc-500' : 'text-zinc-100'
+                  }`}
+                />
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold tracking-tight">
+                      {overrideSpellRestriction
+                        ? 'Spellcasting Restriction Overridden'
+                        : 'Spellcasting Restricted'}
+                    </span>
+                    {overrideSpellRestriction && (
+                      <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] uppercase tracking-wider text-zinc-300">
+                        DM Override
+                      </span>
+                    )}
+                  </div>
+                  <ul className="space-y-0.5 text-[11px] text-zinc-300">
+                    {sheet.spellcastingBlockedReasons.map((reason) => (
+                      <li key={reason} className="leading-snug">
+                        • {reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              {!readOnly && (
+                <label
+                  title="Allow casting despite active restrictions (DM house rule or magic item exception)"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/90 px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                >
+                  <input
+                    type="checkbox"
+                    checked={overrideSpellRestriction}
+                    onChange={(e) => setOverrideSpellRestriction(e.target.checked)}
+                    className="h-3 w-3 accent-zinc-100"
+                  />
+                  <span>Override</span>
+                </label>
+              )}
+            </div>
+          )}
 
           {sheet.spellcasting.casters.length > 0 && (
             <div className="mb-3 flex flex-wrap gap-2">
@@ -2464,16 +3239,25 @@ export function SheetPane({
                           <button
                             key={i}
                             type="button"
-                            onClick={() => onToggleSpellSlot(slot.level, i)}
+                            disabled={readOnly}
+                            onClick={() => !readOnly && onToggleSpellSlot(slot.level, i)}
                             title={
-                              isExpended
-                                ? `Lv ${slot.level} slot expended — click to restore`
-                                : `Lv ${slot.level} slot available — click to expend`
+                              readOnly
+                                ? isExpended
+                                  ? `Lv ${slot.level} slot expended`
+                                  : `Lv ${slot.level} slot available`
+                                : isExpended
+                                  ? `Lv ${slot.level} slot expended — click to restore`
+                                  : `Lv ${slot.level} slot available — click to expend`
                             }
                             className={`h-3.5 w-3.5 rounded-[3px] border transition ${
+                              readOnly ? 'cursor-default' : ''
+                            } ${
                               isExpended
                                 ? 'border-zinc-700 bg-zinc-800/80'
-                                : 'border-zinc-300 bg-zinc-100 hover:bg-white'
+                                : readOnly
+                                  ? 'border-zinc-300 bg-zinc-100'
+                                  : 'border-zinc-300 bg-zinc-100 hover:bg-white'
                             }`}
                           />
                         );
@@ -2505,16 +3289,25 @@ export function SheetPane({
                         <button
                           key={i}
                           type="button"
-                          onClick={() => onTogglePactSlot(i)}
+                          disabled={readOnly}
+                          onClick={() => !readOnly && onTogglePactSlot(i)}
                           title={
-                            isExpended
-                              ? 'Pact slot expended — click to restore'
-                              : 'Pact slot available — click to expend'
+                            readOnly
+                              ? isExpended
+                                ? 'Pact slot expended'
+                                : 'Pact slot available'
+                              : isExpended
+                                ? 'Pact slot expended — click to restore'
+                                : 'Pact slot available — click to expend'
                           }
                           className={`h-3.5 w-3.5 rounded-[3px] border transition ${
+                            readOnly ? 'cursor-default' : ''
+                          } ${
                             isExpended
                               ? 'border-zinc-700 bg-zinc-800/80'
-                              : 'border-zinc-200 bg-zinc-100 hover:bg-white'
+                              : readOnly
+                                ? 'border-zinc-200 bg-zinc-100'
+                                : 'border-zinc-200 bg-zinc-100 hover:bg-white'
                           }`}
                         />
                       );
@@ -2544,7 +3337,9 @@ export function SheetPane({
                       </span>
                     </div>
                     {displayedCantrips.length === 0 ? (
-                      <p className="text-[11px] text-zinc-600">Select cantrips in Edit Mode.</p>
+                      <p className="text-[11px] text-zinc-600">
+                        {readOnly ? 'No cantrips selected.' : 'Select cantrips in Edit Mode.'}
+                      </p>
                     ) : (
                       <ul className="divide-y divide-zinc-800/50">
                         {displayedCantrips.map((sp) => (
@@ -2553,6 +3348,12 @@ export function SheetPane({
                             spell={sp}
                             concentratingSpell={sheet.state.concentratingSpell}
                             onToggleConcentration={onToggleConcentration}
+                            showCastButton={isPlayMode}
+                            castMode="cantrip"
+                            readOnly={readOnly}
+                            castBlockedReason={spellcastingBlockTooltip}
+                            characterLevel={sheet.totalLevel}
+                            onCastSpell={onCastSpell}
                           />
                         ))}
                       </ul>
@@ -2570,7 +3371,9 @@ export function SheetPane({
                       </span>
                     </div>
                     {displayedSpells.length === 0 ? (
-                      <p className="text-[11px] text-zinc-600">Select spells in Edit Mode.</p>
+                      <p className="text-[11px] text-zinc-600">
+                        {readOnly ? 'No prepared or known spells.' : 'Select spells in Edit Mode.'}
+                      </p>
                     ) : (
                       <ul className="divide-y divide-zinc-800/50">
                         {displayedSpells.map((sp) => (
@@ -2579,6 +3382,15 @@ export function SheetPane({
                             spell={sp}
                             concentratingSpell={sheet.state.concentratingSpell}
                             onToggleConcentration={onToggleConcentration}
+                            showCastButton={isPlayMode}
+                            castMode={sp.level === 0 ? 'cantrip' : 'standard'}
+                            readOnly={readOnly}
+                            castBlockedReason={spellcastingBlockTooltip}
+                            characterLevel={sheet.totalLevel}
+                            slotOptions={
+                              sp.level > 0 ? getAvailableCastSlotOptions(sheet, sp.level) : []
+                            }
+                            onCastSpell={onCastSpell}
                           />
                         ))}
                       </ul>
@@ -2610,24 +3422,43 @@ export function SheetPane({
                         badge={`Arcanum Lv ${arc.arcanumLevel}`}
                         concentratingSpell={sheet.state.concentratingSpell}
                         onToggleConcentration={onToggleConcentration}
+                        showCastButton={isPlayMode}
+                        castMode="arcanum"
+                        arcanumExpended={arc.expended}
+                        readOnly={readOnly}
+                        castBlockedReason={spellcastingBlockTooltip}
+                        characterLevel={sheet.totalLevel}
+                        onCastSpell={onCastSpell}
                       />
                     </ul>
-                    <button
-                      type="button"
-                      onClick={() => onToggleMysticArcanum(arc.arcanumLevel)}
-                      title={
-                        arc.expended
-                          ? 'Expended — click to restore'
-                          : 'Available (1/Long Rest) — click to mark expended'
-                      }
-                      className={`mt-0.5 inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
-                        arc.expended
-                          ? 'border-zinc-800 bg-zinc-900 text-zinc-500 line-through'
-                          : 'border-zinc-300 bg-zinc-100 text-zinc-950 hover:bg-white'
-                      }`}
-                    >
-                      {arc.expended ? 'Expended' : '1/LR Ready'}
-                    </button>
+                    {readOnly ? (
+                      <span
+                        className={`mt-0.5 inline-flex shrink-0 items-center rounded border px-2 py-0.5 text-[10px] font-medium ${
+                          arc.expended
+                            ? 'border-zinc-800 bg-zinc-900 text-zinc-500 line-through'
+                            : 'border-zinc-600 bg-zinc-900 text-zinc-200'
+                        }`}
+                      >
+                        {arc.expended ? 'Expended' : '1/LR Ready'}
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onToggleMysticArcanum(arc.arcanumLevel)}
+                        title={
+                          arc.expended
+                            ? 'Expended — click to restore'
+                            : 'Available (1/Long Rest) — click to mark expended'
+                        }
+                        className={`mt-0.5 inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                          arc.expended
+                            ? 'border-zinc-800 bg-zinc-900 text-zinc-500 line-through'
+                            : 'border-zinc-300 bg-zinc-100 text-zinc-950 hover:bg-white'
+                        }`}
+                      >
+                        {arc.expended ? 'Expended' : '1/LR Ready'}
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -2654,7 +3485,9 @@ export function SheetPane({
               </div>
               {displayedSpellbook.length === 0 ? (
                 <p className="text-[11px] text-zinc-600">
-                  Copy spells into your Spellbook from the Wizard Spellbook card in Edit Mode.
+                  {readOnly
+                    ? 'No spells copied in spellbook.'
+                    : 'Copy spells into your Spellbook from the Wizard Spellbook card in Edit Mode.'}
                 </p>
               ) : (
                 <div className="divide-y divide-zinc-800/50">
@@ -2662,6 +3495,13 @@ export function SheetPane({
                     const wizMaxLv = sheet.spellcasting.wizardMaxSpellLevel ?? 9;
                     const exceedsWizMax = sp.level > wizMaxLv;
                     const disablePrepare = !sp.prepared && exceedsWizMax;
+                    const spellbookCastMode: SpellCastMode = sp.prepared
+                      ? sp.level === 0
+                        ? 'cantrip'
+                        : 'standard'
+                      : sp.ritual
+                        ? 'ritual-only'
+                        : 'none';
 
                     return (
                       <div
@@ -2678,29 +3518,52 @@ export function SheetPane({
                             }
                             concentratingSpell={sheet.state.concentratingSpell}
                             onToggleConcentration={onToggleConcentration}
+                            showCastButton={isPlayMode}
+                            castMode={spellbookCastMode}
+                            readOnly={readOnly}
+                            castBlockedReason={spellcastingBlockTooltip}
+                            characterLevel={sheet.totalLevel}
+                            slotOptions={
+                              sp.prepared && sp.level > 0
+                                ? getAvailableCastSlotOptions(sheet, sp.level)
+                                : []
+                            }
+                            onCastSpell={onCastSpell}
                           />
                         </ul>
-                        <button
-                          type="button"
-                          disabled={disablePrepare}
-                          title={
-                            disablePrepare
-                              ? `Exceeds Wizard max preparable spell level (Lv ${wizMaxLv})`
-                              : sp.prepared
-                                ? 'Click to unprepare'
-                                : 'Click to prepare'
-                          }
-                          onClick={() => onToggleWizardPrepared(sp.id)}
-                          className={`mt-0.5 shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
-                            sp.prepared
-                              ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                              : disablePrepare
-                                ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-600'
-                                : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                          }`}
-                        >
-                          {sp.prepared ? 'Prepared' : 'Prepare'}
-                        </button>
+                        {readOnly ? (
+                          <span
+                            className={`mt-0.5 shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium ${
+                              sp.prepared
+                                ? 'border-zinc-500 bg-zinc-900 text-zinc-200'
+                                : 'border-zinc-800/80 bg-zinc-950 text-zinc-500'
+                            }`}
+                          >
+                            {sp.prepared ? 'Prepared' : 'Spellbook'}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={disablePrepare}
+                            title={
+                              disablePrepare
+                                ? `Exceeds Wizard max preparable spell level (Lv ${wizMaxLv})`
+                                : sp.prepared
+                                  ? 'Click to unprepare'
+                                  : 'Click to prepare'
+                            }
+                            onClick={() => onToggleWizardPrepared(sp.id)}
+                            className={`mt-0.5 shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                              sp.prepared
+                                ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                                : disablePrepare
+                                  ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-600'
+                                  : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                            }`}
+                          >
+                            {sp.prepared ? 'Prepared' : 'Prepare'}
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -2724,6 +3587,15 @@ export function SheetPane({
                     badge={sp.subclassName}
                     concentratingSpell={sheet.state.concentratingSpell}
                     onToggleConcentration={onToggleConcentration}
+                    showCastButton={isPlayMode}
+                    castMode={sp.level === 0 ? 'cantrip' : 'standard'}
+                    readOnly={readOnly}
+                    castBlockedReason={spellcastingBlockTooltip}
+                    characterLevel={sheet.totalLevel}
+                    slotOptions={
+                      sp.level > 0 ? getAvailableCastSlotOptions(sheet, sp.level) : []
+                    }
+                    onCastSpell={onCastSpell}
                   />
                 ))}
               </ul>
@@ -2743,6 +3615,8 @@ export function SheetPane({
                     key={`${sp.subclassName}-${sp.id}`}
                     spell={sp}
                     badge={`${sp.subclassName} · Patron`}
+                    castMode="none"
+                    readOnly={readOnly}
                   />
                 ))}
               </ul>
@@ -2765,6 +3639,16 @@ export function SheetPane({
                     rightNote={sp.usage}
                     concentratingSpell={sheet.state.concentratingSpell}
                     onToggleConcentration={onToggleConcentration}
+                    showCastButton={isPlayMode}
+                    castMode="innate"
+                    innateUsage={sp.usage}
+                    readOnly={readOnly}
+                    castBlockedReason={spellcastingBlockTooltip}
+                    characterLevel={sheet.totalLevel}
+                    slotOptions={
+                      sp.level > 0 ? getAvailableCastSlotOptions(sheet, sp.level) : []
+                    }
+                    onCastSpell={onCastSpell}
                   />
                 ))}
               </ul>

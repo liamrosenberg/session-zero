@@ -275,6 +275,10 @@ export interface ComputedSpellEntry {
   ritual?: boolean;
   description?: string;
   atHigherLevels?: string;
+  scalingLevelDice?: {
+    label?: string;
+    scaling: Record<string, string>;
+  };
 }
 
 export interface ComputedInnateSpell extends ComputedSpellEntry {
@@ -467,6 +471,7 @@ export interface CharacterSheet {
   acFormula: string;
   armorProficiencies: ArmorProficiencyFlags;
   armorProficiencyWarning: string | null;
+  spellcastingBlockedReasons: string[];
   initiative: number;
   initiativeBreakdown: string[];
   speed: SpeciesSpeed;

@@ -1185,17 +1185,52 @@ export function computeCharacterSheet(
   );
 
   const nonProficientEquippedNames: string[] = [];
+  const spellcastingBlockedReasons: string[] = [];
+
+  const ARMOR_CATEGORY_LABELS: Record<'light' | 'medium' | 'heavy', string> = {
+    light: 'Light Armor',
+    medium: 'Medium Armor',
+    heavy: 'Heavy Armor',
+  };
+
   if (equippedArmorItem && equippedArmorItem.armorCategory) {
     if (!armorProficiencies[equippedArmorItem.armorCategory]) {
       nonProficientEquippedNames.push(equippedArmorItem.name);
+      if (equippedArmorItem.armorCategory !== 'shield') {
+        spellcastingBlockedReasons.push(
+          `Wearing ${ARMOR_CATEGORY_LABELS[equippedArmorItem.armorCategory]} without proficiency`
+        );
+      }
     }
   } else if (useLegacyArmor && legacyPreset.category !== 'none') {
     if (!armorProficiencies[legacyPreset.category]) {
       nonProficientEquippedNames.push(legacyPreset.name.split(' (')[0]);
+      spellcastingBlockedReasons.push(
+        `Wearing ${ARMOR_CATEGORY_LABELS[legacyPreset.category]} without proficiency`
+      );
     }
   }
   if (effectiveHasShield && !armorProficiencies.shield) {
     nonProficientEquippedNames.push(equippedShieldItem?.name ?? 'Shield');
+    spellcastingBlockedReasons.push('Using a Shield without proficiency');
+  }
+
+  if (rageActive) {
+    spellcastingBlockedReasons.push('Cannot cast spells while Raging');
+  }
+
+  const INCAPACITATING_SPELL_CONDITIONS = [
+    'Incapacitated',
+    'Paralyzed',
+    'Petrified',
+    'Stunned',
+    'Unconscious',
+  ] as const;
+  const activeConditionSet = new Set(state.conditions.map((c) => c.trim().toLowerCase()));
+  for (const cond of INCAPACITATING_SPELL_CONDITIONS) {
+    if (activeConditionSet.has(cond.toLowerCase())) {
+      spellcastingBlockedReasons.push(`Cannot cast spells while ${cond}`);
+    }
   }
 
   const armorProficiencyWarning =
@@ -2019,6 +2054,7 @@ export function computeCharacterSheet(
     ritual: sp.ritual,
     description: sp.description,
     atHigherLevels: sp.atHigherLevels,
+    scalingLevelDice: sp.scalingLevelDice,
   });
 
   const lookupSpellByName = (name: string) =>
@@ -2624,6 +2660,7 @@ export function computeCharacterSheet(
     acFormula,
     armorProficiencies,
     armorProficiencyWarning,
+    spellcastingBlockedReasons,
     initiative,
     initiativeBreakdown,
     speed,

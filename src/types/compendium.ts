@@ -235,6 +235,10 @@ export interface CompendiumSpell {
   classes: string[];
   description: string;
   atHigherLevels?: string;
+  scalingLevelDice?: {
+    label?: string;
+    scaling: Record<string, string>;
+  };
 }
 
 export interface CompendiumOptionalFeature {
