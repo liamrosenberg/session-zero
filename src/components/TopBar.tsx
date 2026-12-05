@@ -136,9 +136,9 @@ export function TopBar({
       />
 
       {/* Tier 1: Global Navigation Bar */}
-      <div className="mx-auto flex max-w-[1640px] items-center justify-between gap-3 px-5 py-2">
+      <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-2.5 px-5 py-2">
         {/* Left: Wordmark + Segmented Mode Switcher */}
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5 sm:gap-3">
           <div className="flex shrink-0 items-center gap-2.5">
             <div className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 font-mono text-xs font-semibold tracking-tight text-zinc-100">
               S0
@@ -206,6 +206,12 @@ export function TopBar({
                 type="text"
                 value={draftUser}
                 onChange={(e) => setDraftUser(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setDraftUser(currentUsername);
+                    setEditingUser(false);
+                  }
+                }}
                 aria-label="Username"
                 autoFocus
                 className="h-8 w-28 rounded-md border border-zinc-600 bg-zinc-900 px-2 font-mono text-xs text-zinc-100 outline-none"

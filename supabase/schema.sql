@@ -29,6 +29,38 @@ create table if not exists public.characters (
 create index if not exists characters_updated_at_idx
   on public.characters (updated_at desc);
 
+create index if not exists characters_campaign_id_idx
+  on public.characters (campaign_id);
+
+create index if not exists campaigns_dm_username_lower_idx
+  on public.campaigns (lower(dm_username));
+
+create index if not exists campaigns_updated_at_idx
+  on public.campaigns (updated_at desc);
+
+-- Enable Supabase Realtime for live Initiative, Shared Hub, and Campaign Roster updates
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'campaigns'
+  ) then
+    alter publication supabase_realtime add table public.campaigns;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'characters'
+  ) then
+    alter publication supabase_realtime add table public.characters;
+  end if;
+end
+$$;
+
 -- Optional: automatically keep updated_at current on every update
 create or replace function public.set_characters_updated_at()
 returns trigger

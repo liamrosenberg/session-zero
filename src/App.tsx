@@ -33,6 +33,7 @@ import {
   isVisibleStandaloneCharacter,
   listCharacters,
   saveCharacter,
+  subscribeToCampaignCharacters,
   updateCharacterCampaign,
   updateCharacterEditors,
   type StorageBackendMode,
@@ -43,7 +44,7 @@ import {
   clearLocalCampaignCache,
   createCampaign,
   deleteCampaign,
-  fetchCampaignById,
+  fetchCampaignByIdWithStatus,
   getStoredUsername,
   isCampaignMember,
   isPrimaryDm,
@@ -61,6 +62,7 @@ import {
   updateCampaignAllowedSources,
   updateCampaignEditors,
 } from './persistence/campaigns';
+import { normalizeCharacterState } from './persistence/normalizer';
 import {
   downloadCharacterJson,
   MAX_IMPORT_FILE_BYTES,
@@ -129,6 +131,9 @@ export default function App() {
   const rpSavedResetTimerRef = useRef<number | null>(null);
   const latestCharacterRef = useRef<CharacterState | null>(null);
   latestCharacterRef.current = character;
+  const savedSnapshotJsonRef = useRef<string | null>(null);
+  savedSnapshotJsonRef.current = savedSnapshotJson;
+  const editVersionRef = useRef<number>(0);
   const [concentrationPrompt, setConcentrationPrompt] =
     useState<ConcentrationPromptState | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -267,6 +272,22 @@ export default function App() {
     setNotesAutoSaveStatus('idle');
   }, []);
 
+  const discardUnsavedChanges = useCallback(() => {
+    cancelPendingRpAutoSave();
+    const snap = savedSnapshotJsonRef.current;
+    if (snap && snap.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(snap);
+        const restored = normalizeCharacterState(parsed, latestCharacterRef.current?.id);
+        setCharacter(restored);
+        setSavedSnapshotJson(JSON.stringify(restored));
+      } catch {
+        // ignore malformed snapshot
+      }
+    }
+    setConcentrationPrompt(null);
+  }, [cancelPendingRpAutoSave]);
+
   const detachPrunedCampaignsInMemory = useCallback((prunedIds: string[]) => {
     if (prunedIds.length === 0) return;
     const prunedSet = new Set(prunedIds);
@@ -292,12 +313,22 @@ export default function App() {
     let cancelled = false;
 
     async function boot() {
+      let data: CompendiumData;
       try {
-        const data = await loadCompendiumData();
-        if (cancelled) return;
-        setCompendium(data);
+        data = await loadCompendiumData();
+      } catch (err) {
+        if (!cancelled) {
+          setLoadError(err instanceof Error ? err.message : 'Failed to load compendium data.');
+        }
+        return;
+      }
+      if (cancelled) return;
+      setCompendium(data);
 
-        const bootUser = getStoredUsername();
+      // U5: Isolate persistence errors from compendium loading so network/storage failures
+      // never show the misleading "Failed to Load Compendium" screen.
+      const bootUser = getStoredUsername();
+      try {
         const res = await listCharacters(bootUser);
         if (cancelled) return;
         setSavedCharacters(res.records);
@@ -334,7 +365,17 @@ export default function App() {
         }
       } catch (err) {
         if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : 'Failed to load compendium data.');
+          const starter = {
+            ...createDefaultCharacter(data, '2024', 'Aelindra Vance'),
+            ownerUsername: bootUser,
+            editorUsernames: [],
+          };
+          setCharacter(starter);
+          setSavedSnapshotJson(JSON.stringify(starter));
+          flashStatus(
+            `Persistence warning: ${err instanceof Error ? err.message : 'could not load saved data'}. Working locally.`,
+            7000
+          );
         }
       }
     }
@@ -345,17 +386,56 @@ export default function App() {
     };
   }, [flashStatus, detachPrunedCampaignsInMemory]);
 
-  // Subscribe to Supabase Realtime updates on the active campaign (live Initiative sync)
+  // U4: Subscribe to Supabase Realtime UPDATE/DELETE on the active campaign AND live campaign characters
   useEffect(() => {
     if (!activeCampaignId) return;
-    return subscribeToCampaign(
+    const unsubCampaign = subscribeToCampaign(
       activeCampaignId,
       (updated) => {
         setCampaigns((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       },
-      currentUsername
+      currentUsername,
+      (deletedId) => {
+        setCampaigns((prev) => prev.filter((c) => c.id !== deletedId));
+        detachPrunedCampaignsInMemory([deletedId]);
+        flashStatus('This campaign was deleted by the DM. Linked characters moved to Standalone.', 6500);
+      }
     );
-  }, [activeCampaignId, currentUsername]);
+
+    const unsubChars = subscribeToCampaignCharacters(activeCampaignId, {
+      onUpsert: (rec) => {
+        setSavedCharacters((prev) => {
+          const exists = prev.some((r) => r.id === rec.id);
+          return exists
+            ? prev.map((r) => (r.id === rec.id ? rec : r))
+            : [rec, ...prev];
+        });
+        const openChar = latestCharacterRef.current;
+        if (openChar && openChar.id === rec.id) {
+          const isClean =
+            isReadOnlyRef.current ||
+            savedSnapshotJsonRef.current === JSON.stringify(openChar);
+          if (isClean) {
+            setCharacter(rec.data);
+            setSavedSnapshotJson(JSON.stringify(rec.data));
+          }
+        }
+      },
+      onDelete: (deletedCharId) => {
+        setSavedCharacters((prev) => prev.filter((r) => r.id !== deletedCharId));
+        const openChar = latestCharacterRef.current;
+        if (openChar && openChar.id === deletedCharId) {
+          setCampaignSubTab('roster');
+          flashStatus(`"${openChar.name}" was deleted remotely.`, 6000);
+        }
+      },
+    });
+
+    return () => {
+      unsubCampaign();
+      unsubChars();
+    };
+  }, [activeCampaignId, currentUsername, detachPrunedCampaignsInMemory, flashStatus]);
 
   const sheet = useMemo(() => {
     if (!compendium || !character) return null;
@@ -364,6 +444,7 @@ export default function App() {
 
   const updateCharacter = useCallback((updater: (prev: CharacterState) => CharacterState) => {
     if (isReadOnlyRef.current) return;
+    editVersionRef.current += 1;
     setCharacter((prev) => (prev ? updater(prev) : prev));
   }, []);
 
@@ -1694,24 +1775,36 @@ export default function App() {
 
   const handleUpdateQuantity = useCallback(
     (instanceId: string, delta: number) => {
-      updateCharacter((prev) => ({
-        ...prev,
-        inventory: prev.inventory
+      updateCharacter((prev) => {
+        const nextInventory = prev.inventory
           .map((e) =>
             e.instanceId === instanceId ? { ...e, quantity: e.quantity + delta } : e
           )
-          .filter((e) => e.quantity > 0),
-      }));
+          .filter((e) => e.quantity > 0);
+        // U9: Prune unreferenced customItems when their last inventory entry is removed
+        const remainingIds = new Set(nextInventory.map((e) => e.itemId));
+        return {
+          ...prev,
+          inventory: nextInventory,
+          customItems: prev.customItems.filter((c) => remainingIds.has(c.id)),
+        };
+      });
     },
     [updateCharacter]
   );
 
   const handleRemoveItem = useCallback(
     (instanceId: string) => {
-      updateCharacter((prev) => ({
-        ...prev,
-        inventory: prev.inventory.filter((e) => e.instanceId !== instanceId),
-      }));
+      updateCharacter((prev) => {
+        const nextInventory = prev.inventory.filter((e) => e.instanceId !== instanceId);
+        // U9: Prune unreferenced customItems when their last inventory entry is deleted
+        const remainingIds = new Set(nextInventory.map((e) => e.itemId));
+        return {
+          ...prev,
+          inventory: nextInventory,
+          customItems: prev.customItems.filter((c) => remainingIds.has(c.id)),
+        };
+      });
     },
     [updateCharacter]
   );
@@ -1731,18 +1824,27 @@ export default function App() {
 
   const handleToggleSelection = useCallback(
     (slotId: string, optionId: string, maxSelections: number) => {
+      const slotMeta = sheet?.choiceSlots.find((s) => s.id === slotId);
+      const disabledOptionIds = new Set(
+        (slotMeta?.options ?? []).filter((o) => o.disabled).map((o) => o.id)
+      );
+
       updateCharacter((prev) => {
         const existing = prev.choices.selections[slotId] ?? [];
         let next: string[];
 
         if (existing.includes(optionId)) {
           next = existing.filter((id) => id !== optionId);
-        } else if (maxSelections === 1) {
-          next = [optionId];
-        } else if (existing.length < maxSelections) {
-          next = [...existing, optionId];
         } else {
-          next = existing;
+          // U8: Prune overlapping disabled/fixed selections so they never permanently lock out replacement picks
+          const cleaned = existing.filter((id) => !disabledOptionIds.has(id));
+          if (maxSelections === 1) {
+            next = [optionId];
+          } else if (cleaned.length < maxSelections) {
+            next = [...cleaned, optionId];
+          } else {
+            next = cleaned;
+          }
         }
 
         return {
@@ -1757,7 +1859,7 @@ export default function App() {
         };
       });
     },
-    [updateCharacter]
+    [sheet?.choiceSlots, updateCharacter]
   );
 
   const handleUpdateAsi = useCallback(
@@ -1805,6 +1907,9 @@ export default function App() {
   const handleSave = useCallback(async () => {
     if (!character || isReadOnlySheet) return;
     cancelPendingRpAutoSave();
+    // U2: Track edit version so edits typed while the save request is in flight are never clobbered
+    const saveVersion = editVersionRef.current;
+    const savedCharId = character.id;
     setIsBusy(true);
     try {
       const res = await saveCharacter(character, currentUsername);
@@ -1813,8 +1918,12 @@ export default function App() {
         res.record,
         ...prev.filter((r) => r.id !== res.record.id),
       ]);
-      setCharacter(res.record.data);
-      setSavedSnapshotJson(JSON.stringify(res.record.data));
+      if (latestCharacterRef.current?.id === savedCharId) {
+        if (editVersionRef.current === saveVersion) {
+          setCharacter(res.record.data);
+        }
+        setSavedSnapshotJson(JSON.stringify(res.record.data));
+      }
 
       if (res.detachedFromMissingCampaign && res.detachedCampaignId) {
         const deadId = res.detachedCampaignId;
@@ -1855,13 +1964,40 @@ export default function App() {
     setIsBusy(true);
     try {
       const res = await listCharacters(currentUsername);
+      const previouslySaved = character
+        ? savedCharacters.some((r) => r.id === character.id)
+        : false;
       setSavedCharacters(res.records);
       setStorageMode(res.backend);
+      let deletedOpenCharName: string | null = null;
       if (character) {
         const refreshed = res.records.find((r) => r.id === character.id);
         if (refreshed) {
           setCharacter(refreshed.data);
           setSavedSnapshotJson(JSON.stringify(refreshed.data));
+          setConcentrationPrompt(null);
+        } else if (previouslySaved && compendium) {
+          // U4: Handle open character having been deleted remotely
+          deletedOpenCharName = character.name;
+          const fallback = res.records.find((r) =>
+            isVisibleStandaloneCharacter(r, currentUsername)
+          );
+          if (fallback) {
+            setCharacter(fallback.data);
+            setSavedSnapshotJson(JSON.stringify(fallback.data));
+          } else {
+            const fresh: CharacterState = {
+              ...createDefaultCharacter(compendium, '2024', 'New Adventurer'),
+              campaignId: null,
+              ownerUsername: currentUsername,
+              editorUsernames: [],
+            };
+            setCharacter(fresh);
+            setSavedSnapshotJson(JSON.stringify(fresh));
+          }
+          if (viewMode === 'campaigns' && campaignSubTab === 'sheet') {
+            setCampaignSubTab('roster');
+          }
           setConcentrationPrompt(null);
         }
       }
@@ -1877,16 +2013,22 @@ export default function App() {
       }
 
       flashStatus(
-        res.warning ??
-          campRes.warning ??
-          `Loaded ${res.records.length} character${res.records.length === 1 ? '' : 's'} & ${campRes.campaigns.length} campaign${campRes.campaigns.length === 1 ? '' : 's'}.`,
-        res.warning || campRes.warning ? 6000 : 3500
+        deletedOpenCharName
+          ? `"${deletedOpenCharName}" was deleted remotely and removed from view.`
+          : res.warning ??
+              campRes.warning ??
+              `Loaded ${res.records.length} character${res.records.length === 1 ? '' : 's'} & ${campRes.campaigns.length} campaign${campRes.campaigns.length === 1 ? '' : 's'}.`,
+        deletedOpenCharName || res.warning || campRes.warning ? 6000 : 3500
       );
     } finally {
       setIsBusy(false);
     }
   }, [
     character,
+    compendium,
+    savedCharacters,
+    viewMode,
+    campaignSubTab,
     currentUsername,
     activeCampaignId,
     hasUnsavedChanges,
@@ -2004,7 +2146,9 @@ export default function App() {
       ) {
         return;
       }
-      cancelPendingRpAutoSave();
+      // U1: Actually discard unsaved changes on confirmed user switch
+      if (hasUnsavedChanges) discardUnsavedChanges();
+      else cancelPendingRpAutoSave();
       const savedUser = setStoredUsername(nextUser);
       setCurrentUsername(savedUser);
       setIsBusy(true);
@@ -2044,7 +2188,11 @@ export default function App() {
             (!currentSaved.campaign_id
               ? isVisibleStandaloneCharacter(currentSaved, savedUser)
               : stillInActiveCampaign);
-          if (!keepCurrent) {
+          if (keepCurrent && currentSaved) {
+            // Refresh clean snapshot so any discarded edits cannot linger
+            setCharacter(currentSaved.data);
+            setSavedSnapshotJson(JSON.stringify(currentSaved.data));
+          } else {
             const nextVisible = latestRecords.find((r) =>
               isVisibleStandaloneCharacter(r, savedUser)
             );
@@ -2073,6 +2221,7 @@ export default function App() {
     [
       currentUsername,
       hasUnsavedChanges,
+      discardUnsavedChanges,
       cancelPendingRpAutoSave,
       activeCampaignId,
       viewMode,
@@ -2093,7 +2242,8 @@ export default function App() {
           ) {
             return;
           }
-          cancelPendingRpAutoSave();
+          if (hasUnsavedChanges) discardUnsavedChanges();
+          else cancelPendingRpAutoSave();
           setActiveCampaignId(null);
         }
         return;
@@ -2104,7 +2254,8 @@ export default function App() {
       ) {
         return;
       }
-      cancelPendingRpAutoSave();
+      if (hasUnsavedChanges) discardUnsavedChanges();
+      else cancelPendingRpAutoSave();
       if (nextMode === 'standalone' && compendium) {
         const standalone = savedCharacters.find((r) =>
           isVisibleStandaloneCharacter(r, currentUsername)
@@ -2130,6 +2281,7 @@ export default function App() {
       viewMode,
       activeCampaignId,
       hasUnsavedChanges,
+      discardUnsavedChanges,
       cancelPendingRpAutoSave,
       compendium,
       savedCharacters,
@@ -2417,6 +2569,10 @@ export default function App() {
       const deletedId = activeCampaign.id;
       const deletedName = activeCampaign.name;
       const res = await deleteCampaign(deletedId);
+      if (!res.deleted) {
+        flashStatus(res.error ?? res.warning ?? `Failed to delete "${deletedName}".`, 6500);
+        return;
+      }
       setCampaigns((prev) => prev.filter((c) => c.id !== deletedId));
       // B13: Also detach the currently loaded character + savedSnapshotJson in memory
       detachPrunedCampaignsInMemory([deletedId]);
@@ -2512,15 +2668,38 @@ export default function App() {
           return;
         }
       }
+
+      // U2: Never silently drop unsaved edits when moving the active character
+      const isMovingActive = Boolean(character && character.id === characterId);
+      let recordToMove = rec;
+      if (isMovingActive && hasUnsavedChanges && character) {
+        const saveFirst = window.confirm(
+          `Save your unsaved edits on "${character.name}" before moving? Click OK to save & move, or Cancel to abort.`
+        );
+        if (!saveFirst) return;
+        cancelPendingRpAutoSave();
+        recordToMove = {
+          ...rec,
+          name: character.name.trim() || rec.name,
+          data: character,
+        };
+      }
+
       setIsBusy(true);
       try {
-        const res = await updateCharacterCampaign(rec, targetCampaignId);
+        const res = await updateCharacterCampaign(recordToMove, targetCampaignId);
         setSavedCharacters((prev) =>
           prev.map((r) => (r.id === res.record.id ? res.record : r))
         );
-        if (character?.id === res.record.id) {
+        if (isMovingActive) {
           setCharacter(res.record.data);
           setSavedSnapshotJson(JSON.stringify(res.record.data));
+          // U2: When moving the open character out of Standalone into a campaign, follow it cleanly
+          if (viewMode === 'standalone' && targetCampaignId && res.record.campaign_id === targetCampaignId) {
+            setViewMode('campaigns');
+            setActiveCampaignId(targetCampaignId);
+            setCampaignSubTab('sheet');
+          }
         }
         if (res.detachedFromMissingCampaign && res.detachedCampaignId) {
           const deadId = res.detachedCampaignId;
@@ -2545,7 +2724,10 @@ export default function App() {
       visibleCampaigns,
       currentUsername,
       userCharacterCampaignIds,
-      character?.id,
+      character,
+      hasUnsavedChanges,
+      viewMode,
+      cancelPendingRpAutoSave,
       campaigns,
       detachPrunedCampaignsInMemory,
       flashStatus,
@@ -2684,13 +2866,22 @@ export default function App() {
         setSavedSnapshotJson(JSON.stringify(res.record.data));
         setConcentrationPrompt(null);
 
+        // U12: Handle missing-campaign detachment cleanly on import
+        if (res.detachedFromMissingCampaign && res.detachedCampaignId) {
+          const deadId = res.detachedCampaignId;
+          pruneLocalCampaignIds([deadId]);
+          setCampaigns((prev) => prev.filter((c) => c.id !== deadId));
+          detachPrunedCampaignsInMemory([deadId]);
+        }
+
         if (targetCampaignId && res.record.campaign_id === targetCampaignId) {
           setCampaignSubTab('sheet');
         }
 
-        const destLabel = targetCampaignId
-          ? visibleCampaigns.find((c) => c.id === targetCampaignId)?.name ?? 'campaign'
-          : 'Standalone Characters';
+        const destLabel =
+          targetCampaignId && res.record.campaign_id === targetCampaignId
+            ? visibleCampaigns.find((c) => c.id === targetCampaignId)?.name ?? 'campaign'
+            : 'Standalone Characters';
         flashStatus(
           res.notice ??
             res.warning ??
@@ -2706,6 +2897,7 @@ export default function App() {
       currentUsername,
       visibleCampaigns,
       cancelPendingRpAutoSave,
+      detachPrunedCampaignsInMemory,
       flashStatus,
     ]
   );
@@ -2884,18 +3076,28 @@ export default function App() {
     if (!activeCampaignId) return;
     setIsBusy(true);
     try {
-      const [latestCamp, latestChars] = await Promise.all([
-        fetchCampaignById(activeCampaignId, currentUsername),
+      // U5: Propagate Supabase/offline warnings rather than flashing a false "Synced" toast
+      const [campRes, latestChars] = await Promise.all([
+        fetchCampaignByIdWithStatus(activeCampaignId, currentUsername),
         listCharacters(currentUsername, new Set(visibleCampaigns.map((c) => c.id))),
       ]);
       setSavedCharacters(latestChars.records);
-      if (latestCamp) {
-        setCampaigns((prev) => prev.map((c) => (c.id === latestCamp.id ? latestCamp : c)));
-        flashStatus('Synced campaign roster & initiative.');
-      } else {
+      setStorageMode(latestChars.backend);
+      if (campRes.deletedRemotely) {
         setCampaigns((prev) => prev.filter((c) => c.id !== activeCampaignId));
         detachPrunedCampaignsInMemory([activeCampaignId]);
         flashStatus('This campaign no longer exists in Supabase and was removed.', 6000);
+      } else if (campRes.campaign) {
+        setCampaigns((prev) =>
+          prev.map((c) => (c.id === campRes.campaign!.id ? campRes.campaign! : c))
+        );
+        const warning = campRes.warning ?? latestChars.warning;
+        flashStatus(
+          warning ?? 'Synced campaign roster & initiative.',
+          warning ? 6000 : 3500
+        );
+      } else if (campRes.warning) {
+        flashStatus(campRes.warning, 6000);
       }
     } finally {
       setIsBusy(false);
@@ -2954,6 +3156,7 @@ export default function App() {
             {' '}or shared sheet editors can edit).
           </div>
           <SheetPane
+            key={`ro-${character.id}`}
             sheet={sheet}
             concentrationPrompt={null}
             layoutMode="play"
@@ -2993,6 +3196,7 @@ export default function App() {
       return (
         <div className="mx-auto max-w-5xl">
           <SheetPane
+            key={`play-${character.id}`}
             sheet={sheet}
             concentrationPrompt={concentrationPrompt}
             layoutMode="play"
@@ -3051,6 +3255,7 @@ export default function App() {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="lg:col-span-5">
           <BuilderPane
+            key={`builder-${character.id}`}
             state={character}
             sheet={sheet}
             compendium={compendium}
@@ -3091,8 +3296,9 @@ export default function App() {
         </div>
 
         <div className="lg:col-span-7">
-          <div className="lg:sticky lg:top-[108px] lg:max-h-[calc(100vh-124px)] lg:overflow-y-auto lg:pr-1">
+          <div className="lg:sticky lg:top-32 lg:z-10 lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto lg:pr-1">
             <SheetPane
+              key={`edit-${character.id}`}
               sheet={sheet}
               concentrationPrompt={concentrationPrompt}
               layoutMode="edit"
@@ -3184,6 +3390,7 @@ export default function App() {
         </main>
       ) : activeCampaign ? (
         <CampaignView
+          key={activeCampaign.id}
           campaign={activeCampaign}
           subTab={campaignSubTab}
           onChangeSubTab={(tab) => {
@@ -3196,7 +3403,8 @@ export default function App() {
               return;
             }
             if (campaignSubTab === 'sheet' && tab !== 'sheet') {
-              cancelPendingRpAutoSave();
+              if (hasUnsavedChanges) discardUnsavedChanges();
+              else cancelPendingRpAutoSave();
             }
             setCampaignSubTab(tab);
           }}
@@ -3214,7 +3422,8 @@ export default function App() {
             ) {
               return;
             }
-            cancelPendingRpAutoSave();
+            if (hasUnsavedChanges) discardUnsavedChanges();
+            else cancelPendingRpAutoSave();
             setActiveCampaignId(null);
           }}
           onRenameCampaign={handleRenameCampaign}

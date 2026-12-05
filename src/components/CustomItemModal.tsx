@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { ArmorCategory, ItemCategory } from '../types/compendium';
 import type { CustomItemDefinition } from '../types/character';
@@ -59,7 +59,7 @@ export function CustomItemModal({
 
   const [name, setName] = useState(initialItem?.name ?? '');
   const [category, setCategory] = useState<ItemCategory>(initialItem?.category ?? 'weapon');
-  const [quantity, setQuantity] = useState(initialQuantity);
+  const [quantityInput, setQuantityInput] = useState(String(Math.max(1, initialQuantity)));
   const [requiresAttunement, setRequiresAttunement] = useState(
     Boolean(initialItem?.requiresAttunement)
   );
@@ -72,8 +72,8 @@ export function CustomItemModal({
       ? initialItem.armorCategory
       : 'medium'
   );
-  const [baseAc, setBaseAc] = useState(
-    initialItem?.baseAc ?? (initialItem?.category === 'shield' ? 2 : 14)
+  const [baseAcInput, setBaseAcInput] = useState(
+    String(initialItem?.baseAc ?? (initialItem?.category === 'shield' ? 2 : 14))
   );
   const [dexCapMode, setDexCapMode] = useState<'auto' | 'uncapped' | '2' | '0'>(
     initialDexCapMode(initialItem)
@@ -94,8 +94,22 @@ export function CustomItemModal({
   const [mastery, setMastery] = useState<string>(initialItem?.mastery ?? '');
 
   // General flat bonuses
-  const [acBonus, setAcBonus] = useState(initialItem?.acBonus ?? 0);
-  const [savingThrowBonus, setSavingThrowBonus] = useState(initialItem?.savingThrowBonus ?? 0);
+  const [acBonusInput, setAcBonusInput] = useState(String(initialItem?.acBonus ?? 0));
+  const [savingThrowBonusInput, setSavingThrowBonusInput] = useState(
+    String(initialItem?.savingThrowBonus ?? 0)
+  );
+
+  // U10: Escape key dismisses modal
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
 
   const toggleProperty = (prop: string) => {
     setProperties((prev) =>
@@ -115,6 +129,23 @@ export function CustomItemModal({
       else if (dexCapMode === '0') resolvedMaxDex = 0;
       else resolvedMaxDex = armorCategory === 'heavy' ? 0 : armorCategory === 'medium' ? 2 : null;
     }
+
+    const parsedBaseAc = Number(baseAcInput.trim());
+    const baseAc = Number.isFinite(parsedBaseAc)
+      ? Math.max(1, Math.min(30, Math.floor(parsedBaseAc)))
+      : category === 'shield'
+        ? 2
+        : 10;
+    const parsedAcBonus = Number(acBonusInput.trim());
+    const acBonus = Number.isFinite(parsedAcBonus)
+      ? Math.max(-10, Math.min(20, Math.floor(parsedAcBonus)))
+      : 0;
+    const parsedSaveBonus = Number(savingThrowBonusInput.trim());
+    const savingThrowBonus = Number.isFinite(parsedSaveBonus)
+      ? Math.max(-10, Math.min(20, Math.floor(parsedSaveBonus)))
+      : 0;
+    const parsedQty = Number(quantityInput.trim());
+    const quantity = Number.isFinite(parsedQty) ? Math.max(1, Math.min(999, Math.floor(parsedQty))) : 1;
 
     const def: CustomItemDefinition = {
       id: initialItem?.id ?? `custom-${generateCharacterId()}`,
@@ -149,12 +180,15 @@ export function CustomItemModal({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="custom-item-modal-title"
         className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between border-b border-zinc-800 pb-3">
           <div>
-            <h3 className="text-sm font-semibold text-zinc-100">
+            <h3 id="custom-item-modal-title" className="text-sm font-semibold text-zinc-100">
               {isEditing ? 'Edit Custom Item' : 'Create Custom Item'}
             </h3>
             <p className="text-[11px] text-zinc-500">
@@ -164,6 +198,7 @@ export function CustomItemModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close custom item dialog"
             className="rounded p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
           >
             <X className="h-4 w-4" />
@@ -192,8 +227,8 @@ export function CustomItemModal({
                 onChange={(e) => {
                   const next = e.target.value as ItemCategory;
                   setCategory(next);
-                  if (next === 'shield') setBaseAc(2);
-                  else if (next === 'armor') setBaseAc(14);
+                  if (next === 'shield') setBaseAcInput('2');
+                  else if (next === 'armor') setBaseAcInput('14');
                 }}
                 className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-100 outline-none focus:border-zinc-500"
               >
@@ -214,9 +249,9 @@ export function CustomItemModal({
                   onChange={(e) => {
                     const next = e.target.value as ArmorCategory;
                     setArmorCategory(next);
-                    if (next === 'light') setBaseAc(12);
-                    else if (next === 'medium') setBaseAc(14);
-                    else if (next === 'heavy') setBaseAc(18);
+                    if (next === 'light') setBaseAcInput('12');
+                    else if (next === 'medium') setBaseAcInput('14');
+                    else if (next === 'heavy') setBaseAcInput('18');
                   }}
                   className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-zinc-100"
                 >
@@ -228,11 +263,10 @@ export function CustomItemModal({
               <div>
                 <label className="mb-1 block text-[10px] uppercase text-zinc-500">Base AC</label>
                 <input
-                  type="number"
-                  min={10}
-                  max={25}
-                  value={baseAc}
-                  onChange={(e) => setBaseAc(Number(e.target.value) || 10)}
+                  type="text"
+                  inputMode="numeric"
+                  value={baseAcInput}
+                  onChange={(e) => setBaseAcInput(e.target.value)}
                   className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
                 />
               </div>
@@ -272,11 +306,10 @@ export function CustomItemModal({
               <div>
                 <label className="mb-1 block text-[10px] uppercase text-zinc-500">Base Shield AC</label>
                 <input
-                  type="number"
-                  min={1}
-                  max={5}
-                  value={baseAc}
-                  onChange={(e) => setBaseAc(Number(e.target.value) || 2)}
+                  type="text"
+                  inputMode="numeric"
+                  value={baseAcInput}
+                  onChange={(e) => setBaseAcInput(e.target.value)}
                   className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
                 />
               </div>
@@ -419,33 +452,30 @@ export function CustomItemModal({
             <div>
               <label className="mb-1 block text-[10px] uppercase text-zinc-500">Flat AC Bonus</label>
               <input
-                type="number"
-                min={-5}
-                max={10}
-                value={acBonus}
-                onChange={(e) => setAcBonus(Number(e.target.value) || 0)}
+                type="text"
+                inputMode="numeric"
+                value={acBonusInput}
+                onChange={(e) => setAcBonusInput(e.target.value)}
                 className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
               />
             </div>
             <div>
               <label className="mb-1 block text-[10px] uppercase text-zinc-500">All Saves Bonus</label>
               <input
-                type="number"
-                min={-5}
-                max={10}
-                value={savingThrowBonus}
-                onChange={(e) => setSavingThrowBonus(Number(e.target.value) || 0)}
+                type="text"
+                inputMode="numeric"
+                value={savingThrowBonusInput}
+                onChange={(e) => setSavingThrowBonusInput(e.target.value)}
                 className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
               />
             </div>
             <div>
               <label className="mb-1 block text-[10px] uppercase text-zinc-500">Quantity</label>
               <input
-                type="number"
-                min={1}
-                max={999}
-                value={quantity}
-                onChange={(e) => setQuantity(Math.max(1, Number(e.target.value) || 1))}
+                type="text"
+                inputMode="numeric"
+                value={quantityInput}
+                onChange={(e) => setQuantityInput(e.target.value)}
                 className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
               />
             </div>

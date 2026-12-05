@@ -1282,34 +1282,44 @@ export async function regenerateCampaignJoinCode(campaign: CampaignRecord): Prom
   return { campaign: updated, backend: 'local' };
 }
 
-/** Delete a campaign (DM only) — detaches linked characters instead of deleting them */
+/** Delete a campaign (DM only) — deletes campaign row first (atomic FK ON DELETE SET NULL), then detaches JSONB/local links */
 export async function deleteCampaign(campaignId: string): Promise<{
+  deleted: boolean;
   backend: StorageBackendMode;
   warning?: string;
+  error?: string;
 }> {
-  await detachCampaignCharacters(campaignId);
-  pruneLocalCampaignIds([campaignId]);
-
   if (supabase) {
     const { error } = await supabase.from('campaigns').delete().eq('id', campaignId);
     if (error) {
       return {
-        backend: 'local',
-        warning: `Removed locally, but Supabase delete failed (${error.message}).`,
+        deleted: false,
+        backend: 'supabase',
+        error: `Failed to delete campaign in Supabase (${formatSupabaseError(error)}).`,
+        warning: `Failed to delete campaign in Supabase (${formatSupabaseError(error)}).`,
       };
     }
-    return { backend: 'supabase' };
+    await detachCampaignCharacters(campaignId);
+    pruneLocalCampaignIds([campaignId]);
+    return { deleted: true, backend: 'supabase' };
   }
 
-  return { backend: 'local' };
+  await detachCampaignCharacters(campaignId);
+  pruneLocalCampaignIds([campaignId]);
+  return { deleted: true, backend: 'local' };
 }
 
-/** Fetch the latest campaign record (used for manual Refresh fallback).
- *  Prunes the campaign ID from localStorage if Supabase confirms it no longer exists. */
-export async function fetchCampaignById(
+/** Fetch the latest campaign record with explicit error/offline status (used for manual Refresh).
+ *  Prunes the campaign ID from localStorage only when Supabase confirms it no longer exists. */
+export async function fetchCampaignByIdWithStatus(
   campaignId: string,
   currentUsername?: string
-): Promise<CampaignRecord | null> {
+): Promise<{
+  campaign: CampaignRecord | null;
+  backend: StorageBackendMode;
+  deletedRemotely?: boolean;
+  warning?: string;
+}> {
   if (supabase) {
     const { data, error } = await supabase
       .from('campaigns')
@@ -1322,16 +1332,36 @@ export async function fetchCampaignById(
         if (norm) {
           const sanitized = currentUsername ? sanitizeCampaignForUser(norm, currentUsername) : norm;
           upsertLocalCampaign(sanitized);
-          return sanitized;
+          return { campaign: sanitized, backend: 'supabase' };
         }
       }
       // Confirmed absent in Supabase `campaigns` table — prune stale localStorage entry
       pruneLocalCampaignIds([campaignId]);
-      return null;
+      return { campaign: null, backend: 'supabase', deletedRemotely: true };
     }
+    const localFound = readLocalCampaigns().find((c) => c.id === campaignId) ?? null;
+    const sanitizedLocal =
+      localFound && currentUsername ? sanitizeCampaignForUser(localFound, currentUsername) : localFound;
+    return {
+      campaign: sanitizedLocal,
+      backend: 'local',
+      warning: `Could not reach Supabase (${formatSupabaseError(error)}). Showing cached campaign.`,
+    };
   }
   const found = readLocalCampaigns().find((c) => c.id === campaignId) ?? null;
-  return found && currentUsername ? sanitizeCampaignForUser(found, currentUsername) : found;
+  return {
+    campaign: found && currentUsername ? sanitizeCampaignForUser(found, currentUsername) : found,
+    backend: 'local',
+  };
+}
+
+/** Fetch the latest campaign record (thin wrapper over fetchCampaignByIdWithStatus). */
+export async function fetchCampaignById(
+  campaignId: string,
+  currentUsername?: string
+): Promise<CampaignRecord | null> {
+  const res = await fetchCampaignByIdWithStatus(campaignId, currentUsername);
+  return res.campaign;
 }
 
 /** Persist updated initiative_state to Supabase campaigns row (and local cache) */
@@ -1378,11 +1408,12 @@ export async function saveCampaignInitiative(
   return { campaign: updated, backend: 'local' };
 }
 
-/** Subscribe to Supabase Realtime updates on a single campaign row (sanitizes DM secrets for non-DMs) */
+/** Subscribe to Supabase Realtime UPDATE and DELETE events on a single campaign row (sanitizes DM secrets for non-DMs) */
 export function subscribeToCampaign(
   campaignId: string,
   onUpdate: (updated: CampaignRecord) => void,
-  currentUsername?: string
+  currentUsername?: string,
+  onDelete?: (deletedCampaignId: string) => void
 ): () => void {
   if (!supabase) return () => {};
 
@@ -1403,6 +1434,19 @@ export function subscribeToCampaign(
           upsertLocalCampaign(sanitized);
           onUpdate(sanitized);
         }
+      }
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'DELETE',
+        schema: 'public',
+        table: 'campaigns',
+        filter: `id=eq.${campaignId}`,
+      },
+      () => {
+        pruneLocalCampaignIds([campaignId]);
+        onDelete?.(campaignId);
       }
     )
     .subscribe();

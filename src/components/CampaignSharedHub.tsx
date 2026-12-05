@@ -88,6 +88,9 @@ export function CampaignSharedHub({
 
   // --- Party Loot State ---
   const [currencyStep, setCurrencyStep] = useState('10');
+  const [currencyDrafts, setCurrencyDrafts] = useState<
+    Partial<Record<keyof CurrencyPouch, string>>
+  >({});
   const [stashName, setStashName] = useState('');
   const [stashQty, setStashQty] = useState('1');
   const [stashNotes, setStashNotes] = useState('');
@@ -323,6 +326,7 @@ export function CampaignSharedHub({
 
   const handleSetCurrency = async (key: keyof CurrencyPouch, value: number) => {
     const nextVal = Math.max(0, Math.floor(value) || 0);
+    if (nextVal === (shared.partyCurrency[key] ?? 0)) return;
     await onSaveSharedData(
       {
         ...shared,
@@ -330,6 +334,22 @@ export function CampaignSharedHub({
       },
       ['partyCurrency']
     );
+  };
+
+  const commitCurrencyDraft = (key: keyof CurrencyPouch) => {
+    const raw = currencyDrafts[key];
+    setCurrencyDrafts((prev) => {
+      if (!(key in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
+    if (raw === undefined) return;
+    const trimmed = raw.trim();
+    if (trimmed === '') return;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return;
+    void handleSetCurrency(key, Math.max(0, Math.floor(parsed)));
   };
 
   const handleAddStashItem = async (e: React.FormEvent) => {
@@ -911,11 +931,30 @@ export function CampaignSharedHub({
                       {label}
                     </div>
                     <input
-                      type="number"
-                      min={0}
-                      value={val}
+                      type="text"
+                      inputMode="numeric"
+                      value={key in currencyDrafts ? currencyDrafts[key] ?? '' : String(val)}
                       aria-label={`Party ${label}`}
-                      onChange={(e) => handleSetCurrency(key, Number(e.target.value))}
+                      onFocus={() =>
+                        setCurrencyDrafts((prev) => ({ ...prev, [key]: String(val) }))
+                      }
+                      onChange={(e) =>
+                        setCurrencyDrafts((prev) => ({ ...prev, [key]: e.target.value }))
+                      }
+                      onBlur={() => commitCurrencyDraft(key)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          commitCurrencyDraft(key);
+                          e.currentTarget.blur();
+                        } else if (e.key === 'Escape') {
+                          setCurrencyDrafts((prev) => {
+                            const copy = { ...prev };
+                            delete copy[key];
+                            return copy;
+                          });
+                          e.currentTarget.blur();
+                        }
+                      }}
                       className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900 px-1.5 py-1 text-center font-mono text-sm font-semibold text-zinc-100 tabular-nums outline-none focus:border-zinc-500"
                     />
                     <div className="mt-1.5 flex items-center justify-center gap-1">

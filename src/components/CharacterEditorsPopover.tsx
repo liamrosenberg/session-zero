@@ -118,7 +118,7 @@ export function CharacterEditorsPopover({
 
       {open && (
         <div
-          className={`absolute top-full z-40 mt-1.5 w-72 rounded-xl border border-zinc-700 bg-zinc-950 p-3.5 text-left shadow-2xl ${
+          className={`absolute top-full z-40 mt-1.5 w-[min(18rem,calc(100vw-2rem))] rounded-xl border border-zinc-700 bg-zinc-950 p-3.5 text-left shadow-2xl ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >

@@ -183,7 +183,8 @@ function InventoryItemRow({
             (item.category === 'armor' ||
               item.category === 'shield' ||
               item.category === 'weapon' ||
-              item.isMagic) &&
+              item.isMagic ||
+              item.isCustom) &&
             onToggleEquip && (
               <button
                 type="button"
@@ -202,7 +203,18 @@ function InventoryItemRow({
             <div className="flex items-center rounded border border-zinc-800 bg-zinc-950">
               <button
                 type="button"
-                onClick={() => onUpdateItemQuantity(item.instanceId, -1)}
+                onClick={() => {
+                  if (
+                    item.quantity <= 1 &&
+                    (item.equipped || item.isQuestItem) &&
+                    !window.confirm(
+                      `Remove ${item.equipped ? 'equipped ' : ''}${item.isQuestItem ? 'Key Item ' : ''}"${item.name}" from inventory?`
+                    )
+                  ) {
+                    return;
+                  }
+                  onUpdateItemQuantity(item.instanceId, -1);
+                }}
                 title={showUseButton ? 'Use 1 (decrease quantity)' : 'Decrease quantity'}
                 className="inline-flex h-6 items-center gap-0.5 px-1.5 text-[10px] text-zinc-400 transition hover:text-zinc-100"
               >

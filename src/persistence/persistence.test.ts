@@ -67,7 +67,9 @@ import {
   clearLocalCampaignCache,
   createCampaign,
   createEmptySharedData,
+  deleteCampaign,
   escapeLikePattern,
+  fetchCampaignByIdWithStatus,
   isCampaignEditor,
   isCampaignMember,
   isPrimaryDm,
@@ -1026,5 +1028,65 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     });
     const listRes = await listCharacters('liam');
     expect(listRes.records.find((r) => r.id === 'c-dirty')?.name).toBe('Offline Newer Hero');
+  });
+
+  it('enforces U5 atomic campaign delete ordering and explicit fetchCampaignByIdWithStatus offline warnings', async () => {
+    const campId = 'eeee1111-1111-4111-8111-111111111111';
+    const camp = {
+      id: campId,
+      name: 'Strahd',
+      join_code: 'STR123',
+      dm_username: 'Liam',
+      editor_usernames: [],
+      member_usernames: [],
+      allowed_sources: null as string[] | null,
+      shared_data: createEmptySharedData(),
+      initiative_state: { round: 1, activeIndex: 0, combatants: [] },
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+    window.localStorage.setItem('session-zero.campaigns.v1', JSON.stringify([camp]));
+
+    // U5: When Supabase delete fails, deleteCampaign returns deleted: false and does NOT wipe local cache
+    mockFrom.mockReturnValue({
+      delete: () => ({
+        eq: async () => ({ error: { message: 'permission denied' } }),
+      }),
+    });
+    const delFail = await deleteCampaign(campId);
+    expect(delFail.deleted).toBe(false);
+    expect(delFail.error).toContain('permission denied');
+    expect(JSON.parse(window.localStorage.getItem('session-zero.campaigns.v1') || '[]')).toHaveLength(1);
+
+    // U5: fetchCampaignByIdWithStatus surfaces warning when Supabase is unreachable (never marks deletedRemotely)
+    mockFrom.mockReturnValue({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: null,
+            error: { message: 'network timeout' },
+          }),
+        }),
+      }),
+    });
+    const offlineFetch = await fetchCampaignByIdWithStatus(campId, 'Liam');
+    expect(offlineFetch.deletedRemotely).toBeUndefined();
+    expect(offlineFetch.warning).toContain('network timeout');
+    expect(offlineFetch.campaign?.id).toBe(campId);
+
+    // When Supabase confirms absence (data: null, error: null), deletedRemotely is true and cache is pruned
+    mockFrom.mockReturnValue({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: null,
+            error: null,
+          }),
+        }),
+      }),
+    });
+    const deletedFetch = await fetchCampaignByIdWithStatus(campId, 'Liam');
+    expect(deletedFetch.deletedRemotely).toBe(true);
+    expect(deletedFetch.campaign).toBeNull();
   });
 });

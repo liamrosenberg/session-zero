@@ -67,7 +67,7 @@ export function ArcaneWardHudStrip({
   const [wardDelta, setWardDelta] = useState('4');
   if (!ward) return null;
 
-  const delta = Math.max(1, Math.floor(Number(wardDelta) || 0));
+  const delta = Math.max(0, Math.floor(Number(wardDelta) || 0));
 
   const setWardHp = (next: number) => {
     if (readOnly || !onPatchSubclassTrackers) return;
@@ -101,16 +101,16 @@ export function ArcaneWardHudStrip({
           />
           <button
             type="button"
-            disabled={ward.currentHp <= 0}
-            onClick={() => setWardHp(ward.currentHp - delta)}
+            disabled={delta <= 0 || ward.currentHp <= 0}
+            onClick={() => delta > 0 && setWardHp(ward.currentHp - delta)}
             className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
           >
             Damage
           </button>
           <button
             type="button"
-            disabled={ward.currentHp >= ward.maxHp}
-            onClick={() => setWardHp(ward.currentHp + delta)}
+            disabled={delta <= 0 || ward.currentHp >= ward.maxHp}
+            onClick={() => delta > 0 && setWardHp(ward.currentHp + delta)}
             title="Recharge Arcane Ward (+2 × Abjuration spell level)"
             className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
           >
@@ -155,6 +155,7 @@ export function SubclassCombatTrackers({
   const [collapsedCompanions, setCollapsedCompanions] = useState<Record<string, boolean>>({});
   const [companionDeltas, setCompanionDeltas] = useState<Record<string, string>>({});
   const [beastDelta, setBeastDelta] = useState('5');
+  const [beastMaxDraft, setBeastMaxDraft] = useState<string | null>(null);
 
   const activeCompanions =
     meta.companions && meta.companions.length > 0
@@ -1823,15 +1824,33 @@ export function SubclassCombatTrackers({
                   <label className="flex items-center gap-1 text-[10px] text-zinc-500">
                     <span>Max</span>
                     <input
-                      type="number"
-                      min={1}
-                      value={meta.moonDruid.beastHpMax}
-                      onChange={(e) => {
-                        const nextMax = Math.max(1, Math.floor(Number(e.target.value) || 1));
+                      type="text"
+                      inputMode="numeric"
+                      aria-label="Beast Max HP"
+                      value={beastMaxDraft !== null ? beastMaxDraft : String(meta.moonDruid.beastHpMax)}
+                      onFocus={() => setBeastMaxDraft(String(meta.moonDruid!.beastHpMax))}
+                      onChange={(e) => setBeastMaxDraft(e.target.value)}
+                      onBlur={() => {
+                        const raw = beastMaxDraft;
+                        setBeastMaxDraft(null);
+                        if (raw === null) return;
+                        const trimmed = raw.trim();
+                        if (trimmed === '') return;
+                        const parsed = Number(trimmed);
+                        if (!Number.isFinite(parsed)) return;
+                        const nextMax = Math.max(1, Math.floor(parsed));
                         patch({
                           moonBeastHpMax: nextMax,
                           moonBeastHpCurrent: Math.min(meta.moonDruid!.beastHpCurrent, nextMax),
                         });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.currentTarget.blur();
+                        } else if (e.key === 'Escape') {
+                          setBeastMaxDraft(null);
+                          e.currentTarget.blur();
+                        }
                       }}
                       className="w-12 rounded border border-zinc-800 bg-zinc-950 px-1 py-0.5 text-center font-mono text-[11px] text-zinc-100 outline-none focus:border-zinc-500"
                     />
@@ -1839,7 +1858,9 @@ export function SubclassCombatTrackers({
                 )}
               </div>
 
-              {!readOnly && (
+              {!readOnly && (() => {
+                const parsedBeastDelta = Math.max(0, Math.floor(Number(beastDelta) || 0));
+                return (
                 <div className="flex items-center gap-1">
                   <input
                     type="number"
@@ -1851,40 +1872,50 @@ export function SubclassCombatTrackers({
                   />
                   <button
                     type="button"
+                    disabled={parsedBeastDelta <= 0 || meta.moonDruid.beastHpCurrent <= 0}
                     onClick={() => {
-                      const d = Math.max(1, Math.floor(Number(beastDelta) || 0));
+                      if (parsedBeastDelta <= 0) return;
                       patch({
-                        moonBeastHpCurrent: Math.max(0, meta.moonDruid!.beastHpCurrent - d),
+                        moonBeastHpCurrent: Math.max(
+                          0,
+                          meta.moonDruid!.beastHpCurrent - parsedBeastDelta
+                        ),
                       });
                     }}
-                    className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-200 hover:border-zinc-500"
+                    className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-200 hover:border-zinc-500 disabled:opacity-40"
                   >
                     Dmg
                   </button>
                   <button
                     type="button"
+                    disabled={
+                      parsedBeastDelta <= 0 ||
+                      meta.moonDruid.beastHpCurrent >= meta.moonDruid.beastHpMax
+                    }
                     onClick={() => {
-                      const d = Math.max(1, Math.floor(Number(beastDelta) || 0));
+                      if (parsedBeastDelta <= 0) return;
                       patch({
                         moonBeastHpCurrent: Math.min(
                           meta.moonDruid!.beastHpMax,
-                          meta.moonDruid!.beastHpCurrent + d
+                          meta.moonDruid!.beastHpCurrent + parsedBeastDelta
                         ),
                       });
                     }}
-                    className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950 hover:bg-white"
+                    className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950 hover:bg-white disabled:opacity-40"
                   >
                     Heal
                   </button>
                   <button
                     type="button"
+                    disabled={meta.moonDruid.beastHpCurrent >= meta.moonDruid.beastHpMax}
                     onClick={() => patch({ moonBeastHpCurrent: meta.moonDruid!.beastHpMax })}
-                    className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:text-zinc-100"
+                    className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:text-zinc-100 disabled:opacity-40"
                   >
                     Full
                   </button>
                 </div>
-              )}
+                );
+              })()}
             </div>
           )}
         </div>
@@ -2152,7 +2183,9 @@ export function SubclassCombatTrackers({
                 </div>
 
                 {/* Inline Companion HP Tracker */}
-                {!readOnly && comp.kind !== 'manifest-mind' && (
+                {!readOnly && comp.kind !== 'manifest-mind' && (() => {
+                  const parsedCompDelta = Math.max(0, Math.floor(Number(deltaStr) || 0));
+                  return (
                   <div className="flex flex-wrap items-center justify-end gap-1.5">
                     <input
                       type="number"
@@ -2166,10 +2199,10 @@ export function SubclassCombatTrackers({
                     />
                     <button
                       type="button"
-                      disabled={comp.currentHp <= 0}
+                      disabled={parsedCompDelta <= 0 || comp.currentHp <= 0}
                       onClick={() => {
-                        const d = Math.max(1, Math.floor(Number(deltaStr) || 0));
-                        setCompHp(Math.max(0, comp.currentHp - d));
+                        if (parsedCompDelta <= 0) return;
+                        setCompHp(Math.max(0, comp.currentHp - parsedCompDelta));
                       }}
                       className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-500 disabled:opacity-40"
                     >
@@ -2177,10 +2210,10 @@ export function SubclassCombatTrackers({
                     </button>
                     <button
                       type="button"
-                      disabled={comp.currentHp >= comp.maxHp}
+                      disabled={parsedCompDelta <= 0 || comp.currentHp >= comp.maxHp}
                       onClick={() => {
-                        const d = Math.max(1, Math.floor(Number(deltaStr) || 0));
-                        setCompHp(Math.min(comp.maxHp, comp.currentHp + d));
+                        if (parsedCompDelta <= 0) return;
+                        setCompHp(Math.min(comp.maxHp, comp.currentHp + parsedCompDelta));
                       }}
                       className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950 hover:bg-white disabled:opacity-40"
                     >
@@ -2196,7 +2229,8 @@ export function SubclassCombatTrackers({
                       Full
                     </button>
                   </div>
-                )}
+                  );
+                })()}
               </div>
             )}
           </div>

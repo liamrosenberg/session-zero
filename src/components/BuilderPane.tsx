@@ -134,6 +134,52 @@ export function BuilderPane({
   const [spellbookLevelFilter, setSpellbookLevelFilter] = useState<'all' | number>('all');
   const [sourcesPopoverOpen, setSourcesPopoverOpen] = useState(false);
   const [personalSources, setPersonalSources] = useState<string[] | null>(null);
+  const [abilityDrafts, setAbilityDrafts] = useState<Partial<Record<AbilityKey, string>>>({});
+  const [hpRollDrafts, setHpRollDrafts] = useState<Record<number, string>>({});
+  const [customHpDraft, setCustomHpDraft] = useState<string | null>(null);
+
+  const commitAbilityDraft = (ab: AbilityKey) => {
+    const raw = abilityDrafts[ab];
+    setAbilityDrafts((prev) => {
+      if (!(ab in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[ab];
+      return copy;
+    });
+    if (raw === undefined) return;
+    const trimmed = raw.trim();
+    if (trimmed === '') return;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return;
+    onChangeAbility(ab, Math.max(1, Math.min(20, Math.floor(parsed))));
+  };
+
+  const commitHpRollDraft = (idx: number, hitDie: number) => {
+    const raw = hpRollDrafts[idx];
+    setHpRollDrafts((prev) => {
+      if (!(idx in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[idx];
+      return copy;
+    });
+    if (raw === undefined) return;
+    const trimmed = raw.trim();
+    if (trimmed === '') return;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return;
+    onUpdateHpRoll(idx, Math.max(1, Math.min(hitDie, Math.floor(parsed))));
+  };
+
+  const commitCustomHpDraft = () => {
+    const raw = customHpDraft;
+    setCustomHpDraft(null);
+    if (raw === null) return;
+    const trimmed = raw.trim();
+    if (trimmed === '') return;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return;
+    onUpdateCustomBaseHp(Math.max(1, Math.floor(parsed)));
+  };
   const sourcesPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -391,7 +437,7 @@ export function BuilderPane({
               </button>
 
               {sourcesPopoverOpen && (
-                <div className="absolute right-0 top-full z-40 mt-1.5 w-80 rounded-xl border border-zinc-700 bg-zinc-950 p-3.5 shadow-2xl">
+                <div className="absolute right-0 top-full z-40 mt-1.5 w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-zinc-700 bg-zinc-950 p-3.5 shadow-2xl">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -840,16 +886,33 @@ export function BuilderPane({
                   {ABILITY_SHORT[ab]}
                 </span>
                 <input
-                  type="number"
-                  min={3}
-                  max={20}
-                  value={state.baseAbilities[ab]}
-                  onChange={(e) =>
-                    onChangeAbility(
-                      ab,
-                      Math.max(1, Math.min(20, Number(e.target.value) || 10))
-                    )
+                  type="text"
+                  inputMode="numeric"
+                  aria-label={`${ABILITY_SHORT[ab]} base score`}
+                  value={ab in abilityDrafts ? abilityDrafts[ab] ?? '' : String(state.baseAbilities[ab])}
+                  onFocus={() =>
+                    setAbilityDrafts((prev) => ({
+                      ...prev,
+                      [ab]: String(state.baseAbilities[ab]),
+                    }))
                   }
+                  onChange={(e) =>
+                    setAbilityDrafts((prev) => ({ ...prev, [ab]: e.target.value }))
+                  }
+                  onBlur={() => commitAbilityDraft(ab)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      commitAbilityDraft(ab);
+                      e.currentTarget.blur();
+                    } else if (e.key === 'Escape') {
+                      setAbilityDrafts((prev) => {
+                        const copy = { ...prev };
+                        delete copy[ab];
+                        return copy;
+                      });
+                      e.currentTarget.blur();
+                    }
+                  }}
                   className="mt-1 w-12 rounded border border-zinc-800 bg-zinc-900 py-0.5 text-center font-mono text-sm font-semibold text-zinc-100 outline-none focus:border-zinc-500"
                 />
                 <div className="mt-1 font-mono text-[10px] text-zinc-500 tabular-nums">
@@ -929,16 +992,30 @@ export function BuilderPane({
                       L{slot.level} · d{slot.hitDie}
                     </span>
                     <input
-                      type="number"
-                      min={1}
-                      max={slot.hitDie}
-                      value={val}
-                      onChange={(e) =>
-                        onUpdateHpRoll(
-                          idx,
-                          Math.max(1, Math.min(slot.hitDie, Number(e.target.value) || 1))
-                        )
+                      type="text"
+                      inputMode="numeric"
+                      aria-label={`Level ${slot.level} HP roll`}
+                      value={idx in hpRollDrafts ? hpRollDrafts[idx] : String(val)}
+                      onFocus={() =>
+                        setHpRollDrafts((prev) => ({ ...prev, [idx]: String(val) }))
                       }
+                      onChange={(e) =>
+                        setHpRollDrafts((prev) => ({ ...prev, [idx]: e.target.value }))
+                      }
+                      onBlur={() => commitHpRollDraft(idx, slot.hitDie)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          commitHpRollDraft(idx, slot.hitDie);
+                          e.currentTarget.blur();
+                        } else if (e.key === 'Escape') {
+                          setHpRollDrafts((prev) => {
+                            const copy = { ...prev };
+                            delete copy[idx];
+                            return copy;
+                          });
+                          e.currentTarget.blur();
+                        }
+                      }}
                       className="mt-0.5 w-11 rounded border border-zinc-800 bg-zinc-900 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
                     />
                   </div>
@@ -955,15 +1032,35 @@ export function BuilderPane({
               {sheet.totalLevel} &amp; bonuses)
             </div>
             <input
-              type="number"
-              min={1}
+              type="text"
+              inputMode="numeric"
+              aria-label="Custom Base HP"
               value={
-                state.customBaseHp ??
-                sheet.levelHitDice.reduce((sum, d) => sum + d.defaultRoll, 0)
+                customHpDraft !== null
+                  ? customHpDraft
+                  : String(
+                      state.customBaseHp ??
+                        sheet.levelHitDice.reduce((sum, d) => sum + d.defaultRoll, 0)
+                    )
               }
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                onUpdateCustomBaseHp(Number.isNaN(n) ? null : Math.max(1, Math.floor(n)));
+              onFocus={() =>
+                setCustomHpDraft(
+                  String(
+                    state.customBaseHp ??
+                      sheet.levelHitDice.reduce((sum, d) => sum + d.defaultRoll, 0)
+                  )
+                )
+              }
+              onChange={(e) => setCustomHpDraft(e.target.value)}
+              onBlur={commitCustomHpDraft}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  commitCustomHpDraft();
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape') {
+                  setCustomHpDraft(null);
+                  e.currentTarget.blur();
+                }
               }}
               className="w-20 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
             />
@@ -975,6 +1072,7 @@ export function BuilderPane({
       <InventoryPanel
         sheet={sheet}
         items={catalogItems}
+        allItems={compendium.items}
         customItems={state.customItems}
         currency={state.currency}
         onAddItem={onAddItem}

@@ -888,3 +888,56 @@ export async function deleteCharacter(id: string): Promise<{
 
   return { backend: 'local' };
 }
+
+/** Subscribe to live Supabase Realtime changes on `public.characters` for an active campaign.
+ *  Delivers upserts (including campaign_id detachments/moves) and deletes. */
+export function subscribeToCampaignCharacters(
+  campaignId: string,
+  handlers: {
+    onUpsert: (record: StoredCharacterRecord) => void;
+    onDelete: (characterId: string) => void;
+  }
+): () => void {
+  if (!supabase || typeof supabase.channel !== 'function') return () => {};
+
+  const channel = supabase
+    .channel(`campaign-chars-${campaignId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'characters',
+      },
+      (payload) => {
+        if (payload.eventType === 'DELETE') {
+          const oldId = (payload.old as { id?: unknown } | null)?.id;
+          if (typeof oldId === 'string' && oldId) {
+            deleteLocalRecord(oldId);
+            clearCharacterDirty(oldId);
+            handlers.onDelete(oldId);
+          }
+          return;
+        }
+        const norm = normalizeRecord(payload.new, true);
+        if (!norm) return;
+        const oldCampId = (payload.old as { campaign_id?: unknown } | null)?.campaign_id;
+        // Propagate if the row belongs to this campaign OR was updated (e.g. detached from it)
+        if (
+          norm.campaign_id === campaignId ||
+          oldCampId === campaignId ||
+          payload.eventType === 'UPDATE'
+        ) {
+          if (norm.campaign_id === campaignId) {
+            upsertLocalRecord(norm.data);
+          }
+          handlers.onUpsert(norm);
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase?.removeChannel(channel);
+  };
+}

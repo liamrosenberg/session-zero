@@ -15,6 +15,8 @@ import { CustomItemModal } from './CustomItemModal';
 interface InventoryPanelProps {
   sheet: CharacterSheet;
   items: CompendiumItem[];
+  /** Full unfiltered compendium items used to resolve metadata on already-owned off-filter items */
+  allItems?: CompendiumItem[];
   customItems: CustomItemDefinition[];
   currency: CurrencyPouch;
   onAddItem: (item: CompendiumItem) => void;
@@ -65,6 +67,7 @@ const CURRENCY_KEYS: Array<{ key: keyof CurrencyPouch; label: string }> = [
 export function InventoryPanel({
   sheet,
   items,
+  allItems,
   customItems,
   currency,
   onAddItem,
@@ -124,7 +127,10 @@ export function InventoryPanel({
     return parts.join(', ') || 'No items';
   };
 
-  const itemMap = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  const itemMap = useMemo(
+    () => new Map((allItems ?? items).map((i) => [i.id, i])),
+    [allItems, items]
+  );
   const customMap = useMemo(() => new Map(customItems.map((c) => [c.id, c])), [customItems]);
 
   const isItemProficient = (item: CompendiumItem): boolean | null => {

@@ -129,10 +129,6 @@ export function CampaignView({
   const [draftSources, setDraftSources] = useState<string[] | null>(campaign.allowed_sources);
   const importInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    setDraftSources(campaign.allowed_sources);
-  }, [campaign.id, campaign.allowed_sources]);
-
   const primaryDm = isPrimaryDm(campaign, currentUsername);
   const editorRole = isCampaignEditor(campaign, currentUsername);
   const canManage = canEditCampaign(campaign, currentUsername);
@@ -149,6 +145,30 @@ export function CampaignView({
     const setA = new Set(a.map((s) => s.toUpperCase()));
     return b.some((s) => !setA.has(s.toUpperCase()));
   }, [campaign.allowed_sources, draftSources]);
+
+  const sourcesDirtyRef = useRef(false);
+  sourcesDirtyRef.current = sourcesDirty;
+  const lastSyncedCampIdRef = useRef(campaign.id);
+
+  // U4: Preserve unsaved draftSources edits across unrelated Realtime campaign updates
+  useEffect(() => {
+    if (lastSyncedCampIdRef.current !== campaign.id) {
+      lastSyncedCampIdRef.current = campaign.id;
+      setDraftSources(campaign.allowed_sources);
+      return;
+    }
+    if (!sourcesDirtyRef.current) {
+      setDraftSources(campaign.allowed_sources);
+    }
+  }, [campaign.id, campaign.allowed_sources]);
+
+  // U6: Immediately exit inline rename if permissions drop (e.g. switching @Username)
+  useEffect(() => {
+    if (!primaryDm && editingName) {
+      setEditingName(false);
+      setDraftName(campaign.name);
+    }
+  }, [primaryDm, editingName, campaign.name]);
 
   const toggleDraftSource = (code: string) => {
     const upper = code.toUpperCase();
@@ -243,16 +263,20 @@ export function CampaignView({
     const editorSet = new Set(editors.map((u) => u.trim().toLowerCase()));
     const seen = new Set<string>();
     const players: string[] = [];
-    for (const { record } of rosterEntries) {
-      const rawUser = (record.username ?? record.data.ownerUsername ?? '').trim();
-      if (!rawUser) continue;
-      const lower = rawUser.toLowerCase();
-      if (lower === dmLower || editorSet.has(lower) || seen.has(lower)) continue;
+    const addCandidate = (rawUser: string) => {
+      const cleaned = rawUser.trim();
+      if (!cleaned) return;
+      const lower = cleaned.toLowerCase();
+      if (lower === dmLower || editorSet.has(lower) || seen.has(lower)) return;
       seen.add(lower);
-      players.push(rawUser);
+      players.push(cleaned);
+    };
+    for (const u of campaign.member_usernames ?? []) addCandidate(u);
+    for (const { record } of rosterEntries) {
+      addCandidate(record.username ?? record.data.ownerUsername ?? '');
     }
     return players.sort((a, b) => a.localeCompare(b));
-  }, [rosterEntries, campaign.dm_username, editors]);
+  }, [campaign.member_usernames, rosterEntries, campaign.dm_username, editors]);
 
   const handleAddEditor = async (rawUsername: string) => {
     setEditorHint(null);
@@ -293,16 +317,20 @@ export function CampaignView({
   const rosterPlayerUsernames = useMemo(() => {
     const seen = new Set<string>();
     const players: string[] = [];
-    for (const { record } of rosterEntries) {
-      const u = (record.username ?? record.data.ownerUsername ?? '').trim();
-      if (!u) continue;
+    const addUser = (raw: string) => {
+      const u = raw.trim();
+      if (!u) return;
       const lower = u.toLowerCase();
-      if (seen.has(lower)) continue;
+      if (seen.has(lower)) return;
       seen.add(lower);
       players.push(u);
+    };
+    for (const u of campaign.member_usernames ?? []) addUser(u);
+    for (const { record } of rosterEntries) {
+      addUser(record.username ?? record.data.ownerUsername ?? '');
     }
-    return players;
-  }, [rosterEntries]);
+    return players.sort((a, b) => a.localeCompare(b));
+  }, [campaign.member_usernames, rosterEntries]);
 
   const handleCopyCode = async () => {
     try {
@@ -329,7 +357,7 @@ export function CampaignView({
               Campaigns
             </button>
 
-            {editingName ? (
+            {editingName && primaryDm ? (
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -342,8 +370,15 @@ export function CampaignView({
               >
                 <input
                   type="text"
+                  autoFocus
                   value={draftName}
                   onChange={(e) => setDraftName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setDraftName(campaign.name);
+                      setEditingName(false);
+                    }
+                  }}
                   className="rounded border border-zinc-600 bg-zinc-950 px-2.5 py-1 text-sm font-semibold text-zinc-100 outline-none"
                 />
                 <button
@@ -460,9 +495,10 @@ export function CampaignView({
             ) : (
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={onLeaveCampaign}
                 title="Leave campaign"
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 Leave
@@ -542,8 +578,16 @@ export function CampaignView({
                   {sourcesDirty && (
                     <button
                       type="button"
-                      disabled={isBusy}
-                      onClick={() => onUpdateAllowedSources(draftSources)}
+                      disabled={isBusy || (draftSources !== null && draftSources.length === 0)}
+                      title={
+                        draftSources !== null && draftSources.length === 0
+                          ? 'Select at least 1 sourcebook or click Allow All'
+                          : 'Save campaign sourcebook restrictions'
+                      }
+                      onClick={() => {
+                        if (draftSources !== null && draftSources.length === 0) return;
+                        void onUpdateAllowedSources(draftSources);
+                      }}
                       className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-40"
                     >
                       <Check className="h-3 w-3" />
@@ -552,6 +596,12 @@ export function CampaignView({
                   )}
                 </div>
               </div>
+
+              {draftSources !== null && draftSources.length === 0 && (
+                <p className="text-[10px] text-zinc-400">
+                  Select at least 1 sourcebook before saving, or click <strong className="text-zinc-200">Allow All</strong>.
+                </p>
+              )}
 
               <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5">
                 {availableSources.map((code) => {

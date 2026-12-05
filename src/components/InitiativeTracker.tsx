@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -53,6 +53,76 @@ export function InitiativeTracker({
   const [npcAc, setNpcAc] = useState('');
   const [npcQty, setNpcQty] = useState('1');
   const [hpDeltas, setHpDeltas] = useState<Record<string, string>>({});
+  // U3: Local draft buffers so typing negative numbers or notes doesn't spam Supabase or re-sort mid-keystroke
+  const [initDrafts, setInitDrafts] = useState<Record<string, string>>({});
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const noteTimersRef = useRef<Record<string, number>>({});
+  const latestInitStateRef = useRef(initState);
+  latestInitStateRef.current = initState;
+  const onUpdateRef = useRef(onUpdateInitiative);
+  onUpdateRef.current = onUpdateInitiative;
+
+  useEffect(() => {
+    const timers = noteTimersRef.current;
+    return () => {
+      for (const id of Object.keys(timers)) {
+        window.clearTimeout(timers[id]);
+      }
+    };
+  }, []);
+
+  const commitInitDraft = (c: InitiativeCombatant) => {
+    const raw = initDrafts[c.id];
+    setInitDrafts((prev) => {
+      if (!(c.id in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[c.id];
+      return copy;
+    });
+    if (raw === undefined) return;
+    const trimmed = raw.trim();
+    if (trimmed === '' || trimmed === '-') return;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return;
+    const nextVal = Math.floor(parsed);
+    if (nextVal !== c.initiative) {
+      handleUpdateCombatant(c.id, { initiative: nextVal }, true);
+    }
+  };
+
+  const commitNoteDraft = (id: string, explicitValue?: string) => {
+    if (noteTimersRef.current[id] !== undefined) {
+      window.clearTimeout(noteTimersRef.current[id]);
+      delete noteTimersRef.current[id];
+    }
+    const val = explicitValue ?? noteDrafts[id];
+    if (val === undefined) return;
+    setNoteDrafts((prev) => {
+      if (!(id in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[id];
+      return copy;
+    });
+    const current = latestInitStateRef.current.combatants.find((x) => x.id === id);
+    if (!current || (current.notes ?? '') === val) return;
+    onUpdateRef.current({
+      ...latestInitStateRef.current,
+      combatants: latestInitStateRef.current.combatants.map((x) =>
+        x.id === id ? { ...x, notes: val } : x
+      ),
+    });
+  };
+
+  const handleChangeNoteDraft = (id: string, val: string) => {
+    setNoteDrafts((prev) => ({ ...prev, [id]: val }));
+    if (noteTimersRef.current[id] !== undefined) {
+      window.clearTimeout(noteTimersRef.current[id]);
+    }
+    noteTimersRef.current[id] = window.setTimeout(() => {
+      delete noteTimersRef.current[id];
+      commitNoteDraft(id, val);
+    }, 550);
+  };
 
   const commitWithSort = (
     nextCombatants: InitiativeCombatant[],
@@ -90,7 +160,7 @@ export function InitiativeTracker({
   };
 
   const handlePrevTurn = () => {
-    if (!canEdit || combatants.length === 0) return;
+    if (!canEdit || combatants.length === 0 || (round <= 1 && activeIndex === 0)) return;
     if (activeIndex === 0) {
       onUpdateInitiative({
         round: Math.max(1, round - 1),
@@ -146,14 +216,29 @@ export function InitiativeTracker({
     const parsedHp = npcHp.trim() ? Math.max(1, Math.floor(Number(npcHp) || 1)) : undefined;
     const parsedAc = npcAc.trim() ? Math.max(0, Math.floor(Number(npcAc) || 10)) : undefined;
 
-    const existingSameBase = combatants.filter((c) =>
-      c.name.toLowerCase().startsWith(trimmed.toLowerCase())
-    ).length;
+    // U3: Derive next monster suffix from the maximum existing exact base-name number
+    const baseLower = trimmed.toLowerCase();
+    const escapedBase = baseLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const numberedRegex = new RegExp(`^${escapedBase}\\s+(\\d+)$`);
+    let maxExistingNum = 0;
+    let hasExactBase = false;
+    for (const c of combatants) {
+      const lowerName = c.name.trim().toLowerCase();
+      if (lowerName === baseLower) {
+        hasExactBase = true;
+        maxExistingNum = Math.max(maxExistingNum, 1);
+      } else {
+        const match = lowerName.match(numberedRegex);
+        if (match) {
+          maxExistingNum = Math.max(maxExistingNum, Number(match[1]) || 0);
+        }
+      }
+    }
 
     const created: InitiativeCombatant[] = [];
     for (let i = 0; i < qty; i++) {
       const numLabel =
-        qty > 1 || existingSameBase > 0 ? ` ${existingSameBase + i + 1}` : '';
+        qty > 1 || hasExactBase || maxExistingNum > 0 ? ` ${maxExistingNum + i + 1}` : '';
       const initVal = rollEach ? Math.floor(Math.random() * 20) + 1 + mod : manualInit;
       created.push({
         id: generateCharacterId(),
@@ -202,16 +287,26 @@ export function InitiativeTracker({
   const handleRemoveCombatant = (id: string) => {
     if (!canEdit) return;
     const idx = combatants.findIndex((c) => c.id === id);
+    if (idx === -1) return;
+    if (noteTimersRef.current[id] !== undefined) {
+      window.clearTimeout(noteTimersRef.current[id]);
+      delete noteTimersRef.current[id];
+    }
     const next = combatants.filter((c) => c.id !== id);
     let nextActive = activeIndex;
+    let nextRound = round;
     if (next.length === 0) {
       nextActive = 0;
     } else if (idx < activeIndex) {
       nextActive = Math.max(0, activeIndex - 1);
+    } else if (idx === activeIndex && idx === combatants.length - 1) {
+      // Removing the final active combatant advances cleanly into the next round
+      nextActive = 0;
+      nextRound = round + 1;
     } else if (nextActive >= next.length) {
       nextActive = 0;
     }
-    onUpdateInitiative({ ...initState, activeIndex: nextActive, combatants: next });
+    onUpdateInitiative({ ...initState, round: nextRound, activeIndex: nextActive, combatants: next });
   };
 
   const handleClearMonsters = () => {
@@ -250,7 +345,7 @@ export function InitiativeTracker({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={combatants.length === 0}
+                  disabled={combatants.length === 0 || (round <= 1 && activeIndex === 0)}
                   onClick={handlePrevTurn}
                   className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
                 >
@@ -505,16 +600,30 @@ export function InitiativeTracker({
                       <div className="flex flex-col items-center">
                         {canEdit ? (
                           <input
-                            type="number"
+                            type="text"
+                            inputMode="numeric"
                             aria-label={`${c.name} initiative`}
-                            value={c.initiative}
-                            onChange={(e) =>
-                              handleUpdateCombatant(
-                                c.id,
-                                { initiative: Number(e.target.value) || 0 },
-                                true
-                              )
+                            value={c.id in initDrafts ? initDrafts[c.id] : String(c.initiative)}
+                            onFocus={() =>
+                              setInitDrafts((prev) => ({ ...prev, [c.id]: String(c.initiative) }))
                             }
+                            onChange={(e) =>
+                              setInitDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))
+                            }
+                            onBlur={() => commitInitDraft(c)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                commitInitDraft(c);
+                                e.currentTarget.blur();
+                              } else if (e.key === 'Escape') {
+                                setInitDrafts((prev) => {
+                                  const copy = { ...prev };
+                                  delete copy[c.id];
+                                  return copy;
+                                });
+                                e.currentTarget.blur();
+                              }
+                            }}
                             className={`w-12 rounded-md border py-1 text-center font-mono text-sm font-semibold outline-none ${
                               isActive
                                 ? 'border-zinc-400 bg-zinc-950 text-zinc-50'
@@ -617,10 +726,26 @@ export function InitiativeTracker({
                           {canEdit ? (
                             <input
                               type="text"
-                              value={c.notes ?? ''}
-                              onChange={(e) =>
-                                handleUpdateCombatant(c.id, { notes: e.target.value })
-                              }
+                              value={c.id in noteDrafts ? noteDrafts[c.id] : (c.notes ?? '')}
+                              onChange={(e) => handleChangeNoteDraft(c.id, e.target.value)}
+                              onBlur={() => commitNoteDraft(c.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  commitNoteDraft(c.id);
+                                  e.currentTarget.blur();
+                                } else if (e.key === 'Escape') {
+                                  if (noteTimersRef.current[c.id] !== undefined) {
+                                    window.clearTimeout(noteTimersRef.current[c.id]);
+                                    delete noteTimersRef.current[c.id];
+                                  }
+                                  setNoteDrafts((prev) => {
+                                    const copy = { ...prev };
+                                    delete copy[c.id];
+                                    return copy;
+                                  });
+                                  e.currentTarget.blur();
+                                }
+                              }}
                               placeholder="Notes..."
                               className="w-32 rounded border border-transparent bg-transparent px-1 py-0.2 text-[10px] text-zinc-400 outline-none hover:border-zinc-800 focus:border-zinc-700 focus:bg-zinc-950 focus:text-zinc-200"
                             />
