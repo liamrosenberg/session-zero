@@ -54,22 +54,76 @@ export interface ArmorPreset {
   category: 'none' | 'light' | 'medium' | 'heavy';
   baseAc: number;
   maxDexBonus: number | null; // null = uncapped, 0 = none
+  strengthReq?: number;
+  stealthDisadvantage?: boolean;
 }
 
 export const ARMOR_PRESETS: readonly ArmorPreset[] = [
   { id: 'none', name: 'Unarmored (No Armor)', category: 'none', baseAc: 10, maxDexBonus: null },
-  { id: 'padded', name: 'Padded (Light, 11 + DEX)', category: 'light', baseAc: 11, maxDexBonus: null },
+  {
+    id: 'padded',
+    name: 'Padded (Light, 11 + DEX)',
+    category: 'light',
+    baseAc: 11,
+    maxDexBonus: null,
+    stealthDisadvantage: true,
+  },
   { id: 'leather', name: 'Leather (Light, 11 + DEX)', category: 'light', baseAc: 11, maxDexBonus: null },
   { id: 'studded-leather', name: 'Studded Leather (Light, 12 + DEX)', category: 'light', baseAc: 12, maxDexBonus: null },
   { id: 'hide', name: 'Hide (Medium, 12 + DEX max 2)', category: 'medium', baseAc: 12, maxDexBonus: 2 },
   { id: 'chain-shirt', name: 'Chain Shirt (Medium, 13 + DEX max 2)', category: 'medium', baseAc: 13, maxDexBonus: 2 },
-  { id: 'scale-mail', name: 'Scale Mail (Medium, 14 + DEX max 2)', category: 'medium', baseAc: 14, maxDexBonus: 2 },
+  {
+    id: 'scale-mail',
+    name: 'Scale Mail (Medium, 14 + DEX max 2)',
+    category: 'medium',
+    baseAc: 14,
+    maxDexBonus: 2,
+    stealthDisadvantage: true,
+  },
   { id: 'breastplate', name: 'Breastplate (Medium, 14 + DEX max 2)', category: 'medium', baseAc: 14, maxDexBonus: 2 },
-  { id: 'half-plate', name: 'Half Plate (Medium, 15 + DEX max 2)', category: 'medium', baseAc: 15, maxDexBonus: 2 },
-  { id: 'ring-mail', name: 'Ring Mail (Heavy, 14)', category: 'heavy', baseAc: 14, maxDexBonus: 0 },
-  { id: 'chain-mail', name: 'Chain Mail (Heavy, 16)', category: 'heavy', baseAc: 16, maxDexBonus: 0 },
-  { id: 'splint', name: 'Splint (Heavy, 17)', category: 'heavy', baseAc: 17, maxDexBonus: 0 },
-  { id: 'plate', name: 'Plate (Heavy, 18)', category: 'heavy', baseAc: 18, maxDexBonus: 0 },
+  {
+    id: 'half-plate',
+    name: 'Half Plate (Medium, 15 + DEX max 2)',
+    category: 'medium',
+    baseAc: 15,
+    maxDexBonus: 2,
+    stealthDisadvantage: true,
+  },
+  {
+    id: 'ring-mail',
+    name: 'Ring Mail (Heavy, 14)',
+    category: 'heavy',
+    baseAc: 14,
+    maxDexBonus: 0,
+    stealthDisadvantage: true,
+  },
+  {
+    id: 'chain-mail',
+    name: 'Chain Mail (Heavy, 16)',
+    category: 'heavy',
+    baseAc: 16,
+    maxDexBonus: 0,
+    strengthReq: 13,
+    stealthDisadvantage: true,
+  },
+  {
+    id: 'splint',
+    name: 'Splint (Heavy, 17)',
+    category: 'heavy',
+    baseAc: 17,
+    maxDexBonus: 0,
+    strengthReq: 15,
+    stealthDisadvantage: true,
+  },
+  {
+    id: 'plate',
+    name: 'Plate (Heavy, 18)',
+    category: 'heavy',
+    baseAc: 18,
+    maxDexBonus: 0,
+    strengthReq: 15,
+    stealthDisadvantage: true,
+  },
 ];
 
 export const ARMOR_PRESET_MAP: Record<ArmorPresetId, ArmorPreset> = Object.fromEntries(
@@ -298,6 +352,7 @@ export function computeMulticlassSpellSlots(
 export interface ConditionDefinition {
   name: string;
   summary: string;
+  summary2024?: string;
 }
 
 export const STANDARD_CONDITIONS: readonly ConditionDefinition[] = [
@@ -324,25 +379,35 @@ export const STANDARD_CONDITIONS: readonly ConditionDefinition[] = [
     name: 'Grappled',
     summary:
       'Speed becomes 0 and cannot benefit from bonuses to speed. Ends if grappler is incapacitated or you are moved out of reach.',
+    summary2024:
+      'Speed is 0 (cannot increase); Disadvantage on attack rolls against targets other than the grappler; grappler can drag/carry you.',
   },
   {
     name: 'Incapacitated',
     summary: 'Cannot take Actions, Bonus Actions, or Reactions; Concentration ends.',
+    summary2024:
+      'Cannot take Actions, Bonus Actions, or Reactions; Concentration ends; cannot speak; Disadvantage on Initiative rolls.',
   },
   {
     name: 'Invisible',
     summary:
       'Your attack rolls have Advantage; attacks against you have Disadvantage; cannot be seen without special senses.',
+    summary2024:
+      'Advantage on Initiative rolls; concealed from sight; your attack rolls have Advantage and attacks against you have Disadvantage.',
   },
   {
     name: 'Paralyzed',
     summary:
       'Incapacitated, cannot move or speak; auto-fail STR & DEX saves; attacks against you have Advantage and melee hits within 5 ft are Critical Hits.',
+    summary2024:
+      'Incapacitated (Disadv. on Initiative), Speed 0; auto-fail STR & DEX saves; attacks against you have Advantage and hits within 5 ft are Critical Hits.',
   },
   {
     name: 'Petrified',
     summary:
       'Transformed to stone, incapacitated, auto-fail STR & DEX saves, resistance to all damage, immune to poison/disease.',
+    summary2024:
+      'Transformed to stone, Incapacitated (Disadv. on Initiative), Speed 0; auto-fail STR & DEX saves; Resistance to all damage; Immune to Poison damage & Poisoned.',
   },
   {
     name: 'Poisoned',
@@ -362,17 +427,27 @@ export const STANDARD_CONDITIONS: readonly ConditionDefinition[] = [
     name: 'Stunned',
     summary:
       'Incapacitated, cannot move; auto-fail STR & DEX saves; attacks against you have Advantage.',
+    summary2024:
+      'Incapacitated (Disadv. on Initiative); auto-fail STR & DEX saves; attacks against you have Advantage (Speed is not reduced to 0).',
   },
   {
     name: 'Unconscious',
     summary:
       'Incapacitated, drop held items, fall Prone; auto-fail STR & DEX saves; attacks have Advantage and hits within 5 ft are Critical Hits.',
+    summary2024:
+      'Incapacitated (Disadv. on Initiative), Speed 0, drop held items, Prone; auto-fail STR & DEX saves; attacks have Advantage and hits within 5 ft are Critical Hits.',
   },
 ];
 
 export const CONDITION_MAP: Record<string, ConditionDefinition> = Object.fromEntries(
   STANDARD_CONDITIONS.map((c) => [c.name, c])
 );
+
+export function getConditionSummary(conditionName: string, ruleset: Ruleset): string {
+  const def = CONDITION_MAP[conditionName];
+  if (!def) return '';
+  return ruleset === '2024' && def.summary2024 ? def.summary2024 : def.summary;
+}
 
 export function getExhaustionSummary(level: number, ruleset: Ruleset): string {
   const lv = Math.max(0, Math.min(6, Math.floor(level)));

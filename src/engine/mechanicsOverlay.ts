@@ -44,6 +44,7 @@ export interface MechanicsAccumulator {
   critRange: number;
   unarmedFighting: boolean;
   tavernBrawler: boolean;
+  mediumArmorMaster: boolean;
   senses: string[];
   defenses: DefenseProfile;
   activeNotes: ActiveMechanicNote[];
@@ -680,6 +681,17 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
   'heavily-armored': (_ctx, acc) => {
     acc.armorProficiencyGrants.heavy = true;
   },
+  'medium-armor-master': (ctx, acc) => {
+    acc.mediumArmorMaster = true;
+    acc.activeNotes.push({
+      featureId: 'medium-armor-master',
+      label: `Medium Armor Master (${ctx.ruleset})`,
+      effect:
+        ctx.ruleset === '2024'
+          ? 'Medium armor max DEX bonus increases from +2 to +3'
+          : 'Medium armor max DEX bonus increases from +2 to +3; wearing medium armor does not impose Disadvantage on Stealth',
+    });
+  },
 };
 
 export function createEmptyMechanicsAccumulator(): MechanicsAccumulator {
@@ -702,6 +714,7 @@ export function createEmptyMechanicsAccumulator(): MechanicsAccumulator {
     critRange: 20,
     unarmedFighting: false,
     tavernBrawler: false,
+    mediumArmorMaster: false,
     senses: [],
     defenses: {
       resistances: [],

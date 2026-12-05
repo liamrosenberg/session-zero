@@ -60,7 +60,7 @@ import {
   getProficiencyBonus,
 } from './constants';
 import { computeClassResources, type MagicItemChargeResource } from './resources';
-import { buildChoiceSlots, type ResolvedClassSlotMeta } from './choiceSlots';
+import { buildChoiceSlots, getWeaponMasteryCount, type ResolvedClassSlotMeta } from './choiceSlots';
 import {
   BARBARIAN_WILD_MAGIC_TABLE,
   DIVINE_SOUL_AFFINITIES,
@@ -137,9 +137,10 @@ function resolveSingleClass(
 function resolveSubclass(
   subclassId: string | null | undefined,
   level: number,
-  cls: CompendiumClass
+  cls: CompendiumClass,
+  ruleset: '2014' | '2024'
 ): CompendiumSubclass | null {
-  if (level < cls.subclassLevel || !subclassId) return null;
+  if (level < getEffectiveSubclassUnlockLevel(cls, ruleset) || !subclassId) return null;
   const exact = cls.subclasses.find((sc) => sc.id === subclassId);
   if (exact) return exact;
 
@@ -239,7 +240,7 @@ function resolveClassEntries(
 
     const level = Math.max(1, Math.min(remainingBudget, Math.floor(raw.level || 1)));
     const cls = resolveSingleClass(raw.classId, state.ruleset, compendium);
-    const subclass = resolveSubclass(raw.subclassId, level, cls);
+    const subclass = resolveSubclass(raw.subclassId, level, cls, state.ruleset);
 
     resolved.push({ cls, subclass, level, isStarting: i === 0 });
     runningLevel += level;
@@ -738,6 +739,7 @@ export function computeCharacterSheet(
   }
 
   const abilities = {} as Record<AbilityKey, ComputedAbility>;
+  const naturalAbilities = {} as Record<AbilityKey, ComputedAbility>;
   for (const key of ABILITY_ORDER) {
     const base = Math.max(1, Math.min(30, Math.floor(state.baseAbilities[key] ?? 10)));
     const bonus = abilityBonuses[key].total;
@@ -750,8 +752,20 @@ export function computeCharacterSheet(
     }
     if (epicBoonCap30Abilities.has(key)) cap = Math.max(cap, 30);
 
-    let total = Math.min(cap, base + bonus);
-    const sources = [...abilityBonuses[key].sources];
+    const naturalTotal = Math.min(cap, base + bonus);
+    const naturalSources = [...abilityBonuses[key].sources];
+    naturalAbilities[key] = {
+      key,
+      label: ABILITY_LABELS[key],
+      base,
+      bonus: naturalTotal - base,
+      total: naturalTotal,
+      modifier: getAbilityModifier(naturalTotal),
+      sources: naturalSources,
+    };
+
+    let total = naturalTotal;
+    const sources = [...naturalSources];
 
     const itemOverride = magicAbilityOverrides[key];
     if (itemOverride && itemOverride.value > total) {
@@ -1349,6 +1363,23 @@ export function computeCharacterSheet(
     transmutationEntry && transmutationEntry.level >= (transmutationIs2024 ? 3 : 6)
   );
 
+  const rangerClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'ranger') ?? null;
+  const rangerIs2024 = rangerClassEntry
+    ? rangerClassEntry.cls.edition
+      ? rangerClassEntry.cls.edition === '2024'
+      : state.ruleset === '2024'
+    : state.ruleset === '2024';
+  const rogueClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'rogue') ?? null;
+  const rogueIs2024 = rogueClassEntry
+    ? rogueClassEntry.cls.edition
+      ? rogueClassEntry.cls.edition === '2024'
+      : state.ruleset === '2024'
+    : state.ruleset === '2024';
+  const hasDiamondSoul = (classLevels['monk'] ?? 0) >= 14;
+  const hasSlipperyMind = (classLevels['rogue'] ?? 0) >= 15;
+  const huntersMarkDie = rangerIs2024 && rangerLevel >= 20 ? '1d10' : '1d6';
+  const swarmkeeperDice = swarmkeeperEntry && swarmkeeperEntry.level >= 11 ? '1d8' : '1d6';
+
   const hasInnateSorcery = Boolean(sorcererClassEntry && sorcererIs2024 && sorcererClassEntry.level >= 1);
   const innateSorceryActive = hasInnateSorcery && rawBuffSet.has('innate-sorcery');
 
@@ -1668,9 +1699,11 @@ export function computeCharacterSheet(
   if (rangerLevel >= 1) {
     availableBuffs.push({
       id: 'hunters-mark',
-      label: "Hunter's Mark (+1d6)",
+      label: `Hunter's Mark (+${huntersMarkDie})`,
       category: 'class',
-      summary: '+1d6 extra damage on weapon hits against your marked quarry',
+      summary: `+${huntersMarkDie} extra damage on weapon hits against your marked quarry${
+        huntersMarkDie === '1d10' ? ' (Foe Slayer)' : ''
+      }`,
       active: huntersMarkActive,
     });
   }
@@ -1732,7 +1765,7 @@ export function computeCharacterSheet(
       id: 'ranger-gathered-swarm',
       label: 'Gathered Swarm',
       category: 'class',
-      summary: 'Once/turn on hit: +1d6 Piercing, Push 15 ft (STR save), or Move yourself 5 ft',
+      summary: `Once/turn on hit: +${swarmkeeperDice} Piercing, Push 15 ft (STR save), or Move yourself 5 ft`,
       active: gatheredSwarmActive,
     });
   }
@@ -1773,11 +1806,12 @@ export function computeCharacterSheet(
     });
   }
   if (hexbladeEntry) {
+    const hexKillHeal = Math.max(1, hexbladeEntry.level + abilities.cha.modifier);
     availableBuffs.push({
       id: 'hexblades-curse',
       label: `Hexblade's Curse (+${proficiencyBonus} dmg)`,
       category: 'class',
-      summary: `Crit on 19–20 · +${proficiencyBonus} (PB) damage vs cursed target · heal ${hexbladeEntry.level + Math.max(1, abilities.cha.modifier)} HP on kill`,
+      summary: `Crit on 19–20 · +${proficiencyBonus} (PB) damage vs cursed target · heal ${hexKillHeal} HP on kill`,
       active: hexbladeCurseActive,
     });
   }
@@ -2216,7 +2250,25 @@ export function computeCharacterSheet(
     customMechanicNotes.push({
       featureId: 'buff-hunters-mark',
       label: "Hunter's Mark (Active)",
-      effect: '+1d6 extra damage on weapon attacks against your marked target',
+      effect: `+${huntersMarkDie} extra damage on weapon attacks against your marked target${
+        huntersMarkDie === '1d10' ? ' (Foe Slayer)' : ''
+      }`,
+    });
+  }
+  if (hasDiamondSoul) {
+    customMechanicNotes.push({
+      featureId: 'class-monk-diamond-soul',
+      label: monkIs2024 ? 'Disciplined Survivor (Lv 14)' : 'Diamond Soul (Lv 14)',
+      effect: `Proficient in all saving throws (including Death Saves); spend 1 ${monkIs2024 ? 'Focus' : 'Ki'} Point to reroll a failed save`,
+    });
+  }
+  if (hasSlipperyMind) {
+    customMechanicNotes.push({
+      featureId: 'class-rogue-slippery-mind',
+      label: 'Slippery Mind (Lv 15)',
+      effect: rogueIs2024
+        ? 'Proficiency in Wisdom and Charisma saving throws'
+        : 'Proficiency in Wisdom saving throws',
     });
   }
   if (colossusSlayerActive) {
@@ -2801,6 +2853,9 @@ export function computeCharacterSheet(
     ...(clericDivineOrder === 'protector' ? ['heavy'] : []),
     ...(druidPrimalOrder === 'warden' ? ['medium'] : []),
     ...(armorerEntry ? ['heavy'] : []),
+    ...(twilightClericEntry && !isSubclass2024(twilightClericEntry.subclass, state.ruleset)
+      ? ['heavy']
+      : []),
     ...(state.ruleset === '2014' &&
     (forgeClericEntry ||
       tempestClericEntry ||
@@ -2819,6 +2874,9 @@ export function computeCharacterSheet(
     ...(subOption?.weaponProficiencies ?? []),
     ...(clericDivineOrder === 'protector' || druidPrimalOrder === 'warden' ? ['martial'] : []),
     ...(battleSmithEntry || valorBardEntry || hexbladeEntry ? ['martial'] : []),
+    ...(twilightClericEntry && !isSubclass2024(twilightClericEntry.subclass, state.ruleset)
+      ? ['martial']
+      : []),
     ...(state.ruleset === '2014' && (tempestClericEntry || warClericEntry || deathClericEntry)
       ? ['martial']
       : []),
@@ -3052,7 +3110,15 @@ export function computeCharacterSheet(
       ? equippedArmorItem.magicBonus ?? 0
       : 0;
     const base = (equippedArmorItem.ac ?? 10) + armorMagicBonus;
-    const cap = equippedArmorItem.maxDexBonus;
+    let cap = equippedArmorItem.maxDexBonus;
+    if (
+      equippedArmorItem.armorCategory === 'medium' &&
+      overlays.mediumArmorMaster &&
+      typeof cap === 'number' &&
+      cap < 3
+    ) {
+      cap = 3;
+    }
     const appliedDex = cap === null || cap === undefined ? dexMod : Math.min(dexMod, cap);
     equippedBaseAc = base + appliedDex;
     const magicTag = armorMagicBonus ? ` +${armorMagicBonus}` : '';
@@ -3061,7 +3127,15 @@ export function computeCharacterSheet(
         ? `${equippedArmorItem.name} (${equippedArmorItem.ac ?? 10}${magicTag})`
         : `${equippedArmorItem.name} (${equippedArmorItem.ac ?? 10}${magicTag} + DEX ${formatSigned(appliedDex)})`;
   } else if (useLegacyArmor && legacyPreset.category !== 'none') {
-    const cap = legacyPreset.maxDexBonus;
+    let cap = legacyPreset.maxDexBonus;
+    if (
+      legacyPreset.category === 'medium' &&
+      overlays.mediumArmorMaster &&
+      typeof cap === 'number' &&
+      cap < 3
+    ) {
+      cap = 3;
+    }
     const appliedDex = cap === null ? dexMod : Math.min(dexMod, cap);
     equippedBaseAc = legacyPreset.baseAc + appliedDex;
     equippedLabel =
@@ -3144,10 +3218,11 @@ export function computeCharacterSheet(
     overlays.duelingDamageBonus > 0 &&
     equippedWeapons.filter((w) => w.item.weaponRangeType === 'melee').length === 1;
 
+  const masterySpec = getWeaponMasteryCount(resolvedClasses, activeFeats, state.ruleset);
   const selectedWeaponMasteries = new Set(
-    (readSelection(state.choices.selections, 'weapon-masteries') ?? []).map((s) =>
-      s.toLowerCase()
-    )
+    (readSelection(state.choices.selections, 'weapon-masteries') ?? [])
+      .slice(0, masterySpec.count)
+      .map((s) => s.toLowerCase())
   );
 
   const attacks: ComputedAttack[] = equippedWeapons.map(({ entry, item }) => {
@@ -3283,7 +3358,7 @@ export function computeCharacterSheet(
     if (vowOfEnmityActive) notes.push('Vow of Enmity (Adv. vs target)');
 
     if (emboldeningBondActive) notes.push('Emboldening Bond (+1d4 1/turn)');
-    if (huntersMarkActive) notes.push("Hunter's Mark +1d6");
+    if (huntersMarkActive) notes.push(`Hunter's Mark +${huntersMarkDie}`);
     if (colossusSlayerActive) notes.push('Colossus Slayer +1d8 (1/turn)');
     if (gloomStalkerEntry) {
       const gsDice = gloomStalkerEntry.level >= 11 ? '2d8' : '2d6';
@@ -3299,7 +3374,7 @@ export function computeCharacterSheet(
     if (gatheredSwarmActive) {
       notes.push(
         swarmkeeperMode === 'damage'
-          ? 'Gathered Swarm +1d6 Piercing (1/turn)'
+          ? `Gathered Swarm +${swarmkeeperDice} Piercing (1/turn)`
           : swarmkeeperMode === 'push'
             ? 'Gathered Swarm: Push 15 ft (STR save)'
             : 'Gathered Swarm: Move yourself 5 ft'
@@ -3389,7 +3464,7 @@ export function computeCharacterSheet(
       dmgBonus === 0 ? '' : dmgBonus > 0 ? ` + ${dmgBonus}` : ` - ${Math.abs(dmgBonus)}`;
     const extraDiceParts: string[] = [];
     if (sneakApplies) extraDiceParts.push(`${sneakAttackDice}d6`);
-    if (huntersMarkActive) extraDiceParts.push('1d6');
+    if (huntersMarkActive) extraDiceParts.push(huntersMarkDie);
     if (giantEntry && rageActive && elementalCleaverActive && !isRanged) {
       extraDiceParts.push(giantCleaverDice);
     }
@@ -3413,7 +3488,7 @@ export function computeCharacterSheet(
       extraDiceParts.push(dreadfulStrikesDice);
     }
     if (gatheredSwarmActive && swarmkeeperMode === 'damage') {
-      extraDiceParts.push('1d6');
+      extraDiceParts.push(swarmkeeperDice);
     }
     if (planarWarriorActive) {
       extraDiceParts.push(planarWarriorDice);
@@ -3423,12 +3498,21 @@ export function computeCharacterSheet(
     }
     const extraDiceSuffix = extraDiceParts.length > 0 ? ` + ${extraDiceParts.join(' + ')}` : '';
 
-    // Check if character has Weapon Mastery with this weapon in 2024 rules
+    // Check if character has Weapon Mastery with this weapon in 2024 rules (requires proficiency, Barbarian melee-only, exact base weapon match)
     const itemNameLower = item.name.toLowerCase();
+    const normalizedWeaponBase = itemNameLower
+      .replace(/^\+\d+\s+/, '')
+      .replace(/^(adamantine|silvered|mithral|moon-touched|vicious|warning)\s+/i, '')
+      .replace(/,?\s*\+\d+$/, '')
+      .trim();
+    const masteryEligibleByClass = !masterySpec.barbarianOnly || !isRanged;
     const isMastered =
       state.ruleset === '2024' &&
+      masterySpec.count > 0 &&
+      proficient &&
+      masteryEligibleByClass &&
       (selectedWeaponMasteries.has(itemNameLower) ||
-        [...selectedWeaponMasteries].some((m) => itemNameLower.includes(m)));
+        selectedWeaponMasteries.has(normalizedWeaponBase));
 
     const masteryName = isMastered && item.mastery ? item.mastery : undefined;
     const masteryDescription = masteryName
@@ -4163,9 +4247,13 @@ export function computeCharacterSheet(
   );
 
   for (const key of ABILITY_ORDER) {
+    const slipMindSave =
+      hasSlipperyMind && (key === 'wis' || (rogueIs2024 && key === 'cha'));
     const proficient =
       startingClass.cls.savingThrows.includes(key) ||
       resilientSaves.has(key) ||
+      hasDiamondSoul ||
+      slipMindSave ||
       (key === 'con' && transmutationConSaveProf);
     const useAstralWisSave =
       astralArmsActive && key === 'str' && abilities.wis.modifier > abilities.str.modifier;
@@ -4458,7 +4546,16 @@ export function computeCharacterSheet(
     }
 
     const infiltratorArmorActive = Boolean(armorerEntry && armorerModel === 'infiltrator');
-    const stealthDisadvFromArmor = Boolean(equippedArmorItem?.stealthDisadvantage);
+    const rawArmorStealthDisadv = equippedArmorItem
+      ? Boolean(equippedArmorItem.stealthDisadvantage)
+      : useLegacyArmor
+        ? Boolean(legacyPreset.stealthDisadvantage)
+        : false;
+    const stealthDisadvFromArmor =
+      rawArmorStealthDisadv &&
+      !(state.ruleset === '2014' && overlays.mediumArmorMaster && effectiveArmorCategory === 'medium');
+    const stealthDisadvArmorLabel =
+      equippedArmorItem?.name ?? (useLegacyArmor ? legacyPreset.name.split(' (')[0] : 'Armor');
 
     const disadvReasons: string[] = [];
     if (adjustDensityActive && adjustDensityMode === 'halve' && def.ability === 'str') {
@@ -4474,7 +4571,7 @@ export function computeCharacterSheet(
         }
         // If wearing Heavy Armor with Stealth Disadvantage, Infiltrator's Dampening Field cancels it
       } else if (stealthDisadvFromArmor) {
-        disadvReasons.push(equippedArmorItem!.name);
+        disadvReasons.push(stealthDisadvArmorLabel);
       }
     }
     if (exhaustion2014CheckDisadv) {
@@ -4618,12 +4715,12 @@ export function computeCharacterSheet(
     seaDruidEntry && seaDruidEntry.level >= 10 && wrathOfTheSeaActive
       ? Math.max(mergedSpeciesSpeed.fly ?? 0, walkSpeed)
       : mergedSpeciesSpeed.fly;
-  let swimSpeed =
-    seaDruidEntry && seaDruidEntry.level >= 6
-      ? Math.max(mergedSpeciesSpeed.swim ?? 0, walkSpeed)
-      : fathomlessWarlockEntry
-        ? Math.max(mergedSpeciesSpeed.swim ?? 0, 40)
-        : mergedSpeciesSpeed.swim;
+  const maxSwimCandidate = Math.max(
+    mergedSpeciesSpeed.swim ?? 0,
+    seaDruidEntry && seaDruidEntry.level >= 6 ? walkSpeed : 0,
+    fathomlessWarlockEntry ? 40 : 0
+  );
+  let swimSpeed = maxSwimCandidate > 0 ? maxSwimCandidate : undefined;
   let climbSpeed = thiefEntry
     ? Math.max(mergedSpeciesSpeed.climb ?? 0, walkSpeed)
     : mergedSpeciesSpeed.climb;
@@ -4647,16 +4744,22 @@ export function computeCharacterSheet(
     if (climbSpeed !== undefined) climbSpeed = 0;
   };
 
-  // Heavy Armor STR requirement check (-10 ft speed unless 2014 Dwarf)
+  // Heavy Armor STR requirement check (-10 ft speed unless 2014 Dwarf or Armorer Arcane Armor)
   const dwarfIgnoresHeavyArmorPenalty =
     state.ruleset === '2014' && species?.baseRaceName.toLowerCase() === 'dwarf';
+  const armorerIgnoresStrReq = Boolean(armorerEntry);
+  const activeArmorStrReq =
+    equippedArmorItem?.strengthReq ?? (useLegacyArmor ? legacyPreset.strengthReq : undefined);
+  const activeArmorLabel =
+    equippedArmorItem?.name ?? (useLegacyArmor ? legacyPreset.name.split(' (')[0] : 'Heavy Armor');
   if (
-    equippedArmorItem?.strengthReq &&
-    abilities.str.total < equippedArmorItem.strengthReq &&
-    !dwarfIgnoresHeavyArmorPenalty
+    activeArmorStrReq &&
+    abilities.str.total < activeArmorStrReq &&
+    !dwarfIgnoresHeavyArmorPenalty &&
+    !armorerIgnoresStrReq
   ) {
     applyFlatSpeedReduction(10);
-    const note = `${equippedArmorItem.name} requires STR ${equippedArmorItem.strengthReq} (−10 ft)`;
+    const note = `${activeArmorLabel} requires STR ${activeArmorStrReq} (−10 ft)`;
     speedBreakdown.push(note);
     speedPenaltyNotes.push(note);
   }
@@ -5536,6 +5639,7 @@ export function computeCharacterSheet(
     activeOptionalFeatureIds: activeOptionalFeatures.map((o) => o.id),
     fixedSkills,
     allProficientSkills,
+    weaponProficiencies: rawWeaponProfs,
   });
 
   // 16. Class, Feat & Magic Item Charge Resource Pools & Mixed Hit Dice Pools
@@ -5622,35 +5726,43 @@ export function computeCharacterSheet(
   })();
   const undeadCondImm: string[] = undeadFormActive ? ['Frightened'] : [];
 
+  const mergedImmunities = mergeUnique(
+    species?.defenses?.immunities,
+    subOption?.defenses?.immunities,
+    overlays.defenses.immunities,
+    pyromancerImm,
+    condPetrified ? ['Poison (Petrified)'] : []
+  );
+  const immunityLowerSet = new Set(mergedImmunities.map((im) => im.toLowerCase()));
+  const rawResistances = mergeUnique(
+    species?.defenses?.resistances,
+    subOption?.defenses?.resistances,
+    overlays.defenses.resistances,
+    rageActive && bearRageResistances.length === 0
+      ? ['Bludgeoning', 'Piercing', 'Slashing']
+      : [],
+    bearRageResistances,
+    auraOfWardingResistances,
+    forgeFireRes,
+    seaResistances,
+    nobleGeniesAuraRes,
+    winterWalkerRes,
+    scionRes,
+    stormSorcRes,
+    pyromancerRes,
+    celestialRes,
+    genieRes,
+    fathomlessRes,
+    vestigeRes,
+    transmutationStoneRes,
+    condPetrified ? ['All Damage (Petrified)'] : []
+  );
+  // Immunity supersedes Resistance for the same exact damage type (e.g., Fire / Poison)
+  const cleanedResistances = rawResistances.filter((r) => !immunityLowerSet.has(r.toLowerCase()));
+
   const defenses: DefenseProfile = {
-    resistances: mergeUnique(
-      species?.defenses?.resistances,
-      subOption?.defenses?.resistances,
-      overlays.defenses.resistances,
-      rageActive ? ['Bludgeoning', 'Piercing', 'Slashing'] : [],
-      bearRageResistances,
-      auraOfWardingResistances,
-      forgeFireRes,
-      seaResistances,
-      nobleGeniesAuraRes,
-      winterWalkerRes,
-      scionRes,
-      stormSorcRes,
-      pyromancerRes,
-      celestialRes,
-      genieRes,
-      fathomlessRes,
-      vestigeRes,
-      transmutationStoneRes,
-      condPetrified ? ['All Damage (Petrified)'] : []
-    ),
-    immunities: mergeUnique(
-      species?.defenses?.immunities,
-      subOption?.defenses?.immunities,
-      overlays.defenses.immunities,
-      pyromancerImm,
-      condPetrified ? ['Poison (Petrified)'] : []
-    ),
+    resistances: cleanedResistances,
+    immunities: mergedImmunities,
     vulnerabilities: mergeUnique(
       species?.defenses?.vulnerabilities,
       subOption?.defenses?.vulnerabilities,
@@ -5895,7 +6007,8 @@ export function computeCharacterSheet(
     const rlv = drakewardenEntry.level;
     const essence = trackers.drakeEssence ?? 'Fire';
     const maxHp = 5 + 5 * rlv;
-    const extraEssenceDice = rlv >= 7 ? ` + 1d6 ${essence}` : '';
+    const extraEssenceDice =
+      rlv >= 15 ? ` + 2d6 ${essence}` : rlv >= 7 ? ` + 1d6 ${essence}` : '';
     const compId = 'drake-companion';
     companions.push({
       id: compId,
@@ -6273,6 +6386,7 @@ export function computeCharacterSheet(
           active: gatheredSwarmActive,
           mode: swarmkeeperMode,
           saveDc: 8 + proficiencyBonus + abilities.wis.modifier + totalItemSpellSaveDcBonus,
+          damageDice: swarmkeeperDice,
         }
       : undefined,
     winterWalker: winterWalkerEntry
@@ -6344,7 +6458,7 @@ export function computeCharacterSheet(
     hexblade: hexbladeEntry
       ? {
           curseActive: hexbladeCurseActive,
-          curseHealOnKill: hexbladeEntry.level + Math.max(1, abilities.cha.modifier),
+          curseHealOnKill: Math.max(1, hexbladeEntry.level + abilities.cha.modifier),
         }
       : undefined,
     fiendWarlock: fiendWarlockEntry
@@ -6496,7 +6610,7 @@ export function computeCharacterSheet(
   const multiclassWarnings: string[] = [];
   const classSummaries: ComputedClassSummary[] = resolvedClasses.map((e) => {
     const prereqWarn = isMulticlassed
-      ? checkMulticlassPrerequisite(e.cls.name, abilities)
+      ? checkMulticlassPrerequisite(e.cls.name, naturalAbilities)
       : null;
     if (prereqWarn) {
       multiclassWarnings.push(`${e.cls.name}: ${prereqWarn}`);

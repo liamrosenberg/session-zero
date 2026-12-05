@@ -1133,7 +1133,12 @@ export default function App() {
   const handleApplyTempHpWithNotice = useCallback(
     (tempHp: number, notice?: string) => {
       if (isReadOnlySheet) return;
-      updateCharacter((prev) => ({ ...prev, tempHp: Math.max(0, Math.floor(tempHp)) }));
+      const incoming = Math.max(0, Math.floor(tempHp));
+      updateCharacter((prev) => ({
+        ...prev,
+        // D&D 5e/5.5e RAW: Temp HP never stacks; replace only if the new total is higher.
+        tempHp: Math.max(Math.max(0, prev.tempHp || 0), incoming),
+      }));
       if (notice) flashStatus(notice, 4500);
     },
     [isReadOnlySheet, updateCharacter, flashStatus]

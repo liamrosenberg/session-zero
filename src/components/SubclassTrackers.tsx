@@ -1540,7 +1540,7 @@ export function SubclassCombatTrackers({
           <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
             {(
               [
-                { id: 'damage', label: '+1d6 Piercing' },
+                { id: 'damage', label: `+${meta.swarmkeeper.damageDice ?? '1d6'} Piercing` },
                 { id: 'push', label: 'Push 15 ft' },
                 { id: 'move', label: 'Move 5 ft' },
               ] as const

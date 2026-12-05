@@ -4,7 +4,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { CompendiumData } from '../types/compendium';
 import type { CharacterState } from '../types/character';
 import { computeCharacterSheet } from './calculator';
+import { getConditionSummary } from './constants';
 import { computeHitDiceAfterLongRest } from './resources';
+import { isHealingSpell } from './subclassMechanics';
 import {
   computeCantripScaling,
   computeSpellUpcastSummary,
@@ -3565,5 +3567,278 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
       compendium
     );
     expect(palWiz2014.spellcasting.effectiveCasterLevel).toBe(4);
+  });
+
+  it('enforces Minor Discrepancies & Edge Cases M1–M7', () => {
+    const emptyChoices = {
+      selections: {},
+      asiChoices: {},
+      backgroundAbilityMode: '2-1' as const,
+      backgroundAbilityBonuses: {},
+      speciesAbilityBonuses: {},
+    };
+
+    // M1: Upcast regexes for "for every slot level" (2024 Spiritual Weapon) and "increase by an additional 5" (2014 Aid)
+    const spiritualWeapon2024 = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Spiritual Weapon'
+    )!;
+    const swUpcast = computeSpellUpcastSummary(spiritualWeapon2024, 4);
+    expect(swUpcast.deltaNote).toBe('+2d8');
+    expect(swUpcast.scaledFormula).toContain('3d8');
+
+    const aid2014 = compendium.spells.find((s) => s.edition === '2014' && s.name === 'Aid')!;
+    const aidUpcast = computeSpellUpcastSummary(aid2014, 4);
+    expect(aidUpcast.deltaNote).toBe('+10');
+    expect(aidUpcast.scaledFormula).toBe('15 HP');
+
+    // M2: Weapon Mastery — Club does NOT match Greatclub; Barbarian Melee-only; proficiency & slice count enforced
+    const club2024 = compendium.items.find((i) => i.edition === '2024' && i.name === 'Club')!;
+    const greatclub2024 = compendium.items.find((i) => i.edition === '2024' && i.name === 'Greatclub')!;
+    const longbow2024 = compendium.items.find((i) => i.edition === '2024' && i.name === 'Longbow')!;
+    const barbMastery = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 1 }], // 2 Melee masteries
+        choices: {
+          ...emptyChoices,
+          selections: { 'weapon-masteries': ['club', 'longbow', 'greatclub'] }, // 3rd is stale; longbow is ranged
+        },
+        inventory: [
+          { instanceId: 'w1', itemId: club2024.id, quantity: 1, equipped: true },
+          { instanceId: 'w2', itemId: greatclub2024.id, quantity: 1, equipped: true },
+          { instanceId: 'w3', itemId: longbow2024.id, quantity: 1, equipped: true },
+        ],
+      }),
+      compendium
+    );
+    expect(barbMastery.attacks.find((a) => a.name === 'Club')?.masteryName).toBeTruthy();
+    expect(barbMastery.attacks.find((a) => a.name === 'Greatclub')?.masteryName).toBeUndefined();
+    expect(barbMastery.attacks.find((a) => a.name === 'Longbow')?.masteryName).toBeUndefined();
+    const barbMasterySlot = barbMastery.choiceSlots.find((s) => s.id === 'weapon-masteries')!;
+    expect(barbMasterySlot.options.some((o) => o.id === 'longbow')).toBe(false);
+
+    // M3: Power Word Fortify is NOT flagged as a Healing spell
+    expect(
+      isHealingSpell({
+        name: 'Power Word Fortify',
+        level: 7,
+        description: 'You fortify up to six creatures you can see within range with 120 Temporary Hit Points.',
+      })
+    ).toBe(false);
+
+    // M4: 2014 Twilight Cleric (Heavy Armor + Martial Weapons), Armorer ignores Heavy Armor STR req,
+    // Medium Armor Master (+3 DEX cap & 2014 Stealth Disadv removal), Monk Lv 14 & Rogue Lv 15 saves
+    const twilight2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'cleric-phb', subclassId: 'cleric-twilight-tce', level: 1 }],
+      }),
+      compendium
+    );
+    expect(twilight2014.armorProficiencies.heavy).toBe(true);
+    expect(twilight2014.proficiencies.weapons).toContain('martial');
+
+    const plate2014 = compendium.items.find((i) => i.edition === '2014' && i.name === 'Plate Armor')!;
+    const armorerLowStr = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-armorer-tce', level: 3 }],
+        baseAbilities: { str: 8, dex: 12, con: 14, int: 16, wis: 10, cha: 10 },
+        inventory: [{ instanceId: 'a1', itemId: plate2014.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(armorerLowStr.speed.walk).toBe(30); // Arcane Armor removes STR 15 penalty
+
+    const halfPlate2014 = compendium.items.find((i) => i.edition === '2014' && i.name === 'Half Plate Armor')!;
+    const mamFeat2014 = compendium.feats.find(
+      (f) => f.edition === '2014' && f.name === 'Medium Armor Master'
+    )!;
+    const mamFighter = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'fighter-phb', subclassId: null, level: 4 }],
+        baseAbilities: { str: 10, dex: 16, con: 14, int: 10, wis: 10, cha: 10 },
+        choices: {
+          ...emptyChoices,
+          asiChoices: {
+            'asi-fighter-phb-lv-4': { mode: 'feat', featId: mamFeat2014.id },
+          },
+        },
+        inventory: [{ instanceId: 'a1', itemId: halfPlate2014.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(mamFighter.armorClass).toBe(18); // 15 Half Plate + 3 DEX (Medium Armor Master)
+    expect(mamFighter.skills.find((s) => s.key === 'stealth')?.disadvantage).toBeUndefined();
+
+    const monk14 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'monk-phb', subclassId: null, level: 14 }],
+      }),
+      compendium
+    );
+    expect(Object.values(monk14.savingThrows).every((s) => s.proficient)).toBe(true);
+
+    const rogue15_2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'rogue-xphb', subclassId: null, level: 15 }],
+      }),
+      compendium
+    );
+    expect(rogue15_2024.savingThrows.wis.proficient).toBe(true);
+    expect(rogue15_2024.savingThrows.cha.proficient).toBe(true);
+
+    // M5: Drakewarden Lv 15 (+2d6), Swarmkeeper Lv 11 (1d8), 2024 Ranger Lv 20 Foe Slayer (1d10),
+    // 2024 Zealot Warrior of the Gods, Bladesinger resource, Hexblade negative CHA min 1, Glory Inspiring Smite, Recovery notes
+    const drake15 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'ranger-phb', subclassId: 'ranger-drakewarden-ftd', level: 15 }],
+        subclassTrackers: { drakeEssence: 'Lightning' },
+      }),
+      compendium
+    );
+    expect(drake15.subclassMeta.companion?.attackDamage).toContain('+ 2d6 Lightning');
+
+    const longsword2024 = compendium.items.find((i) => i.edition === '2024' && i.name === 'Longsword')!;
+    const ranger20Swarm = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'ranger-xphb', subclassId: 'ranger-swarmkeeper-tce', level: 20 }],
+        activeBuffs: ['hunters-mark', 'ranger-gathered-swarm'],
+        subclassTrackers: { swarmkeeperMode: 'damage' },
+        inventory: [{ instanceId: 'w1', itemId: longsword2024.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(ranger20Swarm.attacks[0].damage).toContain('+ 1d10');
+    expect(ranger20Swarm.attacks[0].damage).toContain('+ 1d8');
+
+    const zealot12_2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: 'barbarian-zealot-xphb', level: 12 }],
+      }),
+      compendium
+    );
+    expect(zealot12_2024.resources.find((r) => r.id === 'barbarian-warrior-of-the-gods')?.max).toBe(6);
+
+    const bladesingerFrhof = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: 'wizard-bladesinger-frhof', level: 5 }],
+        baseAbilities: { str: 8, dex: 14, con: 12, int: 18, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    expect(bladesingerFrhof.resources.find((r) => r.id === 'wizard-bladesong')?.max).toBe(4); // INT mod
+    expect(bladesingerFrhof.resources.find((r) => r.id === 'wizard-arcane-recovery')?.note).toContain(
+      'max 5th-lv slot'
+    );
+
+    const hexNegCha = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'warlock-phb', subclassId: 'warlock-hexblade-xge', level: 1 }],
+        baseAbilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 6 }, // CHA -2
+      }),
+      compendium
+    );
+    // Lv 1 + (-2) = -1 -> clamped to min 1 (NOT 1 + max(1, -2) = 2!)
+    expect(hexNegCha.subclassMeta.hexblade?.curseHealOnKill).toBe(1);
+
+    const glory2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'paladin-xphb', subclassId: 'paladin-glory-xphb', level: 3 }],
+      }),
+      compendium
+    );
+    expect(
+      glory2024.attacks.find((a) => a.name.includes('Inspiring Smite'))?.properties
+    ).toContain('After Divine Smite');
+
+    // M6: Cross-bucket defense cleanup (Fire Immunity removes Fire Resistance; Bear Totem omits redundant B/P/S)
+    const tieflingPyro18 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'tiefling-phb',
+        classes: [{ classId: 'sorcerer-phb', subclassId: 'sorcerer-pyromancer-psk-psk', level: 18 }],
+      }),
+      compendium
+    );
+    expect(tieflingPyro18.defenses.immunities).toContain('Fire');
+    expect(tieflingPyro18.defenses.resistances).not.toContain('Fire');
+
+    const bearRage = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'barbarian-phb', subclassId: 'barbarian-totem-warrior-phb', level: 3 }],
+        activeBuffs: ['rage'],
+      }),
+      compendium
+    );
+    expect(bearRage.defenses.resistances).toContain('All Damage except Psychic');
+    expect(bearRage.defenses.resistances).not.toContain('Bludgeoning');
+
+    // M7: Legacy armor presets enforce STR req & Stealth Disadv; Multiclass prereq checks natural ability scores;
+    // Edition-aware Stunned summary; Sea Druid + Fathomless swim speed takes max (40 ft)
+    const legacyPlateLowStr = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'fighter-phb', subclassId: null, level: 1 }],
+        baseAbilities: { str: 10, dex: 10, con: 14, int: 10, wis: 10, cha: 10 },
+        armorId: 'plate',
+        inventory: [],
+      }),
+      compendium
+    );
+    expect(legacyPlateLowStr.speed.walk).toBe(20); // 30 - 10 STR req
+    expect(legacyPlateLowStr.skills.find((s) => s.key === 'stealth')?.disadvantage).toBe(true);
+
+    const gauntletsOfOgrePower = compendium.items.find(
+      (i) => i.name.toLowerCase() === 'gauntlets of ogre power'
+    )!;
+    const mcMagicOverride = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [
+          { classId: 'wizard-phb', subclassId: null, level: 3 },
+          { classId: 'barbarian-phb', subclassId: null, level: 1 },
+        ],
+        baseAbilities: { str: 8, dex: 12, con: 14, int: 16, wis: 10, cha: 10 },
+        inventory: [
+          {
+            instanceId: 'g1',
+            itemId: gauntletsOfOgrePower.id,
+            quantity: 1,
+            equipped: true,
+            attuned: true,
+          },
+        ],
+      }),
+      compendium
+    );
+    expect(mcMagicOverride.abilities.str.total).toBe(19);
+    // Natural STR is 8 (< 13), so Barbarian multiclass prerequisite warning MUST still fire!
+    expect(mcMagicOverride.multiclassWarnings.some((w) => w.includes('Barbarian'))).toBe(true);
+
+    expect(getConditionSummary('Stunned', '2014')).toContain('cannot move');
+    expect(getConditionSummary('Stunned', '2024')).not.toContain('cannot move');
+
+    const seaFathomless = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'druid-xphb', subclassId: 'druid-sea-xphb', level: 6 },
+          { classId: 'warlock-xphb', subclassId: 'warlock-fathomless-tce', level: 3 },
+        ],
+      }),
+      compendium
+    );
+    expect(seaFathomless.speed.swim).toBe(40);
   });
 });

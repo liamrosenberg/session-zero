@@ -791,6 +791,7 @@ export interface ComputedSubclassMeta {
     active: boolean;
     mode: 'damage' | 'push' | 'move';
     saveDc: number;
+    damageDice?: string;
   };
   /** Ranger Winter Walker (FRHoF) */
   winterWalker?: {

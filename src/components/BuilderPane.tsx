@@ -27,6 +27,7 @@ import {
   LAND_TERRAINS_2024,
   VESTIGE_COMPANION_TYPES,
   VESTIGE_DOMAINS,
+  getEffectiveSubclassUnlockLevel,
   getSorcererBonusSwapRules,
   type DivineSoulAffinityKey,
   type GenieKindKey,
@@ -252,7 +253,9 @@ export function BuilderPane({
     for (const cEntry of state.classes) {
       const cls = compendium.classes.find((c) => c.id === cEntry.classId);
       if (!cls || cls.name.toLowerCase() !== 'sorcerer') continue;
-      if (!cEntry.subclassId || cEntry.level < cls.subclassLevel) continue;
+      if (!cEntry.subclassId || cEntry.level < getEffectiveSubclassUnlockLevel(cls, state.ruleset)) {
+        continue;
+      }
       const subclass = cls.subclasses.find((sc) => sc.id === cEntry.subclassId);
       const rules = getSorcererBonusSwapRules(subclass);
       if (!subclass || !rules || !subclass.additionalSpells) continue;
@@ -660,7 +663,10 @@ export function BuilderPane({
           {sheet.state.classes.map((entry, idx) => {
             const cls =
               editionClasses.find((c) => c.id === entry.classId) ?? editionClasses[0];
-            const subclassUnlocked = cls ? entry.level >= cls.subclassLevel : false;
+            const effectiveUnlockLv = cls
+              ? getEffectiveSubclassUnlockLevel(cls, state.ruleset)
+              : 3;
+            const subclassUnlocked = cls ? entry.level >= effectiveUnlockLv : false;
             const maxForThisRow = entry.level + remainingLevelBudget;
             const prereqWarning = sheet.classes[idx]?.prerequisiteWarning ?? null;
 
@@ -740,7 +746,7 @@ export function BuilderPane({
                       <option value="">
                         {subclassUnlocked
                           ? 'Select subclass...'
-                          : `Subclass Lv ${cls?.subclassLevel ?? 3}`}
+                          : `Subclass Lv ${effectiveUnlockLv}`}
                       </option>
                       {[...(cls?.subclasses ?? [])]
                         .filter(

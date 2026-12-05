@@ -533,7 +533,7 @@ export function matchClassSubclass(
 }
 
 const HEALING_SPELL_NAME_PATTERN =
-  /^(cure wounds|healing word|mass cure wounds|mass healing word|prayer of healing|aura of vitality|heal|power word heal|regenerate|goodberry|healing spirit|life transference|wither and bloom|mass heal|power word fortify)$/i;
+  /^(cure wounds|healing word|mass cure wounds|mass healing word|prayer of healing|aura of vitality|heal|power word heal|regenerate|goodberry|healing spirit|life transference|wither and bloom|mass heal)$/i;
 
 /**
  * Checks whether a spell restores Hit Points to a creature (for Life Domain Disciple of Life
@@ -689,7 +689,7 @@ export function getPaladinChannelDivinityActions(
     return [
       {
         name: 'Channel Divinity: Inspiring Smite',
-        actionType: 'Bonus Action',
+        actionType: ruleset === '2024' ? 'After Divine Smite' : 'Bonus Action',
         summary: `After Divine Smite, distribute 2d8 + ${paladinLevel} Temp HP to creatures within 30 ft`,
       },
       {

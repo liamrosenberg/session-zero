@@ -265,9 +265,9 @@ export function computeSpellUpcastSummary(
     const stepInterval = /every\s+(?:two|2)\s+(?:spell\s+)?slot\s+levels?/i.test(hl) ? 2 : 1;
     const steps = Math.floor(levelsAbove / stepInterval);
 
-    // 2. Dice increment per slot level (e.g., "increases by 1d6 for each slot level above 3rd")
+    // 2. Dice increment per slot level (e.g., "increases by 1d6 for each/every slot level above 3rd")
     const diceIncMatch = hl.match(
-      /(?:increases?\s+by|additional|extra)\s+(\d+)d(\d+)\b[^.]*?(?:for\s+each|for\s+every\s+(?:two|2))\s+(?:spell\s+)?slot\s+levels?/i
+      /(?:increases?\s+by|additional|extra)\s+(\d+)d(\d+)\b[^.]*?(?:for\s+each|for\s+every(?:\s+(?:two|2))?)\s+(?:spell\s+)?slot\s+levels?/i
     );
     if (diceIncMatch) {
       const incCount = Number(diceIncMatch[1]);
@@ -301,7 +301,7 @@ export function computeSpellUpcastSummary(
 
     // 3. Projectile / target / creature count scaling (Magic Missile, Scorching Ray, Hold Person, Bless)
     const unitIncMatch = hl.match(
-      /(\d+|one|two|three)\s+(?:more|additional)\s+(dart|ray|beam|missile|target|creature|beast|humanoid|ally|object)s?\b[^.]*?(?:for\s+each|for\s+every\s+(?:two|2))\s+(?:spell\s+)?slot\s+levels?/i
+      /(\d+|one|two|three)\s+(?:more|additional)\s+(dart|ray|beam|missile|target|creature|beast|humanoid|ally|object)s?\b[^.]*?(?:for\s+each|for\s+every(?:\s+(?:two|2))?)\s+(?:spell\s+)?slot\s+levels?/i
     );
     if (unitIncMatch) {
       const incPerStep = parseWordOrDigit(unitIncMatch[1]) ?? 1;
@@ -339,14 +339,18 @@ export function computeSpellUpcastSummary(
 
     // 4. Flat numeric increment per slot level (e.g., Armor of Agathys +5 temp HP & cold dmg, Aid +5 HP)
     const flatIncMatch = hl.match(
-      /increases?\s+by\s+(\d+)(?!\s*d\d+)\b[^.]*?(?:for\s+each|for\s+every\s+(?:two|2))\s+(?:spell\s+)?slot\s+levels?/i
+      /increases?\s+by\s+(?:an\s+additional\s+|additional\s+)?(\d+)(?!\s*d\d+)\b[^.]*?(?:for\s+each|for\s+every(?:\s+(?:two|2))?)\s+(?:spell\s+)?slot\s+levels?/i
     );
     if (flatIncMatch) {
       const incAmount = Number(flatIncMatch[1]);
       const addedAmount = incAmount * steps;
-      const baseNumMatch = desc.match(
-        /\b(\d+)\s+(?:temporary\s+hit\s+points|hit\s+points|cold\s+damage|fire\s+damage|damage)/i
-      );
+      const baseNumMatch =
+        desc.match(
+          /\b(\d+)\s+(?:temporary\s+hit\s+points|hit\s+points|cold\s+damage|fire\s+damage|damage)/i
+        ) ??
+        desc.match(
+          /(?:temporary\s+hit\s+points|hit\s+points|damage)\s+(?:increases?\s+by|is|equals?)\s+(\d+)\b/i
+        );
       const baseAmount = baseNumMatch ? Number(baseNumMatch[1]) : null;
       const isTempHpAndDmg = /temporary\s+hit\s+points/i.test(hl) && /damage/i.test(hl);
       const isHp = /hit\s+points/i.test(hl);

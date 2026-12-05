@@ -36,6 +36,7 @@ import {
   CONDITION_MAP,
   STANDARD_CONDITIONS,
   formatSigned,
+  getConditionSummary,
   getExhaustionSummary,
 } from '../engine/constants';
 import {
@@ -1619,10 +1620,38 @@ export function SheetPane({
                   : 'border-zinc-800/80 bg-zinc-950/60 text-zinc-400'
               }`}
             >
-              <div className="flex items-center gap-3">
-                <span className="font-medium uppercase tracking-wider text-[10px] text-zinc-500">
-                  Death Saves
-                </span>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-medium uppercase tracking-wider text-[10px] text-zinc-500">
+                    Death Saves
+                  </span>
+                  {sheet.state.ruleset === '2014' && sheet.state.exhaustion >= 3 && (
+                    <span
+                      title={`Disadvantage on Death Saves (Exhaustion Lv ${sheet.state.exhaustion})`}
+                      className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+                    >
+                      Disadv
+                    </span>
+                  )}
+                  {sheet.state.ruleset === '2024' && sheet.state.exhaustion > 0 && (
+                    <span
+                      title={`Exhaustion Lv ${sheet.state.exhaustion}: −${sheet.state.exhaustion * 2} penalty to Death Saves`}
+                      className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+                    >
+                      −{sheet.state.exhaustion * 2}
+                    </span>
+                  )}
+                  {sheet.classes.some(
+                    (c) => c.className.toLowerCase() === 'monk' && c.level >= 14
+                  ) && (
+                    <span
+                      title={`Proficient in Death Saves (+${sheet.proficiencyBonus} PB)`}
+                      className="rounded border border-zinc-500 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-100"
+                    >
+                      +{sheet.proficiencyBonus}
+                    </span>
+                  )}
+                </div>
 
                 <div className="flex items-center gap-1" title="Successes">
                   <span className="text-[10px] text-zinc-500">S</span>
@@ -1807,12 +1836,12 @@ export function SheetPane({
               )}
 
               {sheet.state.conditions.map((condName) => {
-                const def = CONDITION_MAP[condName];
+                const condSummary = getConditionSummary(condName, sheet.state.ruleset);
                 const isSelected = selectedConditionInfo === condName;
                 return (
                   <span
                     key={condName}
-                    title={def?.summary}
+                    title={condSummary || undefined}
                     className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium transition ${
                       isSelected
                         ? 'border-zinc-300 bg-zinc-800 text-zinc-50'
@@ -1895,7 +1924,7 @@ export function SheetPane({
           {selectedConditionInfo && CONDITION_MAP[selectedConditionInfo] && (
             <p className="mt-2 border-t border-zinc-800/70 pt-1.5 text-[11px] leading-relaxed text-zinc-400">
               <strong className="font-medium text-zinc-200">{selectedConditionInfo}:</strong>{' '}
-              {CONDITION_MAP[selectedConditionInfo].summary}
+              {getConditionSummary(selectedConditionInfo, sheet.state.ruleset)}
             </p>
           )}
 

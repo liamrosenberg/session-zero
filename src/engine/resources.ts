@@ -108,6 +108,18 @@ export function computeClassResources(
           note: '+1d3 attacks/checks or restore 1d3 slot',
         });
       }
+
+      if (subclassUnlocked && subName.includes('zealot') && subIs2024) {
+        const wogDice = level >= 17 ? 7 : level >= 12 ? 6 : level >= 6 ? 5 : 4;
+        push({
+          id: 'barbarian-warrior-of-the-gods',
+          name: 'Warrior of the Gods',
+          sourceLabel: 'Path of the Zealot (2024)',
+          max: wogDice,
+          recharge: 'long',
+          note: 'd12 Bonus Action self-healing pool',
+        });
+      }
     }
 
     // 2. Fighter
@@ -577,7 +589,7 @@ export function computeClassResources(
           sourceLabel: 'Circle of the Land',
           max: 1,
           recharge: 'long',
-          note: `Recover up to ${Math.ceil(level / 2)} slot lv`,
+          note: `Recover up to ${Math.ceil(level / 2)} slot lv (max 5th-lv slot)`,
         });
       }
 
@@ -612,8 +624,19 @@ export function computeClassResources(
         sourceLabel: `Wizard Lv ${level}`,
         max: 1,
         recharge: 'long',
-        note: `Up to ${Math.ceil(level / 2)} slot lv`,
+        note: `Up to ${Math.ceil(level / 2)} slot lv (max 5th-lv slot)`,
       });
+
+      if (subclassUnlocked && subName.includes('bladesing')) {
+        push({
+          id: 'wizard-bladesong',
+          name: 'Bladesong',
+          sourceLabel: subIs2024 ? 'Bladesinger (2024)' : 'Bladesinging',
+          max: subIs2024 ? Math.max(1, abilities.int.modifier) : proficiencyBonus,
+          recharge: 'long',
+          note: `+${Math.max(1, abilities.int.modifier)} AC/Conc. · +10 ft Speed (1 min)`,
+        });
+      }
 
       if (subclassUnlocked && subName.includes('chronurgy')) {
         push({
@@ -676,7 +699,7 @@ export function computeClassResources(
           sourceLabel: 'The Hexblade',
           max: 1,
           recharge: 'short',
-          note: `BA 30 ft: crit 19–20, +${proficiencyBonus} dmg, heal ${level + Math.max(1, abilities.cha.modifier)} on kill`,
+          note: `BA 30 ft: crit 19–20, +${proficiencyBonus} dmg, heal ${Math.max(1, level + abilities.cha.modifier)} on kill`,
         });
       }
       if (subclassUnlocked && /\bfiend\b/.test(subName) && level >= 6) {

@@ -74,15 +74,18 @@ export interface ChoiceSlotBuildInput {
   activeOptionalFeatureIds: string[];
   fixedSkills: Set<SkillKey>;
   allProficientSkills: Set<SkillKey>;
+  weaponProficiencies?: string[];
 }
 
-function getWeaponMasteryCount(
-  resolvedClasses: ResolvedClassSlotMeta[],
+export function getWeaponMasteryCount(
+  resolvedClasses: Array<{ cls: CompendiumClass; level: number }>,
   activeFeats: CompendiumFeat[],
   ruleset: '2014' | '2024'
-): { count: number; sources: string[] } {
-  if (ruleset !== '2024') return { count: 0, sources: [] };
+): { count: number; sources: string[]; barbarianOnly: boolean } {
+  if (ruleset !== '2024') return { count: 0, sources: [], barbarianOnly: false };
   let count = 0;
+  let hasNonBarbarianSource = false;
+  let hasBarbarian = false;
   const sources: string[] = [];
 
   for (const { cls, level } of resolvedClasses) {
@@ -90,10 +93,13 @@ function getWeaponMasteryCount(
     let grant = 0;
     if (name === 'fighter') {
       grant = level >= 16 ? 6 : level >= 10 ? 5 : level >= 4 ? 4 : 3;
+      hasNonBarbarianSource = true;
     } else if (name === 'barbarian') {
       grant = level >= 10 ? 4 : level >= 4 ? 3 : 2;
+      hasBarbarian = true;
     } else if (name === 'paladin' || name === 'ranger' || name === 'rogue') {
       grant = 2;
+      hasNonBarbarianSource = true;
     }
     if (grant > 0) {
       count += grant;
@@ -106,10 +112,11 @@ function getWeaponMasteryCount(
   );
   if (hasWeaponMasterFeat) {
     count += 1;
+    hasNonBarbarianSource = true;
     sources.push('Weapon Master (+1)');
   }
 
-  return { count, sources };
+  return { count, sources, barbarianOnly: hasBarbarian && !hasNonBarbarianSource };
 }
 
 export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
@@ -125,6 +132,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     activeOptionalFeatureIds,
     fixedSkills,
     allProficientSkills,
+    weaponProficiencies,
   } = input;
 
   const slots: ChoiceSlot[] = [];
@@ -1332,12 +1340,31 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     }
   }
 
-  // 5. 2024 Weapon Masteries Choice Slot (Barbarian, Fighter, Paladin, Ranger, Rogue, or Weapon Master feat)
+  // 5. 2024 Weapon Masteries Choice Slot (Barbarian Melee-only, Fighter, Paladin, Ranger, Rogue, or Weapon Master feat)
   const masterySpec = getWeaponMasteryCount(resolvedClasses, activeFeats, state.ruleset);
   if (masterySpec.count > 0) {
     const seenNames = new Set<string>();
+    const lowerWeaponProfs = (weaponProficiencies ?? []).map((p) => p.toLowerCase());
+    const hasProfCheck = lowerWeaponProfs.length > 0;
+    const isProficientWithMasteryWeapon = (w: CompendiumData['items'][number]) => {
+      if (!hasProfCheck) return true;
+      const wName = w.name.toLowerCase();
+      for (const p of lowerWeaponProfs) {
+        if (w.weaponCategory === 'simple' && p.includes('simple')) return true;
+        if (w.weaponCategory === 'martial' && p.includes('martial')) return true;
+        if (p.includes(wName) || wName.includes(p.replace(/s$/, ''))) return true;
+      }
+      return false;
+    };
+
     const masteryWeapons = compendium.items
-      .filter((it) => it.edition === '2024' && it.category === 'weapon' && it.mastery)
+      .filter(
+        (it) =>
+          it.edition === '2024' &&
+          it.category === 'weapon' &&
+          it.mastery &&
+          (!masterySpec.barbarianOnly || it.weaponRangeType === 'melee')
+      )
       .filter((it) => {
         const k = it.name.toLowerCase();
         if (seenNames.has(k)) return false;
@@ -1350,16 +1377,23 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       slots.push({
         id: 'weapon-masteries',
         kind: 'weapon-mastery',
-        title: `Weapon Masteries (Choose ${masterySpec.count})`,
+        title: masterySpec.barbarianOnly
+          ? `Weapon Masteries — Melee Only (Choose ${masterySpec.count})`
+          : `Weapon Masteries (Choose ${masterySpec.count})`,
         sourceLabel: masterySpec.sources.join(' + '),
         unlockLevel: 1,
         maxSelections: masterySpec.count,
-        options: masteryWeapons.map((w) => ({
-          id: w.name.toLowerCase(),
-          label: `${w.name} — ${w.mastery}`,
-          subtitle: `${w.weaponCategory ?? 'weapon'} · ${w.damage ?? ''}`,
-          description: w.masteryDescription,
-        })),
+        options: masteryWeapons.map((w) => {
+          const prof = isProficientWithMasteryWeapon(w);
+          return {
+            id: w.name.toLowerCase(),
+            label: `${w.name} — ${w.mastery}`,
+            subtitle: `${w.weaponCategory ?? 'weapon'} · ${w.damage ?? ''}`,
+            description: w.masteryDescription,
+            disabled: !prof,
+            disabledReason: !prof ? 'Requires weapon proficiency' : undefined,
+          };
+        }),
       });
     }
   }
