@@ -251,10 +251,83 @@ export function BuilderPane({
     setPersonalSources(matchingAvailable.length > 0 ? matchingAvailable : []);
   };
 
-  const editionClasses = compendium.classes.filter((c) => c.edition === state.ruleset);
-  const editionRaces = compendium.races.filter((r) => r.edition === state.ruleset);
-  const editionBackgrounds = compendium.backgrounds.filter((b) => b.edition === state.ruleset);
-  const editionFeats = compendium.feats.filter((f) => f.edition === state.ruleset);
+  const [nameDraft, setNameDraft] = useState(state.name);
+  const nameDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingNameRef = useRef<string | null>(null);
+  const prevCharIdForNameRef = useRef(state.id);
+  const onPatchStateRef = useRef(onPatchState);
+  onPatchStateRef.current = onPatchState;
+
+  const flushNameDraft = () => {
+    if (nameDebounceRef.current !== null) {
+      clearTimeout(nameDebounceRef.current);
+      nameDebounceRef.current = null;
+    }
+    if (pendingNameRef.current !== null) {
+      const nextName = pendingNameRef.current;
+      pendingNameRef.current = null;
+      onPatchStateRef.current({ name: nextName });
+    }
+  };
+
+  useEffect(() => {
+    if (prevCharIdForNameRef.current !== state.id) {
+      prevCharIdForNameRef.current = state.id;
+      if (nameDebounceRef.current !== null) {
+        clearTimeout(nameDebounceRef.current);
+        nameDebounceRef.current = null;
+      }
+      pendingNameRef.current = null;
+      setNameDraft(state.name);
+      return;
+    }
+    if (pendingNameRef.current === null && state.name !== nameDraft) {
+      setNameDraft(state.name);
+    }
+  }, [state.id, state.name, nameDraft]);
+
+  useEffect(() => {
+    return () => {
+      if (nameDebounceRef.current !== null) {
+        clearTimeout(nameDebounceRef.current);
+        nameDebounceRef.current = null;
+      }
+      if (pendingNameRef.current !== null) {
+        const nextName = pendingNameRef.current;
+        pendingNameRef.current = null;
+        onPatchStateRef.current({ name: nextName });
+      }
+    };
+  }, []);
+
+  const handleNameInputChange = (val: string) => {
+    setNameDraft(val);
+    pendingNameRef.current = val;
+    if (nameDebounceRef.current !== null) {
+      clearTimeout(nameDebounceRef.current);
+    }
+    nameDebounceRef.current = setTimeout(() => {
+      nameDebounceRef.current = null;
+      flushNameDraft();
+    }, 250);
+  };
+
+  const editionClasses = useMemo(
+    () => compendium.classes.filter((c) => c.edition === state.ruleset),
+    [compendium.classes, state.ruleset]
+  );
+  const editionRaces = useMemo(
+    () => compendium.races.filter((r) => r.edition === state.ruleset),
+    [compendium.races, state.ruleset]
+  );
+  const editionBackgrounds = useMemo(
+    () => compendium.backgrounds.filter((b) => b.edition === state.ruleset),
+    [compendium.backgrounds, state.ruleset]
+  );
+  const editionFeats = useMemo(
+    () => compendium.feats.filter((f) => f.edition === state.ruleset),
+    [compendium.feats, state.ruleset]
+  );
 
   const visibleRaces = useMemo(
     () =>
@@ -558,8 +631,9 @@ export function BuilderPane({
             <label className="mb-1 block text-[11px] font-medium text-zinc-400">Name</label>
             <input
               type="text"
-              value={state.name}
-              onChange={(e) => onPatchState({ name: e.target.value })}
+              value={nameDraft}
+              onChange={(e) => handleNameInputChange(e.target.value)}
+              onBlur={flushNameDraft}
               placeholder="Character name"
               className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-100 outline-none transition focus:border-zinc-500"
             />

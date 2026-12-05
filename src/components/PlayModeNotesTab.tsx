@@ -1,22 +1,105 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, Check, Compass, ScrollText, Users } from 'lucide-react';
 import type { CharacterRpNotes } from '../types/character';
 
 interface PlayModeNotesTabProps {
+  characterId?: string;
   rpNotes: CharacterRpNotes;
   readOnly?: boolean;
   autoSaveStatus?: 'idle' | 'saving' | 'saved';
   onUpdateRpNotes?: (patch: Partial<CharacterRpNotes>) => void;
 }
 
+const NOTES_DEBOUNCE_MS = 300;
+
 export function PlayModeNotesTab({
+  characterId,
   rpNotes,
   readOnly = false,
   autoSaveStatus = 'idle',
   onUpdateRpNotes,
 }: PlayModeNotesTabProps) {
+  const [draft, setDraft] = useState<CharacterRpNotes>(rpNotes);
+  const [hasPendingDraft, setHasPendingDraft] = useState(false);
+
+  const pendingPatchRef = useRef<Partial<CharacterRpNotes>>({});
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onUpdateRef = useRef(onUpdateRpNotes);
+  onUpdateRef.current = onUpdateRpNotes;
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
+  const prevCharIdRef = useRef(characterId);
+
+  const flushPending = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    const patch = pendingPatchRef.current;
+    if (Object.keys(patch).length === 0) return;
+    pendingPatchRef.current = {};
+    setHasPendingDraft(false);
+    if (!readOnlyRef.current && onUpdateRef.current) {
+      onUpdateRef.current(patch);
+    }
+  }, []);
+
+  // Reset local draft immediately when switching characters; merge external updates
+  // (e.g. realtime sync or reset) for fields not currently being edited locally.
+  useEffect(() => {
+    if (prevCharIdRef.current !== characterId) {
+      prevCharIdRef.current = characterId;
+      if (debounceTimerRef.current !== null) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      pendingPatchRef.current = {};
+      setHasPendingDraft(false);
+      setDraft(rpNotes);
+      return;
+    }
+
+    const pending = pendingPatchRef.current;
+    setDraft((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const key of Object.keys(rpNotes) as Array<keyof CharacterRpNotes>) {
+        if (!(key in pending) && prev[key] !== rpNotes[key]) {
+          next[key] = rpNotes[key];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [characterId, rpNotes]);
+
+  // Flush any buffered keystrokes on unmount (e.g. switching Play Mode tabs)
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      const patch = pendingPatchRef.current;
+      if (Object.keys(patch).length > 0 && !readOnlyRef.current && onUpdateRef.current) {
+        pendingPatchRef.current = {};
+        onUpdateRef.current(patch);
+      }
+    };
+  }, []);
+
   const handleChange = (key: keyof CharacterRpNotes, value: string) => {
     if (readOnly || !onUpdateRpNotes) return;
-    onUpdateRpNotes({ [key]: value });
+    setDraft((prev) => ({ ...prev, [key]: value }));
+    pendingPatchRef.current[key] = value;
+    setHasPendingDraft(true);
+    if (debounceTimerRef.current !== null) {
+      clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
+      flushPending();
+    }, NOTES_DEBOUNCE_MS);
   };
 
   return (
@@ -38,7 +121,7 @@ export function PlayModeNotesTab({
         <span className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 font-mono text-[10px] text-zinc-400">
           {readOnly ? (
             'Read-only'
-          ) : autoSaveStatus === 'saving' ? (
+          ) : hasPendingDraft || autoSaveStatus === 'saving' ? (
             'Auto-saving...'
           ) : autoSaveStatus === 'saved' ? (
             <>
@@ -64,8 +147,9 @@ export function PlayModeNotesTab({
           id="rp-session-scratchpad"
           rows={5}
           readOnly={readOnly}
-          value={rpNotes.sessionScratchpad}
+          value={draft.sessionScratchpad}
           onChange={(e) => handleChange('sessionScratchpad', e.target.value)}
+          onBlur={flushPending}
           placeholder={
             readOnly
               ? 'No session notes recorded.'
@@ -89,8 +173,9 @@ export function PlayModeNotesTab({
             id="rp-active-quests"
             rows={5}
             readOnly={readOnly}
-            value={rpNotes.activeQuests}
+            value={draft.activeQuests}
             onChange={(e) => handleChange('activeQuests', e.target.value)}
+            onBlur={flushPending}
             placeholder={
               readOnly
                 ? 'No active quests recorded.'
@@ -112,8 +197,9 @@ export function PlayModeNotesTab({
             id="rp-npcs-factions"
             rows={5}
             readOnly={readOnly}
-            value={rpNotes.npcsAndFactions}
+            value={draft.npcsAndFactions}
             onChange={(e) => handleChange('npcsAndFactions', e.target.value)}
+            onBlur={flushPending}
             placeholder={
               readOnly
                 ? 'No NPCs or factions recorded.'
@@ -143,8 +229,9 @@ export function PlayModeNotesTab({
               id="rp-personality"
               rows={3}
               readOnly={readOnly}
-              value={rpNotes.personalityTraits}
+              value={draft.personalityTraits}
               onChange={(e) => handleChange('personalityTraits', e.target.value)}
+              onBlur={flushPending}
               placeholder={readOnly ? '—' : 'Mannerisms, quirks, outlook...'}
               className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
             />
@@ -161,8 +248,9 @@ export function PlayModeNotesTab({
               id="rp-ideals"
               rows={3}
               readOnly={readOnly}
-              value={rpNotes.ideals}
+              value={draft.ideals}
               onChange={(e) => handleChange('ideals', e.target.value)}
+              onBlur={flushPending}
               placeholder={readOnly ? '—' : 'Core principles, beliefs, ambitions...'}
               className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
             />
@@ -179,8 +267,9 @@ export function PlayModeNotesTab({
               id="rp-bonds"
               rows={3}
               readOnly={readOnly}
-              value={rpNotes.bonds}
+              value={draft.bonds}
               onChange={(e) => handleChange('bonds', e.target.value)}
+              onBlur={flushPending}
               placeholder={
                 readOnly ? '—' : 'People, places, oaths, or relics that tie you to the world...'
               }
@@ -199,8 +288,9 @@ export function PlayModeNotesTab({
               id="rp-flaws"
               rows={3}
               readOnly={readOnly}
-              value={rpNotes.flaws}
+              value={draft.flaws}
               onChange={(e) => handleChange('flaws', e.target.value)}
+              onBlur={flushPending}
               placeholder={readOnly ? '—' : 'Weaknesses, secrets, vices, or fears...'}
               className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
             />
@@ -217,8 +307,9 @@ export function PlayModeNotesTab({
               id="rp-appearance"
               rows={3}
               readOnly={readOnly}
-              value={rpNotes.appearance}
+              value={draft.appearance}
               onChange={(e) => handleChange('appearance', e.target.value)}
+              onBlur={flushPending}
               placeholder={
                 readOnly ? '—' : 'Age, height, build, distinctive scars, attire, voice...'
               }

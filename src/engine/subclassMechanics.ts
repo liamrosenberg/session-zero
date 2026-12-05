@@ -76,19 +76,6 @@ export const BARBARIAN_WILD_MAGIC_TABLE: WildMagicSurgeEntry[] = [
   },
 ];
 
-export const WILD_HEART_2024_DAMAGE_TYPES = [
-  'Acid',
-  'Cold',
-  'Fire',
-  'Force',
-  'Lightning',
-  'Necrotic',
-  'Poison',
-  'Psychic',
-  'Radiant',
-  'Thunder',
-] as const;
-
 export const GIANT_ELEMENT_TYPES = ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'] as const;
 
 export const DRAKE_ESSENCE_TYPES = ['Acid', 'Cold', 'Fire', 'Lightning', 'Poison'] as const;

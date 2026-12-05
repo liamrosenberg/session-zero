@@ -549,11 +549,6 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
       if (typeof st.barbarianBearAspect === 'boolean') {
         out.barbarianBearAspect = st.barbarianBearAspect;
       }
-      if (Array.isArray(st.barbarianBear2024Resistances)) {
-        out.barbarianBear2024Resistances = st.barbarianBear2024Resistances
-          .filter((x: unknown): x is string => typeof x === 'string' && x.trim().length > 0)
-          .slice(0, 2);
-      }
       if (st.zealotDamageType === 'Radiant' || st.zealotDamageType === 'Necrotic') {
         out.zealotDamageType = st.zealotDamageType;
       }

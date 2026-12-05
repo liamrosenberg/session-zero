@@ -135,8 +135,6 @@ export interface AlchemistElixirEntry {
 export interface SubclassTrackerState {
   /** Barbarian Wild Heart / Totem Warrior Bear aspect toggle (default true) */
   barbarianBearAspect?: boolean;
-  /** 2024 Wild Heart Bear chosen damage resistances (2 types) */
-  barbarianBear2024Resistances?: string[];
   /** Barbarian Zealot Divine Fury damage type */
   zealotDamageType?: 'Radiant' | 'Necrotic';
   /** Barbarian Path of the Giant Elemental Cleaver damage type */

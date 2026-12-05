@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Backpack,
@@ -61,7 +61,15 @@ import type { CastSpellRequest, ConcentrationPromptState } from '../App';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
 import { PlayModeInventoryTab } from './PlayModeInventoryTab';
 import { PlayModeNotesTab } from './PlayModeNotesTab';
-import { ArcaneWardHudStrip, SubclassCombatTrackers } from './SubclassTrackers';
+
+const ArcaneWardHudStrip = lazy(() =>
+  import('./SubclassTrackers').then((m) => ({ default: m.ArcaneWardHudStrip }))
+);
+const SubclassCombatTrackers = lazy(() =>
+  import('./SubclassTrackers').then((m) => ({ default: m.SubclassCombatTrackers }))
+);
+
+const EMPTY_SLOT_OPTIONS: SpellSlotCastOption[] = [];
 
 export type PlayModeTab =
   | 'combat'
@@ -380,7 +388,7 @@ function ExpandableSpellRow({
     ? spell.level
     : selectedSlotOption?.slotLevel ?? spell.level;
   const upcastSummary =
-    spell.level > 0
+    castOpen && spell.level > 0
       ? computeSpellUpcastSummary(spell, previewCastLevel, {
           discipleOfLife,
           alchemicalSavantBonus,
@@ -1176,16 +1184,36 @@ export function SheetPane({
     (c) => !sheet.state.conditions.includes(c.name)
   );
 
-  const resolvedRpNotes: CharacterRpNotes = {
-    sessionScratchpad: sheet.state.rpNotes?.sessionScratchpad ?? sheet.state.notes ?? '',
-    npcsAndFactions: sheet.state.rpNotes?.npcsAndFactions ?? '',
-    activeQuests: sheet.state.rpNotes?.activeQuests ?? '',
-    personalityTraits: sheet.state.rpNotes?.personalityTraits ?? '',
-    ideals: sheet.state.rpNotes?.ideals ?? '',
-    bonds: sheet.state.rpNotes?.bonds ?? '',
-    flaws: sheet.state.rpNotes?.flaws ?? '',
-    appearance: sheet.state.rpNotes?.appearance ?? '',
-  };
+  const resolvedRpNotes = useMemo<CharacterRpNotes>(
+    () => ({
+      sessionScratchpad: sheet.state.rpNotes?.sessionScratchpad ?? sheet.state.notes ?? '',
+      npcsAndFactions: sheet.state.rpNotes?.npcsAndFactions ?? '',
+      activeQuests: sheet.state.rpNotes?.activeQuests ?? '',
+      personalityTraits: sheet.state.rpNotes?.personalityTraits ?? '',
+      ideals: sheet.state.rpNotes?.ideals ?? '',
+      bonds: sheet.state.rpNotes?.bonds ?? '',
+      flaws: sheet.state.rpNotes?.flaws ?? '',
+      appearance: sheet.state.rpNotes?.appearance ?? '',
+    }),
+    [sheet.state.rpNotes, sheet.state.notes]
+  );
+
+  // Precompute available cast slot options once per spell level (1..9) instead of per spell row
+  const castSlotOptionsByLevel = useMemo(() => {
+    const byLevel: Record<number, SpellSlotCastOption[]> = {};
+    for (let lv = 1; lv <= 9; lv++) {
+      byLevel[lv] = getAvailableCastSlotOptions(sheet, lv);
+    }
+    return byLevel;
+  }, [sheet]);
+
+  const hasSubclassCombatMeta = useMemo(
+    () =>
+      Object.entries(sheet.subclassMeta).some(
+        ([k, v]) => k !== 'arcaneWard' && (Array.isArray(v) ? v.length > 0 : Boolean(v))
+      ),
+    [sheet.subclassMeta]
+  );
 
   // Ritual filter slices for Spellcasting
   const displayedCantrips = ritualsOnly
@@ -1599,11 +1627,15 @@ export function SheetPane({
         </div>
 
         {/* Wizard School of Abjuration Arcane Ward HP Bar */}
-        <ArcaneWardHudStrip
-          sheet={sheet}
-          readOnly={readOnly}
-          onPatchSubclassTrackers={onPatchSubclassTrackers}
-        />
+        {sheet.subclassMeta.arcaneWard && (
+          <Suspense fallback={null}>
+            <ArcaneWardHudStrip
+              sheet={sheet}
+              readOnly={readOnly}
+              onPatchSubclassTrackers={onPatchSubclassTrackers}
+            />
+          </Suspense>
+        )}
 
         {/* Active Concentration Banner & Automatic Concentration Check Prompt */}
         {sheet.state.concentratingSpell && (
@@ -2298,14 +2330,16 @@ export function SheetPane({
       )}
 
       {/* Subclass Combat Trackers (Wild Heart, Zealot, Giant, Wild Magic, Twilight, Moon, Stars, Companions, Portent, War Magic) */}
-      {(!isPlayMode || playTab === 'combat') && (
-        <SubclassCombatTrackers
-          sheet={sheet}
-          readOnly={readOnly}
-          onPatchSubclassTrackers={onPatchSubclassTrackers}
-          onApplyTempHp={onApplyTempHpWithNotice}
-          onResetResource={onResetResourceWithNotice}
-        />
+      {(!isPlayMode || playTab === 'combat') && hasSubclassCombatMeta && (
+        <Suspense fallback={null}>
+          <SubclassCombatTrackers
+            sheet={sheet}
+            readOnly={readOnly}
+            onPatchSubclassTrackers={onPatchSubclassTrackers}
+            onApplyTempHp={onApplyTempHpWithNotice}
+            onResetResource={onResetResourceWithNotice}
+          />
+        </Suspense>
       )}
 
       {/* Class, Feat & Custom Resources Panel */}
@@ -3434,6 +3468,7 @@ export function SheetPane({
       {/* Play Mode Tab 5: Notes & RP */}
       {isPlayMode && playTab === 'notes' && (
         <PlayModeNotesTab
+          characterId={sheet.state.id}
           rpNotes={resolvedRpNotes}
           readOnly={readOnly}
           autoSaveStatus={notesAutoSaveStatus}
@@ -3861,7 +3896,9 @@ export function SheetPane({
                             }
                             characterLevel={sheet.totalLevel}
                             slotOptions={
-                              sp.level > 0 ? getAvailableCastSlotOptions(sheet, sp.level) : []
+                              sp.level > 0
+                                ? castSlotOptionsByLevel[sp.level] ?? EMPTY_SLOT_OPTIONS
+                                : EMPTY_SLOT_OPTIONS
                             }
                             onCastSpell={onCastSpell}
                           />
@@ -4021,8 +4058,8 @@ export function SheetPane({
                             characterLevel={sheet.totalLevel}
                             slotOptions={
                               sp.prepared && sp.level > 0
-                                ? getAvailableCastSlotOptions(sheet, sp.level)
-                                : []
+                                ? castSlotOptionsByLevel[sp.level] ?? EMPTY_SLOT_OPTIONS
+                                : EMPTY_SLOT_OPTIONS
                             }
                             onCastSpell={onCastSpell}
                           />
@@ -4108,7 +4145,9 @@ export function SheetPane({
                     }
                     characterLevel={sheet.totalLevel}
                     slotOptions={
-                      sp.level > 0 ? getAvailableCastSlotOptions(sheet, sp.level) : []
+                      sp.level > 0
+                        ? castSlotOptionsByLevel[sp.level] ?? EMPTY_SLOT_OPTIONS
+                        : EMPTY_SLOT_OPTIONS
                     }
                     onCastSpell={onCastSpell}
                   />
@@ -4177,7 +4216,9 @@ export function SheetPane({
                     }
                     characterLevel={sheet.totalLevel}
                     slotOptions={
-                      sp.level > 0 ? getAvailableCastSlotOptions(sheet, sp.level) : []
+                      sp.level > 0
+                        ? castSlotOptionsByLevel[sp.level] ?? EMPTY_SLOT_OPTIONS
+                        : EMPTY_SLOT_OPTIONS
                     }
                     onCastSpell={onCastSpell}
                   />

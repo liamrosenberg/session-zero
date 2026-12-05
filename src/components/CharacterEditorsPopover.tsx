@@ -107,7 +107,7 @@ export function CharacterEditorsPopover({
             : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
         }`}
       >
-        <Share2 className={compact ? 'h-3 w-3' : 'h-3 w-3'} />
+        <Share2 className="h-3 w-3" />
         <span>Share</span>
         {editors.length > 0 && (
           <span className="rounded bg-zinc-800 px-1 font-mono text-[9px] text-zinc-200">

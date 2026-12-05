@@ -4169,4 +4169,52 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(splitBlastWarlock.attacks.some((a) => a.itemId === eb2024.id && a.notes?.some((n) => n.includes('Agonizing Blast')))).toBe(true);
     expect(splitBlastWarlock.attacks.some((a) => a.itemId === chillTouch2024.id && a.notes?.some((n) => n.includes('Repelling Blast')))).toBe(true);
   });
+
+  it('guards against NaN/Infinity inputs, negative beast HP, and invalid subclass tracker keys (P6)', () => {
+    const anyWeapon = compendium.items.find((i) => i.edition === '2024' && i.category === 'weapon')!;
+    const poisoned = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: 'druid-circle-of-the-moon-xphb', level: 3 }],
+        baseAbilities: {
+          str: Number.NaN,
+          dex: Number.POSITIVE_INFINITY,
+          con: Number.NEGATIVE_INFINITY,
+          int: 10,
+          wis: 14,
+          cha: 10,
+        },
+        hpMethod: 'custom',
+        customBaseHp: Number.POSITIVE_INFINITY,
+        currentHp: Number.NaN,
+        tempHp: Number.POSITIVE_INFINITY,
+        exhaustion: Number.NaN,
+        inventory: [
+          { instanceId: 'inv-nan', itemId: anyWeapon.id, quantity: Number.NaN, equipped: false },
+        ],
+        subclassTrackers: {
+          moonBeastHpMax: Number.NaN,
+          moonBeastHpCurrent: -15,
+          scionAllegiance: 'bogus-allegiance' as unknown as 'bane',
+          divineSoulAffinity: 'bogus-affinity' as unknown as 'good',
+          lunarPhase: 'bogus-phase' as unknown as 'full',
+          genieKind: 'bogus-genie' as unknown as 'efreeti',
+          vestigeDomain: 'bogus-domain' as unknown as 'war',
+          vestigeType: 'bogus-type' as unknown as 'celestial',
+        },
+      }),
+      compendium
+    );
+
+    expect(Number.isFinite(poisoned.abilities.str.total)).toBe(true);
+    expect(poisoned.abilities.str.total).toBe(10);
+    expect(poisoned.abilities.dex.total).toBe(10);
+    expect(poisoned.abilities.con.total).toBe(10);
+    expect(Number.isFinite(poisoned.maxHp)).toBe(true);
+    expect(Number.isFinite(poisoned.currentHp)).toBe(true);
+    expect(poisoned.tempHp).toBe(0);
+    expect(Number.isFinite(poisoned.totalWeight)).toBe(true);
+    expect(poisoned.subclassMeta.moonDruid?.beastHpMax).toBe(34);
+    expect(poisoned.subclassMeta.moonDruid?.beastHpCurrent).toBe(0);
+  });
 });

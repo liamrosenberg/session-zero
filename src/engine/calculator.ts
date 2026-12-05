@@ -491,10 +491,72 @@ function summarizeItem(item: UnifiedItemRecord): string {
   return parts.join(' · ');
 }
 
+interface CompendiumIndexes {
+  itemsById: Map<string, CompendiumItem>;
+  spellsById: Map<string, CompendiumSpell>;
+  spellsByEditionName: {
+    '2014': Map<string, CompendiumSpell>;
+    '2024': Map<string, CompendiumSpell>;
+  };
+  spellsByAnyName: Map<string, CompendiumSpell>;
+}
+
+const compendiumIndexCache = new WeakMap<CompendiumData, CompendiumIndexes>();
+
+function getCompendiumIndexes(compendium: CompendiumData): CompendiumIndexes {
+  const existing = compendiumIndexCache.get(compendium);
+  if (existing) return existing;
+
+  const itemsById = new Map<string, CompendiumItem>();
+  for (const it of compendium.items) {
+    itemsById.set(it.id, it);
+  }
+
+  const spellsById = new Map<string, CompendiumSpell>();
+  const spellsBy2014 = new Map<string, CompendiumSpell>();
+  const spellsBy2024 = new Map<string, CompendiumSpell>();
+  const spellsByAnyName = new Map<string, CompendiumSpell>();
+
+  for (const sp of compendium.spells) {
+    spellsById.set(sp.id, sp);
+    const lowerName = sp.name.toLowerCase();
+    if (!spellsByAnyName.has(lowerName)) {
+      spellsByAnyName.set(lowerName, sp);
+    }
+    if (sp.edition === '2014' && !spellsBy2014.has(lowerName)) {
+      spellsBy2014.set(lowerName, sp);
+    } else if (sp.edition === '2024' && !spellsBy2024.has(lowerName)) {
+      spellsBy2024.set(lowerName, sp);
+    }
+  }
+
+  const indexes: CompendiumIndexes = {
+    itemsById,
+    spellsById,
+    spellsByEditionName: {
+      '2014': spellsBy2014,
+      '2024': spellsBy2024,
+    },
+    spellsByAnyName,
+  };
+  compendiumIndexCache.set(compendium, indexes);
+  return indexes;
+}
+
 export function computeCharacterSheet(
   state: CharacterState,
   compendium: CompendiumData
 ): CharacterSheet {
+  const compendiumIndexes = getCompendiumIndexes(compendium);
+  const lookupSpellById = (id: string): CompendiumSpell | undefined =>
+    compendiumIndexes.spellsById.get(id);
+  const lookupSpellByName = (name: string): CompendiumSpell | undefined => {
+    const lower = name.toLowerCase();
+    return (
+      compendiumIndexes.spellsByEditionName[state.ruleset].get(lower) ??
+      compendiumIndexes.spellsByAnyName.get(lower)
+    );
+  };
   const resolvedClasses = resolveClassEntries(state, compendium);
   const startingClass = resolvedClasses[0];
   const totalLevel = resolvedClasses.reduce((sum, e) => sum + e.level, 0);
@@ -715,17 +777,18 @@ export function computeCharacterSheet(
     }
   }
 
-  // Build Unified Item Lookup early so ability-setting magic items (Belt of Giant Strength, Amulet of Health, etc.) apply before modifiers are computed
-  const itemLookup = new Map<string, UnifiedItemRecord>();
-  for (const it of compendium.items) {
-    itemLookup.set(it.id, it);
-  }
-  for (const custom of state.customItems ?? []) {
-    itemLookup.set(custom.id, customItemToUnified(custom, state.ruleset));
-  }
+  // Build Unified Item Lookup early via cached O(1) compendium index + optional custom item overlay
+  const customItemMap =
+    state.customItems && state.customItems.length > 0
+      ? new Map<string, UnifiedItemRecord>(
+          state.customItems.map((custom) => [custom.id, customItemToUnified(custom, state.ruleset)])
+        )
+      : null;
+  const lookupItemById = (itemId: string): UnifiedItemRecord | undefined =>
+    customItemMap?.get(itemId) ?? compendiumIndexes.itemsById.get(itemId);
 
   const resolvedInventoryEntries = (state.inventory ?? [])
-    .map((entry) => ({ entry, item: itemLookup.get(entry.itemId) ?? null }))
+    .map((entry) => ({ entry, item: lookupItemById(entry.itemId) ?? null }))
     .filter((x): x is { entry: typeof x.entry; item: UnifiedItemRecord } => x.item !== null);
 
   const isItemEffectivelyAttuned = (
@@ -783,7 +846,11 @@ export function computeCharacterSheet(
   const abilities = {} as Record<AbilityKey, ComputedAbility>;
   const naturalAbilities = {} as Record<AbilityKey, ComputedAbility>;
   for (const key of ABILITY_ORDER) {
-    const base = Math.max(1, Math.min(30, Math.floor(state.baseAbilities[key] ?? 10)));
+    const rawBase = state.baseAbilities[key];
+    const base = Math.max(
+      1,
+      Math.min(30, Math.floor(typeof rawBase === 'number' && Number.isFinite(rawBase) ? rawBase : 10))
+    );
     const bonus = abilityBonuses[key].total;
     let cap = 20;
     if (hasPrimalChampion && (key === 'str' || key === 'con')) {
@@ -1649,20 +1716,22 @@ export function computeCharacterSheet(
     Boolean(inquisitiveEntry) && rawBuffSet.has('rogue-insightful-fighting');
   const phantomWhisperProficiency = trackers.phantomWhisperProficiency ?? 'history';
   const scionAllegiance: ScionAllegianceKey = trackers.scionAllegiance ?? 'bane';
-  const scionSpec = SCION_DREAD_ALLEGIANCES[scionAllegiance];
+  const scionSpec = SCION_DREAD_ALLEGIANCES[scionAllegiance] ?? SCION_DREAD_ALLEGIANCES.bane;
 
   // Sorcerer, Warlock, Wizard new subclass tracker states & buffs
   const divineSoulAffinity: DivineSoulAffinityKey = trackers.divineSoulAffinity ?? 'good';
-  const divineSoulSpec = DIVINE_SOUL_AFFINITIES[divineSoulAffinity];
+  const divineSoulSpec =
+    DIVINE_SOUL_AFFINITIES[divineSoulAffinity] ?? DIVINE_SOUL_AFFINITIES.good;
   const lunarPhase: LunarPhaseKey = trackers.lunarPhase ?? 'full';
-  const lunarPhaseSpec = LUNAR_PHASES[lunarPhase];
+  const lunarPhaseSpec = LUNAR_PHASES[lunarPhase] ?? LUNAR_PHASES.full;
   const genieKind: GenieKindKey = trackers.genieKind ?? 'efreeti';
-  const genieSpec = GENIE_KINDS[genieKind];
+  const genieSpec = GENIE_KINDS[genieKind] ?? GENIE_KINDS.efreeti;
   const transmutersStone: TransmutersStoneMode = trackers.transmutersStone ?? 'con-save';
   const adjustDensityMode: 'halve' | 'double' = trackers.adjustDensityMode ?? 'halve';
   const vestigeDomain: VestigeDomainKey = trackers.vestigeDomain ?? 'war';
+  const vestigeDomainSpec = VESTIGE_DOMAINS[vestigeDomain] ?? VESTIGE_DOMAINS.war;
   const vestigeType: VestigeCompanionType = trackers.vestigeType ?? 'celestial';
-  const vestigeTypeSpec = VESTIGE_COMPANION_TYPES[vestigeType];
+  const vestigeTypeSpec = VESTIGE_COMPANION_TYPES[vestigeType] ?? VESTIGE_COMPANION_TYPES.celestial;
 
   const hexbladeCurseActive = Boolean(hexbladeEntry) && rawBuffSet.has('hexblades-curse');
   const geniesWrathActive = Boolean(genieWarlockEntry) && rawBuffSet.has('genies-wrath');
@@ -1833,21 +1902,13 @@ export function computeCharacterSheet(
       active: huntersMarkActive,
     });
   }
-  if (colossusSlayerActive) {
+  if (hunterRangerEntry) {
     availableBuffs.push({
       id: 'colossus-slayer',
       label: 'Colossus Slayer (+1d8)',
       category: 'class',
       summary: '+1d8 extra weapon damage once per turn against a target below HP max',
       active: colossusSlayerActive,
-    });
-  } else if (hunterRangerEntry) {
-    availableBuffs.push({
-      id: 'colossus-slayer',
-      label: 'Colossus Slayer (+1d8)',
-      category: 'class',
-      summary: '+1d8 extra weapon damage once per turn against a target below HP max',
-      active: false,
     });
   }
   if (elementsMonk2024Entry) {
@@ -2807,7 +2868,7 @@ export function computeCharacterSheet(
     });
   }
   if (vestigeWarlockEntry) {
-    const domLabel = VESTIGE_DOMAINS[vestigeDomain].label;
+    const domLabel = vestigeDomainSpec.label;
     customMechanicNotes.push({
       featureId: 'sub-warlock-vestige',
       label: `Vestige Patron (${vestigeTypeSpec.label} · ${domLabel} Domain)`,
@@ -3183,7 +3244,7 @@ export function computeCharacterSheet(
   if (state.hpMethod === 'custom') {
     const defaultAvgBase = levelHitDice.reduce((s, d) => s + d.defaultRoll, 0);
     baseHitDiceHp =
-      typeof state.customBaseHp === 'number' && !Number.isNaN(state.customBaseHp)
+      typeof state.customBaseHp === 'number' && Number.isFinite(state.customBaseHp)
         ? Math.max(1, Math.floor(state.customBaseHp))
         : defaultAvgBase;
     const conTotal = conMod * totalLevel;
@@ -3196,7 +3257,7 @@ export function computeCharacterSheet(
       const slot = levelHitDice[i];
       const rawVal = state.hpRolls?.[i];
       const roll =
-        typeof rawVal === 'number' && !Number.isNaN(rawVal)
+        typeof rawVal === 'number' && Number.isFinite(rawVal)
           ? Math.max(1, Math.min(slot.hitDie, Math.floor(rawVal)))
           : slot.defaultRoll;
       rawRollsSum += roll;
@@ -3231,7 +3292,13 @@ export function computeCharacterSheet(
     }
   }
 
-  const exhaustionLevel = Math.max(0, Math.min(6, Math.floor(state.exhaustion || 0)));
+  const exhaustionLevel = Math.max(
+    0,
+    Math.min(
+      6,
+      Math.floor(typeof state.exhaustion === 'number' && Number.isFinite(state.exhaustion) ? state.exhaustion : 0)
+    )
+  );
   const exhaustionD20Penalty2024 = state.ruleset === '2024' ? exhaustionLevel * 2 : 0;
   const exhaustion2014CheckDisadv = state.ruleset === '2014' && exhaustionLevel >= 1;
   const exhaustion2014AttackSaveDisadv = state.ruleset === '2014' && exhaustionLevel >= 3;
@@ -3247,10 +3314,13 @@ export function computeCharacterSheet(
   }
 
   const currentHp =
-    state.currentHp === null || state.currentHp === undefined
+    typeof state.currentHp !== 'number' || !Number.isFinite(state.currentHp)
       ? maxHp
       : Math.max(0, Math.min(maxHp, Math.floor(state.currentHp)));
-  const tempHp = Math.max(0, Math.floor(state.tempHp || 0));
+  const tempHp = Math.max(
+    0,
+    Math.floor(typeof state.tempHp === 'number' && Number.isFinite(state.tempHp) ? state.tempHp : 0)
+  );
 
   // 8. Armor Class
   const dexMod = abilities.dex.modifier;
@@ -4036,7 +4106,6 @@ export function computeCharacterSheet(
     const bladeNotes = [
       'Soulknife: Leaves no mark; vanishes after hit or miss',
       ...(sneakAttackActive && sneakAttackDice > 0 ? [`Sneak Attack +${sneakAttackDice}d6`] : []),
-      ...(assassinEntry ? [] : []),
     ];
     attacks.push(
       {
@@ -4192,15 +4261,10 @@ export function computeCharacterSheet(
 
     const findSpellByIdOrName = (idOrName: string | undefined, fallbackName: string) => {
       if (idOrName) {
-        const byId = compendium.spells.find((sp) => sp.id === idOrName);
+        const byId = lookupSpellById(idOrName);
         if (byId) return byId;
       }
-      return (
-        compendium.spells.find(
-          (sp) =>
-            sp.edition === state.ruleset && sp.name.toLowerCase() === fallbackName.toLowerCase()
-        ) ?? compendium.spells.find((sp) => sp.name.toLowerCase() === fallbackName.toLowerCase())
-      );
+      return lookupSpellByName(fallbackName);
     };
 
     const agonizingSpell = hasAgonizingBlast
@@ -4364,7 +4428,11 @@ export function computeCharacterSheet(
   // 10. Computed Inventory List
   let totalWeight = 0;
   const inventory: ComputedInventoryItem[] = resolvedInventoryEntries.map(({ entry, item }) => {
-    const weight = (item.weight ?? 0) * entry.quantity;
+    const safeQuantity =
+      typeof entry.quantity === 'number' && Number.isFinite(entry.quantity)
+        ? Math.max(0, Math.floor(entry.quantity))
+        : 1;
+    const weight = (item.weight ?? 0) * safeQuantity;
     totalWeight += weight;
 
     const itemIsPact =
@@ -4391,7 +4459,7 @@ export function computeCharacterSheet(
       name: item.name,
       category: item.category,
       armorCategory: item.armorCategory,
-      quantity: entry.quantity,
+      quantity: safeQuantity,
       equipped: entry.equipped,
       attuned: entry.attuned,
       isPactWeapon: itemIsPact || undefined,
@@ -5037,11 +5105,6 @@ export function computeCharacterSheet(
     scalingLevelDice: sp.scalingLevelDice,
   });
 
-  const lookupSpellByName = (name: string) =>
-    compendium.spells.find(
-      (sp) => sp.edition === state.ruleset && sp.name.toLowerCase() === name.toLowerCase()
-    ) ?? compendium.spells.find((sp) => sp.name.toLowerCase() === name.toLowerCase());
-
   for (const entry of resolvedClasses) {
     const effectiveProgression: CasterProgression =
       entry.cls.casterProgression !== 'none'
@@ -5142,7 +5205,7 @@ export function computeCharacterSheet(
         }
       }
     } else if (isVestigeWarlock && entry.subclass) {
-      const domainDef = VESTIGE_DOMAINS[vestigeDomain];
+      const domainDef = vestigeDomainSpec;
       for (const grant of domainDef.spells) {
         if (entry.level >= grant.level) {
           const matched = lookupSpellByName(grant.spellName);
@@ -5186,9 +5249,7 @@ export function computeCharacterSheet(
         if (grant.mode === 'prepared' || grant.mode === 'known') {
           if (entry.level >= grant.unlockLevel) {
             const swappedId = swapRules ? bonusSwaps[grant.spellName.toLowerCase()] : undefined;
-            const swappedSpell = swappedId
-              ? compendium.spells.find((sp) => sp.id === swappedId)
-              : undefined;
+            const swappedSpell = swappedId ? lookupSpellById(swappedId) : undefined;
             const matched = swappedSpell ?? lookupSpellByName(grant.spellName);
             subclassSpells.push({
               ...(matched
@@ -5234,7 +5295,7 @@ export function computeCharacterSheet(
       ).slice(0, cantripsLimit);
 
       const selectedCantrips = selectedCantripIds
-        .map((id) => compendium.spells.find((sp) => sp.id === id))
+        .map((id) => lookupSpellById(id))
         .filter((sp): sp is NonNullable<typeof sp> => Boolean(sp && sp.level === 0))
         .map(toSpellEntry);
 
@@ -5245,7 +5306,7 @@ export function computeCharacterSheet(
       ).slice(0, spellsLimit);
 
       const selectedSpells = selectedSpellIds
-        .map((id) => compendium.spells.find((sp) => sp.id === id))
+        .map((id) => lookupSpellById(id))
         .filter(
           (sp): sp is NonNullable<typeof sp> =>
             Boolean(sp && sp.level >= 1 && sp.level <= singleProg.maxSpellLevel)
@@ -5264,7 +5325,7 @@ export function computeCharacterSheet(
           ...new Set([...(state.wizardSpellbook ?? []), ...selectedSpellIds]),
         ];
         const bookEntries = effectiveBookIds
-          .map((id) => compendium.spells.find((sp) => sp.id === id))
+          .map((id) => lookupSpellById(id))
           .filter((sp): sp is CompendiumSpell => Boolean(sp && sp.level >= 1))
           .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
         for (const sp of bookEntries) {
@@ -5291,7 +5352,7 @@ export function computeCharacterSheet(
             `mystic-arcanum-${entry.cls.id}-lv-${tier.spellLv}`
           )[0];
           if (chosenId) {
-            const matched = compendium.spells.find((sp) => sp.id === chosenId);
+            const matched = lookupSpellById(chosenId);
             if (matched) {
               mysticArcanum.push({
                 ...toSpellEntry(matched),
@@ -5408,7 +5469,7 @@ export function computeCharacterSheet(
       `cantrip-moon-bard-${moonBardEntry.cls.id}`
     )[0];
     if (moonCantripId) {
-      const moonCantrip = compendium.spells.find((sp) => sp.id === moonCantripId);
+      const moonCantrip = lookupSpellById(moonCantripId);
       if (moonCantrip) {
         rawInnateGrants.push({
           spellName: moonCantrip.name,
@@ -5439,7 +5500,7 @@ export function computeCharacterSheet(
       `cantrip-nature-cleric-${natureClericEntry.cls.id}`
     )[0];
     if (natCantripId) {
-      const sp = compendium.spells.find((x) => x.id === natCantripId);
+      const sp = lookupSpellById(natCantripId);
       if (sp) {
         rawInnateGrants.push({
           spellName: sp.name,
@@ -5456,7 +5517,7 @@ export function computeCharacterSheet(
       `cantrip-arcana-cleric-${arcanaClericEntry.cls.id}`
     ).slice(0, 2);
     for (const id of arcCantripIds) {
-      const sp = compendium.spells.find((x) => x.id === id);
+      const sp = lookupSpellById(id);
       if (sp) {
         rawInnateGrants.push({
           spellName: sp.name,
@@ -5473,7 +5534,7 @@ export function computeCharacterSheet(
           `arcane-mastery-${arcanaClericEntry.cls.id}-lv-${spLv}`
         )[0];
         if (chosenId) {
-          const sp = compendium.spells.find((x) => x.id === chosenId);
+          const sp = lookupSpellById(chosenId);
           if (sp && !uniqueSubclassSpells.some((s) => s.id === sp.id)) {
             uniqueSubclassSpells.push({
               ...toSpellEntry(sp),
@@ -5491,7 +5552,7 @@ export function computeCharacterSheet(
       `cantrip-death-cleric-${deathClericEntry.cls.id}`
     )[0];
     if (deathCantripId) {
-      const sp = compendium.spells.find((x) => x.id === deathCantripId);
+      const sp = lookupSpellById(deathCantripId);
       if (sp) {
         rawInnateGrants.push({
           spellName: sp.name,
@@ -5637,7 +5698,7 @@ export function computeCharacterSheet(
   const pushCrossListSpells = (slotId: string, limit: number, sourceLabel: string, usage: string) => {
     const chosenIds = readSelection(state.choices.selections, slotId).slice(0, limit);
     for (const id of chosenIds) {
-      const sp = compendium.spells.find((s) => s.id === id);
+      const sp = lookupSpellById(id);
       if (sp) {
         rawInnateGrants.push({
           spellName: sp.name,
@@ -6744,19 +6805,27 @@ export function computeCharacterSheet(
         }
       : undefined,
     moonDruid: moonDruidEntry
-      ? {
-          is2024: moonDruidIs2024,
-          druidLevel: moonDruidEntry.level,
-          maxCr: Math.max(1, Math.floor(moonDruidEntry.level / 3)),
-          moonlightTempHp: moonDruidEntry.level * 3,
-          circleFormsAc: 13 + abilities.wis.modifier,
-          beastHpMax: trackers.moonBeastHpMax ?? 34,
-          beastHpCurrent: Math.min(
-            trackers.moonBeastHpMax ?? 34,
-            trackers.moonBeastHpCurrent ?? trackers.moonBeastHpMax ?? 34
-          ),
-          beastFormName: trackers.moonBeastFormName ?? 'Brown Bear',
-        }
+      ? (() => {
+          const safeBeastMax =
+            typeof trackers.moonBeastHpMax === 'number' && Number.isFinite(trackers.moonBeastHpMax)
+              ? Math.max(1, Math.floor(trackers.moonBeastHpMax))
+              : 34;
+          const rawBeastCur = trackers.moonBeastHpCurrent;
+          const safeBeastCur =
+            typeof rawBeastCur === 'number' && Number.isFinite(rawBeastCur)
+              ? Math.max(0, Math.min(safeBeastMax, Math.floor(rawBeastCur)))
+              : safeBeastMax;
+          return {
+            is2024: moonDruidIs2024,
+            druidLevel: moonDruidEntry.level,
+            maxCr: Math.max(1, Math.floor(moonDruidEntry.level / 3)),
+            moonlightTempHp: moonDruidEntry.level * 3,
+            circleFormsAc: 13 + abilities.wis.modifier,
+            beastHpMax: safeBeastMax,
+            beastHpCurrent: safeBeastCur,
+            beastFormName: trackers.moonBeastFormName ?? 'Brown Bear',
+          };
+        })()
       : undefined,
     starsDruid: starsDruidEntry
       ? {

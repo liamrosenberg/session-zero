@@ -133,6 +133,11 @@ export function InventoryPanel({
   );
   const customMap = useMemo(() => new Map(customItems.map((c) => [c.id, c])), [customItems]);
 
+  const lowerWeaponProfs = useMemo(
+    () => sheet.proficiencies.weapons.map((w) => w.toLowerCase()),
+    [sheet.proficiencies.weapons]
+  );
+
   const isItemProficient = (item: CompendiumItem): boolean | null => {
     if (item.category === 'armor' && item.armorCategory) {
       return sheet.armorProficiencies[item.armorCategory];
@@ -141,9 +146,8 @@ export function InventoryPanel({
       return sheet.armorProficiencies.shield;
     }
     if (item.category === 'weapon') {
-      const lowerProfs = sheet.proficiencies.weapons.map((w) => w.toLowerCase());
       const name = item.name.toLowerCase();
-      return lowerProfs.some(
+      return lowerWeaponProfs.some(
         (p) =>
           (item.weaponCategory === 'simple' && p.includes('simple')) ||
           (item.weaponCategory === 'martial' && p.includes('martial')) ||

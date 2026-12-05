@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -28,6 +28,7 @@ import type {
   InitiativeState,
 } from '../types/campaign';
 import type { CompendiumData } from '../types/compendium';
+import type { CharacterSheet, CharacterState } from '../types/character';
 import {
   collectAvailableSources,
   getCoreSourcesForRuleset,
@@ -48,8 +49,32 @@ import {
 } from '../persistence/campaigns';
 import { computeCharacterSheet, formatSigned } from '../engine';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
-import { CampaignSharedHub } from './CampaignSharedHub';
 import { InitiativeTracker } from './InitiativeTracker';
+
+const CampaignSharedHub = lazy(() =>
+  import('./CampaignSharedHub').then((m) => ({ default: m.CampaignSharedHub }))
+);
+
+const rosterSheetCache = new WeakMap<
+  CompendiumData,
+  WeakMap<CharacterState, CharacterSheet>
+>();
+
+function getCachedRosterSheet(
+  state: CharacterState,
+  compendium: CompendiumData
+): CharacterSheet {
+  let byState = rosterSheetCache.get(compendium);
+  if (!byState) {
+    byState = new WeakMap<CharacterState, CharacterSheet>();
+    rosterSheetCache.set(compendium, byState);
+  }
+  const cached = byState.get(state);
+  if (cached) return cached;
+  const computed = computeCharacterSheet(state, compendium);
+  byState.set(state, computed);
+  return computed;
+}
 
 export type CampaignSubTab = 'roster' | 'initiative' | 'shared' | 'sheet';
 
@@ -183,7 +208,7 @@ export function CampaignView({
       .filter((rec) => rec.campaign_id === campaign.id)
       .map((record) => ({
         record,
-        sheet: computeCharacterSheet(record.data, compendium),
+        sheet: getCachedRosterSheet(record.data, compendium),
       }));
   }, [allCharacters, campaign.id, compendium]);
 
@@ -332,11 +357,28 @@ export function CampaignView({
     return players.sort((a, b) => a.localeCompare(b));
   }, [campaign.member_usernames, rosterEntries]);
 
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const handleCopyCode = async () => {
     try {
       await navigator.clipboard.writeText(campaign.join_code);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopied(false);
+      }, 2000);
     } catch {
       // ignore
     }
@@ -1143,16 +1185,24 @@ export function CampaignView({
 
       {/* Tab 3: Shared Hub (Recaps, Handouts, Party Loot & DM Screen) */}
       {subTab === 'shared' && (
-        <CampaignSharedHub
-          campaign={campaign}
-          currentUsername={currentUsername}
-          canManage={canManage}
-          rosterNames={rosterClaimantNames}
-          isSupabaseMode={isSupabaseMode}
-          isBusy={isBusy}
-          onSaveSharedData={onSaveSharedData}
-          onRefresh={onRefreshCampaign}
-        />
+        <Suspense
+          fallback={
+            <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+              Loading shared campaign hub...
+            </div>
+          }
+        >
+          <CampaignSharedHub
+            campaign={campaign}
+            currentUsername={currentUsername}
+            canManage={canManage}
+            rosterNames={rosterClaimantNames}
+            isSupabaseMode={isSupabaseMode}
+            isBusy={isBusy}
+            onSaveSharedData={onSaveSharedData}
+            onRefresh={onRefreshCampaign}
+          />
+        </Suspense>
       )}
 
       {/* Tab 4: Opened Campaign Character Sheet */}

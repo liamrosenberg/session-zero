@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AbilityKey, CompendiumData, CompendiumItem, Ruleset } from './types/compendium';
 import type {
   CampaignRecord,
@@ -10,6 +10,7 @@ import type {
   BackgroundAbilityBonusChoice,
   CharacterClassEntry,
   CharacterRpNotes,
+  CharacterSheet,
   CharacterState,
   ComputedSpellEntry,
   CurrencyPouch,
@@ -69,10 +70,32 @@ import {
   parseImportedCharacterJson,
 } from './persistence/exportImport';
 import { TopBar, type AppViewMode, type SheetMode } from './components/TopBar';
-import { BuilderPane } from './components/BuilderPane';
 import { SheetPane } from './components/SheetPane';
 import { CampaignHub } from './components/CampaignHub';
-import { CampaignView, type CampaignSubTab } from './components/CampaignView';
+import type { CampaignSubTab } from './components/CampaignView';
+
+const BuilderPane = lazy(() =>
+  import('./components/BuilderPane').then((m) => ({ default: m.BuilderPane }))
+);
+const CampaignView = lazy(() =>
+  import('./components/CampaignView').then((m) => ({ default: m.CampaignView }))
+);
+
+const NOOP = () => {};
+
+const NON_MECHANICAL_CHARACTER_KEYS = new Set<string>(['name', 'notes', 'rpNotes']);
+
+function haveMechanicalCharacterFieldsChanged(a: CharacterState, b: CharacterState): boolean {
+  if (a === b) return false;
+  const aObj = a as unknown as Record<string, unknown>;
+  const bObj = b as unknown as Record<string, unknown>;
+  const keys = new Set([...Object.keys(aObj), ...Object.keys(bObj)]);
+  for (const key of keys) {
+    if (NON_MECHANICAL_CHARACTER_KEYS.has(key)) continue;
+    if (aObj[key] !== bObj[key]) return true;
+  }
+  return false;
+}
 
 const SHEET_MODE_STORAGE_KEY = 'session-zero.sheet-mode.v1';
 
@@ -253,9 +276,25 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [hasUnsavedChanges]);
 
+  const statusTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current !== null) {
+        window.clearTimeout(statusTimerRef.current);
+        statusTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const flashStatus = useCallback((msg: string, durationMs = 3500) => {
+    if (statusTimerRef.current !== null) {
+      window.clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = null;
+    }
     setStatusMessage(msg);
-    window.setTimeout(() => {
+    statusTimerRef.current = window.setTimeout(() => {
+      statusTimerRef.current = null;
       setStatusMessage((prev) => (prev === msg ? null : prev));
     }, durationMs);
   }, []);
@@ -437,9 +476,36 @@ export default function App() {
     };
   }, [activeCampaignId, currentUsername, detachPrunedCampaignsInMemory, flashStatus]);
 
+  const mechanicalSheetCacheRef = useRef<{
+    compendium: CompendiumData;
+    state: CharacterState;
+    sheet: CharacterSheet;
+  } | null>(null);
+
   const sheet = useMemo(() => {
     if (!compendium || !character) return null;
-    return computeCharacterSheet(character, compendium);
+    const cached = mechanicalSheetCacheRef.current;
+    if (
+      cached &&
+      cached.compendium === compendium &&
+      !haveMechanicalCharacterFieldsChanged(cached.state, character)
+    ) {
+      const nextSheet =
+        cached.state === character ? cached.sheet : { ...cached.sheet, state: character };
+      mechanicalSheetCacheRef.current = {
+        compendium,
+        state: character,
+        sheet: nextSheet,
+      };
+      return nextSheet;
+    }
+    const computed = computeCharacterSheet(character, compendium);
+    mechanicalSheetCacheRef.current = {
+      compendium,
+      state: character,
+      sheet: computed,
+    };
+    return computed;
   }, [compendium, character]);
 
   const updateCharacter = useCallback((updater: (prev: CharacterState) => CharacterState) => {
@@ -3133,7 +3199,6 @@ export default function App() {
     );
   }
 
-  const noop = () => {};
   const effectiveSheetMode: SheetMode = isReadOnlySheet ? 'play' : sheetMode;
 
   const renderCharacterWorkspace = (readOnly: boolean) => {
@@ -3162,31 +3227,31 @@ export default function App() {
             layoutMode="play"
             readOnly
             onExportCharacter={() => handleExportCharacter(character)}
-            onToggleHeroicInspiration={noop}
-            onToggleBuff={noop}
-            onToggleConcentration={noop}
-            onDropConcentration={noop}
-            onDismissConcentrationPrompt={noop}
-            onSetCurrentHp={noop}
-            onSetTempHp={noop}
-            onApplyDamage={noop}
-            onApplyHeal={noop}
-            onToggleDeathSave={noop}
-            onResetDeathSaves={noop}
-            onAddCondition={noop}
-            onRemoveCondition={noop}
-            onSetExhaustion={noop}
-            onSetResourceExpended={noop}
-            onAddCustomResource={noop}
-            onUpdateCustomResource={noop}
-            onDeleteCustomResource={noop}
-            onSpendHitDie={noop}
-            onToggleSpellSlot={noop}
-            onTogglePactSlot={noop}
-            onToggleMysticArcanum={noop}
-            onToggleWizardPrepared={noop}
-            onShortRest={noop}
-            onLongRest={noop}
+            onToggleHeroicInspiration={NOOP}
+            onToggleBuff={NOOP}
+            onToggleConcentration={NOOP}
+            onDropConcentration={NOOP}
+            onDismissConcentrationPrompt={NOOP}
+            onSetCurrentHp={NOOP}
+            onSetTempHp={NOOP}
+            onApplyDamage={NOOP}
+            onApplyHeal={NOOP}
+            onToggleDeathSave={NOOP}
+            onResetDeathSaves={NOOP}
+            onAddCondition={NOOP}
+            onRemoveCondition={NOOP}
+            onSetExhaustion={NOOP}
+            onSetResourceExpended={NOOP}
+            onAddCustomResource={NOOP}
+            onUpdateCustomResource={NOOP}
+            onDeleteCustomResource={NOOP}
+            onSpendHitDie={NOOP}
+            onToggleSpellSlot={NOOP}
+            onTogglePactSlot={NOOP}
+            onToggleMysticArcanum={NOOP}
+            onToggleWizardPrepared={NOOP}
+            onShortRest={NOOP}
+            onLongRest={NOOP}
           />
         </div>
       );
@@ -3254,45 +3319,53 @@ export default function App() {
     return (
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="lg:col-span-5">
-          <BuilderPane
-            key={`builder-${character.id}`}
-            state={character}
-            sheet={sheet}
-            compendium={compendium}
-            campaignAllowedSources={activeCharacterCampaign?.allowed_sources ?? null}
-            campaignName={activeCharacterCampaign?.name ?? null}
-            onChangeRuleset={handleChangeRuleset}
-            onPatchState={(patch) => updateCharacter((prev) => ({ ...prev, ...patch }))}
-            onChangeSpecies={handleChangeSpecies}
-            onChangeSpeciesSubOption={handleChangeSpeciesSubOption}
-            onChangeBackground={handleChangeBackground}
-            onUpdateClassEntry={handleUpdateClassEntry}
-            onAddClass={handleAddClass}
-            onRemoveClass={handleRemoveClass}
-            onChangeAbility={handleChangeAbility}
-            onApplyStandardArray={handleApplyStandardArray}
-            onUpdateHpMethod={handleUpdateHpMethod}
-            onUpdateHpRoll={handleUpdateHpRoll}
-            onRollAllHp={handleRollAllHp}
-            onUpdateCustomBaseHp={handleUpdateCustomBaseHp}
-            onAddItem={handleAddItem}
-            onCreateCustomItem={handleCreateCustomItem}
-            onUpdateCustomItem={handleUpdateCustomItem}
-            onToggleEquip={handleToggleEquip}
-            onToggleAttune={handleToggleAttune}
-            onTogglePactWeapon={handleTogglePactWeapon}
-            onToggleWeaponBond={handleToggleWeaponBond}
-            onImportStartingEquipment={handleImportStartingEquipment}
-            onUpdateQuantity={handleUpdateQuantity}
-            onRemoveItem={handleRemoveItem}
-            onUpdateCurrency={handleUpdateCurrency}
-            onToggleSelection={handleToggleSelection}
-            onUpdateAsi={handleUpdateAsi}
-            onUpdateBackgroundAbility={handleUpdateBackgroundAbility}
-            onUpdateBonusFeatAbility={handleUpdateBonusFeatAbility}
-            onAddWizardSpellbook={handleAddWizardSpellbook}
-            onRemoveWizardSpellbook={handleRemoveWizardSpellbook}
-          />
+          <Suspense
+            fallback={
+              <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-6 text-center text-xs text-zinc-500">
+                Loading character builder...
+              </div>
+            }
+          >
+            <BuilderPane
+              key={`builder-${character.id}`}
+              state={character}
+              sheet={sheet}
+              compendium={compendium}
+              campaignAllowedSources={activeCharacterCampaign?.allowed_sources ?? null}
+              campaignName={activeCharacterCampaign?.name ?? null}
+              onChangeRuleset={handleChangeRuleset}
+              onPatchState={(patch) => updateCharacter((prev) => ({ ...prev, ...patch }))}
+              onChangeSpecies={handleChangeSpecies}
+              onChangeSpeciesSubOption={handleChangeSpeciesSubOption}
+              onChangeBackground={handleChangeBackground}
+              onUpdateClassEntry={handleUpdateClassEntry}
+              onAddClass={handleAddClass}
+              onRemoveClass={handleRemoveClass}
+              onChangeAbility={handleChangeAbility}
+              onApplyStandardArray={handleApplyStandardArray}
+              onUpdateHpMethod={handleUpdateHpMethod}
+              onUpdateHpRoll={handleUpdateHpRoll}
+              onRollAllHp={handleRollAllHp}
+              onUpdateCustomBaseHp={handleUpdateCustomBaseHp}
+              onAddItem={handleAddItem}
+              onCreateCustomItem={handleCreateCustomItem}
+              onUpdateCustomItem={handleUpdateCustomItem}
+              onToggleEquip={handleToggleEquip}
+              onToggleAttune={handleToggleAttune}
+              onTogglePactWeapon={handleTogglePactWeapon}
+              onToggleWeaponBond={handleToggleWeaponBond}
+              onImportStartingEquipment={handleImportStartingEquipment}
+              onUpdateQuantity={handleUpdateQuantity}
+              onRemoveItem={handleRemoveItem}
+              onUpdateCurrency={handleUpdateCurrency}
+              onToggleSelection={handleToggleSelection}
+              onUpdateAsi={handleUpdateAsi}
+              onUpdateBackgroundAbility={handleUpdateBackgroundAbility}
+              onUpdateBonusFeatAbility={handleUpdateBonusFeatAbility}
+              onAddWizardSpellbook={handleAddWizardSpellbook}
+              onRemoveWizardSpellbook={handleRemoveWizardSpellbook}
+            />
+          </Suspense>
         </div>
 
         <div className="lg:col-span-7">
@@ -3389,68 +3462,78 @@ export default function App() {
           {renderCharacterWorkspace(isReadOnlySheet)}
         </main>
       ) : activeCampaign ? (
-        <CampaignView
-          key={activeCampaign.id}
-          campaign={activeCampaign}
-          subTab={campaignSubTab}
-          onChangeSubTab={(tab) => {
-            if (
-              campaignSubTab === 'sheet' &&
-              tab !== 'sheet' &&
-              hasUnsavedChanges &&
-              !window.confirm('You have unsaved changes on this character. Leave and discard them?')
-            ) {
-              return;
-            }
-            if (campaignSubTab === 'sheet' && tab !== 'sheet') {
+        <Suspense
+          fallback={
+            <div className="mx-auto max-w-[1640px] px-5 py-10">
+              <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+                Loading campaign view...
+              </div>
+            </div>
+          }
+        >
+          <CampaignView
+            key={activeCampaign.id}
+            campaign={activeCampaign}
+            subTab={campaignSubTab}
+            onChangeSubTab={(tab) => {
+              if (
+                campaignSubTab === 'sheet' &&
+                tab !== 'sheet' &&
+                hasUnsavedChanges &&
+                !window.confirm('You have unsaved changes on this character. Leave and discard them?')
+              ) {
+                return;
+              }
+              if (campaignSubTab === 'sheet' && tab !== 'sheet') {
+                if (hasUnsavedChanges) discardUnsavedChanges();
+                else cancelPendingRpAutoSave();
+              }
+              setCampaignSubTab(tab);
+            }}
+            allCharacters={savedCharacters}
+            compendium={compendium}
+            currentUsername={currentUsername}
+            isSupabaseMode={storageMode === 'supabase'}
+            isBusy={isBusy}
+            hasActiveSheet={Boolean(character && character.campaignId === activeCampaign.id)}
+            activeSheetName={character?.name}
+            onBackToHub={() => {
+              if (
+                hasUnsavedChanges &&
+                !window.confirm('You have unsaved changes. Return to Campaigns and discard them?')
+              ) {
+                return;
+              }
               if (hasUnsavedChanges) discardUnsavedChanges();
               else cancelPendingRpAutoSave();
+              setActiveCampaignId(null);
+            }}
+            onRenameCampaign={handleRenameCampaign}
+            onUpdateEditors={handleUpdateCampaignEditors}
+            onUpdateAllowedSources={handleUpdateCampaignAllowedSources}
+            onSaveSharedData={handleSaveCampaignSharedData}
+            onRemoveMember={handleRemoveCampaignMember}
+            onRegenerateJoinCode={handleRegenerateJoinCode}
+            onDeleteCampaign={handleDeleteCampaign}
+            onLeaveCampaign={handleLeaveCampaign}
+            onCreateCharacterInCampaign={handleCreateCharacterInCampaign}
+            onImportCharacterInCampaign={(file) =>
+              handleImportCharacterFile(file, activeCampaign.id)
             }
-            setCampaignSubTab(tab);
-          }}
-          allCharacters={savedCharacters}
-          compendium={compendium}
-          currentUsername={currentUsername}
-          isSupabaseMode={storageMode === 'supabase'}
-          isBusy={isBusy}
-          hasActiveSheet={Boolean(character && character.campaignId === activeCampaign.id)}
-          activeSheetName={character?.name}
-          onBackToHub={() => {
-            if (
-              hasUnsavedChanges &&
-              !window.confirm('You have unsaved changes. Return to Campaigns and discard them?')
-            ) {
-              return;
+            onExportCharacter={(record) => handleExportCharacter(record.data)}
+            onAssignStandaloneToCampaign={(charId) =>
+              handleAssignCharacterToCampaign(charId, activeCampaign.id)
             }
-            if (hasUnsavedChanges) discardUnsavedChanges();
-            else cancelPendingRpAutoSave();
-            setActiveCampaignId(null);
-          }}
-          onRenameCampaign={handleRenameCampaign}
-          onUpdateEditors={handleUpdateCampaignEditors}
-          onUpdateAllowedSources={handleUpdateCampaignAllowedSources}
-          onSaveSharedData={handleSaveCampaignSharedData}
-          onRemoveMember={handleRemoveCampaignMember}
-          onRegenerateJoinCode={handleRegenerateJoinCode}
-          onDeleteCampaign={handleDeleteCampaign}
-          onLeaveCampaign={handleLeaveCampaign}
-          onCreateCharacterInCampaign={handleCreateCharacterInCampaign}
-          onImportCharacterInCampaign={(file) =>
-            handleImportCharacterFile(file, activeCampaign.id)
-          }
-          onExportCharacter={(record) => handleExportCharacter(record.data)}
-          onAssignStandaloneToCampaign={(charId) =>
-            handleAssignCharacterToCampaign(charId, activeCampaign.id)
-          }
-          onDetachCharacterToStandalone={(charId) =>
-            handleAssignCharacterToCampaign(charId, null)
-          }
-          onUpdateCharacterEditors={handleUpdateCharacterEditors}
-          onOpenCharacter={handleOpenCampaignCharacter}
-          onUpdateInitiative={handleUpdateInitiative}
-          onRefreshCampaign={handleRefreshActiveCampaign}
-          sheetSlot={renderCharacterWorkspace(isReadOnlySheet)}
-        />
+            onDetachCharacterToStandalone={(charId) =>
+              handleAssignCharacterToCampaign(charId, null)
+            }
+            onUpdateCharacterEditors={handleUpdateCharacterEditors}
+            onOpenCharacter={handleOpenCampaignCharacter}
+            onUpdateInitiative={handleUpdateInitiative}
+            onRefreshCampaign={handleRefreshActiveCampaign}
+            sheetSlot={renderCharacterWorkspace(isReadOnlySheet)}
+          />
+        </Suspense>
       ) : (
         <CampaignHub
           campaigns={visibleCampaigns}
