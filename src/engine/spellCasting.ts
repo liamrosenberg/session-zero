@@ -141,8 +141,9 @@ export function computeCantripScaling(
 
   const text = `${spell.atHigherLevels ?? ''} ${spell.description ?? ''}`;
 
-  // Pattern: "when you reach levels 5 (2d10), 11 (3d10), and 17 (4d10)"
-  const tierRegex = /level(?:s)?\s+5\s*\(([^)]+)\).*?11\s*\(([^)]+)\).*?17\s*\(([^)]+)\)/i;
+  // Pattern: 2024 "levels 5 (2d10), 11 (3d10), and 17 (4d10)" OR 2014 "5th level (2d10), 11th level (3d10), and 17th level (4d10)"
+  const tierRegex =
+    /(?:level(?:s)?\s+5|5th\s+level)\s*\(([^)]+)\).*?(?:11th\s+level|11)\s*\(([^)]+)\).*?(?:17th\s+level|17)\s*\(([^)]+)\)/i;
   const tierMatch = text.match(tierRegex);
   if (tierMatch) {
     if (characterLevel >= 17) return tierMatch[3].trim();

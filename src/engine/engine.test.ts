@@ -2856,4 +2856,305 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     );
     expect(vestige.resources.find((r) => r.id === 'warlock-vestige-recovery')?.max).toBe(1);
   });
+
+  it('enforces Critical Rules Fixes C1–C16 accurately', () => {
+    const longsword = compendium.items.find((i) => i.edition === '2014' && i.name === 'Longsword')!;
+    const plate2014 = compendium.items.find(
+      (i) => i.edition === '2014' && i.name === 'Plate Armor'
+    )!;
+    const shield2014 = compendium.items.find((i) => i.edition === '2014' && i.name === 'Shield')!;
+    const fireBolt2014 = compendium.spells.find(
+      (s) => s.edition === '2014' && s.name === 'Fire Bolt'
+    )!;
+
+    // C1 & C2: 2014 Wizard, Paladin, and Artificer prepared spell limits
+    const wiz2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-evocation-phb', level: 5 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 18, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    expect(wiz2014.spellcasting.spellsLimit).toBe(9); // Lv 5 + 4 INT (NOT 2!)
+
+    const pal2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'paladin-phb', subclassId: 'paladin-devotion-phb', level: 5 }],
+        baseAbilities: { str: 16, dex: 10, con: 14, int: 8, wis: 10, cha: 16 },
+      }),
+      compendium
+    );
+    expect(pal2014.spellcasting.spellsLimit).toBe(5); // floor(5/2)=2 + 3 CHA (NOT 8!)
+
+    const art2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-alchemist-tce', level: 5 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 18, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    expect(art2014.spellcasting.spellsLimit).toBe(6); // floor(5/2)=2 + 4 INT (NOT 9!)
+
+    // C3: 2024 Acolyte / Guide / Sage Origin Feat ("Magic Initiate; Cleric/Druid/Wizard")
+    const acolyte2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        backgroundId: 'acolyte-xphb',
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 1 }],
+      }),
+      compendium
+    );
+    expect(acolyte2024.activeFeats.some((f) => f.name === 'Magic Initiate')).toBe(true);
+    expect(
+      acolyte2024.choiceSlots.some(
+        (s) => s.id === 'magic-initiate-cantrips' && s.title.includes('Cleric')
+      )
+    ).toBe(true);
+    expect(acolyte2024.resources.some((r) => r.id === 'feat-magic-initiate')).toBe(true);
+
+    // C4: 2014 Variant subraces replace base ASIs instead of double-stacking
+    const zarielTiefling = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'tiefling-phb',
+        speciesSubOptionId: 'tiefling-zariel-mtf',
+        baseAbilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+        classes: [{ classId: 'fighter-phb', subclassId: null, level: 1 }],
+      }),
+      compendium
+    );
+    expect(zarielTiefling.abilities.cha.total).toBe(12); // +2 CHA (NOT +4)
+    expect(zarielTiefling.abilities.str.total).toBe(11); // +1 STR
+    expect(zarielTiefling.abilities.int.total).toBe(10); // base +1 INT replaced!
+
+    const stormHalfElf = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'half-elf-phb',
+        speciesSubOptionId: 'half-elf-variant-mark-of-storm-erlw',
+        baseAbilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+        classes: [{ classId: 'fighter-phb', subclassId: null, level: 1 }],
+      }),
+      compendium
+    );
+    expect(stormHalfElf.abilities.cha.total).toBe(12); // +2 CHA (NOT +4)
+    expect(stormHalfElf.abilities.dex.total).toBe(11); // +1 DEX
+    expect(stormHalfElf.choiceSlots.some((s) => s.id === 'species-ability')).toBe(false);
+
+    // Classic additive subrace (Hill Dwarf) still adds cleanly
+    const hillDwarf = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'dwarf-phb',
+        speciesSubOptionId: 'dwarf-hill-phb',
+        baseAbilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+        classes: [{ classId: 'fighter-phb', subclassId: null, level: 1 }],
+      }),
+      compendium
+    );
+    expect(hillDwarf.abilities.con.total).toBe(12);
+    expect(hillDwarf.abilities.wis.total).toBe(11);
+
+    // C5: 2014 Paladin 3 / Ranger 1 (Ranger Lv 1 has no Spellcasting yet) keeps 3 Lv 1 slots
+    const pal3Rng1 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [
+          { classId: 'paladin-phb', subclassId: 'paladin-devotion-phb', level: 3 },
+          { classId: 'ranger-phb', subclassId: null, level: 1 },
+        ],
+      }),
+      compendium
+    );
+    expect(pal3Rng1.spellcasting.spellSlots[0]).toBe(3);
+
+    // C6 & C7: Conditions & Non-Proficient Armor mechanics
+    const paralyzedPoisoned = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'fighter-phb', subclassId: null, level: 5 }],
+        inventory: [{ instanceId: 'w1', itemId: longsword.id, quantity: 1, equipped: true }],
+        conditions: ['Paralyzed', 'Poisoned'],
+      }),
+      compendium
+    );
+    expect(paralyzedPoisoned.speed.walk).toBe(0);
+    expect(paralyzedPoisoned.savingThrows.str.autoFail).toBe(true);
+    expect(paralyzedPoisoned.savingThrows.dex.autoFail).toBe(true);
+    expect(paralyzedPoisoned.attacks[0].disadvantage).toBe(true);
+    expect(paralyzedPoisoned.attacks[0].disadvantageReason).toContain('Poisoned');
+    expect(paralyzedPoisoned.skills.find((s) => s.key === 'perception')?.disadvantage).toBe(true);
+
+    // C8: Passive scores apply ±5 for Disadvantage/Advantage & 2014 Observant adds +5 to Investigation too
+    expect(paralyzedPoisoned.passivePerception).toBe(
+      10 + paralyzedPoisoned.skills.find((s) => s.key === 'perception')!.bonus - 5
+    );
+    const observantWiz = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-evocation-phb', level: 4 }],
+        baseAbilities: { str: 8, dex: 12, con: 12, int: 16, wis: 14, cha: 10 },
+        choices: {
+          selections: {},
+          asiChoices: {
+            'asi-wizard-phb-lv-4': { mode: 'feat', featId: 'observant-phb' },
+          },
+        },
+      }),
+      compendium
+    );
+    expect(observantWiz.passivePerception).toBe(10 + 2 + 5);
+    expect(observantWiz.passiveInvestigation).toBe(10 + 3 + 5);
+
+    // C7: Non-proficient heavy armor imposes Disadvantage on STR/DEX saves, checks, attacks, Initiative
+    const wizardInPlate = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: null, level: 1 }],
+        inventory: [
+          { instanceId: 'a1', itemId: plate2014.id, quantity: 1, equipped: true },
+          { instanceId: 'w1', itemId: longsword.id, quantity: 1, equipped: true },
+        ],
+      }),
+      compendium
+    );
+    expect(wizardInPlate.savingThrows.str.disadvantage).toBe(true);
+    expect(wizardInPlate.savingThrows.dex.disadvantage).toBe(true);
+    expect(wizardInPlate.skills.find((s) => s.key === 'acrobatics')?.disadvantage).toBe(true);
+    expect(wizardInPlate.attacks[0].disadvantage).toBe(true);
+    expect(wizardInPlate.subclassMeta.initiativeDisadvantageSources?.length).toBeGreaterThan(0);
+
+    // C10: Multiclass Unarmored Defense (Barbarian first, then Monk with higher WIS) keeps Barbarian ONLY
+    const barbMonk = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [
+          { classId: 'barbarian-phb', subclassId: null, level: 1 },
+          { classId: 'monk-phb', subclassId: null, level: 1 },
+        ],
+        baseAbilities: { str: 14, dex: 14, con: 12, int: 10, wis: 20, cha: 10 },
+      }),
+      compendium
+    );
+    expect(barbMonk.armorClass).toBe(13); // 10 + 2 DEX + 1 CON (NOT Monk's 17!)
+
+    // C10b: Species Natural Armor (Tortle flat 17, Shield -> 19)
+    const tortle = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'tortle-mpmm',
+        classes: [{ classId: 'cleric-phb', subclassId: 'cleric-life-phb', level: 1 }],
+        baseAbilities: { str: 14, dex: 8, con: 14, int: 10, wis: 16, cha: 10 },
+        inventory: [{ instanceId: 's1', itemId: shield2014.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(tortle.armorClass).toBe(19); // 17 Natural Armor + 2 Shield
+
+    // C11: Bladesong suppressed when wielding Shield; 2024 Moon Druid Wild Shape replaces worn Plate AC
+    const bladesingerWithShield = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-bladesinging-tce', level: 2 }],
+        baseAbilities: { str: 8, dex: 14, con: 12, int: 18, wis: 10, cha: 10 },
+        inventory: [{ instanceId: 's1', itemId: shield2014.id, quantity: 1, equipped: true }],
+        activeBuffs: ['bladesong'],
+      }),
+      compendium
+    );
+    expect(bladesingerWithShield.armorClass).toBe(14); // 10 + 2 DEX + 2 Shield (Bladesong +4 suppressed)
+    expect(bladesingerWithShield.speed.walk).toBe(30); // No +10 ft Bladesong speed
+
+    const moonWildShapePlate = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: 'druid-moon-xphb', level: 3 }],
+        baseAbilities: { str: 15, dex: 10, con: 14, int: 10, wis: 16, cha: 10 },
+        inventory: [{ instanceId: 'a1', itemId: plate2014.id, quantity: 1, equipped: true }],
+        activeBuffs: ['moon-wild-shape'],
+      }),
+      compendium
+    );
+    expect(moonWildShapePlate.armorClass).toBe(16); // 13 + 3 WIS (replaces Plate AC 18!)
+
+    // C12: 2014 Jack of All Trades + Remarkable Athlete do NOT stack on Initiative
+    const bardChamp = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [
+          { classId: 'bard-phb', subclassId: null, level: 2 },
+          { classId: 'fighter-phb', subclassId: 'fighter-champion-phb', level: 7 },
+        ],
+        baseAbilities: { str: 14, dex: 14, con: 12, int: 10, wis: 10, cha: 14 },
+      }),
+      compendium
+    );
+    // Lv 9 -> PB +4 -> both JoaT and RA are +2 -> must be DEX (+2) + single best (+2) = +4 (NOT +6!)
+    expect(bardChamp.initiative).toBe(4);
+
+    // C13: 2014 Cantrip scaling ("5th level (2d10), 11th level (3d10), and 17th level (4d10)")
+    expect(computeCantripScaling(fireBolt2014, 1)).toBe('1d10');
+    expect(computeCantripScaling(fireBolt2014, 5)).toBe('2d10');
+    expect(computeCantripScaling(fireBolt2014, 11)).toBe('3d10');
+    expect(computeCantripScaling(fireBolt2014, 17)).toBe('4d10');
+
+    // C14: 2024 Exhaustion subtracts -2*lv from spellAttackBonus (not DC) & reduces all speeds (including fly)
+    const exhCaster = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'aarakocra-mpmm',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 1 }],
+        baseAbilities: { str: 8, dex: 14, con: 12, int: 16, wis: 10, cha: 10 },
+        exhaustion: 2,
+      }),
+      compendium
+    );
+    expect(exhCaster.spellcasting.spellSaveDC).toBe(13); // 8 + 2 PB + 3 INT (unchanged)
+    expect(exhCaster.spellcasting.spellAttackBonus).toBe(1); // 2 PB + 3 INT - 4 Exhaustion
+    expect(exhCaster.speed.walk).toBe(20); // 30 - 10
+    if (exhCaster.speed.fly !== undefined) {
+      expect(exhCaster.speed.fly).toBeLessThan(30);
+    }
+
+    // C15: Ascendant Dragon breathDice formats cleanly ("2d6" / "3d8", never "21d6")
+    const ascMonk5 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'monk-phb', subclassId: 'monk-ascendant-dragon-ftd', level: 5 }],
+      }),
+      compendium
+    );
+    expect(ascMonk5.subclassMeta.ascendantDragonMonk?.breathDice).toBe('2d6');
+
+    const ascMonk11 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'monk-phb', subclassId: 'monk-ascendant-dragon-ftd', level: 11 }],
+      }),
+      compendium
+    );
+    expect(ascMonk11.subclassMeta.ascendantDragonMonk?.breathDice).toBe('3d8');
+
+    // C16: Multiclass with 2 companion subclasses keeps BOTH companions with independent HP
+    const dualComp = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [
+          { classId: 'artificer-tce', subclassId: 'artificer-battle-smith-tce', level: 3 },
+          { classId: 'druid-phb', subclassId: 'druid-wildfire-tce', level: 2 },
+        ],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 16, wis: 14, cha: 10 },
+        subclassTrackers: {
+          companionHpById: { 'steel-defender': 12, 'wildfire-spirit': 7 },
+        },
+      }),
+      compendium
+    );
+    expect(dualComp.subclassMeta.companions).toHaveLength(2);
+    expect(dualComp.subclassMeta.companions?.find((c) => c.id === 'steel-defender')?.currentHp).toBe(12);
+    expect(dualComp.subclassMeta.companions?.find((c) => c.id === 'wildfire-spirit')?.currentHp).toBe(7);
+  });
 });

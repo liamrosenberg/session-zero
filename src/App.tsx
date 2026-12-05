@@ -1488,10 +1488,14 @@ export default function App() {
       sheet.hitDicePools,
       sheet.state.ruleset
     );
+    const hadExhaustion = sheet.state.exhaustion > 0;
     setConcentrationPrompt(null);
     updateCharacter((prev) => ({
       ...prev,
-      currentHp: sheet.maxHp,
+      // Set currentHp to null so full post-rest maxHp is computed cleanly (important if 2014 Exhaustion drops from 4 -> 3)
+      currentHp: null,
+      tempHp: 0,
+      exhaustion: Math.max(0, prev.exhaustion - 1),
       concentratingSpell: null,
       deathSaves: { successes: 0, failures: 0 },
       expendedSpellSlots: {},
@@ -1508,6 +1512,7 @@ export default function App() {
             arcaneWardHp: null,
             portentDice: [],
             companionHp: null,
+            companionHpById: {},
             starryForm: null,
             wildMagicSurgeRoll: null,
             alchemistElixirs: [],
@@ -1516,9 +1521,11 @@ export default function App() {
         : prev.subclassTrackers,
     }));
     flashStatus(
-      sheet.state.ruleset === '2024'
-        ? 'Long Rest completed: HP, spell slots, resources, and all Hit Dice restored.'
-        : 'Long Rest completed: HP, spell slots, resources, and half Hit Dice restored.'
+      `${
+        sheet.state.ruleset === '2024'
+          ? 'Long Rest completed: HP, spell slots, resources, and all Hit Dice restored'
+          : 'Long Rest completed: HP, spell slots, resources, and half Hit Dice restored'
+      }; Temp HP cleared${hadExhaustion ? '; Exhaustion reduced by 1' : ''}.`
     );
   }, [sheet, updateCharacter, flashStatus]);
 

@@ -473,3 +473,52 @@ export function checkMulticlassPrerequisite(
   return `Requires ${reqText} (currently ${curText})`;
 }
 
+/**
+ * Determines whether a 2014 species sub-option replaces the base race's ASIs/ability choices
+ * (e.g., Variant Human, MTF Tiefling bloodlines, EGW Dragonborn variants, ERLW Dragonmarks)
+ * instead of adding onto them (e.g., Hill Dwarf, High Elf, Lightfoot Halfling).
+ */
+export function doesSubOptionReplaceBaseAbilities(
+  species: {
+    baseRaceName: string;
+    abilityBonuses?: Partial<Record<AbilityKey, number>>;
+    abilityChoice?: { from: AbilityKey[]; count: number; amount: number };
+  },
+  subOption:
+    | {
+        abilityBonuses?: Partial<Record<AbilityKey, number>>;
+        abilityChoice?: { from: AbilityKey[]; count: number; amount: number };
+      }
+    | null
+    | undefined
+): boolean {
+  if (!subOption) return false;
+  const subBonuses = subOption.abilityBonuses;
+  const hasSubBonuses = Boolean(subBonuses && Object.keys(subBonuses).length > 0);
+  const hasSubChoice = Boolean(subOption.abilityChoice);
+  if (!hasSubBonuses && !hasSubChoice) return false;
+
+  if (species.baseRaceName.toLowerCase() === 'human') return true;
+
+  const subSum = subBonuses
+    ? Object.values(subBonuses).reduce((sum, v) => sum + (v ?? 0), 0)
+    : 0;
+  if (subSum >= 3) return true;
+
+  const hasBaseBonuses = Boolean(
+    species.abilityBonuses && Object.keys(species.abilityBonuses).length > 0
+  );
+  if (hasSubChoice && (hasBaseBonuses || Boolean(species.abilityChoice))) return true;
+
+  if (
+    subBonuses &&
+    species.abilityBonuses &&
+    subSum >= 2 &&
+    Object.keys(subBonuses).some((k) => Boolean(species.abilityBonuses?.[k as AbilityKey]))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+

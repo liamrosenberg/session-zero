@@ -153,9 +153,16 @@ export function SubclassCombatTrackers({
   onResetResource,
 }: SubclassCombatTrackersProps) {
   const meta = sheet.subclassMeta;
-  const [companionOpen, setCompanionOpen] = useState(true);
-  const [companionDelta, setCompanionDelta] = useState('5');
+  const [collapsedCompanions, setCollapsedCompanions] = useState<Record<string, boolean>>({});
+  const [companionDeltas, setCompanionDeltas] = useState<Record<string, string>>({});
   const [beastDelta, setBeastDelta] = useState('5');
+
+  const activeCompanions =
+    meta.companions && meta.companions.length > 0
+      ? meta.companions
+      : meta.companion
+        ? [meta.companion]
+        : [];
 
   const isRaging = sheet.availableBuffs.some((b) => b.id === 'rage' && b.active);
 
@@ -227,7 +234,7 @@ export function SubclassCombatTrackers({
       meta.graviturgyWizard ||
       meta.moonDruid ||
       meta.starsDruid ||
-      meta.companion ||
+      activeCompanions.length > 0 ||
       meta.sorcererWildMagic ||
       meta.portent ||
       meta.arcaneDeflection
@@ -1972,230 +1979,254 @@ export function SubclassCombatTrackers({
         </div>
       )}
 
-      {/* Companion Statblock Card (Wildfire Spirit / Beast Master Primal Companion / Drakewarden Drake) */}
-      {meta.companion && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setCompanionOpen((v) => !v)}
-              className="flex items-center gap-1.5 text-left"
-            >
-              {companionOpen ? (
-                <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
-              )}
-              {meta.companion.kind === 'wildfire-spirit' ? (
-                <Flame className="h-3.5 w-3.5 text-zinc-300" />
-              ) : (
-                <PawPrint className="h-3.5 w-3.5 text-zinc-300" />
-              )}
-              <span className="font-semibold text-zinc-100">{meta.companion.name}</span>
-              <span className="text-[10px] text-zinc-500">· {meta.companion.subtitle}</span>
-            </button>
+      {/* Companion Statblock Cards (supports multiple companions on multiclass characters) */}
+      {activeCompanions.map((comp) => {
+        const isOpen = !collapsedCompanions[comp.id];
+        const deltaStr = companionDeltas[comp.id] ?? '5';
+        const setCompHp = (nextHp: number | null) => {
+          patch({
+            companionHpById: {
+              ...(sheet.state.subclassTrackers?.companionHpById ?? {}),
+              [comp.id]: nextHp,
+            },
+          });
+        };
+        return (
+          <div
+            key={comp.id}
+            className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setCollapsedCompanions((prev) => ({ ...prev, [comp.id]: !prev[comp.id] }))
+                }
+                className="flex items-center gap-1.5 text-left"
+              >
+                {isOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
+                )}
+                {comp.kind === 'wildfire-spirit' ? (
+                  <Flame className="h-3.5 w-3.5 text-zinc-300" />
+                ) : (
+                  <PawPrint className="h-3.5 w-3.5 text-zinc-300" />
+                )}
+                <span className="font-semibold text-zinc-100">{comp.name}</span>
+                <span className="text-[10px] text-zinc-500">· {comp.subtitle}</span>
+              </button>
 
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
-              <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-zinc-300">
-                AC {meta.companion.ac}
-              </span>
-              {meta.companion.kind === 'manifest-mind' ? (
-                <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-semibold text-zinc-200">
-                  Intangible
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
+                <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-zinc-300">
+                  AC {comp.ac}
                 </span>
-              ) : (
-                <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-semibold text-zinc-100">
-                  HP {meta.companion.currentHp} / {meta.companion.maxHp}
-                </span>
-              )}
+                {comp.kind === 'manifest-mind' ? (
+                  <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-semibold text-zinc-200">
+                    Intangible
+                  </span>
+                ) : (
+                  <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-semibold text-zinc-100">
+                    HP {comp.currentHp} / {comp.maxHp}
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
 
-          {companionOpen && (
-            <div className="mt-2.5 space-y-2 border-t border-zinc-800/70 pt-2.5">
-              {/* Variant Selector for Beast Master (Land/Sky/Sea) or Drakewarden (Essence) */}
-              {!readOnly && meta.companion.variantKind === 'beast-master' && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] text-zinc-500">Primal Form:</span>
-                  {(['land', 'sky', 'sea'] as const).map((form) => (
-                    <button
-                      key={form}
-                      type="button"
-                      onClick={() => patch({ beastMasterForm: form, companionHp: null })}
-                      className={`rounded border px-2 py-0.5 text-[10px] capitalize transition ${
-                        meta.companion!.activeVariant === form
-                          ? 'border-zinc-200 bg-zinc-100 font-medium text-zinc-950'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                      }`}
-                    >
-                      {form}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {!readOnly && meta.companion.variantKind === 'artillerist-cannon' && (
-                <div className="flex flex-wrap items-center justify-between gap-2">
+            {isOpen && (
+              <div className="mt-2.5 space-y-2 border-t border-zinc-800/70 pt-2.5">
+                {/* Variant Selector for Beast Master (Land/Sky/Sea) */}
+                {!readOnly && comp.variantKind === 'beast-master' && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10px] text-zinc-500">Cannon Mode:</span>
-                    {(
-                      [
-                        { id: 'flamethrower', label: 'Flamethrower' },
-                        { id: 'force-ballista', label: 'Force Ballista' },
-                        { id: 'protector', label: 'Protector' },
-                      ] as const
-                    ).map((m) => (
+                    <span className="text-[10px] text-zinc-500">Primal Form:</span>
+                    {(['land', 'sky', 'sea'] as const).map((form) => (
                       <button
-                        key={m.id}
+                        key={form}
                         type="button"
-                        onClick={() => patch({ artilleristCannonMode: m.id })}
-                        className={`rounded border px-2 py-0.5 text-[10px] transition ${
-                          meta.companion!.activeVariant === m.id
+                        onClick={() =>
+                          patch({
+                            beastMasterForm: form,
+                            companionHp: null,
+                            companionHpById: {
+                              ...(sheet.state.subclassTrackers?.companionHpById ?? {}),
+                              [`primal-companion-${form}`]: null,
+                            },
+                          })
+                        }
+                        className={`rounded border px-2 py-0.5 text-[10px] capitalize transition ${
+                          comp.activeVariant === form
                             ? 'border-zinc-200 bg-zinc-100 font-medium text-zinc-950'
                             : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
                         }`}
                       >
-                        {m.label}
+                        {form}
                       </button>
                     ))}
                   </div>
+                )}
 
-                  {meta.companion.tempHpAction && onApplyTempHp && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const action = meta.companion!.tempHpAction!;
-                        const roll = Math.floor(Math.random() * action.dieFaces) + 1;
-                        const total = roll + action.flatBonus;
-                        const nextTemp = Math.max(sheet.tempHp, total);
-                        onApplyTempHp(
-                          nextTemp,
-                          `Protector Cannon: rolled ${roll} + ${action.flatBonus} = ${total} Temp HP (Temp HP now ${nextTemp}).`
-                        );
-                      }}
-                      className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-950 hover:bg-white"
-                    >
-                      <Dices className="h-3 w-3" />
-                      Roll {meta.companion.tempHpAction.label}
-                    </button>
+                {!readOnly && comp.variantKind === 'artillerist-cannon' && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] text-zinc-500">Cannon Mode:</span>
+                      {(
+                        [
+                          { id: 'flamethrower', label: 'Flamethrower' },
+                          { id: 'force-ballista', label: 'Force Ballista' },
+                          { id: 'protector', label: 'Protector' },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => patch({ artilleristCannonMode: m.id })}
+                          className={`rounded border px-2 py-0.5 text-[10px] transition ${
+                            comp.activeVariant === m.id
+                              ? 'border-zinc-200 bg-zinc-100 font-medium text-zinc-950'
+                              : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {comp.tempHpAction && onApplyTempHp && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const action = comp.tempHpAction!;
+                          const roll = Math.floor(Math.random() * action.dieFaces) + 1;
+                          const total = roll + action.flatBonus;
+                          const nextTemp = Math.max(sheet.tempHp, total);
+                          onApplyTempHp(
+                            nextTemp,
+                            `Protector Cannon: rolled ${roll} + ${action.flatBonus} = ${total} Temp HP (Temp HP now ${nextTemp}).`
+                          );
+                        }}
+                        className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-950 hover:bg-white"
+                      >
+                        <Dices className="h-3 w-3" />
+                        Roll {comp.tempHpAction.label}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {!readOnly && comp.variantKind === 'drakewarden' && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] text-zinc-500">Draconic Essence:</span>
+                    {DRAKE_ESSENCE_TYPES.map((ess) => (
+                      <button
+                        key={ess}
+                        type="button"
+                        onClick={() => patch({ drakeEssence: ess })}
+                        className={`rounded border px-2 py-0.5 text-[10px] transition ${
+                          comp.activeVariant === ess
+                            ? 'border-zinc-200 bg-zinc-100 font-medium text-zinc-950'
+                            : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                        }`}
+                      >
+                        {ess}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {!readOnly && comp.variantKind === 'vestige-type' && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] text-zinc-500">Vestige Form:</span>
+                    {(Object.keys(VESTIGE_COMPANION_TYPES) as VestigeCompanionType[]).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => patch({ vestigeType: t })}
+                        className={`rounded border px-2 py-0.5 text-[10px] transition ${
+                          comp.activeVariant === t
+                            ? 'border-zinc-200 bg-zinc-100 font-medium text-zinc-950'
+                            : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                        }`}
+                      >
+                        {VESTIGE_COMPANION_TYPES[t].label} ({VESTIGE_COMPANION_TYPES[t].damageType})
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Statblock Row */}
+                <div className="grid grid-cols-1 gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 p-2.5 sm:grid-cols-2">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">Speed</div>
+                    <div className="font-mono text-[11px] text-zinc-200">{comp.speed}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                      {comp.attackName}
+                    </div>
+                    <div className="font-mono text-[11px] text-zinc-100">
+                      {formatSigned(comp.attackBonus)} to hit · {comp.attackDamage}
+                    </div>
+                  </div>
+                  {comp.specialTitle && (
+                    <div className="sm:col-span-2 border-t border-zinc-800/60 pt-1.5 text-[11px] text-zinc-400">
+                      <strong className="font-medium text-zinc-200">{comp.specialTitle}:</strong>{' '}
+                      {comp.specialSummary}
+                    </div>
                   )}
                 </div>
-              )}
 
-              {!readOnly && meta.companion.variantKind === 'drakewarden' && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] text-zinc-500">Draconic Essence:</span>
-                  {DRAKE_ESSENCE_TYPES.map((ess) => (
+                {/* Inline Companion HP Tracker */}
+                {!readOnly && comp.kind !== 'manifest-mind' && (
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    <input
+                      type="number"
+                      min={1}
+                      value={deltaStr}
+                      onChange={(e) =>
+                        setCompanionDeltas((prev) => ({ ...prev, [comp.id]: e.target.value }))
+                      }
+                      aria-label={`${comp.name} HP amount`}
+                      className="w-12 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    />
                     <button
-                      key={ess}
                       type="button"
-                      onClick={() => patch({ drakeEssence: ess })}
-                      className={`rounded border px-2 py-0.5 text-[10px] transition ${
-                        meta.companion!.activeVariant === ess
-                          ? 'border-zinc-200 bg-zinc-100 font-medium text-zinc-950'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                      }`}
+                      disabled={comp.currentHp <= 0}
+                      onClick={() => {
+                        const d = Math.max(1, Math.floor(Number(deltaStr) || 0));
+                        setCompHp(Math.max(0, comp.currentHp - d));
+                      }}
+                      className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-500 disabled:opacity-40"
                     >
-                      {ess}
+                      Damage
                     </button>
-                  ))}
-                </div>
-              )}
-
-              {!readOnly && meta.companion.variantKind === 'vestige-type' && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] text-zinc-500">Vestige Form:</span>
-                  {(Object.keys(VESTIGE_COMPANION_TYPES) as VestigeCompanionType[]).map((t) => (
                     <button
-                      key={t}
                       type="button"
-                      onClick={() => patch({ vestigeType: t })}
-                      className={`rounded border px-2 py-0.5 text-[10px] transition ${
-                        meta.companion!.activeVariant === t
-                          ? 'border-zinc-200 bg-zinc-100 font-medium text-zinc-950'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                      }`}
+                      disabled={comp.currentHp >= comp.maxHp}
+                      onClick={() => {
+                        const d = Math.max(1, Math.floor(Number(deltaStr) || 0));
+                        setCompHp(Math.min(comp.maxHp, comp.currentHp + d));
+                      }}
+                      className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950 hover:bg-white disabled:opacity-40"
                     >
-                      {VESTIGE_COMPANION_TYPES[t].label} ({VESTIGE_COMPANION_TYPES[t].damageType})
+                      Heal
                     </button>
-                  ))}
-                </div>
-              )}
-
-              {/* Statblock Row */}
-              <div className="grid grid-cols-1 gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 p-2.5 sm:grid-cols-2">
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-zinc-500">Speed</div>
-                  <div className="font-mono text-[11px] text-zinc-200">{meta.companion.speed}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-                    {meta.companion.attackName}
-                  </div>
-                  <div className="font-mono text-[11px] text-zinc-100">
-                    {formatSigned(meta.companion.attackBonus)} to hit · {meta.companion.attackDamage}
-                  </div>
-                </div>
-                {meta.companion.specialTitle && (
-                  <div className="sm:col-span-2 border-t border-zinc-800/60 pt-1.5 text-[11px] text-zinc-400">
-                    <strong className="font-medium text-zinc-200">
-                      {meta.companion.specialTitle}:
-                    </strong>{' '}
-                    {meta.companion.specialSummary}
+                    <button
+                      type="button"
+                      disabled={comp.currentHp >= comp.maxHp}
+                      onClick={() => setCompHp(comp.maxHp)}
+                      className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:text-zinc-100 disabled:opacity-40"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" />
+                      Full
+                    </button>
                   </div>
                 )}
               </div>
-
-              {/* Inline Companion HP Tracker */}
-              {!readOnly && meta.companion.kind !== 'manifest-mind' && (
-                <div className="flex flex-wrap items-center justify-end gap-1.5">
-                  <input
-                    type="number"
-                    min={1}
-                    value={companionDelta}
-                    onChange={(e) => setCompanionDelta(e.target.value)}
-                    aria-label="Companion HP amount"
-                    className="w-12 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                  />
-                  <button
-                    type="button"
-                    disabled={meta.companion.currentHp <= 0}
-                    onClick={() => {
-                      const d = Math.max(1, Math.floor(Number(companionDelta) || 0));
-                      patch({ companionHp: Math.max(0, meta.companion!.currentHp - d) });
-                    }}
-                    className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-500 disabled:opacity-40"
-                  >
-                    Damage
-                  </button>
-                  <button
-                    type="button"
-                    disabled={meta.companion.currentHp >= meta.companion.maxHp}
-                    onClick={() => {
-                      const d = Math.max(1, Math.floor(Number(companionDelta) || 0));
-                      patch({
-                        companionHp: Math.min(meta.companion!.maxHp, meta.companion!.currentHp + d),
-                      });
-                    }}
-                    className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950 hover:bg-white disabled:opacity-40"
-                  >
-                    Heal
-                  </button>
-                  <button
-                    type="button"
-                    disabled={meta.companion.currentHp >= meta.companion.maxHp}
-                    onClick={() => patch({ companionHp: meta.companion!.maxHp })}
-                    className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:text-zinc-100 disabled:opacity-40"
-                  >
-                    <RotateCcw className="h-2.5 w-2.5" />
-                    Full
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+            )}
+          </div>
+        );
+      })}
 
       {/* Sorcerer: Wild Magic Tides of Chaos Quick Surge Reset */}
       {meta.sorcererWildMagic && (

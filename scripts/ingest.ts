@@ -1170,7 +1170,10 @@ function extractPreparedMode(cls: RawRecord): CompendiumClass['preparesSpells'] 
     return 'table';
   }
   if (typeof cls.preparedSpells === 'string') {
-    return cls.preparedSpells.includes('/2') ? 'half' : 'full';
+    const prog = String(cls.casterProgression ?? '').toLowerCase();
+    return /\/\s*2|half/i.test(cls.preparedSpells) || prog === 'half' || prog === 'artificer'
+      ? 'half'
+      : 'full';
   }
   if (Array.isArray(cls.spellsKnownProgression) && cls.spellsKnownProgression.length > 0) {
     return 'known';
@@ -1185,7 +1188,8 @@ function extractSpellsProgression(cls: RawRecord): number[] | undefined {
   if (Array.isArray(cls.spellsKnownProgression)) {
     return cls.spellsKnownProgression.map((n: unknown) => Number(n) || 0);
   }
-  if (Array.isArray(cls.spellsKnownProgressionFixed)) {
+  // 2014 Wizard has `spellsKnownProgressionFixed` for spellbook additions while preparing via `preparedSpells`
+  if (typeof cls.preparedSpells !== 'string' && Array.isArray(cls.spellsKnownProgressionFixed)) {
     return cls.spellsKnownProgressionFixed.map((n: unknown) => Number(n) || 0);
   }
   return undefined;

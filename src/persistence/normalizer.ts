@@ -589,6 +589,17 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
       } else if (st.companionHp === null) {
         out.companionHp = null;
       }
+      if (st.companionHpById && typeof st.companionHpById === 'object') {
+        const hpMap: Record<string, number | null> = {};
+        for (const [k, v] of Object.entries(st.companionHpById as RawAny)) {
+          if (typeof v === 'number' && !Number.isNaN(v)) {
+            hpMap[k] = Math.max(0, Math.floor(v));
+          } else if (v === null) {
+            hpMap[k] = null;
+          }
+        }
+        out.companionHpById = hpMap;
+      }
       if (
         st.beastMasterForm === 'land' ||
         st.beastMasterForm === 'sky' ||

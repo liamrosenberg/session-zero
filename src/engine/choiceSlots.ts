@@ -10,7 +10,12 @@ import type {
   SpeciesSubOption,
 } from '../types/compendium';
 import type { CharacterState, ChoiceSlot } from '../types/character';
-import { ABILITY_LABELS, ABILITY_ORDER, SKILLS } from './constants';
+import {
+  ABILITY_LABELS,
+  ABILITY_ORDER,
+  SKILLS,
+  doesSubOptionReplaceBaseAbilities,
+} from './constants';
 import { normalizeOverlayFeatureId } from './mechanicsOverlay';
 import { getEffectiveSubclassUnlockLevel, isSubclass2024 } from './subclassMechanics';
 
@@ -123,8 +128,11 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
   const slots: ChoiceSlot[] = [];
 
   // 1. 2014 Species / Subrace Flexible Ability Score Choice (e.g. Half-Elf +1/+1)
+  const subReplacesBase = species ? doesSubOptionReplaceBaseAbilities(species, speciesSubOption) : false;
   const activeAbilityChoice: { from: AbilityKey[]; count: number; amount: number } | undefined =
-    speciesSubOption?.abilityChoice ?? species?.abilityChoice;
+    subReplacesBase
+      ? speciesSubOption?.abilityChoice
+      : speciesSubOption?.abilityChoice ?? species?.abilityChoice;
 
   if (state.ruleset === '2014' && species && activeAbilityChoice) {
     const { from, count, amount } = activeAbilityChoice;
@@ -1496,21 +1504,38 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         ? ['cleric', 'druid', 'wizard']
         : ['bard', 'cleric', 'druid', 'sorcerer', 'warlock', 'wizard'];
 
-    const chosenMiClass =
-      state.choices.selections['magic-initiate-class']?.[0] ?? miClassChoices[0];
+    // 2024 PHB Backgrounds like Acolyte ("Magic Initiate; Cleric"), Guide ("Magic Initiate; Druid"),
+    // and Sage ("Magic Initiate; Wizard") specify a default/locked spell list.
+    const bgMiMatch =
+      state.ruleset === '2024' && background?.originFeat
+        ? background.originFeat.match(/magic initiate\s*;\s*(cleric|druid|wizard)/i)
+        : null;
+    const bgLockedMiClass = bgMiMatch ? bgMiMatch[1].toLowerCase() : null;
+    const allowedMiClasses =
+      bgLockedMiClass && miClassChoices.includes(bgLockedMiClass)
+        ? [bgLockedMiClass]
+        : miClassChoices;
 
-    slots.push({
-      id: 'magic-initiate-class',
-      kind: 'optional-feature',
-      title: 'Magic Initiate — Spell List',
-      sourceLabel: 'Magic Initiate Feat',
-      unlockLevel: 1,
-      maxSelections: 1,
-      options: miClassChoices.map((c) => ({
-        id: c,
-        label: c.charAt(0).toUpperCase() + c.slice(1),
-      })),
-    });
+    const rawChosenMi = state.choices.selections['magic-initiate-class']?.[0];
+    const chosenMiClass =
+      rawChosenMi && allowedMiClasses.includes(rawChosenMi)
+        ? rawChosenMi
+        : allowedMiClasses[0];
+
+    if (allowedMiClasses.length > 1) {
+      slots.push({
+        id: 'magic-initiate-class',
+        kind: 'optional-feature',
+        title: 'Magic Initiate — Spell List',
+        sourceLabel: 'Magic Initiate Feat',
+        unlockLevel: 1,
+        maxSelections: 1,
+        options: allowedMiClasses.map((c) => ({
+          id: c,
+          label: c.charAt(0).toUpperCase() + c.slice(1),
+        })),
+      });
+    }
 
     const miCantrips = compendium.spells.filter(
       (sp) =>

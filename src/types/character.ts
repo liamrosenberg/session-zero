@@ -201,8 +201,10 @@ export interface SubclassTrackerState {
   moonBeastFormName?: string;
   /** Druid Circle of Stars active Starry Form */
   starryForm?: 'archer' | 'chalice' | 'dragon' | null;
-  /** Wildfire Spirit / Beast Master / Drakewarden companion current HP */
+  /** Wildfire Spirit / Beast Master / Drakewarden companion current HP (legacy single-companion field) */
   companionHp?: number | null;
+  /** Per-companion current HP keyed by companion ID (supports multiclass characters with multiple companions) */
+  companionHpById?: Record<string, number | null>;
   /** Ranger Beast Master Primal Companion form */
   beastMasterForm?: 'land' | 'sky' | 'sea';
   /** Ranger Drakewarden Draconic Essence */
@@ -331,6 +333,9 @@ export interface ComputedSavingThrow {
   advantage?: boolean;
   advantageReason?: string;
   disadvantage?: boolean;
+  disadvantageReason?: string;
+  autoFail?: boolean;
+  autoFailReason?: string;
   bonusDieNote?: string;
 }
 
@@ -451,7 +456,9 @@ export interface ComputedAttack {
   isUnarmedStrike?: boolean;
   critRange?: number;
   advantage?: boolean;
+  advantageReason?: string;
   disadvantage?: boolean;
+  disadvantageReason?: string;
   bonusDieNote?: string;
   notes?: string[];
 }
@@ -944,8 +951,10 @@ export interface ComputedSubclassMeta {
     dieLabel: string;
     wisMod: number;
   };
-  /** Companion Statblock (Wildfire Spirit, Beast Master Primal Companion, Drakewarden Drake) */
+  /** Primary Companion Statblock (first entry of `companions`, retained for backward compatibility) */
   companion?: ComputedCompanionStatblock | null;
+  /** All active Companion Statblocks (supports multiclass characters with multiple companions) */
+  companions?: ComputedCompanionStatblock[];
   /** Sorcerer Wild Magic */
   sorcererWildMagic?: {
     tidesOfChaosExpended: boolean;
@@ -963,8 +972,10 @@ export interface ComputedSubclassMeta {
   };
   /** Wizard War Magic */
   arcaneDeflection?: boolean;
-  /** Initiative Advantage sources (Twilight Vigilant Blessing, 2024 Assassin, etc.) */
+  /** Initiative Advantage sources (Twilight Vigilant Blessing, 2024 Assassin, 2024 Invisible, etc.) */
   initiativeAdvantageSources?: string[];
+  /** Initiative Disadvantage sources (Non-proficient armor/shield, 2014 Exhaustion, 2024 Incapacitated) */
+  initiativeDisadvantageSources?: string[];
 }
 
 export interface CharacterSheet {

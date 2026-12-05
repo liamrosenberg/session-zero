@@ -301,7 +301,7 @@ export function computeClassResources(
       }
 
       if (subclassUnlocked && subName.includes('ascendant dragon')) {
-        const breathCount = level >= 17 ? 4 : level >= 11 ? 3 : 2;
+        const breathCount = level >= 11 ? 3 : 2;
         push({
           id: 'monk-breath-of-the-dragon',
           name: 'Breath of the Dragon',

@@ -51,6 +51,7 @@ import {
   checkMulticlassPrerequisite,
   computeMulticlassSpellSlots,
   computeSpellSlotProgression,
+  doesSubOptionReplaceBaseAbilities,
   formatSigned,
   getAbilityModifier,
   getMonkMartialArtsDie,
@@ -259,12 +260,23 @@ function computeSpellsLimit(
     return thirdTable[Math.min(20, classLevel) - 1] ?? 0;
   }
 
+  // 2014 prepared casters (Wizard, Cleric, Druid, Paladin, Artificer) compute prepared count
+  // from classLevel + mod (or floor(classLevel/2) + mod for half-casters), even if 5etools data
+  // also carried Wizard's spellbook learning array in `spellsKnownProgression`.
+  if (cls.preparesSpells === 'full' || cls.preparesSpells === 'half') {
+    const isHalfPrepared =
+      cls.preparesSpells === 'half' ||
+      cls.casterProgression === 'half' ||
+      cls.casterProgression === 'artificer';
+    return isHalfPrepared
+      ? Math.max(1, Math.floor(classLevel / 2) + spellMod)
+      : Math.max(1, classLevel + spellMod);
+  }
+
   if (cls.spellsKnownProgression && cls.spellsKnownProgression.length >= classLevel) {
     return cls.spellsKnownProgression[classLevel - 1] ?? 0;
   }
 
-  if (cls.preparesSpells === 'full') return Math.max(1, classLevel + spellMod);
-  if (cls.preparesSpells === 'half') return Math.max(1, Math.floor(classLevel / 2) + spellMod);
   return Math.max(1, classLevel + spellMod);
 }
 
@@ -476,15 +488,13 @@ export function computeCharacterSheet(
   };
 
   if (state.ruleset === '2014' && species) {
-    const subReplacesBaseAbilities = Boolean(
-      subOption &&
-        species.baseRaceName.toLowerCase() === 'human' &&
-        (subOption.abilityBonuses || subOption.abilityChoice)
-    );
+    const subReplacesBaseAbilities = doesSubOptionReplaceBaseAbilities(species, subOption);
     if (species.abilityBonuses && !subReplacesBaseAbilities) {
       for (const ab of ABILITY_ORDER) {
         const inc = species.abilityBonuses[ab];
-        if (inc && inc !== 0) {
+        // If sub-option explicitly specifies the same ability key (e.g. SCAG Tiefling variants),
+        // let the sub-option override that key rather than double-adding.
+        if (inc && inc !== 0 && !subOption?.abilityBonuses?.[ab]) {
           abilityBonuses[ab].total += inc;
           abilityBonuses[ab].sources.push(`${species.name} (${formatSigned(inc)})`);
         }
@@ -499,7 +509,9 @@ export function computeCharacterSheet(
         }
       }
     }
-    const activeChoice = subOption?.abilityChoice ?? species.abilityChoice;
+    const activeChoice = subReplacesBaseAbilities
+      ? subOption?.abilityChoice
+      : subOption?.abilityChoice ?? species.abilityChoice;
     if (activeChoice) {
       const chosen = readSelection(state.choices.selections, 'species-ability')
         .filter((k): k is AbilityKey => activeChoice.from.includes(k as AbilityKey))
@@ -543,11 +555,15 @@ export function computeCharacterSheet(
   const resilientSaves = new Set<AbilityKey>();
 
   if (state.ruleset === '2024' && background?.originFeat) {
-    const originFeat = compendium.feats.find(
-      (f) =>
-        f.edition === '2024' &&
-        f.name.toLowerCase() === background.originFeat!.toLowerCase()
-    );
+    const rawOriginFeat = background.originFeat.trim().toLowerCase();
+    const baseOriginFeat = rawOriginFeat.split(';')[0].trim();
+    const originFeat =
+      compendium.feats.find(
+        (f) => f.edition === '2024' && f.name.toLowerCase() === rawOriginFeat
+      ) ??
+      compendium.feats.find(
+        (f) => f.edition === '2024' && f.name.toLowerCase() === baseOriginFeat
+      );
     if (originFeat) activeFeats.push(originFeat);
   }
 
@@ -952,10 +968,20 @@ export function computeCharacterSheet(
     ...mergedSpeciesTraits.map((t) => slugifyId(t.name)),
   ];
 
+  const firstUnarmoredEntry = resolvedClasses.find(
+    (e) =>
+      e.cls.name.toLowerCase() === 'barbarian' || e.cls.name.toLowerCase() === 'monk'
+  );
+  const firstUnarmoredDefenseClass = firstUnarmoredEntry
+    ? (firstUnarmoredEntry.cls.name.toLowerCase() as 'barbarian' | 'monk')
+    : null;
+
   const overlays = evaluateMechanicsOverlays(overlayIds, {
     ruleset: state.ruleset,
     totalLevel,
     classLevels,
+    firstUnarmoredDefenseClass,
+    speciesTraits: mergedSpeciesTraits,
     proficiencyBonus,
     abilities,
     armorCategory: effectiveArmorCategory,
@@ -2643,13 +2669,28 @@ export function computeCharacterSheet(
       effect: `+${sneakAttackDice}d6 damage on eligible Finesse and Ranged weapon attacks (1/turn)`,
     });
   }
+  const bladesongBlockedByGear =
+    effectiveArmorCategory === 'medium' ||
+    effectiveArmorCategory === 'heavy' ||
+    effectiveHasShield;
+  const bladesongEffective = bladesongActive && !bladesongBlockedByGear;
+
   if (bladesongActive) {
-    customAcBonuses.push({ bonus: bladesongBonus, label: 'Bladesong' });
-    customMechanicNotes.push({
-      featureId: 'buff-bladesong',
-      label: 'Bladesong (Active)',
-      effect: `+${bladesongBonus} AC, +10 ft Speed, +${bladesongBonus} to Concentration saves, Advantage on Acrobatics`,
-    });
+    if (bladesongBlockedByGear) {
+      customMechanicNotes.push({
+        featureId: 'buff-bladesong-blocked',
+        label: 'Bladesong (Suppressed)',
+        effect:
+          'Bladesong ends and provides no bonuses while wearing Medium/Heavy armor or wielding a Shield',
+      });
+    } else {
+      customAcBonuses.push({ bonus: bladesongBonus, label: 'Bladesong' });
+      customMechanicNotes.push({
+        featureId: 'buff-bladesong',
+        label: 'Bladesong (Active)',
+        effect: `+${bladesongBonus} AC, +10 ft Speed, +${bladesongBonus} to Concentration saves, Advantage on Acrobatics`,
+      });
+    }
   }
   if (shieldOfFaithActive) {
     customAcBonuses.push({ bonus: 2, label: 'Shield of Faith' });
@@ -2778,6 +2819,54 @@ export function computeCharacterSheet(
       spellcastingBlockedReasons.push(`Cannot cast spells while ${cond}`);
     }
   }
+
+  // Condition & Non-Proficient Armor mechanical flags (5e 2014 / 5.5e 2024 RAW)
+  const hasNonProficientArmor = nonProficientEquippedNames.length > 0;
+  const nonProfArmorLabel = hasNonProficientArmor
+    ? `Non-proficient ${nonProficientEquippedNames.join(' & ')}`
+    : '';
+  const condPoisoned = activeConditionSet.has('poisoned');
+  const condFrightened = activeConditionSet.has('frightened');
+  const condProne = activeConditionSet.has('prone');
+  const condRestrained = activeConditionSet.has('restrained');
+  const condBlinded = activeConditionSet.has('blinded');
+  const condInvisible = activeConditionSet.has('invisible');
+  const condGrappled = activeConditionSet.has('grappled');
+  const condIncapacitated = activeConditionSet.has('incapacitated');
+  const condParalyzed = activeConditionSet.has('paralyzed');
+  const condPetrified = activeConditionSet.has('petrified');
+  const condStunned = activeConditionSet.has('stunned');
+  const condUnconscious = activeConditionSet.has('unconscious');
+  const condDeafened = activeConditionSet.has('deafened');
+
+  const condAutoFailReasons = [
+    condParalyzed ? 'Paralyzed' : null,
+    condStunned ? 'Stunned' : null,
+    condPetrified ? 'Petrified' : null,
+    condUnconscious ? 'Unconscious' : null,
+  ].filter((x): x is string => Boolean(x));
+
+  const condZeroSpeedReasons = [
+    condGrappled ? 'Grappled' : null,
+    condRestrained ? 'Restrained' : null,
+    condParalyzed ? 'Paralyzed' : null,
+    condPetrified ? 'Petrified' : null,
+    condUnconscious ? 'Unconscious' : null,
+    state.ruleset === '2014' && condStunned ? 'Stunned' : null,
+  ].filter((x): x is string => Boolean(x));
+
+  const condAttackDisadvReasons = [
+    condPoisoned ? 'Poisoned' : null,
+    condProne ? 'Prone' : null,
+    condRestrained ? 'Restrained' : null,
+    condBlinded ? 'Blinded' : null,
+    condFrightened ? 'Frightened (source in sight)' : null,
+  ].filter((x): x is string => Boolean(x));
+
+  const condCheckDisadvReasons = [
+    condPoisoned ? 'Poisoned' : null,
+    condFrightened ? 'Frightened (source in sight)' : null,
+  ].filter((x): x is string => Boolean(x));
 
   const armorProficiencyWarning =
     nonProficientEquippedNames.length > 0
@@ -2917,15 +3006,6 @@ export function computeCharacterSheet(
           },
         ]
       : []),
-    ...(moonWildShapeActive
-      ? [
-          {
-            ac: 13 + abilities.wis.modifier,
-            label: `Moon Wild Shape (13 + WIS ${formatSigned(abilities.wis.modifier)})`,
-            allowShield: false,
-          },
-        ]
-      : []),
     ...(danceBardEntry && effectiveArmorCategory === 'none' && !effectiveHasShield
       ? [
           {
@@ -2946,16 +3026,29 @@ export function computeCharacterSheet(
       : []),
   ];
 
-  for (const formula of allAcFormulas) {
-    const sAdd = effectiveHasShield && formula.allowShield ? shieldBonus : 0;
-    const candidate = formula.ac + sAdd;
-    if (candidate > bestAc) {
-      bestAc = candidate;
-      bestFormula = `${formula.label}${sAdd ? ` + Shield (+${shieldBonus})` : ''}`;
+  if (moonWildShapeActive) {
+    // 2024 Circle of the Moon Wild Shape replaces worn human armor/shield with 13 + WIS
+    bestAc = 13 + abilities.wis.modifier;
+    bestFormula = `Moon Wild Shape (13 + WIS ${formatSigned(abilities.wis.modifier)})`;
+  } else {
+    for (const formula of allAcFormulas) {
+      const sAdd = effectiveHasShield && formula.allowShield ? shieldBonus : 0;
+      const candidate = formula.ac + sAdd;
+      if (candidate > bestAc) {
+        bestAc = candidate;
+        bestFormula = `${formula.label}${sAdd ? ` + Shield (+${shieldBonus})` : ''}`;
+      }
     }
   }
 
-  const allFlatAcBonuses = [...overlays.acBonuses, ...customAcBonuses];
+  const ARMOR_ONLY_AC_LABELS = new Set([
+    'Defense Fighting Style',
+    'Blessing of the Forge',
+    'Soul of the Forge',
+  ]);
+  const allFlatAcBonuses = [...overlays.acBonuses, ...customAcBonuses].filter(
+    (b) => !(moonWildShapeActive && ARMOR_ONLY_AC_LABELS.has(b.label))
+  );
   const acFlatBonus = allFlatAcBonuses.reduce((sum, b) => sum + b.bonus, 0);
   const armorClass = bestAc + acFlatBonus;
   const acFormula =
@@ -3877,6 +3970,54 @@ export function computeCharacterSheet(
     }
   }
 
+  // Unified Condition, Exhaustion & Non-Proficient Armor modifiers on ALL attack rolls
+  for (const atk of attacks) {
+    // Skip non-attack-roll utility actions (Channel Divinity save/utility entries & Hands of Healing)
+    const isNonRollUtility =
+      atk.itemId.startsWith('paladin-cd-') ||
+      atk.itemId.startsWith('cleric-') ||
+      atk.itemId === 'mercy-hands-of-healing';
+    if (isNonRollUtility) continue;
+
+    const advList: string[] = [];
+    if (atk.advantage) {
+      if (recklessActive && atk.abilityUsed === 'str' && !atk.isSpellAttack) {
+        advList.push('Reckless Attack');
+      }
+      if (vowOfEnmityActive) {
+        advList.push('Vow of Enmity');
+      }
+      if (advList.length === 0) advList.push('Class Feature');
+    }
+    if (condInvisible) {
+      advList.push('Invisible');
+    }
+
+    const disadvList: string[] = [];
+    if (exhaustion2014AttackSaveDisadv) {
+      disadvList.push(`Exhaustion Lv ${exhaustionLevel}`);
+    }
+    if (
+      hasNonProficientArmor &&
+      !atk.isSpellAttack &&
+      (atk.abilityUsed === 'str' || atk.abilityUsed === 'dex')
+    ) {
+      disadvList.push(nonProfArmorLabel);
+    }
+    for (const r of condAttackDisadvReasons) {
+      disadvList.push(r);
+    }
+
+    if (advList.length > 0) {
+      atk.advantage = true;
+      atk.advantageReason = advList.join(' · ');
+    }
+    if (disadvList.length > 0) {
+      atk.disadvantage = true;
+      atk.disadvantageReason = disadvList.join(' · ');
+    }
+  }
+
   // 10. Computed Inventory List
   let totalWeight = 0;
   const inventory: ComputedInventoryItem[] = resolvedInventoryEntries.map(({ entry, item }) => {
@@ -3977,9 +4118,20 @@ export function computeCharacterSheet(
     if (adjustDensityActive && adjustDensityMode === 'double' && key === 'str') {
       saveAdvReasons.push('Adjust Density (Double)');
     }
-    const saveHasDisadv =
-      exhaustion2014AttackSaveDisadv ||
-      (adjustDensityActive && adjustDensityMode === 'halve' && key === 'str');
+    const saveDisadvReasons: string[] = [];
+    if (exhaustion2014AttackSaveDisadv) {
+      saveDisadvReasons.push(`Exhaustion Lv ${exhaustionLevel}`);
+    }
+    if (adjustDensityActive && adjustDensityMode === 'halve' && key === 'str') {
+      saveDisadvReasons.push('Adjust Density (Halve)');
+    }
+    if (condRestrained && key === 'dex') {
+      saveDisadvReasons.push('Restrained');
+    }
+    if (hasNonProficientArmor && (key === 'str' || key === 'dex')) {
+      saveDisadvReasons.push(nonProfArmorLabel);
+    }
+    const saveAutoFail = condAutoFailReasons.length > 0 && (key === 'str' || key === 'dex');
     savingThrows[key] = {
       ability: key,
       label: ABILITY_LABELS[key],
@@ -3988,7 +4140,11 @@ export function computeCharacterSheet(
       breakdown: parts.join(' '),
       advantage: saveAdvReasons.length > 0 || undefined,
       advantageReason: saveAdvReasons.length > 0 ? saveAdvReasons.join(' · ') : undefined,
-      disadvantage: saveHasDisadv || undefined,
+      disadvantage: saveDisadvReasons.length > 0 || undefined,
+      disadvantageReason:
+        saveDisadvReasons.length > 0 ? saveDisadvReasons.join(' · ') : undefined,
+      autoFail: saveAutoFail || undefined,
+      autoFailReason: saveAutoFail ? condAutoFailReasons.join(' · ') : undefined,
       bonusDieNote: blessActive ? '+1d4' : undefined,
     };
   }
@@ -4002,7 +4158,7 @@ export function computeCharacterSheet(
     concAdvantageSources.push('Eldritch Mind');
   }
   const concBonusNotes: string[] = [];
-  if (bladesongActive) {
+  if (bladesongEffective) {
     concBonusNotes.push(`Bladesong (+${bladesongBonus})`);
   }
   if (blessActive) {
@@ -4021,7 +4177,7 @@ export function computeCharacterSheet(
     concBonusNotes.push(`${s.label} (${formatSigned(s.bonus)})`);
   }
   const concentrationMeta: ConcentrationMeta = {
-    conSaveBonus: savingThrows.con.bonus + (bladesongActive ? bladesongBonus : 0),
+    conSaveBonus: savingThrows.con.bonus + (bladesongEffective ? bladesongBonus : 0),
     hasAdvantage: concAdvantageSources.length > 0,
     advantageSources: concAdvantageSources,
     bonusNotes: concBonusNotes,
@@ -4207,7 +4363,7 @@ export function computeCharacterSheet(
     if (adjustDensityActive && adjustDensityMode === 'double' && def.ability === 'str') {
       advReasons.push('Adjust Density (Double)');
     }
-    if (bladesongActive && def.key === 'acrobatics') {
+    if (bladesongEffective && def.key === 'acrobatics') {
       advReasons.push('Bladesong');
     }
 
@@ -4233,6 +4389,18 @@ export function computeCharacterSheet(
     }
     if (exhaustion2014CheckDisadv) {
       disadvReasons.push(`Exhaustion Lv ${exhaustionLevel}`);
+    }
+    if (hasNonProficientArmor && (def.ability === 'str' || def.ability === 'dex')) {
+      disadvReasons.push(nonProfArmorLabel);
+    }
+    for (const r of condCheckDisadvReasons) {
+      disadvReasons.push(r);
+    }
+    if (condBlinded && def.key === 'perception') {
+      sources.push('Blinded (auto-fail sight checks)');
+    }
+    if (condDeafened && def.key === 'perception') {
+      sources.push('Deafened (auto-fail hearing checks)');
     }
 
     const isSilverTongue =
@@ -4280,14 +4448,41 @@ export function computeCharacterSheet(
   const initiativeAdvantageSources: string[] = [];
   if (twilightClericEntry) initiativeAdvantageSources.push('Vigilant Blessing');
   if (assassinEntry && assassinIs2024) initiativeAdvantageSources.push('Assassinate');
+  if (state.ruleset === '2024' && condInvisible) initiativeAdvantageSources.push('Invisible');
+
+  const initiativeDisadvantageSources: string[] = [];
+  if (hasNonProficientArmor) initiativeDisadvantageSources.push(nonProfArmorLabel);
+  if (exhaustion2014CheckDisadv) {
+    initiativeDisadvantageSources.push(`Exhaustion Lv ${exhaustionLevel}`);
+  }
+  if (state.ruleset === '2024') {
+    const incapInit = [
+      condIncapacitated ? 'Incapacitated' : null,
+      condParalyzed ? 'Paralyzed' : null,
+      condPetrified ? 'Petrified' : null,
+      condStunned ? 'Stunned' : null,
+      condUnconscious ? 'Unconscious' : null,
+    ].filter((x): x is string => Boolean(x));
+    for (const c of incapInit) initiativeDisadvantageSources.push(c);
+  }
+
+  // Half-PB initiative bonuses (Jack of All Trades, Remarkable Athlete) do not stack: highest applies
+  const bestNonProfInitBonus =
+    overlays.nonProficientInitiativeBonuses.length > 0
+      ? overlays.nonProficientInitiativeBonuses.reduce((a, b) => (b.bonus > a.bonus ? b : a))
+      : null;
 
   const initOverlayTotal =
     overlays.initiativeBonuses.reduce((sum, b) => sum + b.bonus, 0) +
+    (bestNonProfInitBonus?.bonus ?? 0) +
     subclassInitiativeBonuses.reduce((sum, b) => sum + b.bonus, 0);
   const initiative = dexMod + initOverlayTotal - exhaustionD20Penalty2024;
   const initiativeBreakdown = [
     `DEX ${formatSigned(dexMod)}`,
     ...overlays.initiativeBonuses.map((b) => `${b.label} ${formatSigned(b.bonus)}`),
+    ...(bestNonProfInitBonus
+      ? [`${bestNonProfInitBonus.label} ${formatSigned(bestNonProfInitBonus.bonus)}`]
+      : []),
     ...subclassInitiativeBonuses.map((b) => `${b.label} ${formatSigned(b.bonus)}`),
     ...(exhaustionD20Penalty2024 > 0 ? [`Exhaustion −${exhaustionD20Penalty2024}`] : []),
   ];
@@ -4306,7 +4501,7 @@ export function computeCharacterSheet(
     0,
     mergedSpeciesSpeed.walk +
       speedOverlayTotal +
-      (bladesongActive ? 10 : 0) +
+      (bladesongEffective ? 10 : 0) +
       auraAlacrityBonus +
       infiltratorSpeedBonus +
       transmutationSpeedBonus +
@@ -4315,7 +4510,7 @@ export function computeCharacterSheet(
   const speedBreakdown = [
     `${species ? species.name : 'Base'} ${mergedSpeciesSpeed.walk} ft`,
     ...overlays.speedBonuses.map((b) => `${b.label} +${b.bonus} ft`),
-    ...(bladesongActive ? ['Bladesong +10 ft'] : []),
+    ...(bladesongEffective ? ['Bladesong +10 ft'] : []),
     ...(auraAlacrityBonus > 0 ? ['Aura of Alacrity +10 ft'] : []),
     ...(infiltratorSpeedBonus > 0 ? ['Infiltrator Armor +5 ft'] : []),
     ...(transmutationSpeedBonus > 0 ? ["Transmuter's Stone +10 ft"] : []),
@@ -4327,6 +4522,37 @@ export function computeCharacterSheet(
   ];
   const speedPenaltyNotes: string[] = [];
 
+  // Collect raw alternate speeds before applying global movement penalties (Heavy Armor STR, Exhaustion, Zero-Speed conditions)
+  let flySpeed = mergedSpeciesSpeed.fly;
+  let swimSpeed =
+    seaDruidEntry && seaDruidEntry.level >= 6
+      ? Math.max(mergedSpeciesSpeed.swim ?? 0, walkSpeed)
+      : fathomlessWarlockEntry
+        ? Math.max(mergedSpeciesSpeed.swim ?? 0, 40)
+        : mergedSpeciesSpeed.swim;
+  let climbSpeed = thiefEntry
+    ? Math.max(mergedSpeciesSpeed.climb ?? 0, walkSpeed)
+    : mergedSpeciesSpeed.climb;
+
+  const applyFlatSpeedReduction = (loss: number) => {
+    walkSpeed = Math.max(0, walkSpeed - loss);
+    if (flySpeed !== undefined) flySpeed = Math.max(0, flySpeed - loss);
+    if (swimSpeed !== undefined) swimSpeed = Math.max(0, swimSpeed - loss);
+    if (climbSpeed !== undefined) climbSpeed = Math.max(0, climbSpeed - loss);
+  };
+  const applyHalfSpeed = () => {
+    walkSpeed = Math.floor(walkSpeed / 2);
+    if (flySpeed !== undefined) flySpeed = Math.floor(flySpeed / 2);
+    if (swimSpeed !== undefined) swimSpeed = Math.floor(swimSpeed / 2);
+    if (climbSpeed !== undefined) climbSpeed = Math.floor(climbSpeed / 2);
+  };
+  const applyZeroSpeed = () => {
+    walkSpeed = 0;
+    if (flySpeed !== undefined) flySpeed = 0;
+    if (swimSpeed !== undefined) swimSpeed = 0;
+    if (climbSpeed !== undefined) climbSpeed = 0;
+  };
+
   // Heavy Armor STR requirement check (-10 ft speed unless 2014 Dwarf)
   const dwarfIgnoresHeavyArmorPenalty =
     state.ruleset === '2014' && species?.baseRaceName.toLowerCase() === 'dwarf';
@@ -4335,40 +4561,44 @@ export function computeCharacterSheet(
     abilities.str.total < equippedArmorItem.strengthReq &&
     !dwarfIgnoresHeavyArmorPenalty
   ) {
-    walkSpeed = Math.max(0, walkSpeed - 10);
+    applyFlatSpeedReduction(10);
     const note = `${equippedArmorItem.name} requires STR ${equippedArmorItem.strengthReq} (−10 ft)`;
     speedBreakdown.push(note);
     speedPenaltyNotes.push(note);
   }
 
-  // Exhaustion Speed Penalty
+  // Exhaustion Speed Penalty (applies to all speeds)
   if (state.ruleset === '2024' && exhaustionLevel > 0) {
     const exhSpeedLoss = exhaustionLevel * 5;
-    walkSpeed = Math.max(0, walkSpeed - exhSpeedLoss);
+    applyFlatSpeedReduction(exhSpeedLoss);
     const note = `Exhaustion Lv ${exhaustionLevel} (−${exhSpeedLoss} ft)`;
     speedBreakdown.push(note);
     speedPenaltyNotes.push(note);
   } else if (state.ruleset === '2014' && exhaustionLevel >= 5) {
-    walkSpeed = 0;
+    applyZeroSpeed();
     const note = `Exhaustion Lv ${exhaustionLevel} (Speed 0 ft)`;
     speedBreakdown.push(note);
     speedPenaltyNotes.push(note);
   } else if (state.ruleset === '2014' && exhaustionLevel >= 2) {
-    walkSpeed = Math.floor(walkSpeed / 2);
+    applyHalfSpeed();
     const note = `Exhaustion Lv ${exhaustionLevel} (Speed halved)`;
     speedBreakdown.push(note);
     speedPenaltyNotes.push(note);
   }
 
+  // Zero-Speed Conditions (Grappled, Restrained, Paralyzed, Petrified, Unconscious, 2014 Stunned)
+  if (condZeroSpeedReasons.length > 0) {
+    applyZeroSpeed();
+    const note = `Speed 0 ft (${condZeroSpeedReasons.join(', ')})`;
+    speedBreakdown.push(note);
+    speedPenaltyNotes.push(note);
+  }
+
   const speed: SpeciesSpeed = {
-    ...mergedSpeciesSpeed,
     walk: walkSpeed,
-    ...(seaDruidEntry && seaDruidEntry.level >= 6
-      ? { swim: Math.max(mergedSpeciesSpeed.swim ?? 0, walkSpeed) }
-      : fathomlessWarlockEntry
-        ? { swim: Math.max(mergedSpeciesSpeed.swim ?? 0, 40) }
-        : {}),
-    ...(thiefEntry ? { climb: Math.max(mergedSpeciesSpeed.climb ?? 0, walkSpeed) } : {}),
+    ...(flySpeed !== undefined ? { fly: flySpeed } : {}),
+    ...(swimSpeed !== undefined ? { swim: swimSpeed } : {}),
+    ...(climbSpeed !== undefined ? { climb: climbSpeed } : {}),
   };
   if (thiefEntry) {
     speedBreakdown.push(
@@ -4380,10 +4610,15 @@ export function computeCharacterSheet(
   const perceptionSkill = skills.find((s) => s.key === 'perception')!;
   const insightSkill = skills.find((s) => s.key === 'insight')!;
   const investigationSkill = skills.find((s) => s.key === 'investigation')!;
+  const passiveAdvDelta = (sk: ComputedSkill) =>
+    sk.advantage && !sk.disadvantage ? 5 : sk.disadvantage && !sk.advantage ? -5 : 0;
   const passivePercBonus = overlays.passivePerceptionBonuses.reduce((s, b) => s + b.bonus, 0);
-  const passivePerception = 10 + perceptionSkill.bonus + passivePercBonus;
-  const passiveInsight = 10 + insightSkill.bonus;
-  const passiveInvestigation = 10 + investigationSkill.bonus;
+  const passiveInvBonus = overlays.passiveInvestigationBonuses.reduce((s, b) => s + b.bonus, 0);
+  const passivePerception =
+    10 + perceptionSkill.bonus + passivePercBonus + passiveAdvDelta(perceptionSkill);
+  const passiveInsight = 10 + insightSkill.bonus + passiveAdvDelta(insightSkill);
+  const passiveInvestigation =
+    10 + investigationSkill.bonus + passiveInvBonus + passiveAdvDelta(investigationSkill);
 
   // 14. Spellcasting + Subclass Spells (2024 Always Prepared & 2014 Warlock Expanded) + Innate Spells
   const casterEntriesForSlots: Array<{ progression: CasterProgression; level: number }> = [];
@@ -4442,7 +4677,10 @@ export function computeCharacterSheet(
     const classCastingActive =
       effectiveSpellAbility !== null && (singleProg.maxSpellLevel > 0 || cantripsLimit > 0);
 
-    if (effectiveProgression !== 'none') {
+    if (
+      effectiveProgression !== 'none' &&
+      (effectiveProgression === 'pact' || singleProg.maxSpellLevel > 0)
+    ) {
       casterEntriesForSlots.push({ progression: effectiveProgression, level: entry.level });
     }
 
@@ -4684,7 +4922,8 @@ export function computeCharacterSheet(
         ability: effectiveSpellAbility,
         abilityLabel: ABILITY_LABELS[effectiveSpellAbility],
         spellSaveDC: 8 + proficiencyBonus + spellMod + totalItemSpellSaveDcBonus,
-        spellAttackBonus: proficiencyBonus + spellMod + totalItemSpellAttackBonus,
+        spellAttackBonus:
+          proficiencyBonus + spellMod + totalItemSpellAttackBonus - exhaustionD20Penalty2024,
         maxSpellLevel: singleProg.maxSpellLevel,
         cantripsLimit,
         spellsLimit,
@@ -5279,13 +5518,15 @@ export function computeCharacterSheet(
       genieRes,
       fathomlessRes,
       vestigeRes,
-      transmutationStoneRes
+      transmutationStoneRes,
+      condPetrified ? ['All Damage (Petrified)'] : []
     ),
     immunities: mergeUnique(
       species?.defenses?.immunities,
       subOption?.defenses?.immunities,
       overlays.defenses.immunities,
-      pyromancerImm
+      pyromancerImm,
+      condPetrified ? ['Poison (Petrified)'] : []
     ),
     vulnerabilities: mergeUnique(
       species?.defenses?.vulnerabilities,
@@ -5297,7 +5538,8 @@ export function computeCharacterSheet(
       subOption?.defenses?.conditionImmunities,
       overlays.defenses.conditionImmunities,
       auraOfDevotionCondImm,
-      undeadCondImm
+      undeadCondImm,
+      condPetrified ? ['Poisoned (Petrified)'] : []
     ),
   };
 
@@ -5322,7 +5564,18 @@ export function computeCharacterSheet(
   );
 
   // 16c. Computed Subclass Metadata & Companions for Play Mode Trackers
-  let companion: ComputedCompanionStatblock | null = null;
+  const companions: ComputedCompanionStatblock[] = [];
+  const resolveCompanionHp = (compId: string, maxHp: number): number => {
+    const byId = trackers.companionHpById?.[compId];
+    if (typeof byId === 'number') return Math.max(0, Math.min(maxHp, byId));
+    if (byId === null) return maxHp;
+    // Backward compatibility with legacy single `companionHp` field on the first companion
+    if (companions.length === 0 && typeof trackers.companionHp === 'number') {
+      return Math.max(0, Math.min(maxHp, trackers.companionHp));
+    }
+    return maxHp;
+  };
+
   if (artilleristEntry) {
     const alv = artilleristEntry.level;
     const maxHp = 5 * alv;
@@ -5361,16 +5614,14 @@ export function computeCharacterSheet(
               specialSummary: 'Ranged spell attack; pushes target 5 ft away on hit',
               tempHpAction: undefined,
             };
-    companion = {
-      id: `eldritch-cannon-${artilleristCannonMode}`,
+    const compId = `eldritch-cannon-${artilleristCannonMode}`;
+    companions.push({
+      id: compId,
       kind: 'eldritch-cannon',
       name: modeSpec.name,
       subtitle: 'Small or Tiny Object · Artillerist',
       maxHp,
-      currentHp:
-        typeof trackers.companionHp === 'number'
-          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
-          : maxHp,
+      currentHp: resolveCompanionHp(compId, maxHp),
       ac: 18,
       speed: '15 ft (walk / climb)',
       attackName: modeSpec.attackName,
@@ -5381,22 +5632,21 @@ export function computeCharacterSheet(
       variantKind: 'artillerist-cannon',
       activeVariant: artilleristCannonMode,
       tempHpAction: modeSpec.tempHpAction,
-    };
-  } else if (battleSmithEntry) {
+    });
+  }
+  if (battleSmithEntry) {
     const alv = battleSmithEntry.level;
     const maxHp = 2 + abilities.int.modifier + 5 * alv;
     const artCaster = casters.find((c) => c.className.toLowerCase() === 'artificer');
     const atkBonus = artCaster?.spellAttackBonus ?? abilities.int.modifier + proficiencyBonus;
-    companion = {
-      id: 'steel-defender',
+    const compId = 'steel-defender';
+    companions.push({
+      id: compId,
       kind: 'steel-defender',
       name: 'Steel Defender',
       subtitle: 'Medium Construct · Battle Smith',
       maxHp,
-      currentHp:
-        typeof trackers.companionHp === 'number'
-          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
-          : maxHp,
+      currentHp: resolveCompanionHp(compId, maxHp),
       ac: 15,
       speed: '40 ft',
       attackName: 'Force-Empowered Rend',
@@ -5404,22 +5654,21 @@ export function computeCharacterSheet(
       attackDamage: `1d8 + ${proficiencyBonus} Force`,
       specialTitle: 'Deflect Attack & Repair (3/Day)',
       specialSummary: 'Reaction (5 ft): impose Disadvantage on an attack against another creature · Repair restores 2d8 + PB HP',
-    };
-  } else if (creationBardEntry && creationBardEntry.level >= 6) {
+    });
+  }
+  if (creationBardEntry && creationBardEntry.level >= 6) {
     const blv = creationBardEntry.level;
     const maxHp = 10 + 5 * blv;
     const bardCaster = casters.find((c) => c.className.toLowerCase() === 'bard');
     const atkBonus = bardCaster?.spellAttackBonus ?? abilities.cha.modifier + proficiencyBonus;
-    companion = {
-      id: 'dancing-item',
+    const compId = 'dancing-item';
+    companions.push({
+      id: compId,
       kind: 'dancing-item',
       name: 'Dancing Item',
       subtitle: 'Large or Smaller Construct · College of Creation',
       maxHp,
-      currentHp:
-        typeof trackers.companionHp === 'number'
-          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
-          : maxHp,
+      currentHp: resolveCompanionHp(compId, maxHp),
       ac: 16,
       speed: '30 ft · Fly 30 ft (hover)',
       attackName: 'Force-Empowered Slam',
@@ -5427,23 +5676,22 @@ export function computeCharacterSheet(
       attackDamage: `1d10 + ${proficiencyBonus} Force`,
       specialTitle: 'Irrepressible Dance (10 ft Aura)',
       specialSummary: 'Allies starting turn within 10 ft gain +10 ft speed; enemies suffer −10 ft speed',
-    };
-  } else if (wildfireDruidEntry) {
+    });
+  }
+  if (wildfireDruidEntry) {
     const dlv = wildfireDruidEntry.level;
     const maxHp = 5 + 5 * dlv;
     const druidCaster = casters.find((c) => c.className.toLowerCase() === 'druid');
     const atkBonus = druidCaster?.spellAttackBonus ?? abilities.wis.modifier + proficiencyBonus;
     const saveDc = druidCaster?.spellSaveDC ?? 8 + proficiencyBonus + abilities.wis.modifier;
-    companion = {
-      id: 'wildfire-spirit',
+    const compId = 'wildfire-spirit';
+    companions.push({
+      id: compId,
       kind: 'wildfire-spirit',
       name: 'Wildfire Spirit',
       subtitle: 'Small Elemental · Circle of Wildfire',
       maxHp,
-      currentHp:
-        typeof trackers.companionHp === 'number'
-          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
-          : maxHp,
+      currentHp: resolveCompanionHp(compId, maxHp),
       ac: 13,
       speed: '30 ft · Fly 30 ft (hover)',
       attackName: 'Flame Seed (Ranged 60 ft)',
@@ -5451,8 +5699,9 @@ export function computeCharacterSheet(
       attackDamage: `1d6 + ${proficiencyBonus} Fire`,
       specialTitle: 'Fiery Teleportation',
       specialSummary: `Teleport spirit & willing allies within 5 ft up to 15 ft; 5 ft burst deals 1d6 + ${proficiencyBonus} Fire (DEX save DC ${saveDc})`,
-    };
-  } else if (beastMasterEntry) {
+    });
+  }
+  if (beastMasterEntry) {
     const rlv = beastMasterEntry.level;
     const form = trackers.beastMasterForm ?? 'land';
     const maxHp = form === 'sky' ? 4 + 4 * rlv : 5 + 5 * rlv;
@@ -5485,16 +5734,14 @@ export function computeCharacterSheet(
               specialTitle: 'Charge',
               specialSummary: 'Move 20 ft straight before hit: +1d6 damage & Prone (STR save)',
             };
-    companion = {
-      id: `primal-companion-${form}`,
+    const compId = `primal-companion-${form}`;
+    companions.push({
+      id: compId,
       kind: 'primal-companion',
       name: formSpec.name,
       subtitle: 'Primal Companion · Beast Master',
       maxHp,
-      currentHp:
-        typeof trackers.companionHp === 'number'
-          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
-          : maxHp,
+      currentHp: resolveCompanionHp(compId, maxHp),
       ac: 13 + proficiencyBonus,
       speed: formSpec.speed,
       attackName: formSpec.attackName,
@@ -5504,22 +5751,21 @@ export function computeCharacterSheet(
       specialSummary: formSpec.specialSummary,
       variantKind: 'beast-master',
       activeVariant: form,
-    };
-  } else if (drakewardenEntry) {
+    });
+  }
+  if (drakewardenEntry) {
     const rlv = drakewardenEntry.level;
     const essence = trackers.drakeEssence ?? 'Fire';
     const maxHp = 5 + 5 * rlv;
     const extraEssenceDice = rlv >= 7 ? ` + 1d6 ${essence}` : '';
-    companion = {
-      id: 'drake-companion',
+    const compId = 'drake-companion';
+    companions.push({
+      id: compId,
       kind: 'drake-companion',
       name: `Drake Companion (${essence})`,
       subtitle: `${rlv >= 15 ? 'Large' : rlv >= 7 ? 'Medium' : 'Small'} Dragon · Drakewarden`,
       maxHp,
-      currentHp:
-        typeof trackers.companionHp === 'number'
-          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
-          : maxHp,
+      currentHp: resolveCompanionHp(compId, maxHp),
       ac: 14 + proficiencyBonus,
       speed: rlv >= 7 ? '40 ft · Fly 40 ft' : '40 ft',
       attackName: 'Bite',
@@ -5529,21 +5775,20 @@ export function computeCharacterSheet(
       specialSummary: `Add +1d6 ${essence} damage to a weapon hit within 30 ft; Drake is immune to ${essence}`,
       variantKind: 'drakewarden',
       activeVariant: essence,
-    };
-  } else if (shadowSorcEntry && shadowSorcEntry.level >= 6) {
+    });
+  }
+  if (shadowSorcEntry && shadowSorcEntry.level >= 6) {
     const slv = shadowSorcEntry.level;
     const houndTemp = Math.floor(slv / 2);
     const maxHp = 37;
-    companion = {
-      id: 'hound-of-ill-omen',
+    const compId = 'hound-of-ill-omen';
+    companions.push({
+      id: compId,
       kind: 'hound-of-ill-omen',
       name: 'Hound of Ill Omen',
       subtitle: 'Medium Monstrosity (Dire Wolf) · Shadow Magic',
       maxHp,
-      currentHp:
-        typeof trackers.companionHp === 'number'
-          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
-          : maxHp,
+      currentHp: resolveCompanionHp(compId, maxHp),
       ac: 14,
       speed: '50 ft (moves through creatures/objects)',
       attackName: 'Bite (Prone DC 13 STR)',
@@ -5552,11 +5797,12 @@ export function computeCharacterSheet(
       specialTitle: `Shadow Hound (3 Sorcery Points · +${houndTemp} Temp HP)`,
       specialSummary:
         'While the Hound is within 5 ft of its target, the target has Disadvantage on saving throws against any spell you cast.',
-    };
-  } else if (scribesEntry && scribesEntry.level >= 6) {
+    });
+  }
+  if (scribesEntry && scribesEntry.level >= 6) {
     const wizCaster = casters.find((c) => c.className.toLowerCase() === 'wizard');
     const atkBonus = wizCaster?.spellAttackBonus ?? abilities.int.modifier + proficiencyBonus;
-    companion = {
+    companions.push({
       id: 'manifest-mind',
       kind: 'manifest-mind',
       name: 'Manifest Mind',
@@ -5571,22 +5817,21 @@ export function computeCharacterSheet(
       specialTitle: 'Spectral Senses & Spell Projection',
       specialSummary:
         'Intangible, Darkvision 60 ft, sheds 10 ft dim light. Telepathically share its senses and cast Wizard spells as if in its space (PB/LR).',
-    };
-  } else if (vestigeWarlockEntry) {
+    });
+  }
+  if (vestigeWarlockEntry) {
     const wlv = vestigeWarlockEntry.level;
     const maxHp = 5 + 5 * wlv;
     const warlockCaster = casters.find((c) => c.className.toLowerCase() === 'warlock');
     const atkBonus = warlockCaster?.spellAttackBonus ?? abilities.cha.modifier + proficiencyBonus;
-    companion = {
-      id: `vestige-companion-${vestigeType}`,
+    const compId = `vestige-companion-${vestigeType}`;
+    companions.push({
+      id: compId,
       kind: 'vestige-companion',
       name: `Vestige Companion (${vestigeTypeSpec.label})`,
       subtitle: `Small ${vestigeTypeSpec.label} · Vestige Patron`,
       maxHp,
-      currentHp:
-        typeof trackers.companionHp === 'number'
-          ? Math.max(0, Math.min(maxHp, trackers.companionHp))
-          : maxHp,
+      currentHp: resolveCompanionHp(compId, maxHp),
       ac: 13 + proficiencyBonus,
       speed: '5 ft · Fly 30 ft (hover)',
       attackName: "Vestige's Strike",
@@ -5598,8 +5843,9 @@ export function computeCharacterSheet(
       } · Divine Power recharges on ${wlv >= 6 ? 'SR/LR or Magical Cunning' : 'Long Rest'}.`,
       variantKind: 'vestige-type',
       activeVariant: vestigeType,
-    };
+    });
   }
+  const companion: ComputedCompanionStatblock | null = companions[0] ?? null;
 
   const arcaneWardMax = abjurationEntry
     ? Math.max(1, abjurationEntry.level * 2 + abilities.int.modifier)
@@ -5870,7 +6116,7 @@ export function computeCharacterSheet(
     ascendantDragonMonk: ascendantDragonEntry
       ? {
           element: ascendantDragonElement,
-          breathDice: `${ascendantDragonEntry.level >= 17 ? 4 : ascendantDragonEntry.level >= 11 ? 3 : 2}${getMonkMartialArtsDie(ascendantDragonEntry.level, state.ruleset)}`,
+          breathDice: `${ascendantDragonEntry.level >= 11 ? 3 : 2}${getMonkMartialArtsDie(ascendantDragonEntry.level, state.ruleset).replace(/^1/, '')}`,
           saveDc: 8 + proficiencyBonus + abilities.wis.modifier,
         }
       : undefined,
@@ -6074,6 +6320,7 @@ export function computeCharacterSheet(
         }
       : undefined,
     companion,
+    companions: companions.length > 0 ? companions : undefined,
     sorcererWildMagic: sorcWildMagicEntry
       ? {
           tidesOfChaosExpended: Boolean(tidesRes && tidesRes.remaining <= 0),
@@ -6098,6 +6345,8 @@ export function computeCharacterSheet(
     arcaneDeflection: Boolean(warMagicEntry) || undefined,
     initiativeAdvantageSources:
       initiativeAdvantageSources.length > 0 ? initiativeAdvantageSources : undefined,
+    initiativeDisadvantageSources:
+      initiativeDisadvantageSources.length > 0 ? initiativeDisadvantageSources : undefined,
   };
 
   // 17. Summaries & Multiclass Prerequisite Validation

@@ -1362,15 +1362,26 @@ export function SheetPane({
           <div title={sheet.initiativeBreakdown.join(' + ')} className="bg-zinc-950 p-3">
             <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
               <span>Initiative</span>
-              {sheet.subclassMeta.initiativeAdvantageSources &&
-                sheet.subclassMeta.initiativeAdvantageSources.length > 0 && (
-                  <span
-                    title={`Advantage (${sheet.subclassMeta.initiativeAdvantageSources.join(', ')})`}
-                    className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[8px] text-zinc-100"
-                  >
-                    Adv
-                  </span>
-                )}
+              <div className="flex items-center gap-1">
+                {sheet.subclassMeta.initiativeAdvantageSources &&
+                  sheet.subclassMeta.initiativeAdvantageSources.length > 0 && (
+                    <span
+                      title={`Advantage (${sheet.subclassMeta.initiativeAdvantageSources.join(', ')})`}
+                      className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[8px] text-zinc-100"
+                    >
+                      Adv
+                    </span>
+                  )}
+                {sheet.subclassMeta.initiativeDisadvantageSources &&
+                  sheet.subclassMeta.initiativeDisadvantageSources.length > 0 && (
+                    <span
+                      title={`Disadvantage (${sheet.subclassMeta.initiativeDisadvantageSources.join(', ')})`}
+                      className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[8px] text-zinc-200"
+                    >
+                      Disadv
+                    </span>
+                  )}
+              </div>
             </div>
             <div className="mt-1 font-mono text-2xl font-semibold text-zinc-50 tabular-nums">
               {formatSigned(sheet.initiative)}
@@ -2039,7 +2050,19 @@ export function SheetPane({
                         {save.bonusDieNote}
                       </span>
                     )}
-                    {save.advantage && (
+                    {save.autoFail && (
+                      <span
+                        title={
+                          save.autoFailReason
+                            ? `Automatically fails (${save.autoFailReason})`
+                            : 'Automatically fails'
+                        }
+                        className="rounded border border-zinc-200 bg-zinc-100 px-1 font-mono text-[8px] font-semibold text-zinc-950"
+                      >
+                        Fail
+                      </span>
+                    )}
+                    {!save.autoFail && save.advantage && (
                       <span
                         title={
                           save.advantageReason
@@ -2051,9 +2074,13 @@ export function SheetPane({
                         Adv
                       </span>
                     )}
-                    {save.disadvantage && (
+                    {!save.autoFail && save.disadvantage && (
                       <span
-                        title="Disadvantage (Exhaustion)"
+                        title={
+                          save.disadvantageReason
+                            ? `Disadvantage (${save.disadvantageReason})`
+                            : 'Disadvantage'
+                        }
                         className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[8px] text-zinc-200"
                       >
                         Disadv
@@ -2698,7 +2725,11 @@ export function SheetPane({
                         )}
                         {atk.advantage && (
                           <span
-                            title="Advantage (Reckless Attack)"
+                            title={
+                              atk.advantageReason
+                                ? `Advantage (${atk.advantageReason})`
+                                : 'Advantage'
+                            }
                             className="rounded border border-zinc-300 bg-zinc-800 px-1 font-mono text-[9px] font-medium text-zinc-100"
                           >
                             Adv
@@ -2706,7 +2737,11 @@ export function SheetPane({
                         )}
                         {atk.disadvantage && (
                           <span
-                            title="Disadvantage (Exhaustion)"
+                            title={
+                              atk.disadvantageReason
+                                ? `Disadvantage (${atk.disadvantageReason})`
+                                : 'Disadvantage'
+                            }
                             className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
                           >
                             Disadv
@@ -3047,7 +3082,19 @@ export function SheetPane({
                       >
                         {save.label}
                       </span>
-                      {save.advantage && (
+                      {save.autoFail && (
+                        <span
+                          title={
+                            save.autoFailReason
+                              ? `Automatically fails (${save.autoFailReason})`
+                              : 'Automatically fails'
+                          }
+                          className="rounded border border-zinc-200 bg-zinc-100 px-1 font-mono text-[9px] font-semibold text-zinc-950"
+                        >
+                          Auto-Fail
+                        </span>
+                      )}
+                      {!save.autoFail && save.advantage && (
                         <span
                           title={
                             save.advantageReason
@@ -3059,9 +3106,13 @@ export function SheetPane({
                           Adv
                         </span>
                       )}
-                      {save.disadvantage && (
+                      {!save.autoFail && save.disadvantage && (
                         <span
-                          title="Disadvantage (Exhaustion)"
+                          title={
+                            save.disadvantageReason
+                              ? `Disadvantage (${save.disadvantageReason})`
+                              : 'Disadvantage'
+                          }
                           className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
                         >
                           Disadv

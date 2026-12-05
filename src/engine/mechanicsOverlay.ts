@@ -6,6 +6,10 @@ export interface MechanicsContext {
   ruleset: Ruleset;
   totalLevel: number;
   classLevels: Record<string, number>;
+  /** First class in progression that grants Unarmored Defense (Barbarian vs Monk cannot stack) */
+  firstUnarmoredDefenseClass?: 'barbarian' | 'monk' | null;
+  /** Active species traits (used to resolve Natural Armor formulas cleanly) */
+  speciesTraits?: Array<{ name: string; description: string }>;
   proficiencyBonus: number;
   abilities: Record<AbilityKey, { total: number; modifier: number }>;
   armorCategory: 'none' | 'light' | 'medium' | 'heavy';
@@ -17,6 +21,8 @@ export interface MechanicsAccumulator {
   acBonuses: Array<{ bonus: number; label: string }>;
   hpBonuses: Array<{ bonus: number; label: string }>;
   initiativeBonuses: Array<{ bonus: number; label: string }>;
+  /** Half-PB initiative bonuses (Jack of All Trades / Remarkable Athlete) — mutually exclusive, highest applies */
+  nonProficientInitiativeBonuses: Array<{ bonus: number; label: string }>;
   speedBonuses: Array<{ bonus: number; label: string }>;
   allSavesBonuses: Array<{ bonus: number; label: string }>;
   nonProficientSkillBonuses: Array<{
@@ -25,6 +31,7 @@ export interface MechanicsAccumulator {
     abilities?: AbilityKey[];
   }>;
   passivePerceptionBonuses: Array<{ bonus: number; label: string }>;
+  passiveInvestigationBonuses: Array<{ bonus: number; label: string }>;
   armorProficiencyGrants: Partial<ArmorProficiencyFlags>;
   rangedAttackBonus: number;
   duelingDamageBonus: number;
@@ -94,14 +101,115 @@ export function normalizeOverlayFeatureId(rawId: string): string {
 export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
   // --- AC & Unarmored Defense ---
   'unarmored-defense': (ctx, acc) => {
+    // 5e/5.5e Multiclassing RAW: If you already have Unarmored Defense, you cannot gain it again from another class.
+    if (ctx.firstUnarmoredDefenseClass === 'barbarian') {
+      MECHANICS_OVERLAY['unarmored-defense-barbarian'](ctx, acc);
+      return;
+    }
+    if (ctx.firstUnarmoredDefenseClass === 'monk') {
+      MECHANICS_OVERLAY['unarmored-defense-monk'](ctx, acc);
+      return;
+    }
     if (ctx.classLevels['barbarian']) {
       MECHANICS_OVERLAY['unarmored-defense-barbarian'](ctx, acc);
-    }
-    if (ctx.classLevels['monk']) {
+    } else if (ctx.classLevels['monk']) {
       MECHANICS_OVERLAY['unarmored-defense-monk'](ctx, acc);
-    }
-    if (!ctx.classLevels['barbarian'] && !ctx.classLevels['monk']) {
+    } else {
       MECHANICS_OVERLAY['unarmored-defense-barbarian'](ctx, acc);
+    }
+  },
+
+  // --- Species Natural Armor (Tortle, Lizardfolk, Loxodon, Locathah, Autognome, Thri-Kreen, DMG variants) ---
+  'natural-armor': (ctx, acc) => {
+    const trait = ctx.speciesTraits?.find((t) => t.name.toLowerCase() === 'natural armor');
+    const desc = trait?.description ?? '';
+    const dex = ctx.abilities.dex.modifier;
+    const con = ctx.abilities.con.modifier;
+
+    if (/base\s+(?:armor\s+class|ac)\s+(?:of\s+|is\s+)?17\b/i.test(desc)) {
+      // Tortle: flat AC 17 (DEX does not apply; shield allowed; cannot wear armor)
+      acc.acFormulas.push({
+        ac: 17,
+        label: 'Natural Armor (Tortle Shell: 17)',
+        allowShield: true,
+      });
+      acc.activeNotes.push({
+        featureId: 'natural-armor',
+        label: 'Natural Armor (Shell)',
+        effect: 'Base AC 17 (DEX does not apply; shield allowed; cannot wear armor)',
+      });
+      return;
+    }
+
+    const formulaMatch = desc.match(
+      /base\s+(?:armor\s+class|ac)\s+(?:of\s+|is\s+)?(\d+)\s*\+\s*(?:your\s+)?(dexterity|constitution)\s+modifier/i
+    ) ?? desc.match(/your\s+ac\s+is\s+(\d+)\s*\+\s*(?:your\s+)?(dexterity|constitution)\s+modifier/i);
+    if (formulaMatch) {
+      const baseNum = Number(formulaMatch[1]);
+      const usesCon = formulaMatch[2].toLowerCase() === 'constitution';
+      const mod = usesCon ? con : dex;
+      const abLabel = usesCon ? 'CON' : 'DEX';
+      const ac = baseNum + mod;
+      // Traits that explicitly allow using natural armor even if wearing armor with lower AC (Lizardfolk/Loxodon/Locathah)
+      const usableOverArmor = /if the armor you wear would leave you with a lower ac/i.test(desc);
+      if (ctx.armorCategory === 'none' || usableOverArmor) {
+        acc.acFormulas.push({
+          ac,
+          label: `Natural Armor (${baseNum} + ${abLabel} ${formatSigned(mod)})`,
+          allowShield: true,
+        });
+        acc.activeNotes.push({
+          featureId: 'natural-armor',
+          label: 'Natural Armor',
+          effect: `Base AC ${baseNum} + ${abLabel} (${ac}, shield allowed)`,
+        });
+      }
+      return;
+    }
+
+    const flatBonusMatch = desc.match(/\+(\d+)\s+bonus\s+to\s+(?:armor\s+class|ac)/i);
+    if (flatBonusMatch) {
+      const bonus = Number(flatBonusMatch[1]);
+      acc.acBonuses.push({ bonus, label: 'Natural Armor' });
+      acc.activeNotes.push({
+        featureId: 'natural-armor',
+        label: 'Natural Armor',
+        effect: `+${bonus} bonus to AC`,
+      });
+    }
+  },
+
+  'armored-casing': (ctx, acc) => {
+    if (ctx.armorCategory === 'none') {
+      const dex = ctx.abilities.dex.modifier;
+      const ac = 13 + dex;
+      acc.acFormulas.push({
+        ac,
+        label: `Armored Casing (13 + DEX ${formatSigned(dex)})`,
+        allowShield: true,
+      });
+      acc.activeNotes.push({
+        featureId: 'armored-casing',
+        label: 'Armored Casing',
+        effect: `Base AC 13 + DEX (${ac}) while unarmored (shield allowed)`,
+      });
+    }
+  },
+
+  'chameleon-carapace': (ctx, acc) => {
+    if (ctx.armorCategory === 'none') {
+      const dex = ctx.abilities.dex.modifier;
+      const ac = 13 + dex;
+      acc.acFormulas.push({
+        ac,
+        label: `Chameleon Carapace (13 + DEX ${formatSigned(dex)})`,
+        allowShield: true,
+      });
+      acc.activeNotes.push({
+        featureId: 'chameleon-carapace',
+        label: 'Chameleon Carapace',
+        effect: `Base AC 13 + DEX (${ac}) while unarmored (shield allowed)`,
+      });
     }
   },
 
@@ -397,7 +505,7 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
     });
 
     if (ctx.ruleset === '2014') {
-      acc.initiativeBonuses.push({ bonus: halfPb, label: 'Jack of All Trades' });
+      acc.nonProficientInitiativeBonuses.push({ bonus: halfPb, label: 'Jack of All Trades' });
       acc.activeNotes.push({
         featureId: 'jack-of-all-trades',
         label: 'Jack of All Trades (2014)',
@@ -468,7 +576,7 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
         label: 'Remarkable Athlete',
         abilities: ['str', 'dex', 'con'],
       });
-      acc.initiativeBonuses.push({ bonus, label: 'Remarkable Athlete' });
+      acc.nonProficientInitiativeBonuses.push({ bonus, label: 'Remarkable Athlete' });
       acc.activeNotes.push({
         featureId: 'remarkable-athlete',
         label: 'Remarkable Athlete (2014)',
@@ -486,10 +594,11 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
   observant: (ctx, acc) => {
     if (ctx.ruleset === '2014') {
       acc.passivePerceptionBonuses.push({ bonus: 5, label: 'Observant' });
+      acc.passiveInvestigationBonuses.push({ bonus: 5, label: 'Observant' });
       acc.activeNotes.push({
         featureId: 'observant',
         label: 'Observant (2014)',
-        effect: '+5 to Passive Perception',
+        effect: '+5 to Passive Perception and Passive Investigation',
       });
     }
   },
@@ -570,10 +679,12 @@ export function createEmptyMechanicsAccumulator(): MechanicsAccumulator {
     acBonuses: [],
     hpBonuses: [],
     initiativeBonuses: [],
+    nonProficientInitiativeBonuses: [],
     speedBonuses: [],
     allSavesBonuses: [],
     nonProficientSkillBonuses: [],
     passivePerceptionBonuses: [],
+    passiveInvestigationBonuses: [],
     armorProficiencyGrants: {},
     rangedAttackBonus: 0,
     duelingDamageBonus: 0,
