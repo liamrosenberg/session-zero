@@ -3192,8 +3192,8 @@ export function SheetPane({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] font-medium text-zinc-500">Tools</dt>
-                  <dd className="capitalize text-zinc-300">
+                  <dt className="text-[11px] font-medium text-zinc-500">Tools &amp; Instruments</dt>
+                  <dd className="text-zinc-300">
                     {sheet.proficiencies.tools.length > 0
                       ? sheet.proficiencies.tools.join(', ')
                       : 'None'}
@@ -3335,14 +3335,14 @@ export function SheetPane({
                     : 'None'}
                 </dd>
               </div>
-              {sheet.proficiencies.tools.length > 0 && (
-                <div>
-                  <dt className="text-[11px] font-medium text-zinc-500">Tools</dt>
-                  <dd className="capitalize text-zinc-300">
-                    {sheet.proficiencies.tools.join(', ')}
-                  </dd>
-                </div>
-              )}
+              <div>
+                <dt className="text-[11px] font-medium text-zinc-500">Tools &amp; Instruments</dt>
+                <dd className="text-zinc-300">
+                  {sheet.proficiencies.tools.length > 0
+                    ? sheet.proficiencies.tools.join(', ')
+                    : 'None'}
+                </dd>
+              </div>
               <div>
                 <dt className="text-[11px] font-medium text-zinc-500">Languages</dt>
                 <dd className="text-zinc-300">{sheet.proficiencies.languages.join(', ')}</dd>

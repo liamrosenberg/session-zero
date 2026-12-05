@@ -397,7 +397,7 @@ export default function App() {
           if (!readStoredSheetMode()) setSheetMode('play');
         } else {
           const starter = {
-            ...createDefaultCharacter(data, '2024', 'Aelindra Vance'),
+            ...createDefaultCharacter(data, '2024'),
             ownerUsername: bootUser,
             editorUsernames: [],
           };
@@ -418,7 +418,7 @@ export default function App() {
       } catch (err) {
         if (!cancelled) {
           const starter = {
-            ...createDefaultCharacter(data, '2024', 'Aelindra Vance'),
+            ...createDefaultCharacter(data, '2024'),
             ownerUsername: bootUser,
             editorUsernames: [],
           };
@@ -595,36 +595,42 @@ export default function App() {
           });
         }
 
-        const prevRace = compendium.races.find((r) => r.id === prev.speciesId);
+        const prevRace = prev.speciesId
+          ? compendium.races.find((r) => r.id === prev.speciesId)
+          : null;
         const allNextRaces = compendium.races.filter((r) => r.edition === nextRuleset);
         const allowedNextRaces = allNextRaces.filter((r) => isPermitted(r.source));
         const nextRaces = allowedNextRaces.length > 0 ? allowedNextRaces : allNextRaces;
-        const matchedRace =
-          nextRaces.find(
-            (r) =>
-              prevRace &&
-              (r.name.toLowerCase() === prevRace.name.toLowerCase() ||
-                r.baseRaceName.toLowerCase() === prevRace.baseRaceName.toLowerCase())
-          ) ??
-          nextRaces.find(
-            (r) => r.baseRaceName.toLowerCase() === 'human' && r.source.toUpperCase() === coreCode
-          ) ??
-          nextRaces.find((r) => r.baseRaceName.toLowerCase() === 'human') ??
-          nextRaces.find((r) => r.source.toUpperCase() === coreCode) ??
-          nextRaces[0] ??
-          null;
+        const matchedRace = prev.speciesId
+          ? nextRaces.find(
+              (r) =>
+                prevRace &&
+                (r.name.toLowerCase() === prevRace.name.toLowerCase() ||
+                  r.baseRaceName.toLowerCase() === prevRace.baseRaceName.toLowerCase())
+            ) ??
+            nextRaces.find(
+              (r) => r.baseRaceName.toLowerCase() === 'human' && r.source.toUpperCase() === coreCode
+            ) ??
+            nextRaces.find((r) => r.baseRaceName.toLowerCase() === 'human') ??
+            nextRaces.find((r) => r.source.toUpperCase() === coreCode) ??
+            nextRaces[0] ??
+            null
+          : null;
 
-        const prevBg = compendium.backgrounds.find((b) => b.id === prev.backgroundId);
+        const prevBg = prev.backgroundId
+          ? compendium.backgrounds.find((b) => b.id === prev.backgroundId)
+          : null;
         const allNextBgs = compendium.backgrounds.filter((b) => b.edition === nextRuleset);
         const allowedNextBgs = allNextBgs.filter((b) => isPermitted(b.source));
         const nextBgs = allowedNextBgs.length > 0 ? allowedNextBgs : allNextBgs;
-        const matchedBg =
-          nextBgs.find(
-            (b) => prevBg && b.name.toLowerCase() === prevBg.name.toLowerCase()
-          ) ??
-          nextBgs.find((b) => b.source.toUpperCase() === coreCode) ??
-          nextBgs[0] ??
-          null;
+        const matchedBg = prev.backgroundId
+          ? nextBgs.find(
+              (b) => prevBg && b.name.toLowerCase() === prevBg.name.toLowerCase()
+            ) ??
+            nextBgs.find((b) => b.source.toUpperCase() === coreCode) ??
+            nextBgs[0] ??
+            null
+          : null;
 
         const bgAbilityBonus: BackgroundAbilityBonusChoice | undefined =
           nextRuleset === '2024' && matchedBg?.abilityOptions && matchedBg.abilityOptions.length >= 2
@@ -2066,7 +2072,7 @@ export default function App() {
             setSavedSnapshotJson(JSON.stringify(fallback.data));
           } else {
             const fresh: CharacterState = {
-              ...createDefaultCharacter(compendium, '2024', 'New Adventurer'),
+              ...createDefaultCharacter(compendium, '2024'),
               campaignId: null,
               ownerUsername: currentUsername,
               editorUsernames: [],
@@ -2148,11 +2154,7 @@ export default function App() {
     }
     cancelPendingRpAutoSave();
     const next: CharacterState = {
-      ...createDefaultCharacter(
-        compendium,
-        character?.ruleset ?? '2024',
-        `Adventurer ${standaloneCharacters.length + 1}`
-      ),
+      ...createDefaultCharacter(compendium, character?.ruleset ?? '2024'),
       campaignId: null,
       ownerUsername: currentUsername,
     };
@@ -2165,7 +2167,6 @@ export default function App() {
     character?.ruleset,
     currentUsername,
     hasUnsavedChanges,
-    standaloneCharacters.length,
     cancelPendingRpAutoSave,
   ]);
 
@@ -2191,7 +2192,7 @@ export default function App() {
         setSavedSnapshotJson(JSON.stringify(fallback.data));
       } else {
         const fresh: CharacterState = {
-          ...createDefaultCharacter(compendium, '2024', 'New Adventurer'),
+          ...createDefaultCharacter(compendium, '2024'),
           campaignId: null,
           ownerUsername: currentUsername,
           editorUsernames: [],
@@ -2280,7 +2281,7 @@ export default function App() {
               setSavedSnapshotJson(JSON.stringify(nextVisible.data));
             } else {
               const fresh: CharacterState = {
-                ...createDefaultCharacter(compendium, '2024', 'New Adventurer'),
+                ...createDefaultCharacter(compendium, '2024'),
                 campaignId: null,
                 ownerUsername: savedUser,
                 editorUsernames: [],
@@ -2344,7 +2345,7 @@ export default function App() {
           setSavedSnapshotJson(JSON.stringify(standalone.data));
         } else if (character?.campaignId) {
           const fresh: CharacterState = {
-            ...createDefaultCharacter(compendium, '2024', 'New Adventurer'),
+            ...createDefaultCharacter(compendium, '2024'),
             campaignId: null,
             ownerUsername: currentUsername,
             editorUsernames: [],
@@ -2708,7 +2709,7 @@ export default function App() {
     }
     cancelPendingRpAutoSave();
     const next: CharacterState = {
-      ...createDefaultCharacter(compendium, '2024', `${currentUsername}'s Hero`),
+      ...createDefaultCharacter(compendium, '2024'),
       campaignId: activeCampaign.id,
       ownerUsername: currentUsername,
     };

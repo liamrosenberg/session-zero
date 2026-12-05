@@ -15,6 +15,7 @@ import {
   getDefaultCastSlotOption,
 } from './spellCasting';
 import { normalizeCharacterState } from '../persistence/normalizer';
+import { createDefaultCharacter } from '../data/defaultCharacter';
 import {
   generateJoinCode,
   normalizeInitiativeState,
@@ -4216,5 +4217,172 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(Number.isFinite(poisoned.totalWeight)).toBe(true);
     expect(poisoned.subclassMeta.moonDruid?.beastHpMax).toBe(34);
     expect(poisoned.subclassMeta.moonDruid?.beastHpCurrent).toBe(0);
+  });
+
+  it('generates Tool/Instrument/Gaming Set pickers for Backgrounds & Feats, wires picks into proficiencies, exposes ASI caps, and defaults new characters to John Dungeon', () => {
+    // 1. Default character ("John Dungeon", Fighter Lv 1, unselected Species & Background)
+    const defChar = createDefaultCharacter(compendium, '2024');
+    expect(defChar.name).toBe('John Dungeon');
+    expect(defChar.speciesId).toBeNull();
+    expect(defChar.backgroundId).toBeNull();
+    expect(defChar.classes).toHaveLength(1);
+    expect(defChar.classes[0].level).toBe(1);
+    expect(defChar.classes[0].classId).toContain('fighter');
+    const defSheet = computeCharacterSheet(defChar, compendium);
+    expect(defSheet.species).toBeNull();
+    expect(defSheet.backgroundName).toBeNull();
+    expect(defSheet.classSummaryLabel).toContain('Fighter 1');
+
+    // 2. 2024 Entertainer (Background Musical Instrument + Musician Origin Feat 3 Musical Instruments)
+    const entertainer = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        backgroundId: 'entertainer-xphb',
+        choices: {
+          asiChoices: {},
+          selections: {
+            'bg-tool-entertainer-xphb-musical': ['Lute'],
+            'feat-musician-instruments': ['Flute', 'Lyre', 'Drum'],
+          },
+        },
+      }),
+      compendium
+    );
+    const bgMusicalSlot = entertainer.choiceSlots.find(
+      (s) => s.id === 'bg-tool-entertainer-xphb-musical'
+    );
+    const musicianSlot = entertainer.choiceSlots.find((s) => s.id === 'feat-musician-instruments');
+    expect(bgMusicalSlot?.kind).toBe('tool-proficiency');
+    expect(bgMusicalSlot?.maxSelections).toBe(1);
+    expect(musicianSlot?.kind).toBe('tool-proficiency');
+    expect(musicianSlot?.maxSelections).toBe(3);
+    expect(entertainer.proficiencies.tools).toEqual(
+      expect.arrayContaining(['Lute', 'Flute', 'Lyre', 'Drum'])
+    );
+
+    // 3. 2024 Artisan (Background Artisan's Tools + Crafter Origin Feat 3 Fast Crafting Tools)
+    const artisan = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        backgroundId: 'artisan-xphb',
+        choices: {
+          asiChoices: {},
+          selections: {
+            'bg-tool-artisan-xphb-artisan': ["Alchemist's Supplies"],
+            'feat-crafter-tools': ["Smith's Tools", "Carpenter's Tools", "Tinker's Tools"],
+          },
+        },
+      }),
+      compendium
+    );
+    const crafterSlot = artisan.choiceSlots.find((s) => s.id === 'feat-crafter-tools');
+    expect(crafterSlot?.maxSelections).toBe(3);
+    expect(artisan.proficiencies.tools).toEqual(
+      expect.arrayContaining([
+        "Alchemist's Supplies",
+        "Smith's Tools",
+        "Carpenter's Tools",
+        "Tinker's Tools",
+      ])
+    );
+
+    // 4. Skilled feat (mixed Skills + Tools) + Soldier Gaming Set
+    const skilled = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'human-xphb',
+        backgroundId: 'soldier-xphb',
+        choices: {
+          asiChoices: {},
+          selections: {
+            'species-bonus-feat': ['skilled-xphb'],
+            'bg-tool-soldier-xphb-gaming': ['Dragonchess'],
+            'feat-skilled-proficiencies': ['skill:arcana', 'skill:stealth', "Thieves' Tools"],
+          },
+        },
+      }),
+      compendium
+    );
+    expect(skilled.choiceSlots.some((s) => s.id === 'bg-tool-soldier-xphb-gaming')).toBe(true);
+    expect(skilled.choiceSlots.some((s) => s.id === 'feat-skilled-proficiencies')).toBe(true);
+    expect(skilled.proficiencies.tools).toEqual(
+      expect.arrayContaining(['Dragonchess', "Thieves' Tools"])
+    );
+    expect(skilled.skills.find((s) => s.key === 'arcana')?.proficiency).toBe('proficient');
+    expect(skilled.skills.find((s) => s.key === 'stealth')?.proficiency).toBe('proficient');
+
+    // 5. Effective naturalTotal & cap exposed on abilities (including Primal Champion & magic item override separation)
+    const beltCloud = compendium.items.find(
+      (i) => i.name === 'Belt of Cloud Giant Strength' && i.edition === '2024'
+    )!;
+    const cappedHero = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 4 }],
+        baseAbilities: { str: 16, dex: 20, con: 14, int: 10, wis: 10, cha: 10 },
+        inventory: [
+          { instanceId: 'belt-1', itemId: beltCloud.id, quantity: 1, equipped: true, attuned: true },
+        ],
+      }),
+      compendium
+    );
+    expect(cappedHero.abilities.dex.naturalTotal).toBe(20);
+    expect(cappedHero.abilities.dex.cap).toBe(20);
+    // Belt sets total STR to 27, while naturalTotal remains 16 (cap 20) so ASI isn't falsely blocked
+    expect(cappedHero.abilities.str.total).toBe(27);
+    expect(cappedHero.abilities.str.naturalTotal).toBe(16);
+    expect(cappedHero.abilities.str.cap).toBe(20);
+
+    // 6. Cross-slot & fixed-proficiency deduplication for Tool / Instrument / Gaming Set pickers
+    // Bard (3 instruments) + Entertainer (1 instrument + Musician 3 instruments)
+    const bardEntertainer = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'bard-xphb', subclassId: null, level: 1 }],
+        backgroundId: 'entertainer-xphb',
+        choices: {
+          asiChoices: {},
+          selections: {
+            'bg-tool-entertainer-xphb-musical': ['Lute'],
+            'class-tool-bard-instruments': ['Flute', 'Drum', 'Horn'],
+            'feat-musician-instruments': ['Lyre', 'Viol'],
+          },
+        },
+      }),
+      compendium
+    );
+    const bardSlot = bardEntertainer.choiceSlots.find((s) => s.id === 'class-tool-bard-instruments')!;
+    const bgSlot = bardEntertainer.choiceSlots.find((s) => s.id === 'bg-tool-entertainer-xphb-musical')!;
+    const musSlot = bardEntertainer.choiceSlots.find((s) => s.id === 'feat-musician-instruments')!;
+    // Lute (picked in Entertainer) is disabled in Bard & Musician slots, but NOT disabled in Entertainer slot itself
+    expect(bgSlot.options.find((o) => o.id === 'Lute')?.disabled).toBeFalsy();
+    expect(bardSlot.options.find((o) => o.id === 'Lute')?.disabled).toBe(true);
+    expect(bardSlot.options.find((o) => o.id === 'Lute')?.disabledReason).toBe('Selected in another slot');
+    expect(musSlot.options.find((o) => o.id === 'Lute')?.disabled).toBe(true);
+    expect(musSlot.options.find((o) => o.id === 'Flute')?.disabled).toBe(true);
+    expect(musSlot.options.find((o) => o.id === 'Lyre')?.disabled).toBeFalsy();
+    expect(musSlot.options.find((o) => o.id === 'Bagpipes')?.disabled).toBeFalsy();
+
+    // Fixed proficiency dedup: Rogue (Thieves' Tools) + Wayfarer (Thieves' Tools) + Skilled
+    const rogueSkilled = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'human-xphb',
+        classes: [{ classId: 'rogue-xphb', subclassId: null, level: 1 }],
+        backgroundId: 'wayfarer-xphb',
+        choices: {
+          asiChoices: {},
+          selections: {
+            'species-bonus-feat': ['skilled-xphb'],
+          },
+        },
+      }),
+      compendium
+    );
+    const skilledSlot = rogueSkilled.choiceSlots.find((s) => s.id === 'feat-skilled-proficiencies')!;
+    const thievesOpt = skilledSlot.options.find((o) => o.id === "Thieves' Tools")!;
+    expect(thievesOpt.disabled).toBe(true);
+    expect(thievesOpt.disabledReason).toBe('Already proficient');
+    expect(rogueSkilled.proficiencies.tools).toContain("Thieves' Tools");
   });
 });

@@ -15,23 +15,11 @@ export function generateCharacterId(): string {
 export function createDefaultCharacter(
   compendium: CompendiumData,
   ruleset: Ruleset = '2024',
-  name = 'New Adventurer'
+  name = 'John Dungeon'
 ): CharacterState {
   const editionClasses = compendium.classes.filter((c) => c.edition === ruleset);
   const preferredClass =
     editionClasses.find((c) => c.name.toLowerCase() === 'fighter') ?? editionClasses[0];
-
-  const editionRaces = compendium.races.filter((r) => r.edition === ruleset);
-  const preferredRace =
-    editionRaces.find((r) => r.baseRaceName.toLowerCase() === 'human') ??
-    editionRaces[0] ??
-    null;
-
-  const editionBackgrounds = compendium.backgrounds.filter((b) => b.edition === ruleset);
-  const preferredBg =
-    editionBackgrounds.find((b) => b.name.toLowerCase() === 'soldier') ??
-    editionBackgrounds[0] ??
-    null;
 
   // Starter equipped gear from compendium.items if available
   const editionItems = compendium.items.filter((i) => i.edition === ruleset);
@@ -59,8 +47,8 @@ export function createDefaultCharacter(
     id: generateCharacterId(),
     name,
     ruleset,
-    speciesId: preferredRace?.id ?? null,
-    speciesSubOptionId: preferredRace?.subOptions?.[0]?.id ?? null,
+    speciesId: null,
+    speciesSubOptionId: null,
     classes: [
       {
         classId: preferredClass?.id ?? (ruleset === '2024' ? 'fighter-xphb' : 'fighter-phb'),
@@ -68,7 +56,7 @@ export function createDefaultCharacter(
         level: 1,
       },
     ],
-    backgroundId: preferredBg?.id ?? null,
+    backgroundId: null,
     baseAbilities: {
       str: 15,
       dex: 14,
@@ -114,14 +102,7 @@ export function createDefaultCharacter(
     choices: {
       selections: {},
       asiChoices: {},
-      backgroundAbilityBonus:
-        ruleset === '2024' && preferredBg?.abilityOptions && preferredBg.abilityOptions.length >= 2
-          ? {
-              mode: '+2/+1',
-              plusTwo: preferredBg.abilityOptions[0],
-              plusOne: preferredBg.abilityOptions[1],
-            }
-          : undefined,
+      backgroundAbilityBonus: undefined,
     },
   };
 }

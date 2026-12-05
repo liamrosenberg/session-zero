@@ -54,11 +54,16 @@ import {
   computeSpellSlotProgression,
   doesSubOptionReplaceBaseAbilities,
   formatSigned,
+  formatToolProficiencyLabel,
   getAbilityModifier,
+  getBackgroundToolChoiceSpecs,
+  getClassToolChoiceSpecs,
   getEffectiveAsiLevels,
   getEffectiveExpertiseLevels,
+  getFeatToolChoiceSpecs,
   getMonkMartialArtsDie,
   getProficiencyBonus,
+  getStartingClassFixedToolProfs,
 } from './constants';
 import { computeClassResources, type MagicItemChargeResource } from './resources';
 import { buildChoiceSlots, getWeaponMasteryCount, type ResolvedClassSlotMeta } from './choiceSlots';
@@ -888,6 +893,8 @@ export function computeCharacterSheet(
       base,
       bonus: total - base,
       total,
+      naturalTotal,
+      cap,
       modifier: getAbilityModifier(total),
       sources,
     };
@@ -3096,8 +3103,112 @@ export function computeCharacterSheet(
     ...(swordsBardEntry ? ['scimitar'] : []),
     ...kenseiWeaponNames,
   ];
+  // Selected tool/instrument/gaming set proficiencies from Background, Class & Feat choice slots
+  const bgToolChoiceSpecs = getBackgroundToolChoiceSpecs(background);
+  const classToolChoiceSpecs = getClassToolChoiceSpecs(resolvedClasses);
+  const featToolChoiceSpecs = getFeatToolChoiceSpecs(
+    activeFeats,
+    state.ruleset,
+    normalizeOverlayFeatureId
+  );
+  const replacedGenericToolPlaceholders = new Set<string>();
+  const allGenericToolPlaceholders = new Set<string>();
+  const chosenToolProfs: string[] = [];
+
+  for (const spec of [...bgToolChoiceSpecs, ...classToolChoiceSpecs]) {
+    if (spec.replacesGenericPlaceholders) {
+      for (const placeholder of spec.replacesGenericPlaceholders) {
+        allGenericToolPlaceholders.add(placeholder.toLowerCase());
+      }
+    }
+    const picked = readSelection(state.choices.selections, spec.slotId).slice(0, spec.count);
+    if (picked.length > 0 && spec.replacesGenericPlaceholders) {
+      for (const placeholder of spec.replacesGenericPlaceholders) {
+        replacedGenericToolPlaceholders.add(placeholder.toLowerCase());
+      }
+    }
+    for (const toolId of picked) {
+      chosenToolProfs.push(toolId);
+    }
+  }
+
+  for (const spec of featToolChoiceSpecs) {
+    const picked = readSelection(state.choices.selections, spec.slotId).slice(0, spec.count);
+    for (const toolId of picked) {
+      chosenToolProfs.push(toolId);
+    }
+  }
+
+  // Skilled feat: non-skill entries in `feat-skilled-proficiencies` are Tool proficiencies
+  const skilledFeatCount = activeFeats.filter(
+    (f) => normalizeOverlayFeatureId(f.id || f.name) === 'skilled'
+  ).length;
+  const skilledPickedRaw =
+    skilledFeatCount > 0
+      ? readSelection(state.choices.selections, 'feat-skilled-proficiencies').slice(
+          0,
+          skilledFeatCount * 3
+        )
+      : [];
+  for (const entryId of skilledPickedRaw) {
+    if (!entryId.startsWith('skill:')) {
+      chosenToolProfs.push(entryId);
+    }
+  }
+
+  // Fixed tool proficiencies granted by Chef & Poisoner feats
+  const activeFeatNormSet = new Set(
+    activeFeats.map((f) => normalizeOverlayFeatureId(f.id || f.name))
+  );
+  const fixedFeatToolProfs: string[] = [
+    ...(activeFeatNormSet.has('chef') ? ["Cook's Utensils"] : []),
+    ...(activeFeatNormSet.has('poisoner') ? ["Poisoner's Kit"] : []),
+  ];
+
+  const multiclassToolProfs: string[] = [];
+  for (const entry of resolvedClasses) {
+    if (entry.isStarting) continue;
+    rawArmorProfs.push(...entry.cls.multiclassProficiencies.armor);
+    rawWeaponProfs.push(...entry.cls.multiclassProficiencies.weapons);
+    multiclassToolProfs.push(...entry.cls.multiclassProficiencies.tools);
+  }
+
+  const startingClassFixedToolProfs = getStartingClassFixedToolProfs(
+    startingClass?.cls,
+    state.ruleset
+  );
+
+  const fixedToolProfList: string[] = [
+    ...(background?.toolProficiencies ?? []).filter(
+      (t) => !allGenericToolPlaceholders.has(t.trim().toLowerCase())
+    ),
+    ...startingClassFixedToolProfs,
+    ...multiclassToolProfs.filter(
+      (t) => !allGenericToolPlaceholders.has(t.trim().toLowerCase())
+    ),
+    ...fixedFeatToolProfs,
+    ...(cartographerEntry ? ["Calligrapher's Supplies", "Cartographer's Tools"] : []),
+    ...(forgeClericEntry ? ["Smith's Tools"] : []),
+    ...(drunkenMasterEntry ? ["Brewer's Supplies"] : []),
+    ...(mastermindEntry ? ['Disguise Kit', 'Forgery Kit'] : []),
+    ...(phantomEntry && !SKILLS.some((s) => s.key === phantomWhisperProficiency)
+      ? [phantomWhisperProficiency]
+      : []),
+  ];
+  const fixedToolProficiencies = new Set<string>(
+    fixedToolProfList.map((t) => formatToolProficiencyLabel(t).toLowerCase()).filter(Boolean)
+  );
+
   const rawToolProfs: string[] = [
-    ...(background?.toolProficiencies ?? []),
+    ...(background?.toolProficiencies ?? []).filter(
+      (t) => !replacedGenericToolPlaceholders.has(t.trim().toLowerCase())
+    ),
+    ...startingClassFixedToolProfs,
+    ...multiclassToolProfs.filter(
+      (t) => !replacedGenericToolPlaceholders.has(t.trim().toLowerCase())
+    ),
+    ...chosenToolProfs,
+    ...fixedFeatToolProfs,
     ...(cartographerEntry ? ["Calligrapher's Supplies", "Cartographer's Tools"] : []),
     ...(forgeClericEntry ? ["Smith's Tools"] : []),
     ...(drunkenMasterEntry ? ["Brewer's Supplies"] : []),
@@ -3106,13 +3217,6 @@ export function computeCharacterSheet(
       ? [phantomWhisperProficiency]
       : []),
   ];
-
-  for (const entry of resolvedClasses) {
-    if (entry.isStarting) continue;
-    rawArmorProfs.push(...entry.cls.multiclassProficiencies.armor);
-    rawWeaponProfs.push(...entry.cls.multiclassProficiencies.weapons);
-    rawToolProfs.push(...entry.cls.multiclassProficiencies.tools);
-  }
 
   const armorProficiencies = computeArmorProficiencies(
     rawArmorProfs,
@@ -4697,6 +4801,33 @@ export function computeCharacterSheet(
     subclassBonusSkills.add(phantomWhisperProficiency as SkillKey);
   }
 
+  // Feat bonus skill proficiencies (Skilled, Skill Expert, Prodigy)
+  const validSkillKeySet = new Set<string>(SKILLS.map((s) => s.key));
+  const featSkillSources = new Map<SkillKey, string[]>();
+  const registerFeatSkill = (sk: SkillKey, label: string) => {
+    const list = featSkillSources.get(sk) ?? [];
+    if (!list.includes(label)) list.push(label);
+    featSkillSources.set(sk, list);
+  };
+  for (const entryId of skilledPickedRaw) {
+    if (entryId.startsWith('skill:')) {
+      const sk = entryId.slice('skill:'.length);
+      if (validSkillKeySet.has(sk)) registerFeatSkill(sk as SkillKey, 'Skilled');
+    }
+  }
+  if (activeFeatNormSet.has('skill-expert')) {
+    const picked = readSelection(state.choices.selections, 'feat-skill-expert-skill').slice(0, 1);
+    for (const sk of picked) {
+      if (validSkillKeySet.has(sk)) registerFeatSkill(sk as SkillKey, 'Skill Expert');
+    }
+  }
+  if (activeFeatNormSet.has('prodigy')) {
+    const picked = readSelection(state.choices.selections, 'feat-prodigy-skill').slice(0, 1);
+    for (const sk of picked) {
+      if (validSkillKeySet.has(sk)) registerFeatSkill(sk as SkillKey, 'Prodigy');
+    }
+  }
+
   const allProficientSkills = new Set<SkillKey>([
     ...backgroundSkills,
     ...speciesFixedSkills,
@@ -4704,9 +4835,26 @@ export function computeCharacterSheet(
     ...startingClassSkills,
     ...multiclassChosenSkills.keys(),
     ...subclassBonusSkills,
+    ...featSkillSources.keys(),
   ]);
 
   const expertiseSkills = new Set<SkillKey>(subclassExpertiseSkills);
+  if (activeFeatNormSet.has('skill-expert')) {
+    const picked = readSelection(state.choices.selections, 'feat-skill-expert-expertise').slice(0, 1);
+    for (const sk of picked) {
+      if (validSkillKeySet.has(sk) && allProficientSkills.has(sk as SkillKey)) {
+        expertiseSkills.add(sk as SkillKey);
+      }
+    }
+  }
+  if (activeFeatNormSet.has('prodigy')) {
+    const picked = readSelection(state.choices.selections, 'feat-prodigy-expertise').slice(0, 1);
+    for (const sk of picked) {
+      if (validSkillKeySet.has(sk) && allProficientSkills.has(sk as SkillKey)) {
+        expertiseSkills.add(sk as SkillKey);
+      }
+    }
+  }
   for (const entry of resolvedClasses) {
     for (const exp of getEffectiveExpertiseLevels(entry.cls, state.ruleset)) {
       if (entry.level < exp.level) continue;
@@ -4741,6 +4889,8 @@ export function computeCharacterSheet(
       if (startingClassSkills.has(def.key)) sources.push(startingClass.cls.name);
       const mcSource = multiclassChosenSkills.get(def.key);
       if (mcSource) sources.push(`${mcSource} (Multiclass)`);
+      const fSources = featSkillSources.get(def.key);
+      if (fSources) sources.push(...fSources);
     } else {
       const applicable = overlays.nonProficientSkillBonuses.filter(
         (b) => !b.abilities || b.abilities.includes(def.ability)
@@ -5891,6 +6041,7 @@ export function computeCharacterSheet(
     activeOptionalFeatureIds: activeOptionalFeatures.map((o) => o.id),
     fixedSkills,
     allProficientSkills,
+    fixedToolProficiencies,
     weaponProficiencies: rawWeaponProfs,
   });
 
@@ -7012,7 +7163,7 @@ export function computeCharacterSheet(
     proficiencies: {
       armor: formattedArmorProfLabels,
       weapons: [...new Set(rawWeaponProfs)],
-      tools: [...new Set(rawToolProfs)],
+      tools: mergeUnique(rawToolProfs.map(formatToolProficiencyLabel)),
       languages: mergeUnique(
         mergedSpeciesLanguages.length > 0 ? mergedSpeciesLanguages : ['Common'],
         moonBardEntry ? ['Druidic'] : [],

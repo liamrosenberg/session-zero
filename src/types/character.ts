@@ -284,7 +284,8 @@ export type ChoiceSlotKind =
   | 'species-ability'
   | 'origin-feat'
   | 'optional-feature'
-  | 'weapon-mastery';
+  | 'weapon-mastery'
+  | 'tool-proficiency';
 
 export interface ChoiceOption {
   id: string;
@@ -318,6 +319,10 @@ export interface ComputedAbility {
   base: number;
   bonus: number;
   total: number;
+  /** Natural ability score before magic-item overrides (used for ASI cap validation) */
+  naturalTotal?: number;
+  /** Effective natural ability cap (20, or raised by Primal Champion / Body and Mind / Epic Boon) */
+  cap?: number;
   modifier: number;
   sources: string[];
 }

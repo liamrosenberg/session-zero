@@ -13,10 +13,15 @@ import type { CharacterState, ChoiceSlot } from '../types/character';
 import {
   ABILITY_LABELS,
   ABILITY_ORDER,
+  ALL_TOOL_OPTIONS,
   SKILLS,
   doesSubOptionReplaceBaseAbilities,
+  formatToolProficiencyLabel,
+  getBackgroundToolChoiceSpecs,
+  getClassToolChoiceSpecs,
   getEffectiveAsiLevels,
   getEffectiveExpertiseLevels,
+  getFeatToolChoiceSpecs,
 } from './constants';
 import { normalizeOverlayFeatureId } from './mechanicsOverlay';
 import { getEffectiveSubclassUnlockLevel, isSubclass2024 } from './subclassMechanics';
@@ -75,6 +80,7 @@ export interface ChoiceSlotBuildInput {
   activeOptionalFeatureIds: string[];
   fixedSkills: Set<SkillKey>;
   allProficientSkills: Set<SkillKey>;
+  fixedToolProficiencies?: Set<string>;
   weaponProficiencies?: string[];
 }
 
@@ -133,6 +139,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     activeOptionalFeatureIds,
     fixedSkills,
     allProficientSkills,
+    fixedToolProficiencies,
     weaponProficiencies,
   } = input;
 
@@ -232,6 +239,44 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         label: ABILITY_LABELS[ab],
       })),
       meta: { allowedAbilities },
+    });
+  }
+
+  // 3b. Background & Class Tool, Musical Instrument & Gaming Set Proficiency Pickers
+  if (background) {
+    const bgToolSpecs = getBackgroundToolChoiceSpecs(background);
+    for (const spec of bgToolSpecs) {
+      slots.push({
+        id: spec.slotId,
+        kind: 'tool-proficiency',
+        title: spec.title,
+        sourceLabel: spec.sourceLabel,
+        unlockLevel: 1,
+        maxSelections: spec.count,
+        options: spec.options.map((o) => ({
+          id: o.id,
+          label: o.label,
+          subtitle: o.category,
+          description: o.description,
+        })),
+      });
+    }
+  }
+
+  for (const spec of getClassToolChoiceSpecs(resolvedClasses)) {
+    slots.push({
+      id: spec.slotId,
+      kind: 'tool-proficiency',
+      title: spec.title,
+      sourceLabel: spec.sourceLabel,
+      unlockLevel: 1,
+      maxSelections: spec.count,
+      options: spec.options.map((o) => ({
+        id: o.id,
+        label: o.label,
+        subtitle: o.category,
+        description: o.description,
+      })),
     });
   }
 
@@ -1769,6 +1814,189 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         description: sp.description,
       })),
     });
+  }
+
+  // 6i. Feat Tool, Musical Instrument & Gaming Set Proficiency Pickers
+  // (Musician, Crafter, Artificer Initiate, Harper Agent, Prodigy, and generic tool-choice feats)
+  const featToolSpecs = getFeatToolChoiceSpecs(
+    activeFeats,
+    state.ruleset,
+    normalizeOverlayFeatureId
+  );
+  for (const spec of featToolSpecs) {
+    slots.push({
+      id: spec.slotId,
+      kind: 'tool-proficiency',
+      title: spec.title,
+      sourceLabel: spec.sourceLabel,
+      unlockLevel: 1,
+      maxSelections: spec.count,
+      options: spec.options.map((o) => ({
+        id: o.id,
+        label: o.label,
+        subtitle: o.category,
+        description: o.description,
+      })),
+    });
+  }
+
+  // 6j. Skilled Feat — Any combination of 3 Skills or Tools (repeatable in 2024)
+  const skilledFeatCount = activeFeats.filter(
+    (f) => normalizeOverlayFeatureId(f.id || f.name) === 'skilled'
+  ).length;
+  if (skilledFeatCount > 0) {
+    const maxPicks = skilledFeatCount * 3;
+    const chosenHere = new Set(state.choices.selections['feat-skilled-proficiencies'] ?? []);
+    slots.push({
+      id: 'feat-skilled-proficiencies',
+      kind: 'tool-proficiency',
+      title: `Skilled — Skills or Tools (Choose ${maxPicks})`,
+      sourceLabel: skilledFeatCount > 1 ? `Skilled Feat ×${skilledFeatCount}` : 'Skilled Feat',
+      unlockLevel: 1,
+      maxSelections: maxPicks,
+      options: [
+        ...SKILLS.map((sk) => {
+          const optId = `skill:${sk.key}`;
+          const alreadyProficientElsewhere =
+            allProficientSkills.has(sk.key) && !chosenHere.has(optId);
+          return {
+            id: optId,
+            label: sk.label,
+            subtitle: `Skill · ${sk.ability.toUpperCase()}`,
+            disabled: alreadyProficientElsewhere,
+            disabledReason: alreadyProficientElsewhere ? 'Already proficient' : undefined,
+          };
+        }),
+        ...ALL_TOOL_OPTIONS.map((t) => ({
+          id: t.id,
+          label: t.label,
+          subtitle: t.category,
+        })),
+      ],
+    });
+  }
+
+  // 6k. Skill Expert & Prodigy — Bonus Skill Proficiency + Skill Expertise
+  if (normalizedFeatIds.has('skill-expert')) {
+    const chosenHere = new Set(state.choices.selections['feat-skill-expert-skill'] ?? []);
+    slots.push({
+      id: 'feat-skill-expert-skill',
+      kind: 'skill',
+      title: 'Skill Expert — Bonus Skill (Choose 1)',
+      sourceLabel: 'Skill Expert Feat',
+      unlockLevel: 1,
+      maxSelections: 1,
+      options: SKILLS.map((sk) => {
+        const alreadyProf = allProficientSkills.has(sk.key) && !chosenHere.has(sk.key);
+        return {
+          id: sk.key,
+          label: sk.label,
+          subtitle: sk.ability.toUpperCase(),
+          disabled: alreadyProf,
+          disabledReason: alreadyProf ? 'Already proficient' : undefined,
+        };
+      }),
+    });
+    slots.push({
+      id: 'feat-skill-expert-expertise',
+      kind: 'expertise',
+      title: 'Skill Expert — Expertise (Choose 1)',
+      sourceLabel: 'Skill Expert Feat',
+      unlockLevel: 1,
+      maxSelections: 1,
+      options: SKILLS.filter((sk) => allProficientSkills.has(sk.key)).map((sk) => ({
+        id: sk.key,
+        label: sk.label,
+        subtitle: sk.ability.toUpperCase(),
+      })),
+    });
+  }
+
+  if (normalizedFeatIds.has('prodigy')) {
+    const chosenHere = new Set(state.choices.selections['feat-prodigy-skill'] ?? []);
+    slots.push({
+      id: 'feat-prodigy-skill',
+      kind: 'skill',
+      title: 'Prodigy — Bonus Skill (Choose 1)',
+      sourceLabel: 'Prodigy Feat',
+      unlockLevel: 1,
+      maxSelections: 1,
+      options: SKILLS.map((sk) => {
+        const alreadyProf = allProficientSkills.has(sk.key) && !chosenHere.has(sk.key);
+        return {
+          id: sk.key,
+          label: sk.label,
+          subtitle: sk.ability.toUpperCase(),
+          disabled: alreadyProf,
+          disabledReason: alreadyProf ? 'Already proficient' : undefined,
+        };
+      }),
+    });
+    slots.push({
+      id: 'feat-prodigy-expertise',
+      kind: 'expertise',
+      title: 'Prodigy — Expertise (Choose 1)',
+      sourceLabel: 'Prodigy Feat',
+      unlockLevel: 1,
+      maxSelections: 1,
+      options: SKILLS.filter((sk) => allProficientSkills.has(sk.key)).map((sk) => ({
+        id: sk.key,
+        label: sk.label,
+        subtitle: sk.ability.toUpperCase(),
+      })),
+    });
+  }
+
+  // 7. Cross-slot & fixed-proficiency deduplication for all Tool / Instrument / Gaming Set slots
+  const fixedToolsLower = new Set<string>();
+  if (fixedToolProficiencies) {
+    for (const t of fixedToolProficiencies) {
+      const norm = formatToolProficiencyLabel(t).toLowerCase();
+      if (norm) fixedToolsLower.add(norm);
+    }
+  }
+
+  const toolSlots = slots.filter((s) => s.kind === 'tool-proficiency');
+  if (toolSlots.length > 0) {
+    const selectedToolsBySlot = new Map<string, Set<string>>();
+    for (const ts of toolSlots) {
+      const pickedSet = new Set<string>();
+      const rawPicked = state.choices.selections[ts.id] ?? [];
+      for (const id of rawPicked) {
+        if (id.startsWith('skill:')) continue;
+        const norm = formatToolProficiencyLabel(id).toLowerCase();
+        if (norm) pickedSet.add(norm);
+      }
+      selectedToolsBySlot.set(ts.id, pickedSet);
+    }
+
+    for (const ts of toolSlots) {
+      const selectedElsewhere = new Set<string>();
+      for (const [otherSlotId, pickedSet] of selectedToolsBySlot.entries()) {
+        if (otherSlotId === ts.id) continue;
+        for (const norm of pickedSet) selectedElsewhere.add(norm);
+      }
+
+      ts.options = ts.options.map((opt) => {
+        if (opt.id.startsWith('skill:')) return opt;
+        const norm = formatToolProficiencyLabel(opt.id).toLowerCase();
+        if (fixedToolsLower.has(norm)) {
+          return {
+            ...opt,
+            disabled: true,
+            disabledReason: 'Already proficient',
+          };
+        }
+        if (selectedElsewhere.has(norm)) {
+          return {
+            ...opt,
+            disabled: true,
+            disabledReason: 'Selected in another slot',
+          };
+        }
+        return opt;
+      });
+    }
   }
 
   return slots;

@@ -656,7 +656,7 @@ export function BuilderPane({
               onChange={(e) => onChangeSpecies(e.target.value || null)}
               className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
             >
-              <option value="">None selected</option>
+              <option value="">Select Species...</option>
               {visibleRaces.map((race) => {
                 const off = !isSourceAllowed(race.source, effectiveSourceSet);
                 return (
@@ -683,7 +683,7 @@ export function BuilderPane({
               onChange={(e) => onChangeBackground(e.target.value || null)}
               className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
             >
-              <option value="">None selected</option>
+              <option value="">Select Background...</option>
               {visibleBackgrounds.map((bg) => {
                 const off = !isSourceAllowed(bg.source, effectiveSourceSet);
                 return (
@@ -1625,6 +1625,7 @@ export function BuilderPane({
               key={slot.id}
               slot={slot}
               state={state}
+              abilities={sheet.abilities}
               feats={editionFeats}
               effectiveSources={effectiveSourceSet}
               optionSourceMap={optionSourceMap}

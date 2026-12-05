@@ -295,7 +295,7 @@ export function TopBar({
                   >
                     {!hasActiveSavedStandalone && (
                       <option value="__unsaved__">
-                        {activeName || 'New Adventurer'} (unsaved)
+                        {activeName || 'John Dungeon'} (unsaved)
                       </option>
                     )}
                     {standaloneCharacters.map((rec) => {

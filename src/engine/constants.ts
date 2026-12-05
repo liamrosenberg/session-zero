@@ -632,3 +632,464 @@ export function getEffectiveExpertiseLevels(
   return levels.sort((a, b) => a.level - b.level);
 }
 
+// ============================================================================
+// Tool, Musical Instrument & Gaming Set Proficiency Catalogs & Choice Parsers
+// ============================================================================
+
+export type ToolCategory = "Artisan's Tools" | 'Musical Instrument' | 'Gaming Set' | 'Tool';
+
+export interface ToolOptionDef {
+  id: string;
+  label: string;
+  category: ToolCategory;
+  description?: string;
+}
+
+export const ARTISANS_TOOLS = [
+  "Alchemist's Supplies",
+  "Brewer's Supplies",
+  "Calligrapher's Supplies",
+  "Carpenter's Tools",
+  "Cartographer's Tools",
+  "Cobbler's Tools",
+  "Cook's Utensils",
+  "Glassblower's Tools",
+  "Jeweler's Tools",
+  "Leatherworker's Tools",
+  "Mason's Tools",
+  "Painter's Supplies",
+  "Potter's Tools",
+  "Smith's Tools",
+  "Tinker's Tools",
+  "Weaver's Tools",
+  "Woodcarver's Tools",
+] as const;
+
+/** 2024 PHB Crafter Fast Crafting table Artisan's Tools & crafted gear */
+export const FAST_CRAFTING_TOOL_DESCRIPTIONS: Record<string, string> = {
+  "Carpenter's Tools": 'Fast Crafting: Ladder, Torch',
+  "Leatherworker's Tools": 'Fast Crafting: Crossbow Bolt Case, Map or Scroll Case, Pouch',
+  "Mason's Tools": 'Fast Crafting: Block and Tackle',
+  "Potter's Tools": 'Fast Crafting: Jug, Lamp',
+  "Smith's Tools": 'Fast Crafting: Ball Bearings, Bucket, Caltrops, Grappling Hook, Iron Pot',
+  "Tinker's Tools": 'Fast Crafting: Bell, Shovel, Tinderbox',
+  "Weaver's Tools": 'Fast Crafting: Basket, Rope, Net, Tent',
+  "Woodcarver's Tools": 'Fast Crafting: Club, Greatclub, Quarterstaff',
+};
+
+export const FAST_CRAFTING_ARTISANS_TOOLS = Object.keys(FAST_CRAFTING_TOOL_DESCRIPTIONS);
+
+export const MUSICAL_INSTRUMENTS = [
+  'Bagpipes',
+  'Drum',
+  'Dulcimer',
+  'Flute',
+  'Horn',
+  'Lute',
+  'Lyre',
+  'Pan Flute',
+  'Shawm',
+  'Viol',
+] as const;
+
+export const GAMING_SETS = [
+  'Dice',
+  'Dragonchess',
+  'Playing Cards',
+  'Three-Dragon Ante',
+] as const;
+
+export const OTHER_TOOLS = [
+  'Disguise Kit',
+  'Forgery Kit',
+  'Herbalism Kit',
+  "Navigator's Tools",
+  "Poisoner's Kit",
+  "Thieves' Tools",
+  'Vehicles (Land)',
+  'Vehicles (Water)',
+] as const;
+
+export const ALL_TOOL_OPTIONS: ToolOptionDef[] = [
+  ...ARTISANS_TOOLS.map((name) => ({ id: name, label: name, category: "Artisan's Tools" as const })),
+  ...MUSICAL_INSTRUMENTS.map((name) => ({ id: name, label: name, category: 'Musical Instrument' as const })),
+  ...GAMING_SETS.map((name) => ({ id: name, label: name, category: 'Gaming Set' as const })),
+  ...OTHER_TOOLS.map((name) => ({ id: name, label: name, category: 'Tool' as const })),
+];
+
+const CANONICAL_TOOL_BY_LOWER = new Map<string, string>(
+  ALL_TOOL_OPTIONS.map((t) => [t.label.toLowerCase(), t.label])
+);
+
+/** Format a tool proficiency name cleanly without CSS capitalize mangling apostrophes (e.g. "alchemist's supplies" -> "Alchemist's Supplies"). */
+export function formatToolProficiencyLabel(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const canonical = CANONICAL_TOOL_BY_LOWER.get(trimmed.toLowerCase());
+  if (canonical) return canonical;
+  return trimmed.replace(/(^|[\s(/\-])([a-z])/g, (_, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`);
+}
+
+export interface ToolChoiceSpec {
+  slotId: string;
+  title: string;
+  sourceLabel: string;
+  count: number;
+  options: ToolOptionDef[];
+  /** Generic placeholder labels (lowercase) in background.toolProficiencies superseded once chosen */
+  replacesGenericPlaceholders?: string[];
+}
+
+function buildToolOptionsForPool(
+  pool: 'artisan' | 'artisan-fast' | 'musical' | 'gaming' | 'all',
+  extraNamedTools: string[] = []
+): ToolOptionDef[] {
+  const list: ToolOptionDef[] = [];
+  const seen = new Set<string>();
+  const pushOpt = (opt: ToolOptionDef) => {
+    const key = opt.id.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    list.push(opt);
+  };
+
+  if (pool === 'artisan-fast') {
+    for (const name of FAST_CRAFTING_ARTISANS_TOOLS) {
+      pushOpt({
+        id: name,
+        label: name,
+        category: "Artisan's Tools",
+        description: FAST_CRAFTING_TOOL_DESCRIPTIONS[name],
+      });
+    }
+  } else if (pool === 'artisan') {
+    for (const name of ARTISANS_TOOLS) {
+      pushOpt({ id: name, label: name, category: "Artisan's Tools" });
+    }
+  } else if (pool === 'musical') {
+    for (const name of MUSICAL_INSTRUMENTS) {
+      pushOpt({ id: name, label: name, category: 'Musical Instrument' });
+    }
+  } else if (pool === 'gaming') {
+    for (const name of GAMING_SETS) {
+      pushOpt({ id: name, label: name, category: 'Gaming Set' });
+    }
+  } else {
+    for (const opt of ALL_TOOL_OPTIONS) pushOpt(opt);
+  }
+
+  for (const extra of extraNamedTools) {
+    const formatted = formatToolProficiencyLabel(extra);
+    if (!formatted) continue;
+    const matched = ALL_TOOL_OPTIONS.find((o) => o.label.toLowerCase() === formatted.toLowerCase());
+    pushOpt(matched ?? { id: formatted, label: formatted, category: 'Tool' });
+  }
+
+  return list;
+}
+
+/**
+ * Inspect a Background's `toolProficiencies` and `description` ("Tool Proficiency:: ...")
+ * to detect selectable Artisan's Tools, Musical Instruments, and Gaming Sets.
+ */
+export function getBackgroundToolChoiceSpecs(
+  background: {
+    id: string;
+    name: string;
+    toolProficiencies: string[];
+    description: string;
+  } | null
+): ToolChoiceSpec[] {
+  if (!background) return [];
+  const specs: ToolChoiceSpec[] = [];
+  const toolClauseMatch = background.description.match(
+    /Tool Proficienc(?:y|ies)::\s*([^\n•]+)/i
+  );
+  const clause = toolClauseMatch ? toolClauseMatch[1].trim() : '';
+  const fixedLower = new Set(background.toolProficiencies.map((t) => t.trim().toLowerCase()));
+
+  // Check for combined OR / multi-category pickers in the background's tool clause first
+  const hasArtisanText = /\bartisan'?s\s+tools?\b/i.test(clause) || fixedLower.has("artisan's tools");
+  const hasMusicalText =
+    /\bmusical\s+instruments?\b/i.test(clause) || fixedLower.has('musical instrument');
+  const hasGamingText = /\bgaming\s+sets?\b/i.test(clause) || fixedLower.has('gaming set');
+
+  const isChooseTwoFromAmong = /\bchoose\s+two\b/i.test(clause);
+  const isOrChoice = /\bor\b/i.test(clause) && (Number(hasArtisanText) + Number(hasMusicalText) + Number(hasGamingText) >= 2 || /\bdisguise kit\b.*\bmusical instrument\b/i.test(clause));
+
+  if (isChooseTwoFromAmong && (hasArtisanText || hasMusicalText || hasGamingText)) {
+    const combined: ToolOptionDef[] = [];
+    const seen = new Set<string>();
+    const addAll = (opts: ToolOptionDef[]) => {
+      for (const o of opts) {
+        if (seen.has(o.id.toLowerCase())) continue;
+        seen.add(o.id.toLowerCase());
+        combined.push(o);
+      }
+    };
+    if (hasArtisanText) addAll(buildToolOptionsForPool('artisan'));
+    if (hasMusicalText) addAll(buildToolOptionsForPool('musical'));
+    if (hasGamingText) addAll(buildToolOptionsForPool('gaming'));
+    if (/\bthieves'? tools\b/i.test(clause)) {
+      addAll([{ id: "Thieves' Tools", label: "Thieves' Tools", category: 'Tool' }]);
+    }
+    specs.push({
+      slotId: `bg-tool-${background.id}-choice`,
+      title: `${background.name} — Tool Proficiencies (Choose 2)`,
+      sourceLabel: `${background.name} Background`,
+      count: 2,
+      options: combined,
+      replacesGenericPlaceholders: ['gaming set', 'musical instrument', "artisan's tools"],
+    });
+    return specs;
+  }
+
+  if (isOrChoice) {
+    const combined: ToolOptionDef[] = [];
+    const seen = new Set<string>();
+    const addAll = (opts: ToolOptionDef[]) => {
+      for (const o of opts) {
+        if (seen.has(o.id.toLowerCase())) continue;
+        seen.add(o.id.toLowerCase());
+        combined.push(o);
+      }
+    };
+    if (hasArtisanText) addAll(buildToolOptionsForPool('artisan'));
+    if (hasMusicalText) addAll(buildToolOptionsForPool('musical'));
+    if (hasGamingText) addAll(buildToolOptionsForPool('gaming'));
+    if (/\bdisguise kit\b/i.test(clause)) {
+      addAll([{ id: 'Disguise Kit', label: 'Disguise Kit', category: 'Tool' }]);
+    }
+    if (/\bnavigator'?s tools\b/i.test(clause)) {
+      addAll([{ id: "Navigator's Tools", label: "Navigator's Tools", category: 'Tool' }]);
+    }
+    if (combined.length > 0) {
+      specs.push({
+        slotId: `bg-tool-${background.id}-choice`,
+        title: `${background.name} — Tool / Instrument Proficiency`,
+        sourceLabel: `${background.name} Background`,
+        count: 1,
+        options: combined,
+        replacesGenericPlaceholders: ['gaming set', 'musical instrument', "artisan's tools"],
+      });
+      return specs;
+    }
+  }
+
+  if (hasArtisanText) {
+    specs.push({
+      slotId: `bg-tool-${background.id}-artisan`,
+      title: `${background.name} — Artisan's Tools`,
+      sourceLabel: `${background.name} Background`,
+      count: 1,
+      options: buildToolOptionsForPool('artisan'),
+      replacesGenericPlaceholders: ["artisan's tools"],
+    });
+  }
+  if (hasMusicalText) {
+    specs.push({
+      slotId: `bg-tool-${background.id}-musical`,
+      title: `${background.name} — Musical Instrument`,
+      sourceLabel: `${background.name} Background`,
+      count: 1,
+      options: buildToolOptionsForPool('musical'),
+      replacesGenericPlaceholders: ['musical instrument'],
+    });
+  }
+  if (hasGamingText) {
+    specs.push({
+      slotId: `bg-tool-${background.id}-gaming`,
+      title: `${background.name} — Gaming Set`,
+      sourceLabel: `${background.name} Background`,
+      count: 1,
+      options: buildToolOptionsForPool('gaming'),
+      replacesGenericPlaceholders: ['gaming set'],
+    });
+  }
+
+  return specs;
+}
+
+const WORD_TO_COUNT: Record<string, number> = {
+  a: 1,
+  an: 1,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+};
+
+/**
+ * Inspect active feats to determine selectable tool / musical instrument / gaming set slots.
+ * Handles Musician, Crafter, Artificer Initiate, Harper Agent, Prodigy, plus generic description fallback.
+ * (Skilled's mixed Skill+Tool picker is built directly in `choiceSlots.ts` & `calculator.ts`.)
+ */
+export function getFeatToolChoiceSpecs(
+  activeFeats: Array<{ id: string; name: string; edition?: Ruleset; description: string }>,
+  ruleset: Ruleset,
+  normalizeId: (raw: string) => string
+): ToolChoiceSpec[] {
+  const specs: ToolChoiceSpec[] = [];
+  const seenSlots = new Set<string>();
+  const pushSpec = (spec: ToolChoiceSpec) => {
+    if (seenSlots.has(spec.slotId)) return;
+    seenSlots.add(spec.slotId);
+    specs.push(spec);
+  };
+
+  for (const feat of activeFeats) {
+    const norm = normalizeId(feat.id || feat.name);
+    const featIs2024 = (feat.edition ?? ruleset) === '2024';
+
+    if (norm === 'musician') {
+      pushSpec({
+        slotId: 'feat-musician-instruments',
+        title: 'Musician — Musical Instruments (Choose 3)',
+        sourceLabel: 'Musician Feat',
+        count: 3,
+        options: buildToolOptionsForPool('musical'),
+      });
+      continue;
+    }
+
+    if (norm === 'crafter') {
+      pushSpec({
+        slotId: 'feat-crafter-tools',
+        title: "Crafter — Artisan's Tools (Choose 3)",
+        sourceLabel: featIs2024 ? 'Crafter Feat (Fast Crafting Table)' : 'Crafter Feat',
+        count: 3,
+        options: buildToolOptionsForPool(featIs2024 ? 'artisan-fast' : 'artisan'),
+      });
+      continue;
+    }
+
+    if (norm === 'artificer-initiate') {
+      pushSpec({
+        slotId: 'feat-artificer-initiate-tool',
+        title: "Artificer Initiate — Artisan's Tool (Choose 1)",
+        sourceLabel: 'Artificer Initiate Feat',
+        count: 1,
+        options: buildToolOptionsForPool('artisan'),
+      });
+      continue;
+    }
+
+    if (norm === 'harper-agent') {
+      pushSpec({
+        slotId: 'feat-harper-agent-instrument',
+        title: 'Harper Agent — Musical Instrument (Choose 1)',
+        sourceLabel: 'Harper Agent Feat',
+        count: 1,
+        options: buildToolOptionsForPool('musical'),
+      });
+      continue;
+    }
+
+    if (norm === 'prodigy') {
+      pushSpec({
+        slotId: 'feat-prodigy-tool',
+        title: 'Prodigy — Tool Proficiency (Choose 1)',
+        sourceLabel: 'Prodigy Feat',
+        count: 1,
+        options: buildToolOptionsForPool('all'),
+      });
+      continue;
+    }
+
+    // Skilled is handled as a combined Skill/Tool slot separately
+    if (norm === 'skilled') continue;
+
+    // Generic fallback for any supplement/custom feat granting selectable tool/instrument/gaming set proficiencies
+    const desc = feat.description ?? '';
+    const m = desc.match(
+      /proficiency\s+with\s+(a|an|one|two|three|four)\s+(?:different\s+)?(?:(?:type|kind|set)\s+of\s+)?(musical\s+instruments?|artisan'?s\s+tools?|gaming\s+sets?|tools?)\s+of\s+your\s+choice/i
+    );
+    if (m) {
+      const count = WORD_TO_COUNT[m[1].toLowerCase()] ?? 1;
+      const rawKind = m[2].toLowerCase();
+      const pool: 'artisan' | 'musical' | 'gaming' | 'all' = rawKind.includes('musical')
+        ? 'musical'
+        : rawKind.includes('artisan')
+          ? 'artisan'
+          : rawKind.includes('gaming')
+            ? 'gaming'
+            : 'all';
+      const labelKind =
+        pool === 'musical'
+          ? 'Musical Instrument'
+          : pool === 'artisan'
+            ? "Artisan's Tools"
+            : pool === 'gaming'
+              ? 'Gaming Set'
+              : 'Tool';
+      pushSpec({
+        slotId: `feat-${norm}-tools`,
+        title: `${feat.name} — ${labelKind}${count > 1 ? ` (Choose ${count})` : ''}`,
+        sourceLabel: `${feat.name} Feat`,
+        count,
+        options: buildToolOptionsForPool(pool),
+      });
+    }
+  }
+
+  return specs;
+}
+
+/**
+ * Inspect resolved classes to determine selectable starting/multiclass tool & instrument slots
+ * (e.g. Bard starting 3 Musical Instruments or multiclass 1 Musical Instrument, Monk 1 Artisan's Tool or Musical Instrument).
+ */
+export function getClassToolChoiceSpecs(
+  resolvedClasses: Array<{ cls: { name: string; edition?: Ruleset }; isStarting: boolean }>
+): ToolChoiceSpec[] {
+  const specs: ToolChoiceSpec[] = [];
+  for (const entry of resolvedClasses) {
+    const nameLower = entry.cls.name.toLowerCase();
+    if (nameLower === 'bard') {
+      const count = entry.isStarting ? 3 : 1;
+      specs.push({
+        slotId: 'class-tool-bard-instruments',
+        title: `Bard — Musical Instrument${count > 1 ? `s (Choose ${count})` : ' (Choose 1)'}`,
+        sourceLabel: entry.isStarting ? 'Bard Starting Proficiencies' : 'Bard Multiclass',
+        count,
+        options: buildToolOptionsForPool('musical'),
+        replacesGenericPlaceholders: [
+          'one musical instrument of your choice',
+          'choose one musical instrument',
+          'musical instrument',
+        ],
+      });
+    } else if (nameLower === 'monk' && entry.isStarting) {
+      specs.push({
+        slotId: 'class-tool-monk-tool',
+        title: "Monk — Artisan's Tool or Musical Instrument (Choose 1)",
+        sourceLabel: 'Monk Starting Proficiencies',
+        count: 1,
+        options: [
+          ...buildToolOptionsForPool('artisan'),
+          ...buildToolOptionsForPool('musical'),
+        ],
+      });
+    }
+  }
+  return specs;
+}
+
+/** Fixed tool proficiencies granted automatically by starting classes (e.g., Rogue, Druid, Artificer). */
+export function getStartingClassFixedToolProfs(
+  startingClass: { name: string; edition?: Ruleset } | undefined,
+  ruleset: Ruleset
+): string[] {
+  if (!startingClass) return [];
+  const nameLower = startingClass.name.toLowerCase();
+  const is2024 = (startingClass.edition ?? ruleset) === '2024';
+  if (nameLower === 'rogue') return ["Thieves' Tools"];
+  if (nameLower === 'druid') return ['Herbalism Kit'];
+  if (nameLower === 'artificer') {
+    return is2024 ? ["Tinker's Tools"] : ["Thieves' Tools", "Tinker's Tools"];
+  }
+  return [];
+}
+
+
+

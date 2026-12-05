@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Search, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, ChevronUp, Search, X } from 'lucide-react';
 import type { AbilityKey, CompendiumFeat } from '../types/compendium';
 import type {
   AsiChoiceValue,
   BackgroundAbilityBonusChoice,
   CharacterState,
   ChoiceSlot,
+  ComputedAbility,
 } from '../types/character';
 import { ABILITY_LABELS, ABILITY_ORDER, ABILITY_SHORT } from '../engine/constants';
 import { isSourceAllowed } from '../data/sources';
@@ -13,6 +14,7 @@ import { isSourceAllowed } from '../data/sources';
 interface ChoiceSlotCardProps {
   slot: ChoiceSlot;
   state: CharacterState;
+  abilities?: Record<AbilityKey, ComputedAbility>;
   feats: CompendiumFeat[];
   effectiveSources?: Set<string>;
   optionSourceMap?: Map<string, string>;
@@ -25,6 +27,7 @@ interface ChoiceSlotCardProps {
 export function ChoiceSlotCard({
   slot,
   state,
+  abilities,
   feats,
   effectiveSources,
   optionSourceMap,
@@ -35,6 +38,18 @@ export function ChoiceSlotCard({
 }: ChoiceSlotCardProps) {
   const [search, setSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [expandedOptions, setExpandedOptions] = useState<Record<string, boolean>>({});
+
+  const toggleOptionExpanded = (optId: string) => {
+    setExpandedOptions((prev) => ({ ...prev, [optId]: !prev[optId] }));
+  };
+
+  const getAbilityNaturalAndCap = (ab: AbilityKey): { natural: number; cap: number } => {
+    const comp = abilities?.[ab];
+    const natural = comp?.naturalTotal ?? comp?.total ?? state.baseAbilities[ab] ?? 10;
+    const cap = comp?.cap ?? 20;
+    return { natural, cap };
+  };
 
   const getOptionSource = (optId: string, explicitSource?: string): string | undefined =>
     explicitSource ?? optionSourceMap?.get(optId);
@@ -208,6 +223,10 @@ export function ChoiceSlotCard({
 
     const adjustAsi = (ab: AbilityKey, delta: number) => {
       const prev = asiVal.asiIncreases?.[ab] ?? 0;
+      if (delta > 0) {
+        const { natural, cap } = getAbilityNaturalAndCap(ab);
+        if (natural >= cap) return;
+      }
       const next = Math.max(0, Math.min(2, prev + delta));
       const nextTotal = spentPoints - prev + next;
       if (nextTotal > 2) return;
@@ -284,20 +303,53 @@ export function ChoiceSlotCard({
             <div className="grid grid-cols-3 gap-1.5">
               {ABILITY_ORDER.map((ab) => {
                 const val = asiVal.asiIncreases?.[ab] ?? 0;
+                const { natural, cap } = getAbilityNaturalAndCap(ab);
+                const headroom = Math.max(0, cap - natural);
+                const atCap = headroom <= 0;
+                const cappedWithNoAlloc = atCap && val === 0;
+                const plusDisabled = val >= 2 || spentPoints >= 2 || atCap;
+                const plusTitle = atCap
+                  ? `${ABILITY_LABELS[ab]} is at its cap (${cap})`
+                  : headroom === 1 && val === 0
+                    ? `${ABILITY_LABELS[ab]} is 1 point below cap (${cap}) — max +1 here`
+                    : `Increase ${ABILITY_LABELS[ab]} by +1`;
+
                 return (
                   <div
                     key={ab}
+                    title={
+                      atCap
+                        ? `${ABILITY_LABELS[ab]} is maxed at ${natural} (cap ${cap})`
+                        : `${ABILITY_LABELS[ab]}: ${natural} / ${cap}`
+                    }
                     className={`flex items-center justify-between rounded-md border px-2 py-1 text-xs ${
                       val > 0
                         ? 'border-zinc-500 bg-zinc-900 text-zinc-100'
-                        : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+                        : cappedWithNoAlloc
+                          ? 'border-zinc-900 bg-zinc-950/60 text-zinc-600'
+                          : 'border-zinc-800 bg-zinc-950 text-zinc-400'
                     }`}
                   >
-                    <span className="font-medium">{ABILITY_SHORT[ab]}</span>
+                    <div className="flex items-center gap-1">
+                      <span className="font-medium">{ABILITY_SHORT[ab]}</span>
+                      <span
+                        className={`font-mono text-[10px] ${
+                          atCap ? 'text-zinc-500' : 'text-zinc-500/80'
+                        }`}
+                      >
+                        {natural}
+                      </span>
+                      {atCap && (
+                        <span className="rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[8px] uppercase text-zinc-500">
+                          Max
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
                         disabled={val <= 0}
+                        aria-label={`Decrease ${ABILITY_LABELS[ab]}`}
                         onClick={() => adjustAsi(ab, -1)}
                         className="h-4 w-4 rounded bg-zinc-800 text-[11px] leading-none text-zinc-200 hover:bg-zinc-700 disabled:opacity-30"
                       >
@@ -306,9 +358,11 @@ export function ChoiceSlotCard({
                       <span className="w-4 text-center font-mono text-[11px]">+{val}</span>
                       <button
                         type="button"
-                        disabled={val >= 2 || spentPoints >= 2}
+                        disabled={plusDisabled}
+                        title={plusTitle}
+                        aria-label={`Increase ${ABILITY_LABELS[ab]}`}
                         onClick={() => adjustAsi(ab, 1)}
-                        className="h-4 w-4 rounded bg-zinc-800 text-[11px] leading-none text-zinc-200 hover:bg-zinc-700 disabled:opacity-30"
+                        className="h-4 w-4 rounded bg-zinc-800 text-[11px] leading-none text-zinc-200 hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-30"
                       >
                         +
                       </button>
@@ -385,11 +439,18 @@ export function ChoiceSlotCard({
                   }
                   className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-xs text-zinc-100"
                 >
-                  {chooseBonusSpec.from.map((ab) => (
-                    <option key={ab} value={ab}>
-                      {ABILITY_LABELS[ab]}
-                    </option>
-                  ))}
+                  {chooseBonusSpec.from.map((ab) => {
+                    const isSelected = (asiVal.featAbilityBonus ?? chooseBonusSpec.from[0]) === ab;
+                    const { natural, cap } = getAbilityNaturalAndCap(ab);
+                    const effectiveCap = selectedFeat?.category === 'EB' ? Math.max(cap, 30) : cap;
+                    const capped = !isSelected && natural >= effectiveCap;
+                    return (
+                      <option key={ab} value={ab} disabled={capped}>
+                        {ABILITY_LABELS[ab]}
+                        {capped ? ` (Max ${effectiveCap})` : ''}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
             )}
@@ -411,14 +472,15 @@ export function ChoiceSlotCard({
   ).length;
   const isComplete = validSelectedCount >= slot.maxSelections;
 
-  // 3. Compact Collapsible / Searchable Dropdown Picker for Invocations, Fighting Styles, Origin Feats, Weapon Masteries & Spells
+  // 3. Compact Collapsible / Searchable Dropdown Picker for Invocations, Fighting Styles, Origin Feats, Weapon Masteries, Tools & Spells
   if (
     slot.kind === 'optional-feature' ||
     slot.kind === 'fighting-style' ||
     slot.kind === 'origin-feat' ||
     slot.kind === 'cantrips' ||
     slot.kind === 'spells' ||
-    slot.kind === 'weapon-mastery'
+    slot.kind === 'weapon-mastery' ||
+    slot.kind === 'tool-proficiency'
   ) {
     const selectedOptions = slot.options.filter((o) => selectedIds.includes(o.id));
     const sourceFilteredOptions = slot.options.filter(
@@ -551,70 +613,124 @@ export function ChoiceSlotCard({
               </div>
             )}
 
-            <div className="max-h-48 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
+            <div className="max-h-60 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
               {visibleOptions.map((opt) => {
                 const selected = selectedIds.includes(opt.id);
                 const offFilter = !isOptionInFilter(opt.id, opt.source);
                 const maxedOut =
                   slot.maxSelections > 1 && !selected && validSelectedCount >= slot.maxSelections;
                 const isOptionDisabled = !selected && Boolean(opt.disabled || maxedOut);
+                const hasLongDescription = Boolean(
+                  opt.description &&
+                    (opt.description.length > 72 || opt.description.includes('\n'))
+                );
+                const isExpanded = Boolean(expandedOptions[opt.id]);
 
                 return (
-                  <button
+                  <div
                     key={opt.id}
-                    type="button"
-                    disabled={isOptionDisabled}
-                    title={opt.disabledReason}
-                    onClick={() => onToggleSelection(slot.id, opt.id, slot.maxSelections)}
-                    className={`flex w-full items-start justify-between gap-2 py-2 text-left transition ${
-                      isOptionDisabled ? 'cursor-not-allowed opacity-40' : 'hover:bg-zinc-900/50'
+                    className={`py-2 transition ${
+                      isOptionDisabled ? '' : 'hover:bg-zinc-900/50'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`text-xs ${
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        disabled={isOptionDisabled}
+                        title={opt.disabledReason}
+                        onClick={() => onToggleSelection(slot.id, opt.id, slot.maxSelections)}
+                        className={`min-w-0 flex-1 text-left ${
+                          isOptionDisabled ? 'cursor-not-allowed opacity-40' : ''
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`text-xs ${
+                              selected
+                                ? 'font-semibold text-zinc-100'
+                                : opt.disabled
+                                  ? 'text-zinc-500 line-through'
+                                  : 'text-zinc-300'
+                            }`}
+                          >
+                            {opt.label}
+                          </span>
+                          {opt.subtitle && (
+                            <span className="truncate text-[10px] text-zinc-500">
+                              {opt.subtitle}
+                            </span>
+                          )}
+                          {opt.disabled && opt.disabledReason && (
+                            <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[8px] text-zinc-500">
+                              {opt.disabledReason}
+                            </span>
+                          )}
+                          {offFilter && (
+                            <span className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400">
+                              Off-Filter
+                            </span>
+                          )}
+                        </div>
+                      </button>
+
+                      <div className="mt-0.5 flex shrink-0 items-center gap-1.5">
+                        {hasLongDescription && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleOptionExpanded(opt.id);
+                            }}
+                            aria-expanded={isExpanded}
+                            aria-label={
+                              isExpanded
+                                ? `Collapse description for ${opt.label}`
+                                : `Expand description for ${opt.label}`
+                            }
+                            className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                          >
+                            <span>{isExpanded ? 'Less' : 'More'}</span>
+                            {isExpanded ? (
+                              <ChevronUp className="h-2.5 w-2.5" />
+                            ) : (
+                              <ChevronDown className="h-2.5 w-2.5" />
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isOptionDisabled}
+                          title={opt.disabledReason}
+                          aria-label={`${selected ? 'Deselect' : 'Select'} ${opt.label}`}
+                          onClick={() => onToggleSelection(slot.id, opt.id, slot.maxSelections)}
+                          className={`flex h-4 w-4 items-center justify-center rounded border transition ${
                             selected
-                              ? 'font-semibold text-zinc-100'
-                              : opt.disabled
-                                ? 'text-zinc-500 line-through'
-                                : 'text-zinc-300'
-                          }`}
+                              ? 'border-zinc-100 bg-zinc-100 text-zinc-950'
+                              : 'border-zinc-700 bg-zinc-950 hover:border-zinc-500'
+                          } ${isOptionDisabled ? 'cursor-not-allowed opacity-40' : ''}`}
                         >
-                          {opt.label}
-                        </span>
-                        {opt.subtitle && (
-                          <span className="truncate text-[10px] text-zinc-500">
-                            {opt.subtitle}
-                          </span>
-                        )}
-                        {opt.disabled && !selected && opt.disabledReason && (
-                          <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[8px] text-zinc-500">
-                            {opt.disabledReason}
-                          </span>
-                        )}
-                        {offFilter && (
-                          <span className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400">
-                            Off-Filter
-                          </span>
-                        )}
+                          {selected && <Check className="h-3 w-3" />}
+                        </button>
                       </div>
-                      {opt.description && (
-                        <p className="mt-0.5 line-clamp-1 text-[11px] text-zinc-500">
-                          {opt.description}
-                        </p>
-                      )}
                     </div>
-                    <span
-                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                        selected
-                          ? 'border-zinc-100 bg-zinc-100 text-zinc-950'
-                          : 'border-zinc-700 bg-zinc-950'
-                      }`}
-                    >
-                      {selected && <Check className="h-3 w-3" />}
-                    </span>
-                  </button>
+
+                    {opt.description && (
+                      <p
+                        onClick={() => {
+                          if (!isOptionDisabled && !isExpanded) {
+                            onToggleSelection(slot.id, opt.id, slot.maxSelections);
+                          }
+                        }}
+                        className={`mt-1 text-[11px] ${
+                          isExpanded
+                            ? 'whitespace-pre-line rounded-md border border-zinc-800/80 bg-zinc-900/50 p-2 leading-relaxed text-zinc-300'
+                            : `line-clamp-1 text-zinc-500 ${isOptionDisabled ? 'opacity-40' : 'cursor-pointer'}`
+                        }`}
+                      >
+                        {opt.description}
+                      </p>
+                    )}
+                  </div>
                 );
               })}
             </div>
