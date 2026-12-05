@@ -3,6 +3,7 @@ import type {
   AlchemistElixirEntry,
   ArmorPresetId,
   AsiChoiceValue,
+  BackgroundAbilityBonusChoice,
   CharacterClassEntry,
   CharacterRpNotes,
   CharacterState,
@@ -18,6 +19,137 @@ import { generateCharacterId } from '../data/defaultCharacter';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type RawAny = Record<string, any>;
+
+const VALID_ABILITIES = new Set<AbilityKey>(['str', 'dex', 'con', 'int', 'wis', 'cha']);
+
+function isAbilityKey(value: unknown): value is AbilityKey {
+  return typeof value === 'string' && VALID_ABILITIES.has(value as AbilityKey);
+}
+
+function toFiniteInt(
+  value: unknown,
+  fallback: number,
+  min = -Infinity,
+  max = Infinity
+): number {
+  const n =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : NaN;
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(n)));
+}
+
+function toOptionalFiniteNumber(
+  value: unknown,
+  min = -Infinity,
+  max = Infinity
+): number | undefined {
+  if (value === null || value === undefined || value === '') return undefined;
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return undefined;
+  return Math.max(min, Math.min(max, n));
+}
+
+function sanitizeAsiChoice(raw: unknown): AsiChoiceValue | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as RawAny;
+  const mode: AsiChoiceValue['mode'] = obj.mode === 'feat' ? 'feat' : 'asi';
+  const out: AsiChoiceValue = { mode };
+  if (obj.asiIncreases && typeof obj.asiIncreases === 'object') {
+    const inc: Partial<Record<AbilityKey, number>> = {};
+    for (const [k, v] of Object.entries(obj.asiIncreases as RawAny)) {
+      if (!isAbilityKey(k)) continue;
+      const n = toFiniteInt(v, 0, 0, 2);
+      if (n > 0) inc[k] = n;
+    }
+    if (Object.keys(inc).length > 0) out.asiIncreases = inc;
+  }
+  if (typeof obj.featId === 'string' && obj.featId.trim()) {
+    out.featId = obj.featId.trim();
+  }
+  if (isAbilityKey(obj.featAbilityBonus)) {
+    out.featAbilityBonus = obj.featAbilityBonus;
+  }
+  return out;
+}
+
+function sanitizeBackgroundAbilityBonus(raw: unknown): BackgroundAbilityBonusChoice | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as RawAny;
+  const mode: BackgroundAbilityBonusChoice['mode'] =
+    obj.mode === '+1/+1/+1' ? '+1/+1/+1' : '+2/+1';
+  const out: BackgroundAbilityBonusChoice = { mode };
+  if (isAbilityKey(obj.plusTwo)) out.plusTwo = obj.plusTwo;
+  if (isAbilityKey(obj.plusOne)) out.plusOne = obj.plusOne;
+  if (Array.isArray(obj.threeOnes)) {
+    const valid = [...new Set(obj.threeOnes.filter(isAbilityKey))].slice(0, 3);
+    if (valid.length > 0) out.threeOnes = valid;
+  }
+  return out;
+}
+
+function sanitizeCustomItem(raw: unknown, seenIds: Set<string>): CustomItemDefinition | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const x = raw as RawAny;
+  if (typeof x.id !== 'string' || !x.id.trim() || typeof x.name !== 'string' || !x.name.trim()) {
+    return null;
+  }
+  const cleanId = x.id.trim();
+  if (seenIds.has(cleanId)) return null;
+  seenIds.add(cleanId);
+
+  const category: CustomItemDefinition['category'] =
+    x.category === 'weapon' ||
+    x.category === 'armor' ||
+    x.category === 'shield' ||
+    x.category === 'gear'
+      ? x.category
+      : 'gear';
+
+  const armorCategory =
+    x.armorCategory === 'light' || x.armorCategory === 'medium' || x.armorCategory === 'heavy'
+      ? x.armorCategory
+      : undefined;
+
+  const weaponCategory =
+    x.weaponCategory === 'simple' || x.weaponCategory === 'martial' ? x.weaponCategory : undefined;
+
+  const weaponRangeType =
+    x.weaponRangeType === 'melee' || x.weaponRangeType === 'ranged' ? x.weaponRangeType : undefined;
+
+  const properties = Array.isArray(x.properties)
+    ? x.properties.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+    : undefined;
+
+  const maxDexRaw =
+    x.maxDexBonus === null ? null : toOptionalFiniteNumber(x.maxDexBonus, 0, 10);
+
+  return {
+    id: cleanId,
+    name: x.name.trim(),
+    category,
+    armorCategory,
+    baseAc: toOptionalFiniteNumber(x.baseAc, 0, 40),
+    maxDexBonus: maxDexRaw,
+    weaponCategory,
+    weaponRangeType,
+    damage: typeof x.damage === 'string' ? x.damage : undefined,
+    versatileDamage: typeof x.versatileDamage === 'string' ? x.versatileDamage : undefined,
+    damageType: typeof x.damageType === 'string' ? x.damageType : undefined,
+    properties,
+    mastery: typeof x.mastery === 'string' ? x.mastery : undefined,
+    range: typeof x.range === 'string' ? x.range : undefined,
+    magicBonus: toOptionalFiniteNumber(x.magicBonus, -10, 10),
+    acBonus: toOptionalFiniteNumber(x.acBonus, -10, 20),
+    savingThrowBonus: toOptionalFiniteNumber(x.savingThrowBonus, -10, 20),
+    weight: toOptionalFiniteNumber(x.weight, 0, 100000),
+    requiresAttunement: typeof x.requiresAttunement === 'boolean' ? x.requiresAttunement : undefined,
+    description: typeof x.description === 'string' ? x.description : undefined,
+  };
+}
 
 const DEFAULT_ABILITIES: Record<AbilityKey, number> = {
   str: 10,
@@ -115,49 +247,58 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
   const asiChoices: Record<string, AsiChoiceValue> = {};
   if (rawChoices.asiChoices && typeof rawChoices.asiChoices === 'object') {
     for (const [k, v] of Object.entries(rawChoices.asiChoices as RawAny)) {
-      if (!v || typeof v !== 'object') continue;
+      const sanitized = sanitizeAsiChoice(v);
+      if (!sanitized) continue;
       if (/^asi-lv-\d+$/.test(k)) {
         const lv = k.replace('asi-lv-', '');
-        asiChoices[`asi-${startClassId}-lv-${lv}`] = v as AsiChoiceValue;
+        asiChoices[`asi-${startClassId}-lv-${lv}`] = sanitized;
       } else {
-        asiChoices[k] = v as AsiChoiceValue;
+        asiChoices[k] = sanitized;
       }
     }
   }
 
-  // 3. Base ability scores
+  // 3. Base ability scores (strictly finite integers 1..30)
   const rawAbilities: RawAny =
     raw.baseAbilities && typeof raw.baseAbilities === 'object' ? raw.baseAbilities : {};
   const baseAbilities: Record<AbilityKey, number> = {
-    str: Number(rawAbilities.str) || DEFAULT_ABILITIES.str,
-    dex: Number(rawAbilities.dex) || DEFAULT_ABILITIES.dex,
-    con: Number(rawAbilities.con) || DEFAULT_ABILITIES.con,
-    int: Number(rawAbilities.int) || DEFAULT_ABILITIES.int,
-    wis: Number(rawAbilities.wis) || DEFAULT_ABILITIES.wis,
-    cha: Number(rawAbilities.cha) || DEFAULT_ABILITIES.cha,
+    str: toFiniteInt(rawAbilities.str, DEFAULT_ABILITIES.str, 1, 30),
+    dex: toFiniteInt(rawAbilities.dex, DEFAULT_ABILITIES.dex, 1, 30),
+    con: toFiniteInt(rawAbilities.con, DEFAULT_ABILITIES.con, 1, 30),
+    int: toFiniteInt(rawAbilities.int, DEFAULT_ABILITIES.int, 1, 30),
+    wis: toFiniteInt(rawAbilities.wis, DEFAULT_ABILITIES.wis, 1, 30),
+    cha: toFiniteInt(rawAbilities.cha, DEFAULT_ABILITIES.cha, 1, 30),
   };
 
-  // 4. Inventory & Currency (migrating legacy armorId / hasShield if inventory absent)
+  // 4. Inventory & Currency (migrating legacy armorId / hasShield if inventory absent; deduplicate instanceIds)
   const legacyArmorId = (typeof raw.armorId === 'string' ? raw.armorId : 'none') as ArmorPresetId;
   const legacyHasShield = Boolean(raw.hasShield);
 
   let inventory: InventoryItemEntry[] = [];
   if (Array.isArray(raw.inventory)) {
+    const seenInstanceIds = new Set<string>();
     inventory = raw.inventory
       .filter((x): x is RawAny => Boolean(x && typeof x === 'object' && typeof x.itemId === 'string'))
-      .map((x) => ({
-        instanceId:
-          typeof x.instanceId === 'string' && x.instanceId
-            ? x.instanceId
-            : generateCharacterId(),
-        itemId: String(x.itemId),
-        quantity: Math.max(1, Math.floor(Number(x.quantity) || 1)),
-        equipped: Boolean(x.equipped),
-        attuned: typeof x.attuned === 'boolean' ? x.attuned : undefined,
-        isPactWeapon: Boolean(x.isPactWeapon) || undefined,
-        isBondedWeapon: Boolean(x.isBondedWeapon) || undefined,
-        isQuestItem: Boolean(x.isQuestItem) || undefined,
-      }));
+      .map((x) => {
+        let instanceId =
+          typeof x.instanceId === 'string' && x.instanceId.trim()
+            ? x.instanceId.trim()
+            : generateCharacterId();
+        if (seenInstanceIds.has(instanceId)) {
+          instanceId = generateCharacterId();
+        }
+        seenInstanceIds.add(instanceId);
+        return {
+          instanceId,
+          itemId: String(x.itemId),
+          quantity: toFiniteInt(x.quantity, 1, 1, 99999),
+          equipped: Boolean(x.equipped),
+          attuned: typeof x.attuned === 'boolean' ? x.attuned : undefined,
+          isPactWeapon: Boolean(x.isPactWeapon) || undefined,
+          isBondedWeapon: Boolean(x.isBondedWeapon) || undefined,
+          isQuestItem: Boolean(x.isQuestItem) || undefined,
+        };
+      });
   } else {
     if (legacyArmorId !== 'none' && LEGACY_ARMOR_SLUG_MAP[legacyArmorId]) {
       inventory.push({
@@ -180,11 +321,11 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
   const rawCurrency: RawAny =
     raw.currency && typeof raw.currency === 'object' ? raw.currency : {};
   const currency: CurrencyPouch = {
-    cp: Math.max(0, Math.floor(Number(rawCurrency.cp) || 0)),
-    sp: Math.max(0, Math.floor(Number(rawCurrency.sp) || 0)),
-    ep: Math.max(0, Math.floor(Number(rawCurrency.ep) || 0)),
-    gp: Math.max(0, Math.floor(Number(rawCurrency.gp) || 0)),
-    pp: Math.max(0, Math.floor(Number(rawCurrency.pp) || 0)),
+    cp: toFiniteInt(rawCurrency.cp, 0, 0, 99999999),
+    sp: toFiniteInt(rawCurrency.sp, 0, 0, 99999999),
+    ep: toFiniteInt(rawCurrency.ep, 0, 0, 99999999),
+    gp: toFiniteInt(rawCurrency.gp, 0, 0, 99999999),
+    pp: toFiniteInt(rawCurrency.pp, 0, 0, 99999999),
   };
 
   // 5. HP Method
@@ -194,50 +335,50 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
   }
 
   const hpRolls = Array.isArray(raw.hpRolls)
-    ? raw.hpRolls.map((n: unknown) => Math.max(1, Math.floor(Number(n) || 1)))
+    ? raw.hpRolls.map((n: unknown) => toFiniteInt(n, 1, 1, 20))
     : [];
 
   const customBaseHp =
-    typeof raw.customBaseHp === 'number' && !Number.isNaN(raw.customBaseHp)
-      ? Math.max(1, Math.floor(raw.customBaseHp))
+    typeof raw.customBaseHp === 'number' && Number.isFinite(raw.customBaseHp)
+      ? Math.max(1, Math.min(9999, Math.floor(raw.customBaseHp)))
       : null;
 
+  const seenCustomItemIds = new Set<string>();
   const customItems: CustomItemDefinition[] = Array.isArray(raw.customItems)
-    ? raw.customItems.filter(
-        (x): x is CustomItemDefinition =>
-          Boolean(x && typeof x === 'object' && typeof x.id === 'string' && typeof x.name === 'string')
-      )
+    ? raw.customItems
+        .map((x) => sanitizeCustomItem(x, seenCustomItemIds))
+        .filter((x): x is CustomItemDefinition => x !== null)
     : [];
 
   const currentHp =
-    typeof raw.currentHp === 'number' && !Number.isNaN(raw.currentHp)
-      ? Math.max(0, Math.floor(raw.currentHp))
+    typeof raw.currentHp === 'number' && Number.isFinite(raw.currentHp)
+      ? Math.max(0, Math.min(9999, Math.floor(raw.currentHp)))
       : null;
 
   const tempHp =
-    typeof raw.tempHp === 'number' && !Number.isNaN(raw.tempHp)
-      ? Math.max(0, Math.floor(raw.tempHp))
+    typeof raw.tempHp === 'number' && Number.isFinite(raw.tempHp)
+      ? Math.max(0, Math.min(9999, Math.floor(raw.tempHp)))
       : 0;
 
   const expendedSpellSlots: Record<number, number> = {};
   if (raw.expendedSpellSlots && typeof raw.expendedSpellSlots === 'object') {
     for (const [k, v] of Object.entries(raw.expendedSpellSlots as RawAny)) {
       const lv = Number(k);
-      const count = Math.max(0, Math.floor(Number(v) || 0));
+      const count = toFiniteInt(v, 0, 0, 99);
       if (lv >= 1 && lv <= 9 && count > 0) expendedSpellSlots[lv] = count;
     }
   }
 
   const expendedPactSlots =
-    typeof raw.expendedPactSlots === 'number' && !Number.isNaN(raw.expendedPactSlots)
-      ? Math.max(0, Math.floor(raw.expendedPactSlots))
+    typeof raw.expendedPactSlots === 'number' && Number.isFinite(raw.expendedPactSlots)
+      ? Math.max(0, Math.min(99, Math.floor(raw.expendedPactSlots)))
       : 0;
 
   const rawDeath: RawAny =
     raw.deathSaves && typeof raw.deathSaves === 'object' ? raw.deathSaves : {};
   const deathSaves = {
-    successes: Math.max(0, Math.min(3, Math.floor(Number(rawDeath.successes) || 0))),
-    failures: Math.max(0, Math.min(3, Math.floor(Number(rawDeath.failures) || 0))),
+    successes: toFiniteInt(rawDeath.successes, 0, 0, 3),
+    failures: toFiniteInt(rawDeath.failures, 0, 0, 3),
   };
 
   const conditions: string[] = Array.isArray(raw.conditions)
@@ -245,14 +386,14 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
     : [];
 
   const exhaustion =
-    typeof raw.exhaustion === 'number' && !Number.isNaN(raw.exhaustion)
+    typeof raw.exhaustion === 'number' && Number.isFinite(raw.exhaustion)
       ? Math.max(0, Math.min(6, Math.floor(raw.exhaustion)))
       : 0;
 
   const expendedResources: Record<string, number> = {};
   if (raw.expendedResources && typeof raw.expendedResources === 'object') {
     for (const [k, v] of Object.entries(raw.expendedResources as RawAny)) {
-      const n = Math.max(0, Math.floor(Number(v) || 0));
+      const n = toFiniteInt(v, 0, 0, 9999);
       if (k && n > 0) expendedResources[k] = n;
     }
   }
@@ -260,7 +401,7 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
   const expendedHitDice: Record<string, number> = {};
   if (raw.expendedHitDice && typeof raw.expendedHitDice === 'object') {
     for (const [k, v] of Object.entries(raw.expendedHitDice as RawAny)) {
-      const n = Math.max(0, Math.floor(Number(v) || 0));
+      const n = toFiniteInt(v, 0, 0, 99);
       if (/^d\d+$/i.test(k) && n > 0) expendedHitDice[k.toLowerCase()] = n;
     }
   }
@@ -288,18 +429,25 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
     ? [...new Set(raw.wizardSpellbook.filter((s): s is string => typeof s === 'string' && s.length > 0))]
     : [];
 
+  const seenCustomResIds = new Set<string>();
   const customResources: CustomResourceEntry[] = Array.isArray(raw.customResources)
     ? raw.customResources
         .filter((x): x is RawAny => Boolean(x && typeof x === 'object' && typeof x.name === 'string'))
         .map((x) => {
-          const max = Math.max(1, Math.floor(Number(x.max) || 1));
-          const current = Math.max(0, Math.min(max, Math.floor(Number(x.current ?? max))));
+          const max = toFiniteInt(x.max, 1, 1, 9999);
+          const current = toFiniteInt(x.current, max, 0, max);
           const recharge: CustomResourceEntry['recharge'] =
             x.recharge === 'short' || x.recharge === 'long' || x.recharge === 'none'
               ? x.recharge
               : 'long';
+          let resId =
+            typeof x.id === 'string' && x.id.trim() ? x.id.trim() : generateCharacterId();
+          if (seenCustomResIds.has(resId)) {
+            resId = generateCharacterId();
+          }
+          seenCustomResIds.add(resId);
           return {
-            id: typeof x.id === 'string' && x.id ? x.id : generateCharacterId(),
+            id: resId,
             name: String(x.name).trim() || 'Resource',
             max,
             current,
@@ -625,8 +773,8 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
         }
         out.sorcererBonusSpellSwaps = swaps;
       }
-      if (typeof st.arcaneWardHp === 'number' && !Number.isNaN(st.arcaneWardHp)) {
-        out.arcaneWardHp = Math.max(0, Math.floor(st.arcaneWardHp));
+      if (typeof st.arcaneWardHp === 'number' && Number.isFinite(st.arcaneWardHp)) {
+        out.arcaneWardHp = Math.max(0, Math.min(9999, Math.floor(st.arcaneWardHp)));
       } else if (st.arcaneWardHp === null) {
         out.arcaneWardHp = null;
       }
@@ -659,11 +807,10 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
     choices: {
       selections,
       asiChoices,
-      backgroundAbilityBonus: rawChoices.backgroundAbilityBonus,
-      bonusFeatAbility:
-        typeof rawChoices.bonusFeatAbility === 'string'
-          ? (rawChoices.bonusFeatAbility as AbilityKey)
-          : undefined,
+      backgroundAbilityBonus: sanitizeBackgroundAbilityBonus(rawChoices.backgroundAbilityBonus),
+      bonusFeatAbility: isAbilityKey(rawChoices.bonusFeatAbility)
+        ? rawChoices.bonusFeatAbility
+        : undefined,
     },
   };
 }

@@ -14,6 +14,8 @@ import {
   detachCampaignCharacters,
   detachUserCampaignCharacters,
   pruneLocalCharacterCampaignIds,
+  stripUserFromCampaignCharacterEditors,
+  transferUserCampaignCharactersToDm,
   type StorageBackendMode,
 } from './storage';
 
@@ -38,6 +40,39 @@ function clearLegacyGlobalJoinedKey(): void {
 const JOIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Escape Postgres LIKE/ILIKE wildcards (`%`, `_`, `\`) so user input matches literally (B1) */
+export function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
+/** Clear localStorage campaign cache when switching @Username so prior user's campaigns/DM notes never leak (B1) */
+export function clearLocalCampaignCache(): void {
+  try {
+    window.localStorage.removeItem(LOCAL_CAMPAIGNS_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/** Strip private DM data (`dmNotes` and hidden handouts) from a campaign record for non-DM users (B1) */
+export function sanitizeCampaignForUser(
+  campaign: CampaignRecord,
+  currentUsername: string
+): CampaignRecord {
+  if (canEditCampaign(campaign, currentUsername)) {
+    return campaign;
+  }
+  const shared = normalizeCampaignSharedData(campaign.shared_data);
+  return {
+    ...campaign,
+    shared_data: {
+      ...shared,
+      dmNotes: '',
+      handouts: shared.handouts.filter((h) => h.visibleToPlayers),
+    },
+  };
+}
 
 function formatSupabaseError(
   error:
@@ -416,14 +451,18 @@ export function pruneLocalCampaignIds(invalidCampaignIds: string[]): void {
       }
     }
     for (const key of keysToUpdate) {
-      const raw = window.localStorage.getItem(key);
-      if (!raw) continue;
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        const next = parsed.filter(
-          (id): id is string => typeof id === 'string' && id.length > 0 && !invalidSet.has(id)
-        );
-        window.localStorage.setItem(key, JSON.stringify(next));
+      try {
+        const raw = window.localStorage.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const next = parsed.filter(
+            (id): id is string => typeof id === 'string' && id.length > 0 && !invalidSet.has(id)
+          );
+          window.localStorage.setItem(key, JSON.stringify(next));
+        }
+      } catch {
+        // Skip corrupt per-user key without aborting remaining keys
       }
     }
   } catch {
@@ -457,17 +496,17 @@ export async function listUserCampaigns(
   if (supabase) {
     const existingMap = new Map<string, CampaignRecord>();
 
-    // 1. Fetch campaigns DM'd by this user
+    // 1. Fetch campaigns DM'd by this user (escape %/_ wildcards so usernames like '%' cannot dump all rows)
     const dmRes = await supabase
       .from('campaigns')
       .select('*')
-      .ilike('dm_username', currentUsername.trim())
+      .ilike('dm_username', escapeLikePattern(currentUsername.trim()))
       .order('updated_at', { ascending: false });
 
     if (dmRes.error) {
-      const local = localCampaigns.filter((c) =>
-        isCampaignMember(c, currentUsername, userCharCampSet)
-      );
+      const local = localCampaigns
+        .filter((c) => isCampaignMember(c, currentUsername, userCharCampSet))
+        .map((c) => sanitizeCampaignForUser(c, currentUsername));
       return {
         campaigns: local,
         backend: 'local',
@@ -561,9 +600,10 @@ export async function listUserCampaigns(
       }
     }
 
-    // Strict visibility filtering: NEVER expose campaigns where currentUsername is not a member
+    // Strict visibility filtering & DM secret sanitization: NEVER expose or cache non-member campaigns or DM secrets (B1)
     const userList = [...existingMap.values()]
       .filter((c) => isCampaignMember(c, currentUsername, userCharCampSet))
+      .map((c) => sanitizeCampaignForUser(c, currentUsername))
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     const visibleIdSet = new Set(userList.map((c) => c.id));
 
@@ -575,10 +615,8 @@ export async function listUserCampaigns(
         joinedIds.filter((id) => visibleIdSet.has(id)),
         currentUsername
       );
-      const allValidList = [...existingMap.values()].sort((a, b) =>
-        b.updated_at.localeCompare(a.updated_at)
-      );
-      writeLocalCampaigns(allValidList);
+      // B1: Cache ONLY the active user's sanitized visible campaigns (never other users' campaigns)
+      writeLocalCampaigns(userList);
       if (prunedCampaignIds.length > 0) {
         pruneLocalCharacterCampaignIds(prunedCampaignIds);
       }
@@ -594,9 +632,9 @@ export async function listUserCampaigns(
     };
   }
 
-  const local = localCampaigns.filter((c) =>
-    isCampaignMember(c, currentUsername, userCharCampSet)
-  );
+  const local = localCampaigns
+    .filter((c) => isCampaignMember(c, currentUsername, userCharCampSet))
+    .map((c) => sanitizeCampaignForUser(c, currentUsername));
   return { campaigns: local, backend: 'local', prunedCampaignIds: [] };
 }
 
@@ -693,7 +731,7 @@ export async function joinCampaignByCode(
     const { data, error } = await supabase
       .from('campaigns')
       .select('*')
-      .ilike('join_code', code)
+      .ilike('join_code', escapeLikePattern(code))
       .maybeSingle();
 
     if (error) {
@@ -735,19 +773,23 @@ export async function joinCampaignByCode(
             };
           }
 
-          const saved = normalizeCampaignRecord(updateRes.data) ?? {
-            ...norm,
-            member_usernames: nextMembers,
-            updated_at: now,
-          };
+          const saved = sanitizeCampaignForUser(
+            normalizeCampaignRecord(updateRes.data) ?? {
+              ...norm,
+              member_usernames: nextMembers,
+              updated_at: now,
+            },
+            cleanUser
+          );
           upsertLocalCampaign(saved);
           rememberJoinedCampaign(saved.id, cleanUser);
           return { campaign: saved, backend: 'supabase' };
         }
 
-        upsertLocalCampaign(norm);
-        rememberJoinedCampaign(norm.id, cleanUser);
-        return { campaign: norm, backend: 'supabase' };
+        const sanitizedNorm = sanitizeCampaignForUser(norm, cleanUser);
+        upsertLocalCampaign(sanitizedNorm);
+        rememberJoinedCampaign(sanitizedNorm.id, cleanUser);
+        return { campaign: sanitizedNorm, backend: 'supabase' };
       }
     }
     return {
@@ -780,7 +822,7 @@ export async function joinCampaignByCode(
   };
 }
 
-/** Leave a campaign (non-DM): removes currentUsername from `member_usernames` in Supabase & localStorage */
+/** Leave a campaign (non-Primary DM): removes currentUsername from BOTH `member_usernames` and `editor_usernames` (B3) */
 export async function leaveCampaign(
   campaign: CampaignRecord,
   currentUsername: string
@@ -793,10 +835,14 @@ export async function leaveCampaign(
   const nextMembers = (campaign.member_usernames ?? []).filter(
     (u) => u.trim().toLowerCase() !== userLower
   );
+  const nextEditors = (campaign.editor_usernames ?? []).filter(
+    (u) => u.trim().toLowerCase() !== userLower
+  );
   const now = new Date().toISOString();
   const updated: CampaignRecord = {
     ...campaign,
     member_usernames: nextMembers,
+    editor_usernames: nextEditors,
     updated_at: now,
   };
 
@@ -805,6 +851,7 @@ export async function leaveCampaign(
       .from('campaigns')
       .update({
         member_usernames: nextMembers,
+        editor_usernames: nextEditors,
         updated_at: now,
       })
       .eq('id', campaign.id)
@@ -820,13 +867,13 @@ export async function leaveCampaign(
     }
 
     const saved = normalizeCampaignRecord(data) ?? updated;
-    upsertLocalCampaign(saved);
     forgetJoinedCampaign(campaign.id, currentUsername);
+    writeLocalCampaigns(readLocalCampaigns().filter((c) => c.id !== campaign.id));
     return { campaign: saved, backend: 'supabase' };
   }
 
-  upsertLocalCampaign(updated);
   forgetJoinedCampaign(campaign.id, currentUsername);
+  writeLocalCampaigns(readLocalCampaigns().filter((c) => c.id !== campaign.id));
   return { campaign: updated, backend: 'local' };
 }
 
@@ -957,28 +1004,82 @@ export async function updateCampaignAllowedSources(
   return { campaign: updated, backend: 'local' };
 }
 
-/** Persist updated shared_data (Session Recaps, Handouts, Party Loot, DM Screen) to Supabase & local cache */
+/** Persist updated shared_data (Session Recaps, Handouts, Party Loot, DM Screen) to Supabase & local cache.
+ *  When `changedKeys` is supplied, merges ONLY the modified top-level keys into the latest remote `shared_data`
+ *  so concurrent player loot edits never overwrite DM notes or hidden handouts (B8). */
 export async function saveCampaignSharedData(
   campaign: CampaignRecord,
-  sharedData: CampaignSharedData
+  sharedData: CampaignSharedData,
+  options?: {
+    changedKeys?: Array<keyof CampaignSharedData>;
+    currentUsername?: string;
+  }
 ): Promise<{
   campaign: CampaignRecord | null;
   backend: StorageBackendMode;
   error?: string;
 }> {
-  const normalizedShared = normalizeCampaignSharedData(sharedData);
+  const normalizedIncoming = normalizeCampaignSharedData(sharedData);
+  const callerUsername = options?.currentUsername ?? '';
+  const callerCanManageDm = callerUsername ? canEditCampaign(campaign, callerUsername) : true;
+  const requestedKeys = options?.changedKeys;
   const now = new Date().toISOString();
-  const updated: CampaignRecord = {
-    ...campaign,
-    shared_data: normalizedShared,
-    updated_at: now,
-  };
 
   if (supabase) {
+    let payloadToWrite = normalizedIncoming;
+
+    if (requestedKeys && requestedKeys.length > 0) {
+      const table = supabase.from('campaigns');
+      let baseShared = normalizeCampaignSharedData(campaign.shared_data);
+      if (typeof table.select === 'function') {
+        const latestRes = await table
+          .select('shared_data')
+          .eq('id', campaign.id)
+          .maybeSingle();
+        if (!latestRes.error && latestRes.data && typeof latestRes.data === 'object') {
+          const rawRemote = (latestRes.data as Record<string, unknown>).shared_data;
+          if (rawRemote !== undefined) {
+            baseShared = normalizeCampaignSharedData(rawRemote);
+          }
+        }
+      }
+      const merged: CampaignSharedData = { ...baseShared };
+      for (const key of requestedKeys) {
+        // Non-DM callers must never overwrite DM-private keys (`dmNotes` or `handouts`)
+        if (!callerCanManageDm && (key === 'dmNotes' || key === 'handouts')) continue;
+        if (key === 'recaps') merged.recaps = normalizedIncoming.recaps;
+        else if (key === 'handouts') merged.handouts = normalizedIncoming.handouts;
+        else if (key === 'partyCurrency') merged.partyCurrency = normalizedIncoming.partyCurrency;
+        else if (key === 'partyStash') merged.partyStash = normalizedIncoming.partyStash;
+        else if (key === 'dmNotes') merged.dmNotes = normalizedIncoming.dmNotes;
+      }
+      payloadToWrite = normalizeCampaignSharedData(merged);
+    } else if (!callerCanManageDm) {
+      // Safety guard: even without changedKeys, never let a non-DM overwrite dmNotes/handouts
+      const table = supabase.from('campaigns');
+      if (typeof table.select === 'function') {
+        const latestRes = await table
+          .select('shared_data')
+          .eq('id', campaign.id)
+          .maybeSingle();
+        if (!latestRes.error && latestRes.data && typeof latestRes.data === 'object') {
+          const rawRemote = (latestRes.data as Record<string, unknown>).shared_data;
+          if (rawRemote !== undefined) {
+            const remoteShared = normalizeCampaignSharedData(rawRemote);
+            payloadToWrite = {
+              ...normalizedIncoming,
+              dmNotes: remoteShared.dmNotes,
+              handouts: remoteShared.handouts,
+            };
+          }
+        }
+      }
+    }
+
     const { data, error } = await supabase
       .from('campaigns')
       .update({
-        shared_data: normalizedShared,
+        shared_data: payloadToWrite,
         updated_at: now,
       })
       .eq('id', campaign.id)
@@ -993,17 +1094,29 @@ export async function saveCampaignSharedData(
       };
     }
 
-    const saved = normalizeCampaignRecord(data) ?? updated;
+    const rawSaved = normalizeCampaignRecord(data) ?? {
+      ...campaign,
+      shared_data: payloadToWrite,
+      updated_at: now,
+    };
+    const saved = callerUsername ? sanitizeCampaignForUser(rawSaved, callerUsername) : rawSaved;
     upsertLocalCampaign(saved);
     return { campaign: saved, backend: 'supabase' };
   }
 
-  upsertLocalCampaign(updated);
-  return { campaign: updated, backend: 'local' };
+  const updated: CampaignRecord = {
+    ...campaign,
+    shared_data: normalizedIncoming,
+    updated_at: now,
+  };
+  const savedLocal = callerUsername ? sanitizeCampaignForUser(updated, callerUsername) : updated;
+  upsertLocalCampaign(savedLocal);
+  return { campaign: savedLocal, backend: 'local' };
 }
 
 /** Remove/kick a member from a campaign (Primary DM only): removes from member_usernames & editor_usernames,
- *  and optionally detaches their campaign characters back to Standalone. */
+ *  strips per-character editor access in this campaign, and either detaches their characters to Standalone
+ *  or transfers retained roster characters to the DM so the kicked user loses all campaign access (B3). */
 export async function removeCampaignMember(
   campaign: CampaignRecord,
   targetUsername: string,
@@ -1011,6 +1124,8 @@ export async function removeCampaignMember(
 ): Promise<{
   campaign: CampaignRecord | null;
   detachedCharacterIds: string[];
+  strippedEditorCharacterIds: string[];
+  transferredCharacterIds: string[];
   backend: StorageBackendMode;
   error?: string;
 }> {
@@ -1019,6 +1134,8 @@ export async function removeCampaignMember(
     return {
       campaign: null,
       detachedCharacterIds: [],
+      strippedEditorCharacterIds: [],
+      transferredCharacterIds: [],
       backend: supabase ? 'supabase' : 'local',
       error: 'Cannot remove the primary DM from their own campaign.',
     };
@@ -1038,11 +1155,7 @@ export async function removeCampaignMember(
     updated_at: now,
   };
 
-  let detachedCharacterIds: string[] = [];
-  if (detachCharacters) {
-    detachedCharacterIds = await detachUserCampaignCharacters(campaign.id, targetUsername);
-  }
-
+  // Update campaign membership FIRST so failed DB writes don't prematurely detach characters
   if (supabase) {
     const { data, error } = await supabase
       .from('campaigns')
@@ -1058,21 +1171,57 @@ export async function removeCampaignMember(
     if (error || !data) {
       return {
         campaign: null,
-        detachedCharacterIds,
+        detachedCharacterIds: [],
+        strippedEditorCharacterIds: [],
+        transferredCharacterIds: [],
         backend: 'supabase',
         error: `Failed to remove member in Supabase: ${formatSupabaseError(error)}`,
       };
     }
 
+    const strippedEditorCharacterIds = await stripUserFromCampaignCharacterEditors(
+      campaign.id,
+      targetUsername
+    );
+    const detachedCharacterIds = detachCharacters
+      ? await detachUserCampaignCharacters(campaign.id, targetUsername)
+      : [];
+    const transferredCharacterIds = !detachCharacters
+      ? await transferUserCampaignCharactersToDm(campaign.id, targetUsername, campaign.dm_username)
+      : [];
+
     const saved = normalizeCampaignRecord(data) ?? updated;
     upsertLocalCampaign(saved);
     forgetJoinedCampaign(campaign.id, targetUsername);
-    return { campaign: saved, detachedCharacterIds, backend: 'supabase' };
+    return {
+      campaign: saved,
+      detachedCharacterIds,
+      strippedEditorCharacterIds,
+      transferredCharacterIds,
+      backend: 'supabase',
+    };
   }
+
+  const strippedEditorCharacterIds = await stripUserFromCampaignCharacterEditors(
+    campaign.id,
+    targetUsername
+  );
+  const detachedCharacterIds = detachCharacters
+    ? await detachUserCampaignCharacters(campaign.id, targetUsername)
+    : [];
+  const transferredCharacterIds = !detachCharacters
+    ? await transferUserCampaignCharactersToDm(campaign.id, targetUsername, campaign.dm_username)
+    : [];
 
   upsertLocalCampaign(updated);
   forgetJoinedCampaign(campaign.id, targetUsername);
-  return { campaign: updated, detachedCharacterIds, backend: 'local' };
+  return {
+    campaign: updated,
+    detachedCharacterIds,
+    strippedEditorCharacterIds,
+    transferredCharacterIds,
+    backend: 'local',
+  };
 }
 
 /** Regenerate a campaign's 6-character unique Join Code (Primary DM only) */
@@ -1157,7 +1306,10 @@ export async function deleteCampaign(campaignId: string): Promise<{
 
 /** Fetch the latest campaign record (used for manual Refresh fallback).
  *  Prunes the campaign ID from localStorage if Supabase confirms it no longer exists. */
-export async function fetchCampaignById(campaignId: string): Promise<CampaignRecord | null> {
+export async function fetchCampaignById(
+  campaignId: string,
+  currentUsername?: string
+): Promise<CampaignRecord | null> {
   if (supabase) {
     const { data, error } = await supabase
       .from('campaigns')
@@ -1168,8 +1320,9 @@ export async function fetchCampaignById(campaignId: string): Promise<CampaignRec
       if (data) {
         const norm = normalizeCampaignRecord(data);
         if (norm) {
-          upsertLocalCampaign(norm);
-          return norm;
+          const sanitized = currentUsername ? sanitizeCampaignForUser(norm, currentUsername) : norm;
+          upsertLocalCampaign(sanitized);
+          return sanitized;
         }
       }
       // Confirmed absent in Supabase `campaigns` table — prune stale localStorage entry
@@ -1177,7 +1330,8 @@ export async function fetchCampaignById(campaignId: string): Promise<CampaignRec
       return null;
     }
   }
-  return readLocalCampaigns().find((c) => c.id === campaignId) ?? null;
+  const found = readLocalCampaigns().find((c) => c.id === campaignId) ?? null;
+  return found && currentUsername ? sanitizeCampaignForUser(found, currentUsername) : found;
 }
 
 /** Persist updated initiative_state to Supabase campaigns row (and local cache) */
@@ -1224,10 +1378,11 @@ export async function saveCampaignInitiative(
   return { campaign: updated, backend: 'local' };
 }
 
-/** Subscribe to Supabase Realtime updates on a single campaign row */
+/** Subscribe to Supabase Realtime updates on a single campaign row (sanitizes DM secrets for non-DMs) */
 export function subscribeToCampaign(
   campaignId: string,
-  onUpdate: (updated: CampaignRecord) => void
+  onUpdate: (updated: CampaignRecord) => void,
+  currentUsername?: string
 ): () => void {
   if (!supabase) return () => {};
 
@@ -1244,8 +1399,9 @@ export function subscribeToCampaign(
       (payload) => {
         const norm = normalizeCampaignRecord(payload.new);
         if (norm) {
-          upsertLocalCampaign(norm);
-          onUpdate(norm);
+          const sanitized = currentUsername ? sanitizeCampaignForUser(norm, currentUsername) : norm;
+          upsertLocalCampaign(sanitized);
+          onUpdate(sanitized);
         }
       }
     )

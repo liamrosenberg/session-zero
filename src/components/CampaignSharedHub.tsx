@@ -36,7 +36,10 @@ interface CampaignSharedHubProps {
   rosterNames: string[];
   isSupabaseMode: boolean;
   isBusy: boolean;
-  onSaveSharedData: (next: CampaignSharedData) => Promise<boolean>;
+  onSaveSharedData: (
+    next: CampaignSharedData,
+    changedKeys?: Array<keyof CampaignSharedData>
+  ) => Promise<boolean>;
   onRefresh: () => void;
 }
 
@@ -97,23 +100,64 @@ export function CampaignSharedHub({
   const [dmDraft, setDmDraft] = useState(shared.dmNotes);
   const [dmSaveState, setDmSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const dmAutoSaveTimer = useRef<number | null>(null);
-  const latestSharedRef = useRef(shared);
-  latestSharedRef.current = shared;
+  const dmDirtyRef = useRef(false);
+  const dmDraftRef = useRef(shared.dmNotes);
+  const activeCampaignIdRef = useRef(campaign.id);
+  activeCampaignIdRef.current = campaign.id;
+  // Updated in a post-commit effect so [campaign.id] cleanup always flushes to the PREVIOUS campaign
+  const dmContextRef = useRef({
+    shared,
+    canManage,
+    save: onSaveSharedData,
+  });
 
-  // Sync DM draft when switching campaigns or receiving external Realtime updates while idle
+  // Flush unsaved DM notes to the outgoing campaign on campaign switch or unmount
   useEffect(() => {
-    if (dmSaveState !== 'saving') {
-      setDmDraft(shared.dmNotes);
-    }
-  }, [campaign.id, shared.dmNotes, dmSaveState]);
+    dmDirtyRef.current = false;
+    dmDraftRef.current = shared.dmNotes;
+    setDmDraft(shared.dmNotes);
+    setDmSaveState('idle');
 
-  useEffect(() => {
     return () => {
       if (dmAutoSaveTimer.current !== null) {
         window.clearTimeout(dmAutoSaveTimer.current);
+        dmAutoSaveTimer.current = null;
+      }
+      if (dmDirtyRef.current && dmContextRef.current.canManage) {
+        dmDirtyRef.current = false;
+        void dmContextRef.current.save(
+          { ...dmContextRef.current.shared, dmNotes: dmDraftRef.current },
+          ['dmNotes']
+        );
       }
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campaign.id]);
+
+  // Keep dmContextRef synced after commit (runs after [campaign.id] cleanup)
+  useEffect(() => {
+    dmContextRef.current = { shared, canManage, save: onSaveSharedData };
+  }, [shared, canManage, onSaveSharedData]);
+
+  // Sync DM draft from external Realtime updates only when not locally dirty
+  useEffect(() => {
+    if (!dmDirtyRef.current) {
+      dmDraftRef.current = shared.dmNotes;
+      setDmDraft(shared.dmNotes);
+    }
+  }, [shared.dmNotes]);
+
+  // Cancel pending DM note saves if permissions drop
+  useEffect(() => {
+    if (!canManage) {
+      if (dmAutoSaveTimer.current !== null) {
+        window.clearTimeout(dmAutoSaveTimer.current);
+        dmAutoSaveTimer.current = null;
+      }
+      dmDirtyRef.current = false;
+      setDmSaveState('idle');
+    }
+  }, [canManage]);
 
   const visibleHandouts = canManage
     ? shared.handouts
@@ -164,7 +208,7 @@ export function CampaignSharedHub({
       };
       nextRecaps = [created, ...shared.recaps];
     }
-    const ok = await onSaveSharedData({ ...shared, recaps: nextRecaps });
+    const ok = await onSaveSharedData({ ...shared, recaps: nextRecaps }, ['recaps']);
     if (ok) {
       setShowRecapForm(false);
       setEditingRecapId(null);
@@ -173,10 +217,13 @@ export function CampaignSharedHub({
 
   const handleDeleteRecap = async (id: string) => {
     if (!window.confirm('Delete this session recap?')) return;
-    await onSaveSharedData({
-      ...shared,
-      recaps: shared.recaps.filter((r) => r.id !== id),
-    });
+    await onSaveSharedData(
+      {
+        ...shared,
+        recaps: shared.recaps.filter((r) => r.id !== id),
+      },
+      ['recaps']
+    );
   };
 
   // --- Handout Handlers ---
@@ -228,7 +275,7 @@ export function CampaignSharedHub({
       };
       nextHandouts = [created, ...shared.handouts];
     }
-    const ok = await onSaveSharedData({ ...shared, handouts: nextHandouts });
+    const ok = await onSaveSharedData({ ...shared, handouts: nextHandouts }, ['handouts']);
     if (ok) {
       setShowHandoutForm(false);
       setEditingHandoutId(null);
@@ -246,15 +293,18 @@ export function CampaignSharedHub({
           }
         : item
     );
-    await onSaveSharedData({ ...shared, handouts: nextHandouts });
+    await onSaveSharedData({ ...shared, handouts: nextHandouts }, ['handouts']);
   };
 
   const handleDeleteHandout = async (id: string) => {
     if (!canManage || !window.confirm('Delete this handout?')) return;
-    await onSaveSharedData({
-      ...shared,
-      handouts: shared.handouts.filter((h) => h.id !== id),
-    });
+    await onSaveSharedData(
+      {
+        ...shared,
+        handouts: shared.handouts.filter((h) => h.id !== id),
+      },
+      ['handouts']
+    );
   };
 
   // --- Party Loot & Treasury Handlers ---
@@ -262,18 +312,24 @@ export function CampaignSharedHub({
 
   const handleAdjustCurrency = async (key: keyof CurrencyPouch, delta: number) => {
     const nextVal = Math.max(0, (shared.partyCurrency[key] ?? 0) + delta);
-    await onSaveSharedData({
-      ...shared,
-      partyCurrency: { ...shared.partyCurrency, [key]: nextVal },
-    });
+    await onSaveSharedData(
+      {
+        ...shared,
+        partyCurrency: { ...shared.partyCurrency, [key]: nextVal },
+      },
+      ['partyCurrency']
+    );
   };
 
   const handleSetCurrency = async (key: keyof CurrencyPouch, value: number) => {
     const nextVal = Math.max(0, Math.floor(value) || 0);
-    await onSaveSharedData({
-      ...shared,
-      partyCurrency: { ...shared.partyCurrency, [key]: nextVal },
-    });
+    await onSaveSharedData(
+      {
+        ...shared,
+        partyCurrency: { ...shared.partyCurrency, [key]: nextVal },
+      },
+      ['partyCurrency']
+    );
   };
 
   const handleAddStashItem = async (e: React.FormEvent) => {
@@ -286,10 +342,13 @@ export function CampaignSharedHub({
       notes: stashNotes.trim() || undefined,
       claimedBy: stashClaimedBy.trim() || undefined,
     };
-    const ok = await onSaveSharedData({
-      ...shared,
-      partyStash: [item, ...shared.partyStash],
-    });
+    const ok = await onSaveSharedData(
+      {
+        ...shared,
+        partyStash: [item, ...shared.partyStash],
+      },
+      ['partyStash']
+    );
     if (ok) {
       setStashName('');
       setStashQty('1');
@@ -304,7 +363,7 @@ export function CampaignSharedHub({
         item.id === id ? { ...item, quantity: item.quantity + delta } : item
       )
       .filter((item) => item.quantity > 0);
-    await onSaveSharedData({ ...shared, partyStash: next });
+    await onSaveSharedData({ ...shared, partyStash: next }, ['partyStash']);
   };
 
   const handleSaveStashEdit = async (id: string) => {
@@ -317,38 +376,72 @@ export function CampaignSharedHub({
           }
         : item
     );
-    const ok = await onSaveSharedData({ ...shared, partyStash: next });
+    const ok = await onSaveSharedData({ ...shared, partyStash: next }, ['partyStash']);
     if (ok) setEditingStashId(null);
   };
 
   const handleRemoveStashItem = async (id: string) => {
-    await onSaveSharedData({
-      ...shared,
-      partyStash: shared.partyStash.filter((i) => i.id !== id),
-    });
+    await onSaveSharedData(
+      {
+        ...shared,
+        partyStash: shared.partyStash.filter((i) => i.id !== id),
+      },
+      ['partyStash']
+    );
   };
 
   // --- DM Screen Private Notes Auto-Save ---
   const handleChangeDmNotes = (val: string) => {
+    if (!canManage) return;
+    dmDirtyRef.current = true;
+    dmDraftRef.current = val;
     setDmDraft(val);
     setDmSaveState('saving');
     if (dmAutoSaveTimer.current !== null) {
       window.clearTimeout(dmAutoSaveTimer.current);
     }
+    const scheduledCampaignId = campaign.id;
     dmAutoSaveTimer.current = window.setTimeout(async () => {
-      const ok = await onSaveSharedData({ ...latestSharedRef.current, dmNotes: val });
-      setDmSaveState(ok ? 'saved' : 'idle');
+      dmAutoSaveTimer.current = null;
+      if (!dmContextRef.current.canManage || activeCampaignIdRef.current !== scheduledCampaignId) {
+        return;
+      }
+      const ok = await dmContextRef.current.save(
+        { ...dmContextRef.current.shared, dmNotes: val },
+        ['dmNotes']
+      );
+      if (activeCampaignIdRef.current !== scheduledCampaignId) return;
+      if (ok) {
+        if (dmDraftRef.current === val) {
+          dmDirtyRef.current = false;
+          setDmSaveState('saved');
+        }
+      } else {
+        setDmSaveState('idle');
+      }
     }, 1000);
   };
 
   const handleSaveDmNotesNow = async () => {
+    if (!canManage) return;
     if (dmAutoSaveTimer.current !== null) {
       window.clearTimeout(dmAutoSaveTimer.current);
       dmAutoSaveTimer.current = null;
     }
+    const draftToSave = dmDraftRef.current;
     setDmSaveState('saving');
-    const ok = await onSaveSharedData({ ...shared, dmNotes: dmDraft });
-    setDmSaveState(ok ? 'saved' : 'idle');
+    const ok = await onSaveSharedData(
+      { ...dmContextRef.current.shared, dmNotes: draftToSave },
+      ['dmNotes']
+    );
+    if (ok) {
+      if (dmDraftRef.current === draftToSave) {
+        dmDirtyRef.current = false;
+        setDmSaveState('saved');
+      }
+    } else {
+      setDmSaveState('idle');
+    }
   };
 
   const sortedRecaps = [...shared.recaps].sort((a, b) => b.date.localeCompare(a.date));

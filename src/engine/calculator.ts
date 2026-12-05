@@ -231,6 +231,7 @@ function resolveClassEntries(
       : [{ classId: compendium.classes[0]?.id ?? 'fighter-xphb', subclassId: null, level: 1 }];
 
   const resolved: ResolvedClassEntry[] = [];
+  const seenClassIndex = new Map<string, number>();
   let runningLevel = 0;
 
   for (let i = 0; i < rawEntries.length; i++) {
@@ -240,9 +241,26 @@ function resolveClassEntries(
 
     const level = Math.max(1, Math.min(remainingBudget, Math.floor(raw.level || 1)));
     const cls = resolveSingleClass(raw.classId, state.ruleset, compendium);
-    const subclass = resolveSubclass(raw.subclassId, level, cls, state.ruleset);
+    const existingIdx = seenClassIndex.get(cls.id);
 
-    resolved.push({ cls, subclass, level, isStarting: i === 0 });
+    if (existingIdx !== undefined) {
+      // B12: Defensively merge duplicate class entries from legacy/corrupted saves
+      const existing = resolved[existingIdx];
+      const mergedLevel = existing.level + level;
+      const mergedSubclass =
+        existing.subclass ?? resolveSubclass(raw.subclassId, mergedLevel, cls, state.ruleset);
+      resolved[existingIdx] = {
+        ...existing,
+        level: mergedLevel,
+        subclass: mergedSubclass,
+      };
+      runningLevel += level;
+      continue;
+    }
+
+    const subclass = resolveSubclass(raw.subclassId, level, cls, state.ruleset);
+    seenClassIndex.set(cls.id, resolved.length);
+    resolved.push({ cls, subclass, level, isStarting: resolved.length === 0 });
     runningLevel += level;
   }
 

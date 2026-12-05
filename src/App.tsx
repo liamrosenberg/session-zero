@@ -24,6 +24,7 @@ import { createDefaultCharacter, generateCharacterId } from './data/defaultChara
 import {
   canEditCharacter,
   canManageCharacterEditors,
+  clearLocalCharacterCache,
   deleteCharacter,
   getStorageMode,
   getUserCharacterCampaignIds,
@@ -38,6 +39,7 @@ import {
 } from './persistence/storage';
 import {
   canEditCampaign,
+  clearLocalCampaignCache,
   createCampaign,
   deleteCampaign,
   fetchCampaignById,
@@ -60,6 +62,7 @@ import {
 } from './persistence/campaigns';
 import {
   downloadCharacterJson,
+  MAX_IMPORT_FILE_BYTES,
   parseImportedCharacterJson,
 } from './persistence/exportImport';
 import { TopBar, type AppViewMode, type SheetMode } from './components/TopBar';
@@ -166,56 +169,26 @@ export default function App() {
 
   const activeCharacterCampaign = useMemo(() => {
     if (!character?.campaignId) return null;
-    return visibleCampaigns.find((c) => c.id === character.campaignId) ?? activeCampaign ?? null;
-  }, [character?.campaignId, visibleCampaigns, activeCampaign]);
+    return visibleCampaigns.find((c) => c.id === character.campaignId) ?? null;
+  }, [character?.campaignId, visibleCampaigns]);
 
   const isReadOnlySheet = useMemo(() => {
     if (!character) return false;
-    const contextCampaign =
-      viewMode === 'campaigns' && campaignSubTab === 'sheet'
-        ? activeCampaign ?? activeCharacterCampaign
-        : activeCharacterCampaign;
-    return !canEditCharacter(character, contextCampaign, currentUsername);
-  }, [
-    viewMode,
-    campaignSubTab,
-    activeCampaign,
-    activeCharacterCampaign,
-    character,
-    currentUsername,
-  ]);
+    return !canEditCharacter(character, activeCharacterCampaign, currentUsername);
+  }, [activeCharacterCampaign, character, currentUsername]);
+
+  const isReadOnlyRef = useRef<boolean>(false);
+  isReadOnlyRef.current = isReadOnlySheet;
 
   const canManageActiveCharacter = useMemo(() => {
     if (!character) return false;
-    const contextCampaign =
-      viewMode === 'campaigns' && campaignSubTab === 'sheet'
-        ? activeCampaign ?? activeCharacterCampaign
-        : activeCharacterCampaign;
-    return canManageCharacterEditors(character, contextCampaign, currentUsername);
-  }, [
-    viewMode,
-    campaignSubTab,
-    activeCampaign,
-    activeCharacterCampaign,
-    character,
-    currentUsername,
-  ]);
+    return canManageCharacterEditors(character, activeCharacterCampaign, currentUsername);
+  }, [activeCharacterCampaign, character, currentUsername]);
 
   const isActiveSheetShared = useMemo(() => {
     if (!character) return false;
-    const contextCampaign =
-      viewMode === 'campaigns' && campaignSubTab === 'sheet'
-        ? activeCampaign ?? activeCharacterCampaign
-        : activeCharacterCampaign;
-    return isEditingViaCharacterShare(character, contextCampaign, currentUsername);
-  }, [
-    viewMode,
-    campaignSubTab,
-    activeCampaign,
-    activeCharacterCampaign,
-    character,
-    currentUsername,
-  ]);
+    return isEditingViaCharacterShare(character, activeCharacterCampaign, currentUsername);
+  }, [activeCharacterCampaign, character, currentUsername]);
 
   const activeCampaignRosterPlayers = useMemo(() => {
     const campId =
@@ -281,6 +254,18 @@ export default function App() {
     }, durationMs);
   }, []);
 
+  const cancelPendingRpAutoSave = useCallback(() => {
+    if (rpAutoSaveTimerRef.current !== null) {
+      window.clearTimeout(rpAutoSaveTimerRef.current);
+      rpAutoSaveTimerRef.current = null;
+    }
+    if (rpSavedResetTimerRef.current !== null) {
+      window.clearTimeout(rpSavedResetTimerRef.current);
+      rpSavedResetTimerRef.current = null;
+    }
+    setNotesAutoSaveStatus('idle');
+  }, []);
+
   const detachPrunedCampaignsInMemory = useCallback((prunedIds: string[]) => {
     if (prunedIds.length === 0) return;
     const prunedSet = new Set(prunedIds);
@@ -291,16 +276,14 @@ export default function App() {
           : rec
       )
     );
-    setCharacter((prev) => {
-      if (prev && prev.campaignId && prunedSet.has(prev.campaignId)) {
-        const detached = { ...prev, campaignId: null };
-        setSavedSnapshotJson((snap) =>
-          snap === JSON.stringify(prev) ? JSON.stringify(detached) : snap
-        );
-        return detached;
-      }
-      return prev;
-    });
+    const currentChar = latestCharacterRef.current;
+    if (currentChar && currentChar.campaignId && prunedSet.has(currentChar.campaignId)) {
+      const prevJson = JSON.stringify(currentChar);
+      const detached = { ...currentChar, campaignId: null };
+      const detachedJson = JSON.stringify(detached);
+      setCharacter(detached);
+      setSavedSnapshotJson((snap) => (snap === prevJson ? detachedJson : snap));
+    }
     setActiveCampaignId((prev) => (prev && prunedSet.has(prev) ? null : prev));
   }, []);
 
@@ -313,13 +296,13 @@ export default function App() {
         if (cancelled) return;
         setCompendium(data);
 
-        const res = await listCharacters();
+        const bootUser = getStoredUsername();
+        const res = await listCharacters(bootUser);
         if (cancelled) return;
         setSavedCharacters(res.records);
         setStorageMode(res.backend);
         if (res.warning) flashStatus(res.warning);
 
-        const bootUser = getStoredUsername();
         const visibleStandalone = res.records.filter((r) =>
           isVisibleStandaloneCharacter(r, bootUser)
         );
@@ -364,10 +347,14 @@ export default function App() {
   // Subscribe to Supabase Realtime updates on the active campaign (live Initiative sync)
   useEffect(() => {
     if (!activeCampaignId) return;
-    return subscribeToCampaign(activeCampaignId, (updated) => {
-      setCampaigns((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-    });
-  }, [activeCampaignId]);
+    return subscribeToCampaign(
+      activeCampaignId,
+      (updated) => {
+        setCampaigns((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      },
+      currentUsername
+    );
+  }, [activeCampaignId, currentUsername]);
 
   const sheet = useMemo(() => {
     if (!compendium || !character) return null;
@@ -375,6 +362,7 @@ export default function App() {
   }, [compendium, character]);
 
   const updateCharacter = useCallback((updater: (prev: CharacterState) => CharacterState) => {
+    if (isReadOnlyRef.current) return;
     setCharacter((prev) => (prev ? updater(prev) : prev));
   }, []);
 
@@ -519,6 +507,12 @@ export default function App() {
       patch: { classId?: string; subclassId?: string | null; level?: number }
     ) => {
       updateCharacter((prev) => {
+        if (
+          patch.classId &&
+          prev.classes.some((c, i) => i !== index && c.classId === patch.classId)
+        ) {
+          return prev;
+        }
         const otherTotal = prev.classes.reduce(
           (sum, c, i) => (i === index ? sum : sum + c.level),
           0
@@ -555,8 +549,7 @@ export default function App() {
 
       const editionClasses = compendium.classes.filter((c) => c.edition === prev.ruleset);
       const usedIds = new Set(prev.classes.map((c) => c.classId));
-      const candidate =
-        editionClasses.find((c) => !usedIds.has(c.id)) ?? editionClasses[0];
+      const candidate = editionClasses.find((c) => !usedIds.has(c.id));
       if (!candidate) return prev;
 
       return {
@@ -800,22 +793,26 @@ export default function App() {
 
   const handleToggleBuff = useCallback(
     (buffId: string) => {
-      let droppedConcForRage = false;
+      if (isReadOnlyRef.current) return;
+      const cur = latestCharacterRef.current;
+      const turningOnRage = Boolean(
+        cur && buffId === 'rage' && !cur.activeBuffs.includes('rage')
+      );
+      const droppedConcForRage = Boolean(turningOnRage && cur?.concentratingSpell);
+
       updateCharacter((prev) => {
         const exists = prev.activeBuffs.includes(buffId);
         const nextBuffs = exists
           ? prev.activeBuffs.filter((b) => b !== buffId)
           : [...prev.activeBuffs, buffId];
-        const turningOnRage = !exists && buffId === 'rage';
-        if (turningOnRage && prev.concentratingSpell) {
-          droppedConcForRage = true;
-        }
+        const enteringRage = !exists && buffId === 'rage';
         return {
           ...prev,
           activeBuffs: nextBuffs,
-          concentratingSpell: turningOnRage ? null : prev.concentratingSpell,
+          concentratingSpell: enteringRage ? null : prev.concentratingSpell,
         };
       });
+
       if (droppedConcForRage) {
         setConcentrationPrompt(null);
         flashStatus('Entered Rage — concentration dropped.');
@@ -897,25 +894,37 @@ export default function App() {
 
   const handleToggleWizardPrepared = useCallback(
     (spellId: string) => {
-      if (!sheet?.spellcasting.wizardClassId) return;
+      if (isReadOnlyRef.current) return;
+      const cur = latestCharacterRef.current;
+      if (!cur || !sheet?.spellcasting.wizardClassId) return;
       const slotId = `spells-${sheet.spellcasting.wizardClassId}`;
       const limit = sheet.spellcasting.wizardPreparedLimit ?? 1;
       const maxLv = sheet.spellcasting.wizardMaxSpellLevel ?? 9;
       const spellObj = compendium?.spells.find((s) => s.id === spellId);
+      const currentPrepared = cur.choices.selections[slotId] ?? [];
+
+      if (!currentPrepared.includes(spellId)) {
+        if (spellObj && spellObj.level > maxLv) {
+          flashStatus(
+            `Cannot prepare Lv ${spellObj.level} spell (Wizard max preparable level is Lv ${maxLv}).`
+          );
+          return;
+        }
+        if (currentPrepared.length >= limit) {
+          flashStatus(`Prepared spell limit reached (${limit}). Unprepare a spell first.`);
+          return;
+        }
+      }
 
       updateCharacter((prev) => {
         const existing = prev.choices.selections[slotId] ?? [];
         let next: string[];
         if (existing.includes(spellId)) {
           next = existing.filter((id) => id !== spellId);
-        } else if (spellObj && spellObj.level > maxLv) {
-          flashStatus(`Cannot prepare Lv ${spellObj.level} spell (Wizard max preparable level is Lv ${maxLv}).`);
+        } else if ((spellObj && spellObj.level > maxLv) || existing.length >= limit) {
           return prev;
-        } else if (existing.length < limit) {
-          next = [...existing, spellId];
         } else {
-          flashStatus(`Prepared spell limit reached (${limit}). Unprepare a spell first.`);
-          return prev;
+          next = [...existing, spellId];
         }
         return {
           ...prev,
@@ -1094,24 +1103,28 @@ export default function App() {
   // Live HP, Temp HP, Damage, Heal, Spell Slot Pips & Short/Long Rest Handlers
   const handleSetCurrentHp = useCallback(
     (currentHp: number) => {
-      if (currentHp <= 0 && character?.concentratingSpell) {
+      if (isReadOnlyRef.current || !Number.isFinite(currentHp)) return;
+      const clampedHp = Math.max(0, Math.floor(currentHp));
+      const activeConc = latestCharacterRef.current?.concentratingSpell;
+      if (clampedHp <= 0 && activeConc) {
         setConcentrationPrompt(null);
-        flashStatus(`Dropped concentration on ${character.concentratingSpell} (0 HP).`);
+        flashStatus(`Dropped concentration on ${activeConc} (0 HP).`);
       }
       updateCharacter((prev) => ({
         ...prev,
-        currentHp,
-        concentratingSpell: currentHp <= 0 ? null : prev.concentratingSpell,
+        currentHp: clampedHp,
+        concentratingSpell: clampedHp <= 0 ? null : prev.concentratingSpell,
         deathSaves:
-          currentHp > 0 ? { successes: 0, failures: 0 } : prev.deathSaves,
+          clampedHp > 0 ? { successes: 0, failures: 0 } : prev.deathSaves,
       }));
     },
-    [character?.concentratingSpell, updateCharacter, flashStatus]
+    [updateCharacter, flashStatus]
   );
 
   const handleSetTempHp = useCallback(
     (tempHp: number) => {
-      updateCharacter((prev) => ({ ...prev, tempHp: Math.max(0, tempHp) }));
+      if (isReadOnlyRef.current || !Number.isFinite(tempHp)) return;
+      updateCharacter((prev) => ({ ...prev, tempHp: Math.max(0, Math.floor(tempHp)) }));
     },
     [updateCharacter]
   );
@@ -1161,44 +1174,54 @@ export default function App() {
 
   const handleApplyDamage = useCallback(
     (amount: number) => {
-      if (!sheet || !character) return;
-      const curTemp = Math.max(0, character.tempHp || 0);
-      const curHp = character.currentHp === null ? sheet.maxHp : character.currentHp;
-      const tempAbsorbed = Math.min(curTemp, amount);
-      const remainingDmg = amount - tempAbsorbed;
-      const nextHp = Math.max(0, curHp - remainingDmg);
+      if (isReadOnlyRef.current || !sheet || !Number.isFinite(amount)) return;
+      const dmg = Math.floor(amount);
+      if (dmg <= 0) return;
 
-      const activeConc = character.concentratingSpell;
-      if (activeConc && amount > 0) {
-        if (nextHp <= 0) {
+      const cur = latestCharacterRef.current;
+      if (cur && cur.concentratingSpell) {
+        const previewTemp = Math.max(0, cur.tempHp || 0);
+        const previewHp = cur.currentHp === null ? sheet.maxHp : cur.currentHp;
+        const previewRemaining = Math.max(0, dmg - Math.min(previewTemp, dmg));
+        const previewNextHp = Math.max(0, previewHp - previewRemaining);
+        if (previewNextHp <= 0) {
           setConcentrationPrompt(null);
-          flashStatus(`Dropped concentration on ${activeConc} (reduced to 0 HP).`);
+          flashStatus(`Dropped concentration on ${cur.concentratingSpell} (reduced to 0 HP).`);
         } else {
-          const rawDc = Math.max(10, Math.floor(amount / 2));
+          const rawDc = Math.max(10, Math.floor(dmg / 2));
           setConcentrationPrompt({
-            spellName: activeConc,
-            damage: amount,
+            spellName: cur.concentratingSpell,
+            damage: dmg,
             dc: sheet.state.ruleset === '2024' ? Math.min(30, rawDc) : rawDc,
           });
         }
       }
 
-      updateCharacter((prev) => ({
-        ...prev,
-        tempHp: curTemp - tempAbsorbed,
-        currentHp: nextHp,
-        concentratingSpell: nextHp <= 0 ? null : prev.concentratingSpell,
-      }));
+      updateCharacter((prev) => {
+        const curTemp = Math.max(0, prev.tempHp || 0);
+        const curHp = prev.currentHp === null ? sheet.maxHp : prev.currentHp;
+        const tempAbsorbed = Math.min(curTemp, dmg);
+        const remainingDmg = dmg - tempAbsorbed;
+        const nextHp = Math.max(0, curHp - remainingDmg);
+        return {
+          ...prev,
+          tempHp: curTemp - tempAbsorbed,
+          currentHp: nextHp,
+          concentratingSpell: nextHp <= 0 ? null : prev.concentratingSpell,
+        };
+      });
     },
-    [sheet, character, updateCharacter, flashStatus]
+    [sheet, updateCharacter, flashStatus]
   );
 
   const handleApplyHeal = useCallback(
     (amount: number) => {
-      if (!sheet) return;
+      if (isReadOnlyRef.current || !sheet || !Number.isFinite(amount)) return;
+      const heal = Math.floor(amount);
+      if (heal <= 0) return;
       updateCharacter((prev) => {
         const curHp = prev.currentHp === null ? sheet.maxHp : prev.currentHp;
-        const nextHp = Math.min(sheet.maxHp, curHp + amount);
+        const nextHp = Math.min(sheet.maxHp, curHp + heal);
         return {
           ...prev,
           currentHp: nextHp,
@@ -1686,6 +1709,7 @@ export default function App() {
 
   const handleSave = useCallback(async () => {
     if (!character || isReadOnlySheet) return;
+    cancelPendingRpAutoSave();
     setIsBusy(true);
     try {
       const res = await saveCharacter(character, currentUsername);
@@ -1716,7 +1740,14 @@ export default function App() {
     } finally {
       setIsBusy(false);
     }
-  }, [character, isReadOnlySheet, currentUsername, detachPrunedCampaignsInMemory, flashStatus]);
+  }, [
+    character,
+    isReadOnlySheet,
+    cancelPendingRpAutoSave,
+    currentUsername,
+    detachPrunedCampaignsInMemory,
+    flashStatus,
+  ]);
 
   const handleReload = useCallback(async () => {
     if (
@@ -1725,9 +1756,10 @@ export default function App() {
     ) {
       return;
     }
+    cancelPendingRpAutoSave();
     setIsBusy(true);
     try {
-      const res = await listCharacters();
+      const res = await listCharacters(currentUsername);
       setSavedCharacters(res.records);
       setStorageMode(res.backend);
       if (character) {
@@ -1758,7 +1790,15 @@ export default function App() {
     } finally {
       setIsBusy(false);
     }
-  }, [character, currentUsername, hasUnsavedChanges, detachPrunedCampaignsInMemory, flashStatus]);
+  }, [
+    character,
+    currentUsername,
+    activeCampaignId,
+    hasUnsavedChanges,
+    cancelPendingRpAutoSave,
+    detachPrunedCampaignsInMemory,
+    flashStatus,
+  ]);
 
   const handleSelectCharacter = useCallback(
     (id: string) => {
@@ -1771,15 +1811,15 @@ export default function App() {
       }
       const found = savedCharacters.find((r) => r.id === id);
       if (found) {
+        cancelPendingRpAutoSave();
         setCharacter(found.data);
         setSavedSnapshotJson(JSON.stringify(found.data));
         setConcentrationPrompt(null);
-        setNotesAutoSaveStatus('idle');
         setSheetMode(readStoredSheetMode() ?? 'play');
         flashStatus(`Loaded "${found.name}".`);
       }
     },
-    [character?.id, hasUnsavedChanges, savedCharacters, flashStatus]
+    [character?.id, hasUnsavedChanges, savedCharacters, cancelPendingRpAutoSave, flashStatus]
   );
 
   const handleCreateNew = useCallback(() => {
@@ -1790,6 +1830,7 @@ export default function App() {
     ) {
       return;
     }
+    cancelPendingRpAutoSave();
     const next: CharacterState = {
       ...createDefaultCharacter(
         compendium,
@@ -1802,13 +1843,20 @@ export default function App() {
     setCharacter(next);
     setSavedSnapshotJson('');
     setConcentrationPrompt(null);
-    setNotesAutoSaveStatus('idle');
     setSheetMode('edit');
-  }, [compendium, character?.ruleset, currentUsername, hasUnsavedChanges, standaloneCharacters.length]);
+  }, [
+    compendium,
+    character?.ruleset,
+    currentUsername,
+    hasUnsavedChanges,
+    standaloneCharacters.length,
+    cancelPendingRpAutoSave,
+  ]);
 
   const handleDelete = useCallback(async () => {
     if (!character || !compendium || !canManageActiveCharacter) return;
     if (!window.confirm(`Delete "${character.name}" permanently?`)) return;
+    cancelPendingRpAutoSave();
     setIsBusy(true);
     try {
       const res = await deleteCharacter(character.id);
@@ -1843,6 +1891,7 @@ export default function App() {
     character,
     compendium,
     canManageActiveCharacter,
+    cancelPendingRpAutoSave,
     savedCharacters,
     viewMode,
     activeCampaignId,
@@ -1860,11 +1909,22 @@ export default function App() {
       ) {
         return;
       }
+      cancelPendingRpAutoSave();
       const savedUser = setStoredUsername(nextUser);
       setCurrentUsername(savedUser);
       setIsBusy(true);
       try {
-        const userCampIds = getUserCharacterCampaignIds(savedCharacters, savedUser);
+        // B1: Clear cached Supabase data from the previous user when switching @Username
+        if (getStorageMode() === 'supabase') {
+          clearLocalCampaignCache();
+          clearLocalCharacterCache();
+        }
+        const charRes = await listCharacters(savedUser);
+        const latestRecords = charRes.records;
+        setSavedCharacters(latestRecords);
+        setStorageMode(charRes.backend);
+
+        const userCampIds = getUserCharacterCampaignIds(latestRecords, savedUser);
         const campRes = await listUserCampaigns(savedUser, userCampIds);
         setCampaigns(campRes.campaigns);
         if (campRes.prunedCampaignIds.length > 0) {
@@ -1882,7 +1942,7 @@ export default function App() {
         // Ensure the loaded character is visible to the switched user
         if (compendium && (viewMode === 'standalone' || !stillInActiveCampaign)) {
           const currentSaved = character
-            ? savedCharacters.find((r) => r.id === character.id)
+            ? latestRecords.find((r) => r.id === character.id)
             : null;
           const keepCurrent =
             currentSaved &&
@@ -1890,7 +1950,7 @@ export default function App() {
               ? isVisibleStandaloneCharacter(currentSaved, savedUser)
               : stillInActiveCampaign);
           if (!keepCurrent) {
-            const nextVisible = savedCharacters.find((r) =>
+            const nextVisible = latestRecords.find((r) =>
               isVisibleStandaloneCharacter(r, savedUser)
             );
             if (nextVisible) {
@@ -1918,7 +1978,7 @@ export default function App() {
     [
       currentUsername,
       hasUnsavedChanges,
-      savedCharacters,
+      cancelPendingRpAutoSave,
       activeCampaignId,
       viewMode,
       compendium,
@@ -1938,6 +1998,7 @@ export default function App() {
           ) {
             return;
           }
+          cancelPendingRpAutoSave();
           setActiveCampaignId(null);
         }
         return;
@@ -1948,6 +2009,7 @@ export default function App() {
       ) {
         return;
       }
+      cancelPendingRpAutoSave();
       if (nextMode === 'standalone' && compendium) {
         const standalone = savedCharacters.find((r) =>
           isVisibleStandaloneCharacter(r, currentUsername)
@@ -1973,6 +2035,7 @@ export default function App() {
       viewMode,
       activeCampaignId,
       hasUnsavedChanges,
+      cancelPendingRpAutoSave,
       compendium,
       savedCharacters,
       character?.campaignId,
@@ -2019,7 +2082,7 @@ export default function App() {
           return false;
         }
         setCampaigns((prev) => [res.campaign!, ...prev.filter((c) => c.id !== res.campaign!.id)]);
-        const charRes = await listCharacters();
+        const charRes = await listCharacters(currentUsername);
         setSavedCharacters(charRes.records);
         setActiveCampaignId(res.campaign.id);
         setCampaignSubTab('roster');
@@ -2092,23 +2155,49 @@ export default function App() {
   );
 
   const handleSaveCampaignSharedData = useCallback(
-    async (nextShared: CampaignSharedData): Promise<boolean> => {
+    async (
+      nextShared: CampaignSharedData,
+      changedKeys?: Array<keyof CampaignSharedData>
+    ): Promise<boolean> => {
       if (!activeCampaign) return false;
+      if (!isCampaignMember(activeCampaign, currentUsername, userCharacterCampaignIds)) {
+        flashStatus('You must be a member of this campaign to update shared data.', 5000);
+        return false;
+      }
+      const isDmOrCoDm = canEditCampaign(activeCampaign, currentUsername);
+      const touchesDmOnly =
+        changedKeys
+          ? changedKeys.includes('dmNotes') || changedKeys.includes('handouts')
+          : nextShared.dmNotes !== activeCampaign.shared_data.dmNotes ||
+            JSON.stringify(nextShared.handouts) !== JSON.stringify(activeCampaign.shared_data.handouts);
+      if (touchesDmOnly && !isDmOrCoDm) {
+        flashStatus('Only the DM or Co-DMs can modify DM Notes or Handouts.', 5000);
+        return false;
+      }
+
+      const previousCampaign = activeCampaign;
       const optimistic: CampaignRecord = {
         ...activeCampaign,
         shared_data: nextShared,
         updated_at: new Date().toISOString(),
       };
       setCampaigns((prev) => prev.map((c) => (c.id === optimistic.id ? optimistic : c)));
-      const res = await saveCampaignSharedData(activeCampaign, nextShared);
+      const res = await saveCampaignSharedData(previousCampaign, nextShared, {
+        changedKeys,
+        currentUsername,
+      });
       if (!res.campaign) {
+        // B8: Roll back optimistic update on failure
+        setCampaigns((prev) =>
+          prev.map((c) => (c.id === previousCampaign.id ? previousCampaign : c))
+        );
         flashStatus(res.error ?? 'Failed to save shared campaign data.', 6500);
         return false;
       }
       setCampaigns((prev) => prev.map((c) => (c.id === res.campaign!.id ? res.campaign! : c)));
       return true;
     },
-    [activeCampaign, flashStatus]
+    [activeCampaign, currentUsername, userCharacterCampaignIds, flashStatus]
   );
 
   const handleRemoveCampaignMember = useCallback(
@@ -2126,32 +2215,80 @@ export default function App() {
           return false;
         }
         setCampaigns((prev) => prev.map((c) => (c.id === res.campaign!.id ? res.campaign! : c)));
-        if (res.detachedCharacterIds.length > 0) {
-          const detachedSet = new Set(res.detachedCharacterIds);
+        const detachedSet = new Set(res.detachedCharacterIds);
+        const strippedSet = new Set(res.strippedEditorCharacterIds);
+        const transferredSet = new Set(res.transferredCharacterIds);
+        const targetLower = targetUsername.trim().toLowerCase();
+        const dmOwner = activeCampaign.dm_username;
+
+        if (detachedSet.size > 0 || strippedSet.size > 0 || transferredSet.size > 0) {
           setSavedCharacters((prev) =>
-            prev.map((rec) =>
-              detachedSet.has(rec.id)
-                ? { ...rec, campaign_id: null, data: { ...rec.data, campaignId: null } }
-                : rec
-            )
+            prev.map((rec) => {
+              let nextRec = rec;
+              if (strippedSet.has(rec.id)) {
+                const nextEditors = rec.editor_usernames.filter(
+                  (u) => u.trim().toLowerCase() !== targetLower
+                );
+                nextRec = {
+                  ...nextRec,
+                  editor_usernames: nextEditors,
+                  data: { ...nextRec.data, editorUsernames: nextEditors },
+                };
+              }
+              if (detachedSet.has(rec.id)) {
+                nextRec = {
+                  ...nextRec,
+                  campaign_id: null,
+                  data: { ...nextRec.data, campaignId: null },
+                };
+              }
+              if (transferredSet.has(rec.id)) {
+                nextRec = {
+                  ...nextRec,
+                  username: dmOwner,
+                  data: { ...nextRec.data, ownerUsername: dmOwner },
+                };
+              }
+              return nextRec;
+            })
           );
-          if (character && detachedSet.has(character.id)) {
-            const detachedChar = { ...character, campaignId: null };
-            setCharacter(detachedChar);
-            setSavedSnapshotJson(JSON.stringify(detachedChar));
+
+          const cur = latestCharacterRef.current;
+          if (cur && (detachedSet.has(cur.id) || strippedSet.has(cur.id) || transferredSet.has(cur.id))) {
+            let nextChar = cur;
+            if (strippedSet.has(cur.id)) {
+              nextChar = {
+                ...nextChar,
+                editorUsernames: (nextChar.editorUsernames ?? []).filter(
+                  (u) => u.trim().toLowerCase() !== targetLower
+                ),
+              };
+            }
+            if (detachedSet.has(cur.id)) {
+              nextChar = { ...nextChar, campaignId: null };
+            }
+            if (transferredSet.has(cur.id)) {
+              nextChar = { ...nextChar, ownerUsername: dmOwner };
+            }
+            const prevJson = JSON.stringify(cur);
+            const nextJson = JSON.stringify(nextChar);
+            setCharacter(nextChar);
+            setSavedSnapshotJson((snap) => (snap === prevJson ? nextJson : snap));
           }
         }
         flashStatus(
           res.detachedCharacterIds.length > 0
             ? `Removed @${targetUsername} and moved ${res.detachedCharacterIds.length} character${res.detachedCharacterIds.length === 1 ? '' : 's'} to Standalone.`
-            : `Removed @${targetUsername} from "${activeCampaign.name}".`
+            : res.transferredCharacterIds.length > 0
+              ? `Removed @${targetUsername} and transferred ${res.transferredCharacterIds.length} character${res.transferredCharacterIds.length === 1 ? '' : 's'} to @${dmOwner}.`
+              : `Removed @${targetUsername} from "${activeCampaign.name}".`
         );
         return true;
       } finally {
         setIsBusy(false);
       }
     },
-    [activeCampaign, currentUsername, character, flashStatus]
+    [activeCampaign, currentUsername, flashStatus]
   );
 
   const handleRegenerateJoinCode = useCallback(async (): Promise<boolean> => {
@@ -2183,23 +2320,18 @@ export default function App() {
     setIsBusy(true);
     try {
       const deletedId = activeCampaign.id;
+      const deletedName = activeCampaign.name;
       const res = await deleteCampaign(deletedId);
       setCampaigns((prev) => prev.filter((c) => c.id !== deletedId));
-      setSavedCharacters((prev) =>
-        prev.map((rec) =>
-          rec.campaign_id === deletedId
-            ? { ...rec, campaign_id: null, data: { ...rec.data, campaignId: null } }
-            : rec
-        )
-      );
-      setActiveCampaignId(null);
+      // B13: Also detach the currently loaded character + savedSnapshotJson in memory
+      detachPrunedCampaignsInMemory([deletedId]);
       flashStatus(
-        res.warning ?? `Deleted "${activeCampaign.name}". Linked characters moved to Standalone.`
+        res.warning ?? `Deleted "${deletedName}". Linked characters moved to Standalone.`
       );
     } finally {
       setIsBusy(false);
     }
-  }, [activeCampaign, currentUsername, flashStatus]);
+  }, [activeCampaign, currentUsername, detachPrunedCampaignsInMemory, flashStatus]);
 
   const handleLeaveCampaign = useCallback(async () => {
     if (!activeCampaign || isPrimaryDm(activeCampaign, currentUsername)) return;
@@ -2244,6 +2376,7 @@ export default function App() {
     ) {
       return;
     }
+    cancelPendingRpAutoSave();
     const next: CharacterState = {
       ...createDefaultCharacter(compendium, '2024', `${currentUsername}'s Hero`),
       campaignId: activeCampaign.id,
@@ -2252,15 +2385,38 @@ export default function App() {
     setCharacter(next);
     setSavedSnapshotJson('');
     setConcentrationPrompt(null);
-    setNotesAutoSaveStatus('idle');
     setSheetMode('edit');
     setCampaignSubTab('sheet');
-  }, [compendium, activeCampaign, currentUsername, hasUnsavedChanges]);
+  }, [
+    compendium,
+    activeCampaign,
+    currentUsername,
+    hasUnsavedChanges,
+    cancelPendingRpAutoSave,
+  ]);
 
   const handleAssignCharacterToCampaign = useCallback(
     async (characterId: string, targetCampaignId: string | null) => {
       const rec = savedCharacters.find((r) => r.id === characterId);
       if (!rec) return;
+      // B3: Enforce ownership/DM authorization before reassigning or detaching
+      const sourceCampaign = rec.campaign_id
+        ? visibleCampaigns.find((c) => c.id === rec.campaign_id) ?? null
+        : null;
+      if (!canManageCharacterEditors(rec, sourceCampaign, currentUsername)) {
+        flashStatus('You do not have permission to move this character.', 5000);
+        return;
+      }
+      if (targetCampaignId !== null) {
+        const destCampaign = visibleCampaigns.find((c) => c.id === targetCampaignId) ?? null;
+        if (
+          !destCampaign ||
+          !isCampaignMember(destCampaign, currentUsername, userCharacterCampaignIds)
+        ) {
+          flashStatus('You must be a member of the target campaign to assign characters to it.', 5000);
+          return;
+        }
+      }
       setIsBusy(true);
       try {
         const res = await updateCharacterCampaign(rec, targetCampaignId);
@@ -2289,7 +2445,16 @@ export default function App() {
         setIsBusy(false);
       }
     },
-    [savedCharacters, character?.id, campaigns, detachPrunedCampaignsInMemory, flashStatus]
+    [
+      savedCharacters,
+      visibleCampaigns,
+      currentUsername,
+      userCharacterCampaignIds,
+      character?.id,
+      campaigns,
+      detachPrunedCampaignsInMemory,
+      flashStatus,
+    ]
   );
 
   const handleUpdateCharacterEditors = useCallback(
@@ -2297,7 +2462,7 @@ export default function App() {
       const existingRec = savedCharacters.find((r) => r.id === characterId) ?? null;
       const targetCampaignId = existingRec?.campaign_id ?? character?.campaignId ?? null;
       const targetCampaign = targetCampaignId
-        ? campaigns.find((c) => c.id === targetCampaignId) ?? activeCampaign
+        ? campaigns.find((c) => c.id === targetCampaignId) ?? null
         : null;
 
       if (existingRec) {
@@ -2315,15 +2480,13 @@ export default function App() {
           setSavedCharacters((prev) =>
             prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r))
           );
-          if (character?.id === updatedRecord.id) {
-            setCharacter((prev) => {
-              if (!prev) return prev;
-              const nextChar = { ...prev, editorUsernames: updatedRecord.editor_usernames };
-              setSavedSnapshotJson((snap) =>
-                snap === JSON.stringify(prev) ? JSON.stringify(nextChar) : snap
-              );
-              return nextChar;
-            });
+          const curChar = latestCharacterRef.current;
+          if (curChar && curChar.id === updatedRecord.id) {
+            const prevJson = JSON.stringify(curChar);
+            const nextChar = { ...curChar, editorUsernames: updatedRecord.editor_usernames };
+            const nextJson = JSON.stringify(nextChar);
+            setCharacter(nextChar);
+            setSavedSnapshotJson((snap) => (snap === prevJson ? nextJson : snap));
           }
           flashStatus(`Updated share permissions for "${updatedRecord.name}".`);
           return true;
@@ -2364,7 +2527,7 @@ export default function App() {
 
       return false;
     },
-    [savedCharacters, character, campaigns, activeCampaign, currentUsername, flashStatus]
+    [savedCharacters, character, campaigns, currentUsername, flashStatus]
   );
 
   const handleExportCharacter = useCallback(
@@ -2384,6 +2547,10 @@ export default function App() {
 
   const handleImportCharacterFile = useCallback(
     async (file: File, targetCampaignId: string | null) => {
+      if (file.size > MAX_IMPORT_FILE_BYTES) {
+        flashStatus('Import failed: JSON file exceeds the 5 MB size limit.', 6500);
+        return;
+      }
       if (
         hasUnsavedChanges &&
         !window.confirm('You have unsaved changes. Import character and discard them?')
@@ -2409,6 +2576,7 @@ export default function App() {
         return;
       }
 
+      cancelPendingRpAutoSave();
       setIsBusy(true);
       try {
         const res = await saveCharacter(parsed.character, currentUsername);
@@ -2438,7 +2606,13 @@ export default function App() {
         setIsBusy(false);
       }
     },
-    [hasUnsavedChanges, currentUsername, visibleCampaigns, flashStatus]
+    [
+      hasUnsavedChanges,
+      currentUsername,
+      visibleCampaigns,
+      cancelPendingRpAutoSave,
+      flashStatus,
+    ]
   );
 
   const handleToggleQuestItem = useCallback(
@@ -2484,10 +2658,9 @@ export default function App() {
 
   const handleUpdateRpNotes = useCallback(
     (patch: Partial<CharacterRpNotes>) => {
-      if (isReadOnlySheet) return;
-      let targetCharId: string | null = null;
+      if (isReadOnlyRef.current) return;
+      const targetCharId = latestCharacterRef.current?.id ?? null;
       updateCharacter((prev) => {
-        targetCharId = prev.id;
         const currentRp: CharacterRpNotes = {
           sessionScratchpad: prev.rpNotes?.sessionScratchpad ?? prev.notes ?? '',
           npcsAndFactions: prev.rpNotes?.npcsAndFactions ?? '',
@@ -2509,7 +2682,7 @@ export default function App() {
       const isAlreadySaved = Boolean(
         targetCharId && savedCharacters.some((r) => r.id === targetCharId)
       );
-      if (!isAlreadySaved) return;
+      if (!isAlreadySaved || !targetCharId) return;
 
       setNotesAutoSaveStatus('saving');
       if (rpAutoSaveTimerRef.current !== null) {
@@ -2517,27 +2690,62 @@ export default function App() {
       }
       const scheduledCharId = targetCharId;
       rpAutoSaveTimerRef.current = window.setTimeout(async () => {
-        const latest = latestCharacterRef.current;
-        if (!latest || latest.id !== scheduledCharId) return;
-        const res = await saveCharacter(latest, currentUsername);
-        setStorageMode(res.backend);
-        setSavedCharacters((prev) => [
-          res.record,
-          ...prev.filter((r) => r.id !== res.record.id),
-        ]);
-        if (latestCharacterRef.current?.id === res.record.id) {
-          setSavedSnapshotJson(JSON.stringify(latestCharacterRef.current));
-        }
-        setNotesAutoSaveStatus('saved');
-        if (rpSavedResetTimerRef.current !== null) {
-          window.clearTimeout(rpSavedResetTimerRef.current);
-        }
-        rpSavedResetTimerRef.current = window.setTimeout(() => {
+        rpAutoSaveTimerRef.current = null;
+        if (isReadOnlyRef.current) {
           setNotesAutoSaveStatus('idle');
-        }, 3000);
+          return;
+        }
+        const latest = latestCharacterRef.current;
+        if (!latest || latest.id !== scheduledCharId) {
+          setNotesAutoSaveStatus('idle');
+          return;
+        }
+        try {
+          const res = await saveCharacter(latest, currentUsername);
+          setStorageMode(res.backend);
+          setSavedCharacters((prev) => [
+            res.record,
+            ...prev.filter((r) => r.id !== res.record.id),
+          ]);
+          if (res.detachedFromMissingCampaign && res.detachedCampaignId) {
+            const deadId = res.detachedCampaignId;
+            pruneLocalCampaignIds([deadId]);
+            setCampaigns((prev) => prev.filter((c) => c.id !== deadId));
+            detachPrunedCampaignsInMemory([deadId]);
+          }
+          // B4: Snapshot ONLY the exact record saved (not newer keystrokes typed while awaiting)
+          if (latestCharacterRef.current?.id === res.record.id) {
+            setSavedSnapshotJson(JSON.stringify(res.record.data));
+          }
+          if (res.warning) {
+            flashStatus(res.warning, 6500);
+            setNotesAutoSaveStatus('idle');
+            return;
+          }
+          if (res.notice) {
+            flashStatus(res.notice, 6500);
+          }
+          setNotesAutoSaveStatus('saved');
+          if (rpSavedResetTimerRef.current !== null) {
+            window.clearTimeout(rpSavedResetTimerRef.current);
+          }
+          rpSavedResetTimerRef.current = window.setTimeout(() => {
+            rpSavedResetTimerRef.current = null;
+            setNotesAutoSaveStatus('idle');
+          }, 3000);
+        } catch {
+          setNotesAutoSaveStatus('idle');
+          flashStatus('Notes auto-save failed. Click Save to retry.', 5500);
+        }
       }, 1100);
     },
-    [isReadOnlySheet, updateCharacter, savedCharacters, currentUsername]
+    [
+      updateCharacter,
+      savedCharacters,
+      currentUsername,
+      detachPrunedCampaignsInMemory,
+      flashStatus,
+    ]
   );
 
   const handleOpenCampaignCharacter = useCallback(
@@ -2550,14 +2758,14 @@ export default function App() {
       }
       const found = savedCharacters.find((r) => r.id === charId);
       if (!found) return;
+      cancelPendingRpAutoSave();
       setCharacter(found.data);
       setSavedSnapshotJson(JSON.stringify(found.data));
       setConcentrationPrompt(null);
-      setNotesAutoSaveStatus('idle');
       setSheetMode(readStoredSheetMode() ?? 'play');
       setCampaignSubTab('sheet');
     },
-    [hasUnsavedChanges, savedCharacters]
+    [hasUnsavedChanges, savedCharacters, cancelPendingRpAutoSave]
   );
 
   const handleUpdateInitiative = useCallback(
@@ -2582,8 +2790,8 @@ export default function App() {
     setIsBusy(true);
     try {
       const [latestCamp, latestChars] = await Promise.all([
-        fetchCampaignById(activeCampaignId),
-        listCharacters(),
+        fetchCampaignById(activeCampaignId, currentUsername),
+        listCharacters(currentUsername, new Set(visibleCampaigns.map((c) => c.id))),
       ]);
       setSavedCharacters(latestChars.records);
       if (latestCamp) {
@@ -2597,7 +2805,13 @@ export default function App() {
     } finally {
       setIsBusy(false);
     }
-  }, [activeCampaignId, detachPrunedCampaignsInMemory, flashStatus]);
+  }, [
+    activeCampaignId,
+    currentUsername,
+    visibleCampaigns,
+    detachPrunedCampaignsInMemory,
+    flashStatus,
+  ]);
 
   if (loadError) {
     return (
@@ -2819,6 +3033,10 @@ export default function App() {
               onTogglePactSlot={handleTogglePactSlot}
               onToggleMysticArcanum={handleToggleMysticArcanum}
               onToggleWizardPrepared={handleToggleWizardPrepared}
+              onCastSpell={handleCastSpell}
+              onPatchSubclassTrackers={handlePatchSubclassTrackers}
+              onApplyTempHpWithNotice={handleApplyTempHpWithNotice}
+              onResetResourceWithNotice={handleResetResourceWithNotice}
               onShortRest={handleShortRest}
               onLongRest={handleLongRest}
             />
@@ -2882,6 +3100,9 @@ export default function App() {
             ) {
               return;
             }
+            if (campaignSubTab === 'sheet' && tab !== 'sheet') {
+              cancelPendingRpAutoSave();
+            }
             setCampaignSubTab(tab);
           }}
           allCharacters={savedCharacters}
@@ -2898,6 +3119,7 @@ export default function App() {
             ) {
               return;
             }
+            cancelPendingRpAutoSave();
             setActiveCampaignId(null);
           }}
           onRenameCampaign={handleRenameCampaign}

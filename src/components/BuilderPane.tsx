@@ -723,9 +723,13 @@ export function BuilderPane({
                         )
                         .map((opt) => {
                           const off = !isSourceAllowed(opt.source, effectiveSourceSet);
+                          const usedElsewhere = state.classes.some(
+                            (other, otherIdx) => otherIdx !== idx && other.classId === opt.id
+                          );
                           return (
-                            <option key={opt.id} value={opt.id}>
+                            <option key={opt.id} value={opt.id} disabled={usedElsewhere}>
                               {opt.name} (d{opt.hitDie} · {opt.source})
+                              {usedElsewhere ? ' [Already Added]' : ''}
                               {off ? ' [Outside Filter]' : ''}
                             </option>
                           );

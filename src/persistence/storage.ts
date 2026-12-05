@@ -4,6 +4,7 @@ import { isSupabaseConfigured, supabase } from './supabaseClient';
 import { normalizeCharacterState } from './normalizer';
 
 const LOCAL_STORAGE_KEY = 'session-zero.characters.v1';
+const LOCAL_DIRTY_CHARS_KEY = 'session-zero.dirty-characters.v1';
 
 export interface StoredCharacterRecord {
   id: string;
@@ -205,17 +206,70 @@ export function isCampaignForeignKeyError(
 /** Tracks whether the Supabase `characters` table exposes a top-level `username` column */
 let supabaseHasUsernameColumn: boolean | null = null;
 
+/** Reset cached schema probe (useful in tests) */
+export function resetSupabaseSchemaProbe(): void {
+  supabaseHasUsernameColumn = null;
+}
+
 export function getStorageMode(): StorageBackendMode {
   return isSupabaseConfigured && supabase ? 'supabase' : 'local';
 }
 
-function normalizeRecord(raw: unknown): StoredCharacterRecord | null {
+function readDirtyCharacterIds(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_DIRTY_CHARS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((id): id is string => typeof id === 'string' && id.length > 0));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeDirtyCharacterIds(ids: Set<string>): void {
+  try {
+    if (ids.size === 0) {
+      window.localStorage.removeItem(LOCAL_DIRTY_CHARS_KEY);
+    } else {
+      window.localStorage.setItem(LOCAL_DIRTY_CHARS_KEY, JSON.stringify([...ids]));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function markCharacterDirty(id: string): void {
+  const ids = readDirtyCharacterIds();
+  ids.add(id);
+  writeDirtyCharacterIds(ids);
+}
+
+function clearCharacterDirty(id: string): void {
+  const ids = readDirtyCharacterIds();
+  if (ids.delete(id)) {
+    writeDirtyCharacterIds(ids);
+  }
+}
+
+/** Clear localStorage character cache when switching @Username so prior user's characters never leak */
+export function clearLocalCharacterCache(): void {
+  try {
+    window.localStorage.removeItem(LOCAL_STORAGE_KEY);
+    window.localStorage.removeItem(LOCAL_DIRTY_CHARS_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function normalizeRecord(raw: unknown, fromSupabase = false): StoredCharacterRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const rec = raw as Record<string, unknown>;
   if (typeof rec.id !== 'string' || !rec.data || typeof rec.data !== 'object') return null;
 
-  if ('username' in rec) {
-    supabaseHasUsernameColumn = true;
+  // B7: Only update the schema probe from real Supabase rows, never from localStorage cache
+  if (fromSupabase) {
+    supabaseHasUsernameColumn = 'username' in rec;
   }
 
   const normalizedData = normalizeCharacterState(rec.data, rec.id);
@@ -265,7 +319,7 @@ function readLocalRecords(): StoredCharacterRecord[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .map(normalizeRecord)
+      .map((item) => normalizeRecord(item, false))
       .filter((r): r is StoredCharacterRecord => r !== null)
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   } catch {
@@ -338,8 +392,12 @@ export function pruneLocalCharacterCampaignIds(invalidCampaignIds: string[]): vo
   }
 }
 
-/** List all saved characters from Supabase (when configured) or localStorage fallback */
-export async function listCharacters(): Promise<{
+/** List saved characters from Supabase (when configured) or localStorage fallback.
+ *  Preserves any locally modified offline records so reconnect never silently discards offline edits. */
+export async function listCharacters(
+  currentUsername?: string,
+  allowedCampaignIds?: Set<string>
+): Promise<{
   records: StoredCharacterRecord[];
   backend: StorageBackendMode;
   warning?: string;
@@ -351,10 +409,46 @@ export async function listCharacters(): Promise<{
       .order('updated_at', { ascending: false });
 
     if (!error && Array.isArray(data)) {
-      const records = data
-        .map(normalizeRecord)
+      const remoteRecords = data
+        .map((row) => normalizeRecord(row, true))
         .filter((r): r is StoredCharacterRecord => r !== null);
-      writeLocalRecords(records);
+
+      // B13: Merge un-synced local offline edits instead of overwriting them on reconnect
+      const dirtyIds = readDirtyCharacterIds();
+      const mergedById = new Map<string, StoredCharacterRecord>();
+      for (const rec of remoteRecords) {
+        mergedById.set(rec.id, rec);
+      }
+      if (dirtyIds.size > 0) {
+        const localRecords = readLocalRecords();
+        const remainingDirty = new Set<string>();
+        for (const localRec of localRecords) {
+          if (!dirtyIds.has(localRec.id)) continue;
+          const remoteRec = mergedById.get(localRec.id);
+          if (!remoteRec || localRec.updated_at > remoteRec.updated_at) {
+            mergedById.set(localRec.id, localRec);
+            remainingDirty.add(localRec.id);
+          }
+        }
+        writeDirtyCharacterIds(remainingDirty);
+      }
+
+      const records = [...mergedById.values()].sort((a, b) =>
+        b.updated_at.localeCompare(a.updated_at)
+      );
+
+      // B1: Only cache characters relevant to the active user when username is provided
+      if (currentUsername?.trim()) {
+        const cacheable = records.filter(
+          (r) =>
+            isVisibleStandaloneCharacter(r, currentUsername) ||
+            (r.campaign_id !== null &&
+              (allowedCampaignIds ? allowedCampaignIds.has(r.campaign_id) : true))
+        );
+        writeLocalRecords(cacheable);
+      } else {
+        writeLocalRecords(records);
+      }
       return { records, backend: 'supabase' };
     }
 
@@ -441,8 +535,9 @@ export async function saveCharacter(
     const res = await performUpsert(normalized, campaignId);
 
     if (!res.error && res.data) {
-      const saved = normalizeRecord(res.data) ?? localRecord;
+      const saved = normalizeRecord(res.data, true) ?? localRecord;
       upsertLocalRecord(saved.data);
+      clearCharacterDirty(saved.id);
       return { record: saved, backend: 'supabase' };
     }
 
@@ -455,8 +550,9 @@ export async function saveCharacter(
       const retryRes = await performUpsert(detachedState, null);
 
       if (!retryRes.error && retryRes.data) {
-        const saved = normalizeRecord(retryRes.data) ?? upsertLocalRecord(detachedState);
+        const saved = normalizeRecord(retryRes.data, true) ?? upsertLocalRecord(detachedState);
         upsertLocalRecord(saved.data);
+        clearCharacterDirty(saved.id);
         return {
           record: saved,
           backend: 'supabase',
@@ -467,6 +563,7 @@ export async function saveCharacter(
       }
 
       const detachedLocal = upsertLocalRecord(detachedState);
+      markCharacterDirty(detachedLocal.id);
       return {
         record: detachedLocal,
         backend: 'local',
@@ -476,6 +573,7 @@ export async function saveCharacter(
       };
     }
 
+    markCharacterDirty(localRecord.id);
     return {
       record: localRecord,
       backend: 'local',
@@ -537,8 +635,9 @@ export async function updateCharacterEditors(
       };
     }
 
-    const saved = normalizeRecord(data) ?? upsertLocalRecord(updatedData);
+    const saved = normalizeRecord(data, true) ?? upsertLocalRecord(updatedData);
     upsertLocalRecord(saved.data);
+    clearCharacterDirty(saved.id);
     return { record: saved, backend: 'supabase' };
   }
 
@@ -610,32 +709,162 @@ export async function detachUserCampaignCharacters(
 
   if (supabase) {
     // Also check Supabase rows in case local cache missed any of that user's campaign characters
-    const { data } = await supabase
-      .from('characters')
-      .select('*')
-      .eq('campaign_id', campaignId);
+    const table = supabase.from('characters');
+    if (typeof table.select === 'function') {
+      const { data } = await table.select('*').eq('campaign_id', campaignId);
 
-    const rows = Array.isArray(data)
-      ? data.map(normalizeRecord).filter((r): r is StoredCharacterRecord => r !== null)
-      : [];
+      const rows = Array.isArray(data)
+        ? data
+            .map((row) => normalizeRecord(row, true))
+            .filter((r): r is StoredCharacterRecord => r !== null)
+        : [];
 
-    const now = new Date().toISOString();
-    for (const rec of rows) {
-      const owner = getCharacterOwner(rec)?.toLowerCase();
-      if (owner !== userLower) continue;
-      if (!detachedIds.includes(rec.id)) detachedIds.push(rec.id);
-      await supabase
-        .from('characters')
-        .update({
-          campaign_id: null,
-          data: { ...rec.data, campaignId: null },
-          updated_at: now,
-        })
-        .eq('id', rec.id);
+      const now = new Date().toISOString();
+      for (const rec of rows) {
+        const owner = getCharacterOwner(rec)?.toLowerCase();
+        if (owner !== userLower) continue;
+        if (!detachedIds.includes(rec.id)) detachedIds.push(rec.id);
+        await supabase
+          .from('characters')
+          .update({
+            campaign_id: null,
+            data: { ...rec.data, campaignId: null },
+            updated_at: now,
+          })
+          .eq('id', rec.id);
+      }
     }
   }
 
   return detachedIds;
+}
+
+/** Strip a kicked user from `editor_usernames` on ALL characters in a campaign (B3) */
+export async function stripUserFromCampaignCharacterEditors(
+  campaignId: string,
+  targetUsername: string
+): Promise<string[]> {
+  const userLower = targetUsername.trim().toLowerCase();
+  if (!userLower) return [];
+
+  const updatedIds: string[] = [];
+  const local = readLocalRecords();
+  let localChanged = false;
+  const nextLocal = local.map((rec) => {
+    if (rec.campaign_id !== campaignId) return rec;
+    const hasEditor = (rec.editor_usernames ?? []).some(
+      (u) => u.trim().toLowerCase() === userLower
+    );
+    if (!hasEditor) return rec;
+    localChanged = true;
+    updatedIds.push(rec.id);
+    const nextEditors = rec.editor_usernames.filter((u) => u.trim().toLowerCase() !== userLower);
+    return {
+      ...rec,
+      editor_usernames: nextEditors,
+      data: { ...rec.data, editorUsernames: nextEditors },
+    };
+  });
+  if (localChanged) writeLocalRecords(nextLocal);
+
+  if (supabase) {
+    const table = supabase.from('characters');
+    if (typeof table.select === 'function') {
+      const { data } = await table.select('*').eq('campaign_id', campaignId);
+      const rows = Array.isArray(data)
+        ? data
+            .map((row) => normalizeRecord(row, true))
+            .filter((r): r is StoredCharacterRecord => r !== null)
+        : [];
+      const now = new Date().toISOString();
+      for (const rec of rows) {
+        const hasEditor = (rec.editor_usernames ?? []).some(
+          (u) => u.trim().toLowerCase() === userLower
+        );
+        if (!hasEditor) continue;
+        if (!updatedIds.includes(rec.id)) updatedIds.push(rec.id);
+        const nextEditors = rec.editor_usernames.filter(
+          (u) => u.trim().toLowerCase() !== userLower
+        );
+        await supabase
+          .from('characters')
+          .update({
+            editor_usernames: nextEditors,
+            data: { ...rec.data, editorUsernames: nextEditors },
+            updated_at: now,
+          })
+          .eq('id', rec.id);
+      }
+    }
+  }
+
+  return updatedIds;
+}
+
+/** Transfer a kicked user's retained campaign characters to the DM so they remain on roster as NPCs without granting backdoor access */
+export async function transferUserCampaignCharactersToDm(
+  campaignId: string,
+  targetUsername: string,
+  dmUsername: string
+): Promise<string[]> {
+  const userLower = targetUsername.trim().toLowerCase();
+  const cleanDm = dmUsername.trim();
+  if (!userLower || !cleanDm) return [];
+
+  const transferredIds: string[] = [];
+  const local = readLocalRecords();
+  let localChanged = false;
+  const nextLocal = local.map((rec) => {
+    const owner = getCharacterOwner(rec)?.toLowerCase();
+    if (rec.campaign_id === campaignId && owner === userLower) {
+      localChanged = true;
+      transferredIds.push(rec.id);
+      const nextEditors = (rec.editor_usernames ?? []).filter(
+        (u) => u.trim().toLowerCase() !== userLower && u.trim().toLowerCase() !== cleanDm.toLowerCase()
+      );
+      return {
+        ...rec,
+        username: cleanDm,
+        editor_usernames: nextEditors,
+        data: { ...rec.data, ownerUsername: cleanDm, editorUsernames: nextEditors },
+      };
+    }
+    return rec;
+  });
+  if (localChanged) writeLocalRecords(nextLocal);
+
+  if (supabase) {
+    const table = supabase.from('characters');
+    if (typeof table.select === 'function') {
+      const { data } = await table.select('*').eq('campaign_id', campaignId);
+      const rows = Array.isArray(data)
+        ? data
+            .map((row) => normalizeRecord(row, true))
+            .filter((r): r is StoredCharacterRecord => r !== null)
+        : [];
+      const now = new Date().toISOString();
+      for (const rec of rows) {
+        const owner = getCharacterOwner(rec)?.toLowerCase();
+        if (owner !== userLower) continue;
+        if (!transferredIds.includes(rec.id)) transferredIds.push(rec.id);
+        const nextEditors = (rec.editor_usernames ?? []).filter(
+          (u) => u.trim().toLowerCase() !== userLower && u.trim().toLowerCase() !== cleanDm.toLowerCase()
+        );
+        const nextData: CharacterState = {
+          ...rec.data,
+          ownerUsername: cleanDm,
+          editorUsernames: nextEditors,
+        };
+        const payload =
+          supabaseHasUsernameColumn === true
+            ? { username: cleanDm, editor_usernames: nextEditors, data: nextData, updated_at: now }
+            : { editor_usernames: nextEditors, data: nextData, updated_at: now };
+        await supabase.from('characters').update(payload).eq('id', rec.id);
+      }
+    }
+  }
+
+  return transferredIds;
 }
 
 /** Delete a saved character from Supabase and localStorage */
@@ -644,6 +873,7 @@ export async function deleteCharacter(id: string): Promise<{
   warning?: string;
 }> {
   deleteLocalRecord(id);
+  clearCharacterDirty(id);
 
   if (supabase) {
     const { error } = await supabase.from('characters').delete().eq('id', id);

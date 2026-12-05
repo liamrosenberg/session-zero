@@ -3840,5 +3840,20 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
       compendium
     );
     expect(seaFathomless.speed.swim).toBe(40);
+
+    // B12: Duplicate class rows in corrupted/legacy saves are defensively merged instead of double-counted
+    const dupClassSheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'fighter-xphb', subclassId: 'fighter-champion-xphb', level: 4 },
+          { classId: 'fighter-xphb', subclassId: null, level: 2 },
+        ],
+      }),
+      compendium
+    );
+    expect(dupClassSheet.classes).toHaveLength(1);
+    expect(dupClassSheet.classes[0].level).toBe(6);
+    expect(dupClassSheet.totalLevel).toBe(6);
   });
 });

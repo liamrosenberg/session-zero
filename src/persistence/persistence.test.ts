@@ -36,22 +36,27 @@ vi.mock('./supabaseClient', () => ({
 import {
   canEditCharacter,
   canManageCharacterEditors,
+  clearLocalCharacterCache,
   getUserCharacterCampaignIds,
   isCampaignForeignKeyError,
   isEditingViaCharacterShare,
   isVisibleStandaloneCharacter,
+  listCharacters,
   normalizeCampaignId,
   normalizeCharacterEditors,
+  resetSupabaseSchemaProbe,
   saveCharacter,
   updateCharacterEditors,
   type StoredCharacterRecord,
 } from './storage';
 import {
   CHARACTER_EXPORT_FORMAT,
+  MAX_IMPORT_FILE_BYTES,
   buildCharacterExportPayload,
   parseImportedCharacterJson,
   sanitizeCharacterFilename,
 } from './exportImport';
+import { normalizeCharacterState } from './normalizer';
 import {
   isSourceAllowed,
   normalizeAllowedSources,
@@ -59,8 +64,10 @@ import {
 } from '../data/sources';
 import {
   canEditCampaign,
+  clearLocalCampaignCache,
   createCampaign,
   createEmptySharedData,
+  escapeLikePattern,
   isCampaignEditor,
   isCampaignMember,
   isPrimaryDm,
@@ -73,6 +80,7 @@ import {
   regenerateCampaignJoinCode,
   rememberJoinedCampaign,
   removeCampaignMember,
+  sanitizeCampaignForUser,
   saveCampaignSharedData,
   updateCampaignAllowedSources,
   updateCampaignEditors,
@@ -776,5 +784,247 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     const codeRes = await regenerateCampaignJoinCode(camp);
     expect(codeRes.campaign?.join_code).toMatch(/^[A-Z0-9]{6}$/);
     expect(codeRes.campaign?.join_code).not.toBe('OLD123');
+  });
+
+  it('enforces B1/B3/B6/B7/B8/B13 security, sanitization, section-merged shared_data, and offline dirty preservation', async () => {
+    // B1: escapeLikePattern neutralizes %, _, and \ wildcards
+    expect(escapeLikePattern('%_admin\\test')).toBe('\\%\\_admin\\\\test');
+
+    // B1: sanitizeCampaignForUser strips dmNotes and hidden handouts for non-DMs, preserves for DM/Co-DM
+    const privateShared = normalizeCampaignSharedData({
+      dmNotes: 'Top secret BBEG stats',
+      handouts: [
+        { id: 'h1', title: 'Public Map', body: 'Town', visibleToPlayers: true, updatedAt: '2026-01-01' },
+        { id: 'h2', title: 'DM Trap Key', body: 'DC 20', visibleToPlayers: false, updatedAt: '2026-01-01' },
+      ],
+      partyCurrency: { cp: 0, sp: 0, ep: 0, gp: 50, pp: 0 },
+    });
+    const secretCamp = {
+      id: 'dddd1111-1111-4111-8111-111111111111',
+      name: 'Secret Campaign',
+      join_code: 'SEC123',
+      dm_username: 'Liam',
+      editor_usernames: ['CoDM'],
+      member_usernames: ['Player1'],
+      allowed_sources: null as string[] | null,
+      shared_data: privateShared,
+      initiative_state: { round: 1, activeIndex: 0, combatants: [] },
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+    const forPlayer = sanitizeCampaignForUser(secretCamp, 'Player1');
+    expect(forPlayer.shared_data.dmNotes).toBe('');
+    expect(forPlayer.shared_data.handouts.map((h) => h.id)).toEqual(['h1']);
+    const forCoDm = sanitizeCampaignForUser(secretCamp, 'CoDM');
+    expect(forCoDm.shared_data.dmNotes).toBe('Top secret BBEG stats');
+    expect(forCoDm.shared_data.handouts).toHaveLength(2);
+
+    // B1: clearLocalCampaignCache / clearLocalCharacterCache remove cached localStorage entries
+    window.localStorage.setItem('session-zero.campaigns.v1', JSON.stringify([secretCamp]));
+    window.localStorage.setItem('session-zero.characters.v1', JSON.stringify([{ id: 'c1' }]));
+    clearLocalCampaignCache();
+    clearLocalCharacterCache();
+    expect(window.localStorage.getItem('session-zero.campaigns.v1')).toBeNull();
+    expect(window.localStorage.getItem('session-zero.characters.v1')).toBeNull();
+
+    // B3: leaveCampaign removes a Co-DM from BOTH member_usernames and editor_usernames
+    mockFrom.mockReturnValue({
+      update: (payload: Record<string, unknown>) => ({
+        eq: () => ({
+          select: () => ({
+            single: async () => ({
+              data: { ...secretCamp, ...payload },
+              error: null,
+            }),
+          }),
+        }),
+      }),
+    });
+    const leaveRes = await leaveCampaign(secretCamp, 'CoDM');
+    expect(leaveRes.campaign?.editor_usernames).toEqual([]);
+    expect(leaveRes.campaign?.member_usernames).toEqual(['Player1']);
+
+    // B8: saveCampaignSharedData merges only changedKeys onto latest remote shared_data
+    // so a Player1 currency edit never wipes Liam's DM notes or hidden handouts!
+    let writtenSharedData: unknown = null;
+    mockFrom.mockReturnValue({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: { shared_data: privateShared },
+            error: null,
+          }),
+        }),
+      }),
+      update: (payload: Record<string, unknown>) => {
+        writtenSharedData = payload.shared_data;
+        return {
+          eq: () => ({
+            select: () => ({
+              single: async () => ({
+                data: { ...secretCamp, ...payload },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      },
+    });
+    const playerCurrencyEdit = {
+      ...forPlayer.shared_data,
+      dmNotes: 'HACKED BY PLAYER', // Must be ignored for non-DM!
+      partyCurrency: { cp: 0, sp: 0, ep: 0, gp: 99, pp: 0 },
+    };
+    const mergedRes = await saveCampaignSharedData(forPlayer, playerCurrencyEdit, {
+      changedKeys: ['partyCurrency', 'dmNotes'],
+      currentUsername: 'Player1',
+    });
+    // Written payload on server preserves DM's notes and hidden handout while updating gp -> 99
+    expect((writtenSharedData as { dmNotes: string }).dmNotes).toBe('Top secret BBEG stats');
+    expect((writtenSharedData as { handouts: unknown[] }).handouts).toHaveLength(2);
+    expect((writtenSharedData as { partyCurrency: { gp: number } }).partyCurrency.gp).toBe(99);
+    // Returned sanitized campaign for Player1 still hides DM notes & hidden handouts
+    expect(mergedRes.campaign?.shared_data.dmNotes).toBe('');
+    expect(mergedRes.campaign?.shared_data.handouts).toHaveLength(1);
+    expect(mergedRes.campaign?.shared_data.partyCurrency.gp).toBe(99);
+
+    // B6: normalizer sanitizes malformed arrays, NaN/Infinity numbers, and duplicate IDs
+    const malformed = normalizeCharacterState({
+      id: 'mal-1',
+      name: 'Broken JSON',
+      baseAbilities: { str: Number.NaN, dex: Infinity, con: -5, int: 14, wis: 12, cha: 10 },
+      currency: { cp: Number.NaN, sp: -10, ep: 0, gp: Infinity, pp: 5 },
+      choices: {
+        selections: {},
+        asiChoices: {},
+        backgroundAbilityBonus: { mode: '+1/+1/+1', threeOnes: 'not-an-array' },
+      },
+      customItems: [
+        { id: 'ci-1', name: 'Sword', category: 'weapon', properties: 'Finesse' },
+        { id: 'ci-1', name: 'Duplicate ID Sword', category: 'weapon' },
+      ],
+      inventory: [
+        { instanceId: 'inv-1', itemId: 'ci-1', quantity: Number.NaN, equipped: true },
+        { instanceId: 'inv-1', itemId: 'ci-1', quantity: 2, equipped: false },
+      ],
+      customResources: [
+        { id: 'res-1', name: 'Luck', max: 'abc', current: Infinity, recharge: 'long' },
+        { id: 'res-1', name: 'Dup Res', max: 3, current: 3, recharge: 'short' },
+      ],
+    });
+    expect(Number.isFinite(malformed.baseAbilities.str)).toBe(true);
+    expect(malformed.baseAbilities.dex).toBeLessThanOrEqual(30);
+    expect(malformed.baseAbilities.con).toBeGreaterThanOrEqual(1);
+    expect(malformed.currency.gp).toBe(0);
+    expect(malformed.currency.pp).toBe(5);
+    expect(malformed.choices.backgroundAbilityBonus?.threeOnes).toBeUndefined();
+    expect(malformed.customItems).toHaveLength(1);
+    expect(malformed.customItems[0].properties).toBeUndefined();
+    expect(malformed.inventory).toHaveLength(2);
+    expect(malformed.inventory[0].instanceId).not.toBe(malformed.inventory[1].instanceId);
+    expect(malformed.inventory[0].quantity).toBe(1);
+    expect(malformed.customResources).toHaveLength(2);
+    expect(malformed.customResources[0].id).not.toBe(malformed.customResources[1].id);
+    expect(malformed.customResources[0].max).toBe(1);
+    expect(malformed.customResources[0].current).toBe(1);
+
+    // B6: parseImportedCharacterJson rejects > 5 MB payloads
+    const oversized = ' '.repeat(MAX_IMPORT_FILE_BYTES + 16);
+    const sizeRes = parseImportedCharacterJson(oversized, {
+      currentUsername: 'liam',
+      campaignId: null,
+    });
+    expect('error' in sizeRes).toBe(true);
+
+    // B7: localStorage cache with `username` does NOT poison supabaseHasUsernameColumn back to true
+    resetSupabaseSchemaProbe();
+    // 1. Supabase returns a row WITHOUT a `username` column -> probe learns supabaseHasUsernameColumn = false
+    mockFrom.mockReturnValue({
+      select: () => ({
+        order: async () => ({
+          data: [
+            {
+              id: 'c-b7',
+              name: 'Legacy DB Hero',
+              campaign_id: null,
+              data: makeTestCharacter({ id: 'c-b7', name: 'Legacy DB Hero' }),
+              updated_at: '2026-01-01T00:00:00.000Z',
+            },
+          ],
+          error: null,
+        }),
+      }),
+    });
+    await listCharacters('liam');
+    // 2. Subsequent offline listCharacters reads localStorage (whose StoredCharacterRecord ALWAYS has `username`)
+    mockFrom.mockReturnValue({
+      select: () => ({
+        order: async () => ({
+          data: null,
+          error: { message: 'temporary offline' },
+        }),
+      }),
+    });
+    await listCharacters('liam');
+    // 3. Next saveCharacter must STILL omit `username` (probe was NOT poisoned by localStorage)
+    const upsertPayloads: Record<string, unknown>[] = [];
+    mockFrom.mockReturnValue({
+      upsert: (payload: Record<string, unknown>) => {
+        upsertPayloads.push(payload);
+        return {
+          select: () => ({
+            single: async () => ({
+              data: {
+                id: 'c-b7',
+                name: 'Legacy DB Hero',
+                campaign_id: null,
+                data: payload.data,
+                updated_at: '2026-01-02T00:00:00.000Z',
+              },
+              error: null,
+            }),
+          }),
+        };
+      },
+    });
+    await saveCharacter(makeTestCharacter({ id: 'c-b7', name: 'Legacy DB Hero' }), 'liam');
+    expect(upsertPayloads).toHaveLength(1);
+    expect('username' in upsertPayloads[0]).toBe(false);
+
+    // B13: listCharacters preserves dirty offline local edits newer than remote server row
+    const offlineChar = makeTestCharacter({ id: 'c-dirty', name: 'Offline Newer Hero' });
+    // Simulate failed Supabase save -> writes to localStorage and marks dirty
+    mockFrom.mockReturnValue({
+      upsert: () => ({
+        select: () => ({
+          single: async () => ({
+            data: null,
+            error: { message: 'network offline' },
+          }),
+        }),
+      }),
+    });
+    const offlineSave = await saveCharacter(offlineChar, 'liam');
+    expect(offlineSave.backend).toBe('local');
+
+    // Now reconnect: remote returns an OLDER copy of c-dirty
+    mockFrom.mockReturnValue({
+      select: () => ({
+        order: async () => ({
+          data: [
+            {
+              id: 'c-dirty',
+              name: 'Stale Server Hero',
+              campaign_id: null,
+              data: makeTestCharacter({ id: 'c-dirty', name: 'Stale Server Hero' }),
+              updated_at: '2020-01-01T00:00:00.000Z',
+            },
+          ],
+          error: null,
+        }),
+      }),
+    });
+    const listRes = await listCharacters('liam');
+    expect(listRes.records.find((r) => r.id === 'c-dirty')?.name).toBe('Offline Newer Hero');
   });
 });

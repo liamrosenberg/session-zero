@@ -930,7 +930,7 @@ function ExpandableSpellRow({
                       : 'Cast Spell'}
                 </span>
               </button>
-              {!readOnly && spell.ritual && castMode !== 'ritual-only' && (
+              {!readOnly && canRitualHere && castMode !== 'ritual-only' && (
                 <button
                   type="button"
                   disabled={isCastBlocked}
@@ -1027,6 +1027,58 @@ export function SheetPane({
   onLongRest,
 }: SheetPaneProps) {
   const [hpDeltaInput, setHpDeltaInput] = useState('5');
+  const [currentHpDraft, setCurrentHpDraft] = useState(() => String(sheet.currentHp));
+  const [currentHpFocused, setCurrentHpFocused] = useState(false);
+  const [tempHpDraft, setTempHpDraft] = useState(() => String(sheet.tempHp));
+  const [tempHpFocused, setTempHpFocused] = useState(false);
+
+  useEffect(() => {
+    if (!currentHpFocused) {
+      setCurrentHpDraft(String(sheet.currentHp));
+    }
+  }, [sheet.currentHp, sheet.state.id, currentHpFocused]);
+
+  useEffect(() => {
+    if (!tempHpFocused) {
+      setTempHpDraft(String(sheet.tempHp));
+    }
+  }, [sheet.tempHp, sheet.state.id, tempHpFocused]);
+
+  const commitCurrentHpDraft = () => {
+    const trimmed = currentHpDraft.trim();
+    if (trimmed === '') {
+      setCurrentHpDraft(String(sheet.currentHp));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      setCurrentHpDraft(String(sheet.currentHp));
+      return;
+    }
+    const clamped = Math.max(0, Math.min(sheet.maxHp, Math.floor(parsed)));
+    setCurrentHpDraft(String(clamped));
+    if (clamped !== sheet.currentHp) {
+      onSetCurrentHp(clamped);
+    }
+  };
+
+  const commitTempHpDraft = () => {
+    const trimmed = tempHpDraft.trim();
+    if (trimmed === '') {
+      setTempHpDraft(String(sheet.tempHp));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      setTempHpDraft(String(sheet.tempHp));
+      return;
+    }
+    const clamped = Math.max(0, Math.floor(parsed));
+    setTempHpDraft(String(clamped));
+    if (clamped !== sheet.tempHp) {
+      onSetTempHp(clamped);
+    }
+  };
   const [selectedConditionInfo, setSelectedConditionInfo] = useState<string | null>(null);
   const [showSpendHitDie, setShowSpendHitDie] = useState(false);
   const [selectedHitDie, setSelectedHitDie] = useState<string>(
@@ -1464,12 +1516,25 @@ export function SheetPane({
                     type="number"
                     min={0}
                     max={sheet.maxHp}
-                    value={sheet.currentHp}
-                    onChange={(e) =>
-                      onSetCurrentHp(
-                        Math.max(0, Math.min(sheet.maxHp, Math.floor(Number(e.target.value) || 0)))
-                      )
-                    }
+                    value={currentHpFocused ? currentHpDraft : String(sheet.currentHp)}
+                    onFocus={() => {
+                      setCurrentHpDraft(String(sheet.currentHp));
+                      setCurrentHpFocused(true);
+                    }}
+                    onChange={(e) => setCurrentHpDraft(e.target.value)}
+                    onBlur={() => {
+                      setCurrentHpFocused(false);
+                      commitCurrentHpDraft();
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        commitCurrentHpDraft();
+                        e.currentTarget.blur();
+                      } else if (e.key === 'Escape') {
+                        setCurrentHpDraft(String(sheet.currentHp));
+                        e.currentTarget.blur();
+                      }
+                    }}
                     className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
                   />
                 </label>
@@ -1479,10 +1544,25 @@ export function SheetPane({
                   <input
                     type="number"
                     min={0}
-                    value={sheet.tempHp}
-                    onChange={(e) =>
-                      onSetTempHp(Math.max(0, Math.floor(Number(e.target.value) || 0)))
-                    }
+                    value={tempHpFocused ? tempHpDraft : String(sheet.tempHp)}
+                    onFocus={() => {
+                      setTempHpDraft(String(sheet.tempHp));
+                      setTempHpFocused(true);
+                    }}
+                    onChange={(e) => setTempHpDraft(e.target.value)}
+                    onBlur={() => {
+                      setTempHpFocused(false);
+                      commitTempHpDraft();
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        commitTempHpDraft();
+                        e.currentTarget.blur();
+                      } else if (e.key === 'Escape') {
+                        setTempHpDraft(String(sheet.tempHp));
+                        e.currentTarget.blur();
+                      }
+                    }}
                     className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
                   />
                 </label>

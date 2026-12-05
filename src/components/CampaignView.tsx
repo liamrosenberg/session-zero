@@ -68,7 +68,10 @@ interface CampaignViewProps {
   onRenameCampaign: (newName: string) => Promise<void>;
   onUpdateEditors: (editorUsernames: string[]) => Promise<boolean>;
   onUpdateAllowedSources: (allowedSources: string[] | null) => Promise<boolean>;
-  onSaveSharedData: (next: CampaignSharedData) => Promise<boolean>;
+  onSaveSharedData: (
+    next: CampaignSharedData,
+    changedKeys?: Array<keyof CampaignSharedData>
+  ) => Promise<boolean>;
   onRemoveMember: (username: string, detachCharacters: boolean) => Promise<boolean>;
   onRegenerateJoinCode: () => Promise<boolean>;
   onDeleteCampaign: () => Promise<void>;

@@ -4,6 +4,7 @@ import { normalizeCharacterState } from './normalizer';
 import { normalizeCampaignId } from './storage';
 
 export const CHARACTER_EXPORT_FORMAT = 'dnd5e-sheet-v1' as const;
+export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024; // 5 MB safety limit (B6)
 
 export interface CharacterExportEnvelope {
   format: typeof CHARACTER_EXPORT_FORMAT;
@@ -95,6 +96,9 @@ export function parseImportedCharacterJson(
 ): ParseImportResult {
   if (!rawText || !rawText.trim()) {
     return { error: 'Import failed: file is empty.' };
+  }
+  if (rawText.length > MAX_IMPORT_FILE_BYTES) {
+    return { error: 'Import failed: file exceeds the 5 MB size limit.' };
   }
 
   let parsed: unknown;
