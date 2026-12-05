@@ -12,6 +12,7 @@ import type {
   CompendiumSubclass,
   DefenseProfile,
   InnateSpellGrant,
+  Ruleset,
   SkillKey,
   SpeciesSpeed,
   SpeciesSubOption,
@@ -272,7 +273,8 @@ function computeSpellsLimit(
   subclass: CompendiumSubclass | null,
   classLevel: number,
   spellMod: number,
-  maxClassSpellLevel: number
+  maxClassSpellLevel: number,
+  ruleset: Ruleset
 ): number {
   if (maxClassSpellLevel === 0) return 0;
 
@@ -295,7 +297,15 @@ function computeSpellsLimit(
   }
 
   if (cls.spellsKnownProgression && cls.spellsKnownProgression.length >= classLevel) {
-    return cls.spellsKnownProgression[classLevel - 1] ?? 0;
+    let baseCount = cls.spellsKnownProgression[classLevel - 1] ?? 0;
+    // R8: 2014 Bard's spellsKnownProgression already includes the Lv 10/14/18 Magical Secrets picks
+    // (2/4/6), which are emitted as dedicated choice slots; subtract them here to prevent double-counting.
+    // College of Lore's Lv 6 Additional Magical Secrets remains a bonus on top.
+    if (cls.name.toLowerCase() === 'bard' && (cls.edition ?? ruleset) === '2014') {
+      const msIncluded = classLevel >= 18 ? 6 : classLevel >= 14 ? 4 : classLevel >= 10 ? 2 : 0;
+      baseCount = Math.max(0, baseCount - msIncluded);
+    }
+    return baseCount;
   }
 
   return Math.max(1, classLevel + spellMod);
@@ -378,10 +388,24 @@ function computeArmorProficiencies(
 function isWeaponProficient(item: UnifiedItemRecord, weaponProfStrings: string[]): boolean {
   const lowerProfs = weaponProfStrings.map((s) => s.toLowerCase());
   const itemName = item.name.toLowerCase();
+  const propText = (item.properties ?? []).join(' ').toLowerCase();
+  const isFinesse = propText.includes('finesse');
+  const isLight = propText.includes('light');
+
   for (const p of lowerProfs) {
     if (item.weaponCategory === 'simple' && p.includes('simple')) return true;
-    if (item.weaponCategory === 'martial' && p.includes('martial')) return true;
-    if (p.includes(itemName) || itemName.includes(p.replace(/s$/, ''))) return true;
+    if (item.weaponCategory === 'martial' && p.includes('martial')) {
+      // Handle 2024 conditional martial proficiencies (e.g., Rogue: Finesse or Light; Monk: Light)
+      if (p.includes('that have') || p.includes('finesse') || p.includes('light')) {
+        if (p.includes('finesse') && isFinesse) return true;
+        if (p.includes('light') && isLight) return true;
+        continue;
+      }
+      return true;
+    }
+    if (!p.includes('that have') && (p.includes(itemName) || itemName.includes(p.replace(/s$/, '')))) {
+      return true;
+    }
   }
   return false;
 }
@@ -709,8 +733,8 @@ export function computeCharacterSheet(
     item: UnifiedItemRecord
   ): boolean => {
     if (!item.requiresAttunement) return true;
-    if (item.isMagic) return entry.attuned === true;
-    return entry.attuned !== false;
+    // R10: Standardize both magic and custom items to explicit `entry.attuned === true`
+    return entry.attuned === true;
   };
 
   // Barbarian Lv 20 Primal Champion (+4 STR & +4 CON; cap 24 in 2014, cap 25 in 2024)
@@ -1097,12 +1121,90 @@ export function computeCharacterSheet(
   const itemSpellGrants: Array<InnateSpellGrant & { sourceLabel: string }> = [];
   const customMechanicNotes: ActiveMechanicNote[] = [];
 
+  // R10: Validate magic item attunement requirements (Artificer Lv 14 Magic Item Savant bypasses all requirements)
+  const characterClassNamesLower = new Set(resolvedClasses.map((e) => e.cls.name.toLowerCase()));
+  const characterHasSpellcastingFeature = resolvedClasses.some((e) => {
+    if (e.cls.casterProgression !== 'none') return true;
+    if (e.subclass?.casterProgression && e.subclass.casterProgression !== 'none') return true;
+    return false;
+  });
+  const speciesNameLower = `${species?.name ?? ''} ${species?.baseRaceName ?? ''} ${subOption?.name ?? ''}`.toLowerCase();
+  const isArtificerMagicItemSavant = artificerLevel >= 14;
+
+  const KNOWN_ATTUNEMENT_CLASSES = [
+    'artificer',
+    'barbarian',
+    'bard',
+    'cleric',
+    'druid',
+    'fighter',
+    'monk',
+    'paladin',
+    'ranger',
+    'rogue',
+    'sorcerer',
+    'warlock',
+    'wizard',
+  ];
+  const KNOWN_ATTUNEMENT_SPECIES = [
+    'dwarf',
+    'elf',
+    'gnome',
+    'halfling',
+    'human',
+    'dragonborn',
+    'tiefling',
+    'goliath',
+    'half-orc',
+    'half-elf',
+    'orc',
+    'warforged',
+    'genasi',
+    'aasimar',
+    'goblin',
+  ];
+
+  const getAttunementWarning = (requirement?: string): string | undefined => {
+    if (!requirement || isArtificerMagicItemSavant) return undefined;
+    const reqLower = requirement.toLowerCase();
+    const checks: boolean[] = [];
+
+    if (/\bspellcaster\b/.test(reqLower)) {
+      checks.push(characterHasSpellcastingFeature);
+    }
+
+    const reqClasses = KNOWN_ATTUNEMENT_CLASSES.filter((c) =>
+      new RegExp(`\\b${c}\\b`).test(reqLower)
+    );
+    if (reqClasses.length > 0) {
+      checks.push(reqClasses.some((c) => characterClassNamesLower.has(c)));
+    }
+
+    const reqSpecies = KNOWN_ATTUNEMENT_SPECIES.filter((s) =>
+      new RegExp(`\\b${s}\\b`).test(reqLower)
+    );
+    if (reqSpecies.length > 0) {
+      checks.push(reqSpecies.some((s) => speciesNameLower.includes(s)));
+    }
+
+    if (checks.length > 0 && !checks.some(Boolean)) {
+      const cleanReq = requirement.trim().replace(/^requires attunement\s*/i, '');
+      return `Requires attunement ${cleanReq}`;
+    }
+    return undefined;
+  };
+
   for (const { entry, item } of resolvedInventoryEntries) {
-    if (item.requiresAttunement) {
-      const countedAttuned = item.isMagic
-        ? entry.attuned === true
-        : entry.attuned === true || (entry.equipped && entry.attuned === undefined);
-      if (countedAttuned) attunedCount += 1;
+    if (item.requiresAttunement && entry.attuned === true) {
+      attunedCount += 1;
+      const attuneWarn = getAttunementWarning(item.attunementRequirement);
+      if (attuneWarn) {
+        customMechanicNotes.push({
+          featureId: `item-attune-warn-${entry.instanceId}`,
+          label: `${item.name} (Attunement Warning)`,
+          effect: `${attuneWarn} — prerequisites not met by current build`,
+        });
+      }
     }
 
     if (!entry.equipped) continue;
@@ -1405,7 +1507,10 @@ export function computeCharacterSheet(
   const sneakAttackDice = rogueLevel > 0 ? Math.ceil(rogueLevel / 2) : 0;
   const bladesongBonus = Math.max(1, abilities.int.modifier);
 
-  const rageActive = barbLevel >= 1 && rawBuffSet.has('rage');
+  const rageToggled = barbLevel >= 1 && rawBuffSet.has('rage');
+  // R5: Per 2014 & 2024 PHB RAW, Barbarian Rage provides no benefits while wearing Heavy Armor
+  const rageBlockedByHeavyArmor = rageToggled && effectiveArmorCategory === 'heavy';
+  const rageActive = rageToggled && !rageBlockedByHeavyArmor;
   const recklessActive = barbLevel >= 2 && rawBuffSet.has('reckless-attack');
   const sneakAttackActive = rogueLevel >= 1 && rawBuffSet.has('sneak-attack');
   const bladesongActive = hasBladesinger && rawBuffSet.has('bladesong');
@@ -1571,8 +1676,11 @@ export function computeCharacterSheet(
       id: 'rage',
       label: 'Rage',
       category: 'class',
-      summary: `+${rageDamageBonus} STR melee dmg · B/P/S resist · Adv. STR checks/saves`,
-      active: rageActive,
+      summary:
+        effectiveArmorCategory === 'heavy'
+          ? 'Suppressed while wearing Heavy Armor (unequip Heavy Armor to gain Rage bonuses)'
+          : `+${rageDamageBonus} STR melee dmg · B/P/S resist · Adv. STR checks/saves`,
+      active: rageToggled,
     });
   }
   if (zealotEntry) {
@@ -1923,7 +2031,13 @@ export function computeCharacterSheet(
       effect: '+1 to Sorcerer spell save DC & Advantage on Sorcerer spell attack rolls',
     });
   }
-  if (rageActive) {
+  if (rageBlockedByHeavyArmor) {
+    customMechanicNotes.push({
+      featureId: 'buff-rage-blocked',
+      label: 'Rage (Suppressed)',
+      effect: 'Rage provides no bonuses while wearing Heavy Armor',
+    });
+  } else if (rageActive) {
     customMechanicNotes.push({
       featureId: 'buff-rage',
       label: 'Rage (Active)',
@@ -2595,7 +2709,7 @@ export function computeCharacterSheet(
       label: "Hex Warrior & Hexblade's Curse",
       effect: `Medium Armor, Shields, Martial Weapons · Use CHA for non-two-handed weapons${
         hexbladeCurseActive
-          ? ` · Curse Active: Crit 19–20, +${proficiencyBonus} dmg, heal ${hexbladeEntry.level + Math.max(1, abilities.cha.modifier)} on kill`
+          ? ` · Curse Active: Crit 19–20, +${proficiencyBonus} dmg, heal ${Math.max(1, hexbladeEntry.level + abilities.cha.modifier)} on kill`
           : ''
       }`,
     });
@@ -2863,7 +2977,30 @@ export function computeCharacterSheet(
     });
   }
 
+  // R12: Multiclass Extra Attack non-stacking notice (PHB Multiclassing)
+  const extraAttackSources: string[] = [];
+  if (barbLevel >= 5) extraAttackSources.push('Barbarian Lv 5');
+  if ((classLevels['fighter'] ?? 0) >= 5) extraAttackSources.push('Fighter Lv 5');
+  if (monkLevel >= 5) extraAttackSources.push('Monk Lv 5');
+  if ((classLevels['paladin'] ?? 0) >= 5) extraAttackSources.push('Paladin Lv 5');
+  if (rangerLevel >= 5) extraAttackSources.push('Ranger Lv 5');
+  if (valorBardEntry && valorBardEntry.level >= 6) extraAttackSources.push('College of Valor Lv 6');
+  if (swordsBardEntry && swordsBardEntry.level >= 6) extraAttackSources.push('College of Swords Lv 6');
+  if (hasBladesinger && (classLevels['wizard'] ?? 0) >= 6) extraAttackSources.push('Bladesinging Lv 6');
+  if (armorerEntry && armorerEntry.level >= 5) extraAttackSources.push('Armorer Lv 5');
+  if (battleSmithEntry && battleSmithEntry.level >= 5) extraAttackSources.push('Battle Smith Lv 5');
+  if (normalizedOptIds.has('thirsting-blade')) extraAttackSources.push('Thirsting Blade');
+  if (extraAttackSources.length >= 2) {
+    customMechanicNotes.push({
+      featureId: 'multiclass-extra-attack',
+      label: 'Extra Attack (Non-Stacking)',
+      effect: `Multiple Extra Attack features (${extraAttackSources.join(', ')}) do not stack — only the highest number of attacks applies (PHB Multiclassing).`,
+    });
+  }
+
   // 6. Proficiencies & Armor Proficiency Enforcement
+  const isLegacySub = (entry: ResolvedClassEntry | null) =>
+    Boolean(entry && !isSubclass2024(entry.subclass, state.ruleset));
   const rawArmorProfs: string[] = [
     ...startingClass.cls.armorProficiencies,
     ...(species?.armorProficiencies ?? []),
@@ -2871,15 +3008,12 @@ export function computeCharacterSheet(
     ...(clericDivineOrder === 'protector' ? ['heavy'] : []),
     ...(druidPrimalOrder === 'warden' ? ['medium'] : []),
     ...(armorerEntry ? ['heavy'] : []),
-    ...(twilightClericEntry && !isSubclass2024(twilightClericEntry.subclass, state.ruleset)
-      ? ['heavy']
-      : []),
-    ...(state.ruleset === '2014' &&
-    (forgeClericEntry ||
-      tempestClericEntry ||
-      warClericEntry ||
-      natureClericEntry ||
-      orderClericEntry)
+    ...(isLegacySub(twilightClericEntry) ||
+    isLegacySub(forgeClericEntry) ||
+    isLegacySub(tempestClericEntry) ||
+    isLegacySub(warClericEntry) ||
+    isLegacySub(natureClericEntry) ||
+    isLegacySub(orderClericEntry)
       ? ['heavy']
       : []),
     ...(valorBardEntry ? ['medium', 'shields'] : []),
@@ -2892,10 +3026,10 @@ export function computeCharacterSheet(
     ...(subOption?.weaponProficiencies ?? []),
     ...(clericDivineOrder === 'protector' || druidPrimalOrder === 'warden' ? ['martial'] : []),
     ...(battleSmithEntry || valorBardEntry || hexbladeEntry ? ['martial'] : []),
-    ...(twilightClericEntry && !isSubclass2024(twilightClericEntry.subclass, state.ruleset)
-      ? ['martial']
-      : []),
-    ...(state.ruleset === '2014' && (tempestClericEntry || warClericEntry || deathClericEntry)
+    ...(isLegacySub(twilightClericEntry) ||
+    isLegacySub(tempestClericEntry) ||
+    isLegacySub(warClericEntry) ||
+    isLegacySub(deathClericEntry)
       ? ['martial']
       : []),
     ...(swordsBardEntry ? ['scimitar'] : []),
@@ -3470,7 +3604,7 @@ export function computeCharacterSheet(
       hexCurseDmgBonus;
     let baseDmg = item.damage ?? '1';
     if (isMonkWeapon && classLevels['monk']) {
-      const maDie = getMonkMartialArtsDie(classLevels['monk'], state.ruleset);
+      const maDie = getMonkMartialArtsDie(classLevels['monk'], monkIs2024 ? '2024' : '2014');
       const maFaces = Number(maDie.split('d')[1] ?? 4);
       const weaponDieMatch = baseDmg.match(/^1d(\d+)$/i);
       if (weaponDieMatch && maFaces > Number(weaponDieMatch[1])) {
@@ -3582,7 +3716,7 @@ export function computeCharacterSheet(
     let bestMax = 1;
 
     if (isMonkUnarmored && monkLevel > 0) {
-      const maDie = getMonkMartialArtsDie(monkLevel, state.ruleset);
+      const maDie = getMonkMartialArtsDie(monkLevel, monkIs2024 ? '2024' : '2014');
       const maMax = Number(maDie.split('d')[1] ?? 4);
       if (maMax > bestMax) {
         bestDie = maDie;
@@ -3696,7 +3830,10 @@ export function computeCharacterSheet(
 
   // Monk Way of the Sun Soul: Radiant Sun Bolt
   if (sunSoulEntry) {
-    const maDie = getMonkMartialArtsDie(monkLevel || sunSoulEntry.level, state.ruleset);
+    const maDie = getMonkMartialArtsDie(
+      monkLevel || sunSoulEntry.level,
+      monkIs2024 ? '2024' : '2014'
+    );
     const dexSuffix = dexMod === 0 ? '' : dexMod > 0 ? ` + ${dexMod}` : ` - ${Math.abs(dexMod)}`;
     attacks.push({
       instanceId: 'subclass-sun-soul-bolt',
@@ -3846,7 +3983,10 @@ export function computeCharacterSheet(
   }
 
   if (mercyMonkEntry) {
-    const maDie = getMonkMartialArtsDie(monkLevel || mercyMonkEntry.level, state.ruleset);
+    const maDie = getMonkMartialArtsDie(
+      monkLevel || mercyMonkEntry.level,
+      monkIs2024 ? '2024' : '2014'
+    );
     const wisMod = abilities.wis.modifier;
     const wisSuffix = wisMod === 0 ? '' : wisMod > 0 ? ` + ${wisMod}` : ` - ${Math.abs(wisMod)}`;
     const costLabel = state.ruleset === '2024' ? '1 Focus' : '1 Ki';
@@ -4081,25 +4221,24 @@ export function computeCharacterSheet(
         )
       : null;
 
-    const primarySpell = agonizingSpell ?? repellingSpell;
-    if (primarySpell) {
-      const isEb = primarySpell.name.toLowerCase() === 'eldritch blast';
-      const sameRepelling =
-        hasRepellingBlast &&
-        repellingSpell &&
-        repellingSpell.name.toLowerCase() === primarySpell.name.toLowerCase();
-
+    const emitInvocationCantripAttack = (
+      targetSpell: NonNullable<typeof agonizingSpell>,
+      applyAgonizing: boolean,
+      applyRepelling: boolean,
+      suffixKey: string
+    ) => {
+      const isEb = targetSpell.name.toLowerCase() === 'eldritch blast';
       let baseDamageExpr = '1d10';
       let damageType = 'Force';
       if (!isEb) {
-        const dieMatch = primarySpell.description.match(/(\d+)d(\d+)/);
+        const dieMatch = targetSpell.description.match(/(\d+)d(\d+)/);
         if (dieMatch) {
           const diceCount = Number(dieMatch[1]) * cantripTier;
           baseDamageExpr = `${diceCount}d${dieMatch[2]}`;
         } else {
           baseDamageExpr = 'Cantrip';
         }
-        const dmgTypeMatch = primarySpell.description.match(
+        const dmgTypeMatch = targetSpell.description.match(
           /\b(acid|bludgeoning|cold|fire|force|lightning|necrotic|piercing|poison|psychic|radiant|slashing|thunder)\s+damage/i
         );
         damageType = dmgTypeMatch
@@ -4107,21 +4246,21 @@ export function computeCharacterSheet(
           : 'Spell';
       }
 
-      const agonizingAdd =
-        (hasAgonizingBlast ? chaMod : 0) + (hexbladeCurseActive ? proficiencyBonus : 0);
+      const bonusAdd =
+        (applyAgonizing ? chaMod : 0) + (hexbladeCurseActive ? proficiencyBonus : 0);
       const dmgSuffix =
-        agonizingAdd === 0
+        bonusAdd === 0
           ? ''
-          : agonizingAdd > 0
-            ? ` + ${agonizingAdd}`
-            : ` - ${Math.abs(agonizingAdd)}`;
+          : bonusAdd > 0
+            ? ` + ${bonusAdd}`
+            : ` - ${Math.abs(bonusAdd)}`;
 
       const spellNotes: string[] = [];
       if (isEb && cantripTier > 1) spellNotes.push(`${cantripTier} beams`);
-      if (hasAgonizingBlast) {
+      if (applyAgonizing) {
         spellNotes.push(`Agonizing Blast (${formatSigned(chaMod)} CHA)`);
       }
-      if (sameRepelling) {
+      if (applyRepelling) {
         spellNotes.push('Repelling Blast (Push 10 ft)');
       }
       if (hexbladeCurseActive) {
@@ -4140,22 +4279,37 @@ export function computeCharacterSheet(
       const spellCritRange = Math.min(overlays.critRange, hexbladeCurseActive ? 19 : 20);
 
       attacks.push({
-        instanceId: `invocation-spell-${primarySpell.id}`,
-        itemId: primarySpell.id,
-        name: primarySpell.name,
+        instanceId: `invocation-spell-${targetSpell.id}${suffixKey}`,
+        itemId: targetSpell.id,
+        name: targetSpell.name,
         attackBonus: warlockSpellAttack - exhaustionD20Penalty2024,
         damage: `${baseDamageExpr}${dmgSuffix}`,
         damageType,
         abilityUsed: 'cha',
         proficient: true,
-        properties: ['Spell Attack', primarySpell.castingTime],
-        range: primarySpell.range,
+        properties: ['Spell Attack', targetSpell.castingTime],
+        range: targetSpell.range,
         isSpellAttack: true,
         critRange: spellCritRange < 20 ? spellCritRange : undefined,
         disadvantage: exhaustion2014AttackSaveDisadv || undefined,
         bonusDieNote: blessActive ? '+1d4' : undefined,
         notes: spellNotes,
       });
+    };
+
+    // R13: Emit one combined attack when both invocations target the same cantrip,
+    // or two separate attacks when a 2024 Warlock assigns Agonizing Blast & Repelling Blast to different cantrips.
+    if (
+      agonizingSpell &&
+      repellingSpell &&
+      agonizingSpell.name.toLowerCase() !== repellingSpell.name.toLowerCase()
+    ) {
+      emitInvocationCantripAttack(agonizingSpell, true, false, '-agonizing');
+      emitInvocationCantripAttack(repellingSpell, false, true, '-repelling');
+    } else if (agonizingSpell) {
+      emitInvocationCantripAttack(agonizingSpell, true, Boolean(repellingSpell), '');
+    } else if (repellingSpell) {
+      emitInvocationCantripAttack(repellingSpell, false, true, '');
     }
   }
 
@@ -4247,6 +4401,9 @@ export function computeCharacterSheet(
       rarity: item.rarity,
       requiresAttunement: item.requiresAttunement,
       attunementRequirement: item.attunementRequirement,
+      attunementWarning: item.requiresAttunement
+        ? getAttunementWarning(item.attunementRequirement)
+        : undefined,
       isCustom: item.isCustom,
       proficient,
       weight,
@@ -4369,10 +4526,24 @@ export function computeCharacterSheet(
   for (const s of allSaveBonusesList) {
     concBonusNotes.push(`${s.label} (${formatSigned(s.bonus)})`);
   }
+  const concRawAdv = concAdvantageSources.length > 0;
+  // R11: Propagate CON save disadvantage (e.g., 2014 Exhaustion Lv 3+) onto Concentration saves
+  // and cancel Advantage when both apply (RAW straight roll).
+  const concRawDisadv = Boolean(savingThrows.con.disadvantage);
+  const concDisadvReason = savingThrows.con.disadvantageReason;
+  if (concRawAdv && concRawDisadv) {
+    concBonusNotes.push(
+      `Adv. (${concAdvantageSources.join(', ')}) & Disadv. (${concDisadvReason ?? 'CON Save'}) cancel out`
+    );
+  } else if (concRawDisadv && concDisadvReason) {
+    concBonusNotes.push(`Disadvantage (${concDisadvReason})`);
+  }
   const concentrationMeta: ConcentrationMeta = {
     conSaveBonus: savingThrows.con.bonus + (bladesongEffective ? bladesongBonus : 0),
-    hasAdvantage: concAdvantageSources.length > 0,
+    hasAdvantage: concRawAdv && !concRawDisadv,
     advantageSources: concAdvantageSources,
+    hasDisadvantage: (concRawDisadv && !concRawAdv) || undefined,
+    disadvantageReason: concDisadvReason,
     bonusNotes: concBonusNotes,
   };
 
@@ -4906,7 +5077,8 @@ export function computeCharacterSheet(
           entry.subclass,
           entry.level,
           spellMod,
-          singleProg.maxSpellLevel
+          singleProg.maxSpellLevel,
+          state.ruleset
         )
       : 0;
 
@@ -5652,6 +5824,7 @@ export function computeCharacterSheet(
     speciesSubOption: subOption,
     background,
     resolvedClasses: resolvedClassSlotMeta,
+    totalLevel,
     activeFeats,
     activeFightingStyleIds,
     activeOptionalFeatureIds: activeOptionalFeatures.map((o) => o.id),
@@ -6389,7 +6562,7 @@ export function computeCharacterSheet(
     ascendantDragonMonk: ascendantDragonEntry
       ? {
           element: ascendantDragonElement,
-          breathDice: `${ascendantDragonEntry.level >= 11 ? 3 : 2}${getMonkMartialArtsDie(ascendantDragonEntry.level, state.ruleset).replace(/^1/, '')}`,
+          breathDice: `${ascendantDragonEntry.level >= 11 ? 3 : 2}${getMonkMartialArtsDie(ascendantDragonEntry.level, monkIs2024 ? '2024' : '2014').replace(/^1/, '')}`,
           saveDc: 8 + proficiencyBonus + abilities.wis.modifier,
         }
       : undefined,

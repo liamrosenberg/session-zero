@@ -478,6 +478,8 @@ export interface ConcentrationMeta {
   conSaveBonus: number;
   hasAdvantage: boolean;
   advantageSources: string[];
+  hasDisadvantage?: boolean;
+  disadvantageReason?: string;
   bonusNotes: string[];
 }
 
@@ -522,6 +524,7 @@ export interface ComputedInventoryItem {
   rarity?: string;
   requiresAttunement?: boolean;
   attunementRequirement?: string;
+  attunementWarning?: string;
   isCustom?: boolean;
   proficient: boolean | null; // null for general gear
   weight: number;

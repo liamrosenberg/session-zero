@@ -210,12 +210,12 @@ export function computeSpellSlotProgression(
 
   if (progression === 'pact') {
     const pact = PACT_MAGIC_TABLE[clamped - 1];
-    const arcanumMax =
-      clamped >= 17 ? 9 : clamped >= 15 ? 8 : clamped >= 13 ? 7 : clamped >= 11 ? 6 : pact.slotLevel;
+    // R1: Normal Warlock spells known/prepared are capped at Pact slot level (max 5);
+    // 6th-9th level spells are selected exclusively through Mystic Arcanum slots.
     return {
       spellSlots: empty,
       pactSlots: { ...pact },
-      maxSpellLevel: arcanumMax,
+      maxSpellLevel: pact.slotLevel,
       effectiveCasterLevel: 0,
     };
   }
@@ -609,7 +609,7 @@ export function getEffectiveAsiLevels(
 ): number[] {
   const effectiveEdition = cls.edition ?? ruleset;
   const levels = [...cls.asiLevels];
-  if ((ruleset === '2024' || effectiveEdition === '2024') && !levels.includes(19)) {
+  if (effectiveEdition === '2024' && !levels.includes(19)) {
     levels.push(19);
   }
   return levels.sort((a, b) => a - b);
@@ -625,7 +625,7 @@ export function getEffectiveExpertiseLevels(
 ): Array<{ level: number; count: number }> {
   const levels = [...cls.expertiseLevels];
   const is2024Ranger =
-    cls.name.toLowerCase() === 'ranger' && (cls.edition === '2024' || ruleset === '2024');
+    cls.name.toLowerCase() === 'ranger' && (cls.edition ?? ruleset) === '2024';
   if (is2024Ranger && !levels.some((e) => e.level === 1)) {
     levels.push({ level: 1, count: 1 });
   }

@@ -20,6 +20,7 @@ import type {
 } from './types/character';
 import { computeCharacterSheet, computeHitDiceAfterLongRest } from './engine';
 import { loadCompendiumData } from './data/loader';
+import { isSourceAllowed, normalizeAllowedSources } from './data/sources';
 import { createDefaultCharacter, generateCharacterId } from './data/defaultCharacter';
 import {
   canEditCharacter,
@@ -366,28 +367,78 @@ export default function App() {
     setCharacter((prev) => (prev ? updater(prev) : prev));
   }, []);
 
+  const buildCampaignSourceSet = useCallback(
+    (allowedSources: string[] | null | undefined): Set<string> | null => {
+      const normalized = normalizeAllowedSources(allowedSources);
+      return normalized ? new Set(normalized.map((s) => s.toUpperCase())) : null;
+    },
+    []
+  );
+
+  const pickDefaultSubOptionId = useCallback(
+    (
+      race: CompendiumData['races'][number] | null | undefined,
+      ruleset: Ruleset,
+      allowedSources: string[] | null
+    ): string | null => {
+      if (!race?.subOptions || race.subOptions.length === 0) return null;
+      const sourceSet = buildCampaignSourceSet(allowedSources);
+      const allowed = sourceSet
+        ? race.subOptions.filter((s) => isSourceAllowed(s.source, sourceSet))
+        : race.subOptions;
+      const pool = allowed.length > 0 ? allowed : race.subOptions;
+      const coreCode = ruleset === '2024' ? 'XPHB' : 'PHB';
+      const preferred =
+        pool.find((s) => s.source.toUpperCase() === coreCode) ??
+        pool.find((s) => s.source.toUpperCase() === race.source.toUpperCase()) ??
+        pool[0];
+      return preferred?.id ?? null;
+    },
+    [buildCampaignSourceSet]
+  );
+
   const handleChangeRuleset = useCallback(
     (nextRuleset: Ruleset) => {
       if (!compendium) return;
+      const allowedSources = activeCharacterCampaign?.allowed_sources ?? null;
+      const sourceSet = buildCampaignSourceSet(allowedSources);
+      const isPermitted = (src?: string | null) =>
+        sourceSet ? isSourceAllowed(src, sourceSet) : true;
+      const coreCode = nextRuleset === '2024' ? 'XPHB' : 'PHB';
+
       updateCharacter((prev) => {
         if (prev.ruleset === nextRuleset) return prev;
 
-        const nextClasses = compendium.classes.filter((c) => c.edition === nextRuleset);
-        const mappedClasses: CharacterClassEntry[] = prev.classes.map((entry) => {
+        const allNextClasses = compendium.classes.filter((c) => c.edition === nextRuleset);
+        const allowedNextClasses = allNextClasses.filter((c) => isPermitted(c.source));
+        const nextClasses = allowedNextClasses.length > 0 ? allowedNextClasses : allNextClasses;
+        const fallbackClass =
+          nextClasses.find((c) => c.source.toUpperCase() === coreCode) ?? nextClasses[0];
+
+        const usedMappedIds = new Set<string>();
+        const mappedClasses: CharacterClassEntry[] = [];
+        for (const entry of prev.classes) {
           const prevClass = compendium.classes.find((c) => c.id === entry.classId);
           const matched =
             nextClasses.find(
               (c) => prevClass && c.name.toLowerCase() === prevClass.name.toLowerCase()
-            ) ?? nextClasses[0];
-          return {
-            classId: matched?.id ?? entry.classId,
+            ) ??
+            nextClasses.find((c) => !usedMappedIds.has(c.id) && c.source.toUpperCase() === coreCode) ??
+            nextClasses.find((c) => !usedMappedIds.has(c.id)) ??
+            fallbackClass;
+          if (!matched || usedMappedIds.has(matched.id)) continue;
+          usedMappedIds.add(matched.id);
+          mappedClasses.push({
+            classId: matched.id,
             subclassId: null,
             level: entry.level,
-          };
-        });
+          });
+        }
 
         const prevRace = compendium.races.find((r) => r.id === prev.speciesId);
-        const nextRaces = compendium.races.filter((r) => r.edition === nextRuleset);
+        const allNextRaces = compendium.races.filter((r) => r.edition === nextRuleset);
+        const allowedNextRaces = allNextRaces.filter((r) => isPermitted(r.source));
+        const nextRaces = allowedNextRaces.length > 0 ? allowedNextRaces : allNextRaces;
         const matchedRace =
           nextRaces.find(
             (r) =>
@@ -395,16 +446,23 @@ export default function App() {
               (r.name.toLowerCase() === prevRace.name.toLowerCase() ||
                 r.baseRaceName.toLowerCase() === prevRace.baseRaceName.toLowerCase())
           ) ??
+          nextRaces.find(
+            (r) => r.baseRaceName.toLowerCase() === 'human' && r.source.toUpperCase() === coreCode
+          ) ??
           nextRaces.find((r) => r.baseRaceName.toLowerCase() === 'human') ??
+          nextRaces.find((r) => r.source.toUpperCase() === coreCode) ??
           nextRaces[0] ??
           null;
 
         const prevBg = compendium.backgrounds.find((b) => b.id === prev.backgroundId);
-        const nextBgs = compendium.backgrounds.filter((b) => b.edition === nextRuleset);
+        const allNextBgs = compendium.backgrounds.filter((b) => b.edition === nextRuleset);
+        const allowedNextBgs = allNextBgs.filter((b) => isPermitted(b.source));
+        const nextBgs = allowedNextBgs.length > 0 ? allowedNextBgs : allNextBgs;
         const matchedBg =
           nextBgs.find(
             (b) => prevBg && b.name.toLowerCase() === prevBg.name.toLowerCase()
           ) ??
+          nextBgs.find((b) => b.source.toUpperCase() === coreCode) ??
           nextBgs[0] ??
           null;
 
@@ -417,13 +475,38 @@ export default function App() {
               }
             : undefined;
 
+        // R4: Remap wizardSpellbook to matching spells in the target edition (drop stale old-edition IDs)
+        const nextEditionSpells = compendium.spells.filter(
+          (sp) => sp.edition === nextRuleset && isPermitted(sp.source)
+        );
+        const remappedSpellbook: string[] = [];
+        const seenSpellbookIds = new Set<string>();
+        for (const oldId of prev.wizardSpellbook ?? []) {
+          const oldSpell = compendium.spells.find((sp) => sp.id === oldId);
+          if (!oldSpell) continue;
+          const replacement =
+            nextEditionSpells.find(
+              (sp) => sp.name.toLowerCase() === oldSpell.name.toLowerCase()
+            ) ??
+            compendium.spells.find(
+              (sp) =>
+                sp.edition === nextRuleset &&
+                sp.name.toLowerCase() === oldSpell.name.toLowerCase()
+            );
+          if (replacement && !seenSpellbookIds.has(replacement.id)) {
+            seenSpellbookIds.add(replacement.id);
+            remappedSpellbook.push(replacement.id);
+          }
+        }
+
         return {
           ...prev,
           ruleset: nextRuleset,
           speciesId: matchedRace?.id ?? null,
-          speciesSubOptionId: matchedRace?.subOptions?.[0]?.id ?? null,
-          classes: mappedClasses,
+          speciesSubOptionId: pickDefaultSubOptionId(matchedRace, nextRuleset, allowedSources),
+          classes: mappedClasses.length > 0 ? mappedClasses : prev.classes,
           backgroundId: matchedBg?.id ?? null,
+          wizardSpellbook: remappedSpellbook,
           choices: {
             selections: {},
             asiChoices: {},
@@ -432,13 +515,20 @@ export default function App() {
         };
       });
     },
-    [compendium, updateCharacter]
+    [
+      compendium,
+      activeCharacterCampaign?.allowed_sources,
+      buildCampaignSourceSet,
+      pickDefaultSubOptionId,
+      updateCharacter,
+    ]
   );
 
   const handleChangeSpecies = useCallback(
     (speciesId: string | null) => {
       if (!compendium) return;
       const race = speciesId ? compendium.races.find((r) => r.id === speciesId) : null;
+      const allowedSources = activeCharacterCampaign?.allowed_sources ?? null;
       updateCharacter((prev) => {
         const nextSelections = { ...prev.choices.selections };
         delete nextSelections['species-ability'];
@@ -447,7 +537,7 @@ export default function App() {
         return {
           ...prev,
           speciesId,
-          speciesSubOptionId: race?.subOptions?.[0]?.id ?? null,
+          speciesSubOptionId: pickDefaultSubOptionId(race, prev.ruleset, allowedSources),
           choices: {
             ...prev.choices,
             selections: nextSelections,
@@ -455,7 +545,7 @@ export default function App() {
         };
       });
     },
-    [compendium, updateCharacter]
+    [compendium, activeCharacterCampaign?.allowed_sources, pickDefaultSubOptionId, updateCharacter]
   );
 
   const handleChangeSpeciesSubOption = useCallback(
@@ -543,13 +633,21 @@ export default function App() {
 
   const handleAddClass = useCallback(() => {
     if (!compendium) return;
+    const allowedSources = activeCharacterCampaign?.allowed_sources ?? null;
+    const sourceSet = buildCampaignSourceSet(allowedSources);
     updateCharacter((prev) => {
       const total = prev.classes.reduce((sum, c) => sum + c.level, 0);
       if (total >= 20) return prev;
 
-      const editionClasses = compendium.classes.filter((c) => c.edition === prev.ruleset);
+      const coreCode = prev.ruleset === '2024' ? 'XPHB' : 'PHB';
+      const editionClasses = compendium.classes.filter(
+        (c) => c.edition === prev.ruleset && (!sourceSet || isSourceAllowed(c.source, sourceSet))
+      );
       const usedIds = new Set(prev.classes.map((c) => c.classId));
-      const candidate = editionClasses.find((c) => !usedIds.has(c.id));
+      // Prefer core PHB/XPHB classes before supplement classes (e.g. Artificer)
+      const candidate =
+        editionClasses.find((c) => !usedIds.has(c.id) && c.source.toUpperCase() === coreCode) ??
+        editionClasses.find((c) => !usedIds.has(c.id));
       if (!candidate) return prev;
 
       return {
@@ -557,7 +655,7 @@ export default function App() {
         classes: [...prev.classes, { classId: candidate.id, subclassId: null, level: 1 }],
       };
     });
-  }, [compendium, updateCharacter]);
+  }, [compendium, activeCharacterCampaign?.allowed_sources, buildCampaignSourceSet, updateCharacter]);
 
   const handleRemoveClass = useCallback(
     (index: number) => {
@@ -741,15 +839,12 @@ export default function App() {
         ...prev,
         inventory: prev.inventory.map((e) => {
           if (e.instanceId !== instanceId) return e;
-          const compItem = compendium?.items.find((i) => i.id === e.itemId);
-          const currentlyAttuned = compItem?.isMagic
-            ? e.attuned === true
-            : e.attuned !== false;
+          const currentlyAttuned = e.attuned === true;
           return { ...e, attuned: !currentlyAttuned };
         }),
       }));
     },
-    [compendium, updateCharacter]
+    [updateCharacter]
   );
 
   const handleToggleWeaponBond = useCallback(

@@ -388,9 +388,7 @@ export function InventoryPanel({
               entry.category === 'weapon' &&
               itemMeta?.weaponRangeType !== 'ranged';
             const canBeBondedWeapon = sheet.hasWeaponBond && entry.category === 'weapon';
-            const isAttuned = entry.isMagic
-              ? entry.attuned === true
-              : entry.attuned !== false;
+            const isAttuned = entry.attuned === true;
 
             return (
               <div
@@ -431,6 +429,14 @@ export function InventoryPanel({
                     {entry.proficient === false && (
                       <span className="rounded border border-zinc-600 bg-zinc-800 px-1 font-mono text-[9px] font-medium text-zinc-100">
                         Non-Prof
+                      </span>
+                    )}
+                    {entry.attunementWarning && (
+                      <span
+                        title={`${entry.attunementWarning} (prerequisite not met)`}
+                        className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+                      >
+                        Req
                       </span>
                     )}
                     {entry.equipped &&
@@ -483,9 +489,11 @@ export function InventoryPanel({
                       type="button"
                       onClick={() => onToggleAttune(entry.instanceId)}
                       title={
-                        entry.attunementRequirement
-                          ? `Requires attunement (${entry.attunementRequirement})`
-                          : 'Toggle attunement'
+                        entry.attunementWarning
+                          ? `${entry.attunementWarning} — prerequisite not met`
+                          : entry.attunementRequirement
+                            ? `Requires attunement (${entry.attunementRequirement})`
+                            : 'Toggle attunement'
                       }
                       className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
                         isAttuned

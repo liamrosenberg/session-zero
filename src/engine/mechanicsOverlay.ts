@@ -86,21 +86,31 @@ export function normalizeOverlayFeatureId(rawId: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
-  if (MECHANICS_OVERLAY && slug in MECHANICS_OVERLAY) return slug;
+  const canonicalize = (candidate: string): string => {
+    // R9: Collapse `fighting-style-*` aliases onto their base fighting style ID
+    // before deduplication so `'defense'` and `'fighting-style-defense'` never double-stack.
+    if (candidate.startsWith('fighting-style-')) {
+      const bare = candidate.slice('fighting-style-'.length);
+      if (MECHANICS_OVERLAY && bare in MECHANICS_OVERLAY) return bare;
+    }
+    return candidate;
+  };
+
+  if (MECHANICS_OVERLAY && slug in MECHANICS_OVERLAY) return canonicalize(slug);
 
   const strippedKnown = slug.replace(
     /-(x?phb|x?dmg|tce|xge|scag|ftd|mpmm|erlw|vgm|mtf|frhof|fraif|efa|au|rhw|srd|srd52)$/i,
     ''
   );
-  if (MECHANICS_OVERLAY && strippedKnown in MECHANICS_OVERLAY) return strippedKnown;
+  if (MECHANICS_OVERLAY && strippedKnown in MECHANICS_OVERLAY) return canonicalize(strippedKnown);
 
   const lastDash = slug.lastIndexOf('-');
   if (lastDash > 0) {
     const base = slug.slice(0, lastDash);
-    if (MECHANICS_OVERLAY && base in MECHANICS_OVERLAY) return base;
+    if (MECHANICS_OVERLAY && base in MECHANICS_OVERLAY) return canonicalize(base);
   }
 
-  return strippedKnown;
+  return canonicalize(strippedKnown);
 }
 
 export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {

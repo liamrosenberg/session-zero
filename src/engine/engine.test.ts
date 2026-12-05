@@ -5,6 +5,7 @@ import type { CompendiumData } from '../types/compendium';
 import type { CharacterState } from '../types/character';
 import { computeCharacterSheet } from './calculator';
 import { getConditionSummary } from './constants';
+import { normalizeOverlayFeatureId } from './mechanicsOverlay';
 import { computeHitDiceAfterLongRest } from './resources';
 import { isHealingSpell } from './subclassMechanics';
 import {
@@ -3855,5 +3856,317 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(dupClassSheet.classes).toHaveLength(1);
     expect(dupClassSheet.classes[0].level).toBe(6);
     expect(dupClassSheet.totalLevel).toBe(6);
+  });
+
+  it('enforces Remaining Rules Fixes R1–R13 accurately', () => {
+    const emptyChoices = { selections: {}, asiChoices: {} };
+
+    // R1: Warlock Lv 11-20 normal spells known/prepared are capped at Pact slot level (max 5),
+    // while 6th-9th level spells remain exclusively in Mystic Arcanum slots.
+    const warlock17 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: null, level: 17 }],
+      }),
+      compendium
+    );
+    const warlockSpellsSlot = warlock17.choiceSlots.find((s) => s.id === 'spells-warlock-xphb')!;
+    expect(warlockSpellsSlot.meta?.maxSpellLevel).toBe(5);
+    expect(warlockSpellsSlot.options.every((o) => !/\(Lv [6-9]\)/.test(o.label))).toBe(true);
+    expect(warlock17.choiceSlots.some((s) => s.id === 'mystic-arcanum-warlock-xphb-lv-9')).toBe(
+      true
+    );
+
+    // R2: Supplement spells (XGE/TCE) have accurate class lists — Chaos Bolt is Sorcerer-only (not Cleric),
+    // and Mind Sliver is available to Sorcerer/Warlock/Wizard.
+    const chaosBolt = compendium.spells.find((s) => s.id === 'chaos-bolt-xge');
+    expect(chaosBolt?.classes).toContain('sorcerer');
+    expect(chaosBolt?.classes).not.toContain('cleric');
+    const mindSliver2014 = compendium.spells.find((s) => s.id === 'mind-sliver-tce');
+    expect(mindSliver2014?.classes).toEqual(expect.arrayContaining(['sorcerer', 'warlock', 'wizard']));
+    const cleric2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'cleric-phb', subclassId: null, level: 3 }],
+      }),
+      compendium
+    );
+    const clericSpellsSlot = cleric2014.choiceSlots.find((s) => s.id === 'spells-cleric-phb')!;
+    expect(clericSpellsSlot.options.some((o) => o.id === 'chaos-bolt-xge')).toBe(false);
+
+    // R3: Weapon Masteries excludes magic weapons, attaches source, and disables non-proficient weapons
+    // (including 2024 Rogue conditional Martial finesse/light proficiency: Rapier enabled, Greatsword disabled)
+    const rogue2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'rogue-xphb', subclassId: null, level: 1 }],
+      }),
+      compendium
+    );
+    const wmSlot = rogue2024.choiceSlots.find((s) => s.id === 'weapon-masteries')!;
+    expect(wmSlot).toBeDefined();
+    expect(wmSlot.options.length).toBeLessThan(60); // Non-magic weapons only (no 261 XDMG magic weapons)
+    expect(wmSlot.options.every((o) => Boolean(o.source))).toBe(true);
+    expect(wmSlot.options.find((o) => o.id === 'greatsword')?.disabled).toBe(true);
+    expect(wmSlot.options.find((o) => o.id === 'rapier')?.disabled).toBe(false);
+
+    // R4: Wizard Prepared Spells filters out stale cross-edition spellbook IDs
+    const oldFireball = compendium.spells.find((s) => s.id === 'fireball-phb')!;
+    const newFireball = compendium.spells.find((s) => s.id === 'fireball-xphb')!;
+    const wiz2024StaleBook = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 5 }],
+        wizardSpellbook: [oldFireball.id, newFireball.id],
+      }),
+      compendium
+    );
+    const wizPrepSlot = wiz2024StaleBook.choiceSlots.find((s) => s.id === 'spells-wizard-xphb')!;
+    expect(wizPrepSlot.options.some((o) => o.id === oldFireball.id)).toBe(false);
+    expect(wizPrepSlot.options.some((o) => o.id === newFireball.id)).toBe(true);
+
+    // R5: Barbarian Rage is suppressed while wearing Heavy Armor (no dmg bonus, no resistances, no STR save Adv)
+    const plate2024 = compendium.items.find((i) => i.edition === '2024' && i.name === 'Plate Armor')!;
+    const longsword2024 = compendium.items.find((i) => i.edition === '2024' && i.name === 'Longsword')!;
+    const heavyArmorBarb = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 5 }],
+        baseAbilities: { str: 16, dex: 12, con: 14, int: 8, wis: 10, cha: 8 },
+        activeBuffs: ['rage'],
+        inventory: [
+          { instanceId: 'a1', itemId: plate2024.id, quantity: 1, equipped: true },
+          { instanceId: 'w1', itemId: longsword2024.id, quantity: 1, equipped: true },
+        ],
+      }),
+      compendium
+    );
+    expect(heavyArmorBarb.defenses.resistances).not.toContain('Bludgeoning');
+    expect(heavyArmorBarb.savingThrows.str.advantage).toBeUndefined();
+    expect(heavyArmorBarb.attacks[0].damage).toBe('1d8 + 3'); // No +2 Rage bonus
+    expect(heavyArmorBarb.activeMechanics.some((m) => m.featureId === 'buff-rage-blocked')).toBe(true);
+
+    // R6: 2024 Multiclass Lv 19-20 (Fighter 16 / Rogue 4) unlocks Epic Boons in Builder UI
+    const epicBoon = compendium.feats.find((f) => f.edition === '2024' && f.category === 'EB')!;
+    const multi20 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'fighter-xphb', subclassId: null, level: 16 },
+          { classId: 'rogue-xphb', subclassId: null, level: 4 },
+        ],
+      }),
+      compendium
+    );
+    const rogueLv4Asi = multi20.choiceSlots.find((s) => s.id === 'asi-rogue-xphb-lv-4')!;
+    expect(rogueLv4Asi.options.some((o) => o.id === epicBoon.id)).toBe(true);
+
+    // R7: 2014 Cleric + Paladin multiclass shares ONE Channel Divinity pool = max(cleric, paladin);
+    // 2024 Cleric + Paladin keeps TWO separate pools.
+    const clericPal2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [
+          { classId: 'cleric-phb', subclassId: null, level: 6 }, // 2 uses
+          { classId: 'paladin-phb', subclassId: null, level: 3 }, // 1 use
+        ],
+      }),
+      compendium
+    );
+    const cd2014 = clericPal2014.resources.filter((r) => r.name === 'Channel Divinity');
+    expect(cd2014).toHaveLength(1);
+    expect(cd2014[0].id).toBe('channel-divinity');
+    expect(cd2014[0].max).toBe(2);
+
+    const clericPal2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'cleric-xphb', subclassId: null, level: 6 },
+          { classId: 'paladin-xphb', subclassId: null, level: 3 },
+        ],
+      }),
+      compendium
+    );
+    const cd2024 = clericPal2024.resources.filter((r) => r.name === 'Channel Divinity');
+    expect(cd2024).toHaveLength(2);
+
+    // R8: 2014 Bard Lv 20 regular Spells Known subtracts the 6 Magical Secrets picks (16 + 6 = 22 total)
+    const bard20_2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'bard-phb', subclassId: null, level: 20 }],
+      }),
+      compendium
+    );
+    const bardSpellsSlot = bard20_2014.choiceSlots.find((s) => s.id === 'spells-bard-phb')!;
+    expect(bardSpellsSlot.maxSelections).toBe(16); // 22 - 6 Magical Secrets (Lv 10/14/18)
+
+    // R9: Duplicate Fighting Styles are disabled in second multiclass slot & alias IDs never double-stack
+    expect(normalizeOverlayFeatureId('fighting-style-defense')).toBe('defense');
+    expect(normalizeOverlayFeatureId('defense-phb')).toBe('defense');
+    const fighterPal2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [
+          { classId: 'fighter-phb', subclassId: null, level: 2 },
+          { classId: 'paladin-phb', subclassId: null, level: 2 },
+        ],
+        armorId: 'chain-mail',
+        inventory: [],
+        choices: {
+          ...emptyChoices,
+          selections: {
+            'fighting-style-fighter-phb-lv-1': ['defense-phb'],
+            'fighting-style-paladin-phb-lv-2': ['defense-phb'],
+          },
+        },
+      }),
+      compendium
+    );
+    // Chain Mail (16) + Defense (+1 once, NEVER +2) = 17
+    expect(fighterPal2014.armorClass).toBe(17);
+    const palFsSlot = fighterPal2014.choiceSlots.find(
+      (s) => s.id === 'fighting-style-paladin-phb-lv-2'
+    )!;
+    const defenseOptInPal = palFsSlot.options.find(
+      (o) => o.label.toLowerCase() === 'defense'
+    )!;
+    expect(defenseOptInPal.disabled).toBe(true);
+
+    // R10: Attunement requirements warn when unmet (bypassed by Artificer Lv 14) & custom items require explicit attuned: true
+    const wizardOnlyItem = compendium.items.find(
+      (i) =>
+        i.requiresAttunement &&
+        i.attunementRequirement?.toLowerCase().includes('wizard') &&
+        !i.attunementRequirement?.toLowerCase().includes('fighter')
+    )!;
+    const fighterAttuneTest = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 5 }],
+        customItems: [
+          {
+            id: 'custom-ring',
+            name: 'Custom Ring of Guarding',
+            category: 'gear',
+            acBonus: 2,
+            requiresAttunement: true,
+          },
+        ],
+        inventory: [
+          { instanceId: 'w-item', itemId: wizardOnlyItem.id, quantity: 1, equipped: true, attuned: true },
+          // attuned is undefined -> must NOT grant +2 AC or count as attuned!
+          { instanceId: 'c-ring', itemId: 'custom-ring', quantity: 1, equipped: true },
+        ],
+      }),
+      compendium
+    );
+    expect(fighterAttuneTest.inventory.find((i) => i.instanceId === 'w-item')?.attunementWarning).toBeDefined();
+    expect(fighterAttuneTest.attunement.count).toBe(1); // Only w-item, NOT unattuned custom ring
+    expect(fighterAttuneTest.armorClass).toBe(12); // Base 10 + 2 DEX (no +2 AC from unattuned custom ring)
+
+    const art14Attune = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: null, level: 14 }],
+        inventory: [
+          { instanceId: 'w-item', itemId: wizardOnlyItem.id, quantity: 1, equipped: true, attuned: true },
+        ],
+      }),
+      compendium
+    );
+    expect(art14Attune.inventory.find((i) => i.instanceId === 'w-item')?.attunementWarning).toBeUndefined();
+
+    // R11 (Concentration ONLY — no encumbrance): 2014 Exhaustion Lv 3+ imposes Disadvantage on Concentration
+    // and cancels War Caster Advantage.
+    const warCaster = compendium.feats.find(
+      (f) => f.edition === '2014' && f.name.toLowerCase() === 'war caster'
+    )!;
+    const exhaustedCaster = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: null, level: 4 }],
+        exhaustion: 3,
+      }),
+      compendium
+    );
+    expect(exhaustedCaster.concentrationMeta.hasDisadvantage).toBe(true);
+    expect(exhaustedCaster.concentrationMeta.disadvantageReason).toContain('Exhaustion');
+
+    const exhaustedWarCaster = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: null, level: 4 }],
+        exhaustion: 3,
+        choices: {
+          ...emptyChoices,
+          asiChoices: {
+            'asi-wizard-phb-lv-4': { mode: 'feat', featId: warCaster.id },
+          },
+        },
+      }),
+      compendium
+    );
+    // Advantage (War Caster) + Disadvantage (Exhaustion Lv 3) cancel out to a straight roll!
+    expect(exhaustedWarCaster.concentrationMeta.hasAdvantage).toBe(false);
+    expect(exhaustedWarCaster.concentrationMeta.hasDisadvantage).toBeFalsy();
+
+    // R12: Legacy 2014 Cleric domain on a 2024 Cleric grants its subclass proficiencies;
+    // Extra Attack multiclass emits non-stacking notice.
+    const legacyTempestOn2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'cleric-xphb', subclassId: 'cleric-tempest-phb', level: 3 }],
+      }),
+      compendium
+    );
+    expect(legacyTempestOn2024.armorProficiencies.heavy).toBe(true);
+    expect(legacyTempestOn2024.proficiencies.weapons).toContain('martial');
+
+    const doubleExtraAttack = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'fighter-xphb', subclassId: null, level: 5 },
+          { classId: 'paladin-xphb', subclassId: null, level: 5 },
+        ],
+      }),
+      compendium
+    );
+    expect(doubleExtraAttack.activeMechanics.some((m) => m.featureId === 'multiclass-extra-attack')).toBe(true);
+
+    // R13: Hexblade kill heal note uses max(1, level + CHA) and split 2024 Agonizing/Repelling Blast emits both cantrips
+    const hexLowCha = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'warlock-phb', subclassId: 'warlock-the-hexblade-xge', level: 1 }],
+        baseAbilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 8 }, // -1 CHA
+        activeBuffs: ['hexblades-curse'],
+      }),
+      compendium
+    );
+    const hexNote = hexLowCha.activeMechanics.find((m) => m.featureId === 'sub-warlock-hexblade')!;
+    expect(hexNote.effect).toContain('heal 1 on kill'); // max(1, 1 + (-1)) = 1, NOT 1 + 1 = 2
+
+    const eb2024 = compendium.spells.find((s) => s.id === 'eldritch-blast-xphb')!;
+    const chillTouch2024 = compendium.spells.find((s) => s.id === 'chill-touch-xphb')!;
+    const splitBlastWarlock = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: null, level: 5 }],
+        choices: {
+          ...emptyChoices,
+          selections: {
+            'eldritch-invocations-warlock-xphb': ['agonizing-blast-xphb', 'repelling-blast-xphb'],
+            'agonizing-blast-cantrip': [eb2024.id],
+            'repelling-blast-cantrip': [chillTouch2024.id],
+          },
+        },
+      }),
+      compendium
+    );
+    expect(splitBlastWarlock.attacks.some((a) => a.itemId === eb2024.id && a.notes?.some((n) => n.includes('Agonizing Blast')))).toBe(true);
+    expect(splitBlastWarlock.attacks.some((a) => a.itemId === chillTouch2024.id && a.notes?.some((n) => n.includes('Repelling Blast')))).toBe(true);
   });
 });

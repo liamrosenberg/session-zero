@@ -1889,13 +1889,26 @@ export function transformSpells(
           if (c?.name) classSet.add(String(c.name).toLowerCase());
         }
       }
+      const fromVariantList = sp.classes?.fromClassListVariant;
+      if (Array.isArray(fromVariantList)) {
+        for (const c of fromVariantList) {
+          if (c?.name) classSet.add(String(c.name).toLowerCase());
+        }
+      }
 
       if (spellSourcesLookup) {
         const sourceBucket = spellSourcesLookup[source] ?? spellSourcesLookup[source.toLowerCase()];
         const entryLookup = sourceBucket?.[name] ?? sourceBucket?.[name.toLowerCase()];
-        if (entryLookup && Array.isArray(entryLookup.class)) {
-          for (const c of entryLookup.class) {
-            if (c?.name) classSet.add(String(c.name).toLowerCase());
+        if (entryLookup) {
+          if (Array.isArray(entryLookup.class)) {
+            for (const c of entryLookup.class) {
+              if (c?.name) classSet.add(String(c.name).toLowerCase());
+            }
+          }
+          if (Array.isArray(entryLookup.classVariant)) {
+            for (const c of entryLookup.classVariant) {
+              if (c?.name) classSet.add(String(c.name).toLowerCase());
+            }
           }
         }
       }

@@ -69,6 +69,7 @@ export interface ChoiceSlotBuildInput {
   speciesSubOption: SpeciesSubOption | null;
   background: CompendiumBackground | null;
   resolvedClasses: ResolvedClassSlotMeta[];
+  totalLevel?: number;
   activeFeats: CompendiumFeat[];
   activeFightingStyleIds: string[];
   activeOptionalFeatureIds: string[];
@@ -333,16 +334,42 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       }
     );
 
+    // R9: Disable Fighting Styles already chosen in another Fighting Style slot (cannot take the same style twice)
+    const decorateFightingStyleOptions = (
+      slotId: string,
+      baseOptions: typeof fightingStyleOptions
+    ) => {
+      const takenElsewhere = new Set<string>();
+      for (const [k, vals] of Object.entries(state.choices.selections)) {
+        if (!k.startsWith('fighting-style-') || k === slotId) continue;
+        for (const v of vals ?? []) {
+          takenElsewhere.add(normalizeOverlayFeatureId(v));
+        }
+      }
+      return baseOptions.map((o) => {
+        const normId = normalizeOverlayFeatureId(o.id);
+        if (takenElsewhere.has(normId)) {
+          return {
+            ...o,
+            disabled: true,
+            disabledReason: 'Already selected in another Fighting Style slot',
+          };
+        }
+        return o;
+      });
+    };
+
     for (const fsLevel of cls.fightingStyleLevels) {
       if (level >= fsLevel) {
+        const slotId = `fighting-style-${cls.id}-lv-${fsLevel}`;
         slots.push({
-          id: `fighting-style-${cls.id}-lv-${fsLevel}`,
+          id: slotId,
           kind: 'fighting-style',
           title: `${cls.name} Fighting Style`,
           sourceLabel: `${cls.name} Lv ${fsLevel}`,
           unlockLevel: fsLevel,
           maxSelections: 1,
-          options: fightingStyleOptions,
+          options: decorateFightingStyleOptions(slotId, fightingStyleOptions),
         });
       }
     }
@@ -361,14 +388,15 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         /^(dueling|two-weapon fighting)$/i.test(o.label.trim())
       );
       if (swordsStyles.length > 0) {
+        const slotId = `fighting-style-${cls.id}-swords`;
         slots.push({
-          id: `fighting-style-${cls.id}-swords`,
+          id: slotId,
           kind: 'fighting-style',
           title: 'College of Swords Fighting Style',
           sourceLabel: 'College of Swords Lv 3',
           unlockLevel: 3,
           maxSelections: 1,
-          options: swordsStyles,
+          options: decorateFightingStyleOptions(slotId, swordsStyles),
         });
       }
     }
@@ -1041,7 +1069,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         });
       }
 
-      if (state.ruleset === '2014') {
+      if ((cls.edition ?? state.ruleset) === '2014') {
         for (const msLv of [10, 14, 18]) {
           if (level >= msLv) {
             secretSlots.push({
@@ -1167,17 +1195,32 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       ...standardAsiFeats,
     ];
 
+    const effectiveTotalLevel =
+      input.totalLevel ?? resolvedClasses.reduce((sum, c) => sum + c.level, 0);
+    const hasClassLevel19Slot = resolvedClasses.some(
+      (rc) => rc.level >= 19 && getEffectiveAsiLevels(rc.cls, state.ruleset).some((lv) => lv >= 19)
+    );
+
     for (const asiLevel of getEffectiveAsiLevels(cls, state.ruleset)) {
       if (level >= asiLevel) {
-        const isEpicBoonSlot = state.ruleset === '2024' && asiLevel >= 19;
-        const eligibleFeats = isEpicBoonSlot ? epicBoonEligibleFeats : standardAsiFeats;
+        // R6: In 2024 rules, Epic Boons require Character Level 19+.
+        // Single-class builds get them strictly at their Lv 19 slot; multiclass builds
+        // reaching Character Level 19-20 without a Lv 19 class slot unlock them on their ASI slots.
+        const isEpicBoonClassSlot = state.ruleset === '2024' && asiLevel >= 19;
+        const canPickEpicBoon =
+          state.ruleset === '2024' &&
+          (asiLevel >= 19 ||
+            (effectiveTotalLevel >= 19 && resolvedClasses.length > 1 && !hasClassLevel19Slot));
+        const eligibleFeats = canPickEpicBoon ? epicBoonEligibleFeats : standardAsiFeats;
         slots.push({
           id: `asi-${cls.id}-lv-${asiLevel}`,
           kind: 'asi',
-          title: isEpicBoonSlot
+          title: isEpicBoonClassSlot
             ? `${cls.name} Epic Boon or Feat (Lv ${asiLevel})`
-            : `${cls.name} ASI or Feat (Lv ${asiLevel})`,
-          sourceLabel: isEpicBoonSlot
+            : canPickEpicBoon
+              ? `${cls.name} ASI, Feat, or Epic Boon (Lv ${asiLevel})`
+              : `${cls.name} ASI or Feat (Lv ${asiLevel})`,
+          sourceLabel: isEpicBoonClassSlot
             ? `${cls.name} Lv ${asiLevel} · Epic Boon`
             : `${cls.name} Lv ${asiLevel}`,
           unlockLevel: asiLevel,
@@ -1186,6 +1229,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             id: f.id,
             label: f.name,
             subtitle: f.category ? `${f.source} · ${f.category}` : f.source,
+            source: f.source,
             description: f.description,
           })),
         });
@@ -1197,15 +1241,19 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       cls.name.toLowerCase() === 'sorcerer' &&
       subclassUnlocked &&
       /divine[\s-]?soul/i.test(entry.subclass?.shortName ?? entry.subclass?.name ?? '');
+    const isDunamancyWizard =
+      cls.name.toLowerCase() === 'wizard' &&
+      subclassUnlocked &&
+      /(chronurgy|graviturgy)/i.test(entry.subclass?.shortName ?? entry.subclass?.name ?? '');
 
     if (cantripsLimit > 0 && spellListClass) {
       const classCantrips = compendium.spells.filter(
         (sp) =>
           sp.edition === state.ruleset &&
           sp.level === 0 &&
-          (sp.classes.length === 0 ||
-            sp.classes.includes(spellListClass) ||
-            (isDivineSoulSorcerer && sp.classes.includes('cleric')))
+          (sp.classes.includes(spellListClass) ||
+            (isDivineSoulSorcerer && sp.classes.includes('cleric')) ||
+            (isDunamancyWizard && sp.source === 'EGW' && sp.classes.length === 0))
       );
 
       slots.push({
@@ -1224,6 +1272,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             id: sp.id,
             label: `${sp.name}${isClericOnly ? ' · Cleric' : ''}`,
             subtitle: `${sp.school} · ${sp.castingTime}`,
+            source: sp.source,
             description: sp.description,
           };
         }),
@@ -1251,9 +1300,13 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       if (isWizard) {
         const legacyPreparedIds = state.choices.selections[`spells-${cls.id}`] ?? [];
         const spellbookIds = new Set([...(state.wizardSpellbook ?? []), ...legacyPreparedIds]);
+        // R4: Enforce edition match so stale 2014 spellbook IDs never leak into 2024 Prepared Spells
         const bookSpells = compendium.spells.filter(
           (sp) =>
-            spellbookIds.has(sp.id) && sp.level >= 1 && sp.level <= maxClassSpellLevel
+            sp.edition === state.ruleset &&
+            spellbookIds.has(sp.id) &&
+            sp.level >= 1 &&
+            sp.level <= maxClassSpellLevel
         );
         slots.push({
           id: `spells-${cls.id}`,
@@ -1266,6 +1319,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             id: sp.id,
             label: `${sp.name} (Lv ${sp.level})${sp.ritual ? ' · Ritual' : ''}`,
             subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
+            source: sp.source,
             description: sp.description,
           })),
           meta: { maxSpellLevel: maxClassSpellLevel, spellListLabel: 'wizard' },
@@ -1283,7 +1337,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         const availableSpells = compendium.spells.filter((sp) => {
           if (sp.edition !== state.ruleset) return false;
           if (sp.level < 1 || sp.level > maxClassSpellLevel) return false;
-          const onClassList = sp.classes.length === 0 || sp.classes.includes(spellListClass);
+          const onClassList = sp.classes.includes(spellListClass);
           const onPatronList = expandedPatronSpellNames.has(sp.name.toLowerCase());
           const onDivineSoulClericList =
             isDivineSoulSorcerer && sp.classes.includes('cleric');
@@ -1327,6 +1381,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
               id: sp.id,
               label: `${sp.name} (Lv ${sp.level})${tag}`,
               subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
+              source: sp.source,
               description: sp.description,
             };
           }),
@@ -1349,10 +1404,22 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     const isProficientWithMasteryWeapon = (w: CompendiumData['items'][number]) => {
       if (!hasProfCheck) return true;
       const wName = w.name.toLowerCase();
+      const propText = (w.properties ?? []).join(' ').toLowerCase();
+      const isFinesse = propText.includes('finesse');
+      const isLight = propText.includes('light');
       for (const p of lowerWeaponProfs) {
         if (w.weaponCategory === 'simple' && p.includes('simple')) return true;
-        if (w.weaponCategory === 'martial' && p.includes('martial')) return true;
-        if (p.includes(wName) || wName.includes(p.replace(/s$/, ''))) return true;
+        if (w.weaponCategory === 'martial' && p.includes('martial')) {
+          if (p.includes('that have') || p.includes('finesse') || p.includes('light')) {
+            if (p.includes('finesse') && isFinesse) return true;
+            if (p.includes('light') && isLight) return true;
+            continue;
+          }
+          return true;
+        }
+        if (!p.includes('that have') && (p.includes(wName) || wName.includes(p.replace(/s$/, '')))) {
+          return true;
+        }
       }
       return false;
     };
@@ -1362,6 +1429,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         (it) =>
           it.edition === '2024' &&
           it.category === 'weapon' &&
+          !it.isMagic &&
           it.mastery &&
           (!masterySpec.barbarianOnly || it.weaponRangeType === 'melee')
       )
@@ -1389,6 +1457,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             id: w.name.toLowerCase(),
             label: `${w.name} — ${w.mastery}`,
             subtitle: `${w.weaponCategory ?? 'weapon'} · ${w.damage ?? ''}`,
+            source: w.source,
             description: w.masteryDescription,
             disabled: !prof,
             disabledReason: !prof ? 'Requires weapon proficiency' : undefined,

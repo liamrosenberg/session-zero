@@ -1116,6 +1116,43 @@ export function computeClassResources(
     });
   }
 
+  // R7: In 2014 PHB (p. 164), multiclass Cleric + Paladin share a single Channel Divinity pool
+  // equal to max(clericMax, paladinMax). In 2024 rules, they remain separate pools.
+  if (ruleset === '2014') {
+    const clericCdIdx = resources.findIndex((r) => r.id === 'cleric-channel-divinity');
+    const paladinCdIdx = resources.findIndex((r) => r.id === 'paladin-channel-divinity');
+    if (clericCdIdx >= 0 && paladinCdIdx >= 0) {
+      const clericCd = resources[clericCdIdx];
+      const paladinCd = resources[paladinCdIdx];
+      const sharedMax = Math.max(clericCd.max, paladinCd.max);
+      const expended = Math.min(
+        sharedMax,
+        Math.max(
+          0,
+          Math.floor(
+            expendedResources['channel-divinity'] ??
+              expendedResources['cleric-channel-divinity'] ??
+              expendedResources['paladin-channel-divinity'] ??
+              0
+          )
+        )
+      );
+      const firstIdx = Math.min(clericCdIdx, paladinCdIdx);
+      const secondIdx = Math.max(clericCdIdx, paladinCdIdx);
+      resources.splice(secondIdx, 1);
+      resources[firstIdx] = {
+        id: 'channel-divinity',
+        name: 'Channel Divinity',
+        sourceLabel: `${clericCd.sourceLabel} / ${paladinCd.sourceLabel} (Shared)`,
+        max: sharedMax,
+        expended,
+        remaining: Math.max(0, sharedMax - expended),
+        recharge: 'short',
+        note: '2014 Multiclass: Cleric & Paladin share uses',
+      };
+    }
+  }
+
   return resources;
 }
 

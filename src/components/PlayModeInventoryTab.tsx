@@ -115,6 +115,14 @@ function InventoryItemRow({
                   Attuned
                 </span>
               )}
+              {item.attunementWarning && (
+                <span
+                  title={`${item.attunementWarning} (prerequisite not met)`}
+                  className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+                >
+                  Req
+                </span>
+              )}
               {item.proficient === false && (
                 <span className="rounded border border-zinc-700 px-1 font-mono text-[9px] text-zinc-400">
                   Non-Prof
@@ -152,7 +160,15 @@ function InventoryItemRow({
             <button
               type="button"
               onClick={() => onToggleAttune(item.instanceId)}
-              title={item.attuned ? 'Unattune item' : 'Attune to item'}
+              title={
+                item.attunementWarning
+                  ? `${item.attunementWarning} — prerequisite not met`
+                  : item.attunementRequirement
+                    ? `${item.attuned ? 'Unattune item' : 'Attune to item'} (${item.attunementRequirement})`
+                    : item.attuned
+                      ? 'Unattune item'
+                      : 'Attune to item'
+              }
               className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
                 item.attuned
                   ? 'border-zinc-200 bg-zinc-100 text-zinc-950'

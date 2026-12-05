@@ -557,22 +557,28 @@ export function ChoiceSlotCard({
                 const offFilter = !isOptionInFilter(opt.id, opt.source);
                 const maxedOut =
                   slot.maxSelections > 1 && !selected && validSelectedCount >= slot.maxSelections;
+                const isOptionDisabled = !selected && Boolean(opt.disabled || maxedOut);
 
                 return (
                   <button
                     key={opt.id}
                     type="button"
-                    disabled={maxedOut}
+                    disabled={isOptionDisabled}
+                    title={opt.disabledReason}
                     onClick={() => onToggleSelection(slot.id, opt.id, slot.maxSelections)}
                     className={`flex w-full items-start justify-between gap-2 py-2 text-left transition ${
-                      maxedOut ? 'cursor-not-allowed opacity-40' : 'hover:bg-zinc-900/50'
+                      isOptionDisabled ? 'cursor-not-allowed opacity-40' : 'hover:bg-zinc-900/50'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
                           className={`text-xs ${
-                            selected ? 'font-semibold text-zinc-100' : 'text-zinc-300'
+                            selected
+                              ? 'font-semibold text-zinc-100'
+                              : opt.disabled
+                                ? 'text-zinc-500 line-through'
+                                : 'text-zinc-300'
                           }`}
                         >
                           {opt.label}
@@ -580,6 +586,11 @@ export function ChoiceSlotCard({
                         {opt.subtitle && (
                           <span className="truncate text-[10px] text-zinc-500">
                             {opt.subtitle}
+                          </span>
+                        )}
+                        {opt.disabled && !selected && opt.disabledReason && (
+                          <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[8px] text-zinc-500">
+                            {opt.disabledReason}
                           </span>
                         )}
                         {offFilter && (
@@ -643,7 +654,7 @@ export function ChoiceSlotCard({
           {slot.options.map((opt) => {
             const selected = selectedIds.includes(opt.id);
             const maxedOut = !selected && validSelectedCount >= slot.maxSelections;
-            const disabled = Boolean(opt.disabled || maxedOut);
+            const disabled = !selected && Boolean(opt.disabled || maxedOut);
 
             return (
               <button

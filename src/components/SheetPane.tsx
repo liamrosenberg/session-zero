@@ -1620,7 +1620,9 @@ export function SheetPane({
                   CON Save {formatSigned(sheet.concentrationMeta.conSaveBonus)}
                   {sheet.concentrationMeta.hasAdvantage
                     ? ` · Adv (${sheet.concentrationMeta.advantageSources.join(', ')})`
-                    : ''}
+                    : sheet.concentrationMeta.hasDisadvantage
+                      ? ` · Disadv (${sheet.concentrationMeta.disadvantageReason ?? 'CON Save'})`
+                      : ''}
                   {sheet.concentrationMeta.bonusNotes.length > 0
                     ? ` · ${sheet.concentrationMeta.bonusNotes.join(' · ')}`
                     : ''}
@@ -1655,6 +1657,11 @@ export function SheetPane({
                     {sheet.concentrationMeta.hasAdvantage && (
                       <span className="ml-1.5 rounded border border-zinc-600 bg-zinc-900 px-1 py-0.2 font-mono text-[10px] text-zinc-100">
                         Advantage ({sheet.concentrationMeta.advantageSources.join(', ')})
+                      </span>
+                    )}
+                    {sheet.concentrationMeta.hasDisadvantage && (
+                      <span className="ml-1.5 rounded border border-zinc-600 bg-zinc-900 px-1 py-0.2 font-mono text-[10px] text-zinc-200">
+                        Disadvantage ({sheet.concentrationMeta.disadvantageReason ?? 'CON Save'})
                       </span>
                     )}
                     {sheet.concentrationMeta.bonusNotes.length > 0 && (
