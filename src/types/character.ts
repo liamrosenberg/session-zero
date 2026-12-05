@@ -396,6 +396,8 @@ export interface ComputedClassSpellcasting {
   abilityLabel: string;
   spellSaveDC: number;
   spellAttackBonus: number;
+  spellAttackAdvantage?: string;
+  canRitualCast?: boolean;
   maxSpellLevel: number;
   cantripsLimit: number;
   spellsLimit: number;
@@ -412,6 +414,7 @@ export interface ComputedSpellcasting {
   abilityLabel: string | null;
   spellSaveDC: number | null;
   spellAttackBonus: number | null;
+  canRitualCast?: boolean;
   casters: ComputedClassSpellcasting[];
   spellSlots: number[];
   pactSlots: { count: number; slotLevel: number } | null;
@@ -579,6 +582,7 @@ export interface ComputedCompanionStatblock {
   activeVariant?: string;
   /** Optional Temp HP roll formula (e.g., Artillerist Protector Cannon) */
   tempHpAction?: {
+    dieCount?: number;
     dieFaces: number;
     flatBonus: number;
     label: string;
@@ -610,6 +614,7 @@ export interface ComputedSubclassMeta {
   };
   /** Barbarian Wild Heart / Totem Warrior */
   hasWildHeartBear?: boolean;
+  wildHeartIs2024?: boolean;
   bearAspectActive?: boolean;
   bear2024Resistances?: string[];
   /** Barbarian Zealot */
@@ -744,6 +749,7 @@ export interface ComputedSubclassMeta {
     wrathDice: string;
     saveDc: number;
     emanationFeet: number;
+    hasStormborn?: boolean;
   };
   /** Druid Circle of the Shepherd */
   shepherdDruid?: {

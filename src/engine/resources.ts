@@ -70,21 +70,32 @@ export function computeClassResources(
     const subclassUnlocked = Boolean(
       subclass && level >= getEffectiveSubclassUnlockLevel(cls, ruleset)
     );
+    const clsIs2024 = cls.edition ? cls.edition === '2024' : ruleset === '2024';
     const subIs2024 = isSubclass2024(subclass, ruleset);
 
     // 1. Barbarian
     if (className === 'barbarian') {
       const rageMax =
-        level >= 20 ? 99 : level >= 17 ? 6 : level >= 12 ? 5 : level >= 6 ? 4 : level >= 3 ? 3 : 2;
+        !clsIs2024 && level >= 20
+          ? 99
+          : level >= 17
+            ? 6
+            : level >= 12
+              ? 5
+              : level >= 6
+                ? 4
+                : level >= 3
+                  ? 3
+                  : 2;
       const rageDmg = level >= 16 ? 4 : level >= 9 ? 3 : 2;
       push({
         id: 'barbarian-rage',
         name: 'Rage',
         sourceLabel: `Barbarian Lv ${level}`,
         max: rageMax,
-        recharge: ruleset === '2024' ? 'short-1-long-all' : 'long',
+        recharge: clsIs2024 ? 'short-1-long-all' : 'long',
         note: `+${rageDmg} Rage Damage`,
-        unlimited: ruleset === '2014' && level >= 20,
+        unlimited: !clsIs2024 && level >= 20,
       });
 
       if (subclassUnlocked && subName.includes('wild magic') && level >= 6) {
@@ -102,7 +113,7 @@ export function computeClassResources(
     // 2. Fighter
     if (className === 'fighter') {
       const swMax =
-        ruleset === '2024' ? (level >= 10 ? 4 : level >= 4 ? 3 : 2) : 1;
+        clsIs2024 ? (level >= 10 ? 4 : level >= 4 ? 3 : 2) : 1;
       const isBanneret =
         subclassUnlocked &&
         (subName.includes('banneret') || subName.includes('purple dragon'));
@@ -111,7 +122,7 @@ export function computeClassResources(
         name: 'Second Wind',
         sourceLabel: `Fighter Lv ${level}`,
         max: swMax,
-        recharge: ruleset === '2024' ? 'short-1-long-all' : 'short',
+        recharge: clsIs2024 ? 'short-1-long-all' : 'short',
         note: isBanneret
           ? `1d10 + ${level} HP · Rallying Cry (+${level} HP to 3 allies)`
           : `1d10 + ${level} HP`,
@@ -151,7 +162,17 @@ export function computeClassResources(
       }
 
       if (subName.includes('psi warrior') && level >= 3) {
-        const psiCount = proficiencyBonus * 2;
+        const psiCount = subIs2024
+          ? level >= 17
+            ? 12
+            : level >= 13
+              ? 10
+              : level >= 9
+                ? 8
+                : level >= 5
+                  ? 6
+                  : 4
+          : proficiencyBonus * 2;
         const psiDie = level >= 17 ? 'd12' : level >= 11 ? 'd10' : level >= 5 ? 'd8' : 'd6';
         push({
           id: 'fighter-psionic-energy-dice',
@@ -254,7 +275,7 @@ export function computeClassResources(
     // 3. Monk
     if (className === 'monk' && level >= 2) {
       const maDie =
-        ruleset === '2024'
+        clsIs2024
           ? level >= 17
             ? 'd12'
             : level >= 11
@@ -271,7 +292,7 @@ export function computeClassResources(
                 : 'd4';
       push({
         id: 'monk-focus-points',
-        name: ruleset === '2024' ? 'Focus Points' : 'Ki Points',
+        name: clsIs2024 ? 'Focus Points' : 'Ki Points',
         sourceLabel: `Monk Lv ${level}`,
         max: level,
         recharge: 'short',
@@ -315,7 +336,7 @@ export function computeClassResources(
 
     // 4. Sorcerer
     if (className === 'sorcerer') {
-      if (ruleset === '2024') {
+      if (clsIs2024) {
         push({
           id: 'sorcerer-innate-sorcery',
           name: 'Innate Sorcery',
@@ -414,10 +435,12 @@ export function computeClassResources(
     if (className === 'cleric') {
       if (level >= 2) {
         const cdMax =
-          ruleset === '2024'
-            ? level >= 6
-              ? 3
-              : 2
+          clsIs2024
+            ? level >= 18
+              ? 4
+              : level >= 6
+                ? 3
+                : 2
             : level >= 18
               ? 3
               : level >= 6
@@ -428,7 +451,7 @@ export function computeClassResources(
           name: 'Channel Divinity',
           sourceLabel: `Cleric Lv ${level}`,
           max: cdMax,
-          recharge: ruleset === '2024' ? 'short-1-long-all' : 'short',
+          recharge: clsIs2024 ? 'short-1-long-all' : 'short',
         });
       }
 
@@ -501,13 +524,13 @@ export function computeClassResources(
       });
 
       if (level >= 3) {
-        const cdMax = ruleset === '2024' ? (level >= 11 ? 3 : 2) : 1;
+        const cdMax = clsIs2024 ? (level >= 11 ? 3 : 2) : 1;
         push({
           id: 'paladin-channel-divinity',
           name: 'Channel Divinity',
           sourceLabel: `Paladin Lv ${level}`,
           max: cdMax,
-          recharge: ruleset === '2024' ? 'short-1-long-all' : 'short',
+          recharge: clsIs2024 ? 'short-1-long-all' : 'short',
         });
       }
 
@@ -526,14 +549,14 @@ export function computeClassResources(
     // 8. Druid
     if (className === 'druid' && level >= 2) {
       const wsMax =
-        ruleset === '2024' ? (level >= 17 ? 4 : level >= 6 ? 3 : 2) : 2;
+        clsIs2024 ? (level >= 17 ? 4 : level >= 6 ? 3 : 2) : 2;
       push({
         id: 'druid-wild-shape',
         name: 'Wild Shape',
         sourceLabel: `Druid Lv ${level}`,
         max: wsMax,
-        recharge: ruleset === '2024' ? 'short-1-long-all' : 'short',
-        unlimited: ruleset === '2014' && level >= 20,
+        recharge: clsIs2024 ? 'short-1-long-all' : 'short',
+        unlimited: !clsIs2024 && level >= 20,
       });
 
       if (subclassUnlocked && /\bstars\b/.test(subName)) {
@@ -547,7 +570,7 @@ export function computeClassResources(
         });
       }
 
-      if (subclassUnlocked && /\bland\b/.test(subName)) {
+      if (subclassUnlocked && /\bland\b/.test(subName) && (!subIs2024 || level >= 6)) {
         push({
           id: 'druid-natural-recovery',
           name: 'Natural Recovery',
@@ -636,7 +659,7 @@ export function computeClassResources(
 
     // 10. Warlock
     if (className === 'warlock') {
-      if (ruleset === '2024' && level >= 2) {
+      if (clsIs2024 && level >= 2) {
         push({
           id: 'warlock-magical-cunning',
           name: 'Magical Cunning',
@@ -783,7 +806,7 @@ export function computeClassResources(
 
     // 11. Ranger (2024 Favored Enemy free Hunter's Mark casts & Subclass Pools)
     if (className === 'ranger') {
-      if (ruleset === '2024') {
+      if (clsIs2024) {
         const hmUses =
           level >= 17 ? 6 : level >= 13 ? 5 : level >= 9 ? 4 : level >= 5 ? 3 : 2;
         push({
@@ -793,17 +816,17 @@ export function computeClassResources(
           max: hmUses,
           recharge: 'long',
         });
+      }
 
-        if (subclassUnlocked && subName.includes('gloom stalker') && subIs2024) {
-          push({
-            id: 'ranger-dreadful-strike',
-            name: 'Dreadful Strike',
-            sourceLabel: 'Gloom Stalker (2024)',
-            max: Math.max(1, abilities.wis.modifier),
-            recharge: 'long',
-            note: '+2d6 Psychic on hit (1/turn)',
-          });
-        }
+      if (subclassUnlocked && subName.includes('gloom stalker') && subIs2024) {
+        push({
+          id: 'ranger-dreadful-strike',
+          name: 'Dreadful Strike',
+          sourceLabel: 'Gloom Stalker (2024)',
+          max: Math.max(1, abilities.wis.modifier),
+          recharge: 'long',
+          note: `+${level >= 11 ? '2d8' : '2d6'} Psychic on hit (1/turn)`,
+        });
       }
 
       if (subclassUnlocked && subName.includes('horizon walker')) {
@@ -865,12 +888,23 @@ export function computeClassResources(
     // 11b. Rogue Subclass Pools (Soulknife, Phantom, Scion of the Three)
     if (className === 'rogue' && subclassUnlocked) {
       if (subName.includes('soulknife')) {
+        const psiCount = subIs2024
+          ? level >= 17
+            ? 12
+            : level >= 13
+              ? 10
+              : level >= 9
+                ? 8
+                : level >= 5
+                  ? 6
+                  : 4
+          : proficiencyBonus * 2;
         const psiDie = level >= 17 ? 'd12' : level >= 11 ? 'd10' : level >= 5 ? 'd8' : 'd6';
         push({
           id: 'rogue-psionic-energy-dice',
           name: 'Psionic Energy Dice',
           sourceLabel: 'Soulknife',
-          max: proficiencyBonus * 2,
+          max: psiCount,
           recharge: 'short-1-long-all',
           note: psiDie,
         });

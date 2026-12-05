@@ -1573,16 +1573,23 @@ export function transformClasses(
         );
 
         const lowerName = parsed.name.toLowerCase();
-        if (lowerName === 'ability score improvement') {
+        if (lowerName === 'ability score improvement' || lowerName === 'epic boon') {
           if (!asiLevels.includes(parsed.level)) asiLevels.push(parsed.level);
         }
         if (lowerName === 'fighting style' || lowerName === 'additional fighting style') {
           if (!fightingStyleLevels.includes(parsed.level)) fightingStyleLevels.push(parsed.level);
         }
-        if (lowerName === 'expertise') {
+        if (
+          lowerName === 'expertise' ||
+          (name.toLowerCase() === 'ranger' &&
+            edition === '2024' &&
+            lowerName === 'deft explorer')
+        ) {
           const count =
             name.toLowerCase() === 'ranger' && edition === '2024' && parsed.level === 1 ? 1 : 2;
-          expertiseLevels.push({ level: parsed.level, count });
+          if (!expertiseLevels.some((e) => e.level === parsed.level)) {
+            expertiseLevels.push({ level: parsed.level, count });
+          }
         }
 
         features.push({

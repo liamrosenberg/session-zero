@@ -10,6 +10,10 @@ export interface MechanicsContext {
   firstUnarmoredDefenseClass?: 'barbarian' | 'monk' | null;
   /** Active species traits (used to resolve Natural Armor formulas cleanly) */
   speciesTraits?: Array<{ name: string; description: string }>;
+  /** Per-class/subclass edition overrides so mixed-edition builds run authentic mechanics */
+  championIs2024?: boolean;
+  warlockIs2024?: boolean;
+  draconicIs2024?: boolean;
   proficiencyBonus: number;
   abilities: Record<AbilityKey, { total: number; modifier: number }>;
   armorCategory: 'none' | 'light' | 'medium' | 'heavy';
@@ -354,11 +358,14 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
     });
   },
 
-  'pact-of-the-blade': (_ctx, acc) => {
+  'pact-of-the-blade': (ctx, acc) => {
+    const is2024Pact = ctx.warlockIs2024 ?? ctx.ruleset === '2024';
     acc.activeNotes.push({
       featureId: 'pact-of-the-blade',
       label: 'Pact of the Blade',
-      effect: 'Proficient with Pact Weapon; use CHA for Pact Weapon attack & damage rolls',
+      effect: is2024Pact
+        ? 'Proficient with Pact Weapon; use CHA for Pact Weapon attack & damage rolls'
+        : 'Proficient with Pact Weapon (counts as magical for overcoming resistances)',
     });
   },
 
@@ -428,7 +435,8 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
 
     if (ctx.armorCategory === 'none') {
       const dex = ctx.abilities.dex.modifier;
-      if (ctx.ruleset === '2024') {
+      const is2024Draconic = ctx.draconicIs2024 ?? ctx.ruleset === '2024';
+      if (is2024Draconic) {
         const cha = ctx.abilities.cha.modifier;
         const ac = 10 + dex + cha;
         acc.acFormulas.push({
@@ -569,7 +577,8 @@ export const MECHANICS_OVERLAY: Record<string, MechanicsOverlayHandler> = {
   },
 
   'remarkable-athlete': (ctx, acc) => {
-    if (ctx.ruleset === '2014') {
+    const is2024Champ = ctx.championIs2024 ?? ctx.ruleset === '2024';
+    if (!is2024Champ) {
       const bonus = Math.ceil(ctx.proficiencyBonus / 2);
       acc.nonProficientSkillBonuses.push({
         bonus,

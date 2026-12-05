@@ -1707,7 +1707,7 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     );
     expect(devotionPal.defenses.conditionImmunities).toContain('Charmed');
 
-    // 6. Ranger: Gloom Stalker (+WIS Init, +30 ft DV), Beast Master Companion
+    // 6. Ranger: Gloom Stalker (+WIS Init, +60 ft DV in 2024), Beast Master Companion (13 + WIS AC in 2024)
     const gloomRanger = computeCharacterSheet(
       makeBaseState({
         ruleset: '2024',
@@ -1718,18 +1718,19 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
       compendium
     );
     expect(gloomRanger.initiative).toBe(6); // DEX +3 + WIS +3
-    expect(gloomRanger.senses.some((s) => /Darkvision (90|150) ft/.test(s))).toBe(true);
+    expect(gloomRanger.senses.some((s) => /Darkvision (120|180) ft/.test(s))).toBe(true);
 
     const beastMaster = computeCharacterSheet(
       makeBaseState({
         ruleset: '2024',
         classes: [{ classId: 'ranger-xphb', subclassId: 'ranger-beast-master-xphb', level: 5 }],
+        baseAbilities: { str: 10, dex: 14, con: 12, int: 10, wis: 16, cha: 10 },
         subclassTrackers: { beastMasterForm: 'land' },
       }),
       compendium
     );
     expect(beastMaster.subclassMeta.companion?.maxHp).toBe(30); // 5 + 5*5
-    expect(beastMaster.subclassMeta.companion?.ac).toBe(16); // 13 + 3 PB
+    expect(beastMaster.subclassMeta.companion?.ac).toBe(16); // 13 + 3 WIS (2024)
 
     // 7. Rogue: Swashbuckler (+CHA Init), Soulknife (Psionic Dice + Psychic Blades), Assassin (2024 Init Adv)
     const swashRogue = computeCharacterSheet(
@@ -1754,11 +1755,11 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(soulknifeRogue.resources.find((r) => r.id === 'rogue-psionic-energy-dice')?.max).toBe(6);
     expect(soulknifeRogue.attacks.some((a) => a.name === 'Psychic Blades')).toBe(true);
 
-    // 8. Sorcerer: Clockwork Soul Bonus Spell Swap & Wild Magic Tides of Chaos
+    // 8. Sorcerer: 2014 TCoE Clockwork Soul Bonus Spell Swap & Wild Magic Tides of Chaos
     const clockworkSorc = computeCharacterSheet(
       makeBaseState({
-        ruleset: '2024',
-        classes: [{ classId: 'sorcerer-xphb', subclassId: 'sorcerer-clockwork-xphb', level: 3 }],
+        ruleset: '2014',
+        classes: [{ classId: 'sorcerer-phb', subclassId: 'sorcerer-clockwork-soul-tce', level: 3 }],
         subclassTrackers: {
           sorcererBonusSpellSwaps: { alarm: shieldSpell.id },
         },
@@ -2126,11 +2127,11 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
       true
     );
 
-    // 2. Druid: Land (2024 terrain switch), Spores, Sea, Dreams, Shepherd
+    // 2. Druid: Land (2024 terrain switch & Lv 6 Natural Recovery), Spores, Sea (Lv 6 Swim, Lv 10 Stormborn), Dreams, Shepherd
     const land2024 = computeCharacterSheet(
       makeBaseState({
         ruleset: '2024',
-        classes: [{ classId: 'druid-xphb', subclassId: 'druid-land-xphb', level: 5 }],
+        classes: [{ classId: 'druid-xphb', subclassId: 'druid-land-xphb', level: 6 }],
         subclassTrackers: { landDruidTerrain: 'arid' },
       }),
       compendium
@@ -2152,17 +2153,28 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(sporesDruid.subclassMeta.sporesDruid?.haloDice).toBe('2d6');
     expect(sporesDruid.attacks[0].damage).toContain('+ 1d6');
 
-    const seaDruid = computeCharacterSheet(
+    const seaDruid6 = computeCharacterSheet(
       makeBaseState({
         ruleset: '2024',
         classes: [{ classId: 'druid-xphb', subclassId: 'druid-sea-xphb', level: 6 }],
       }),
       compendium
     );
-    expect(seaDruid.defenses.resistances).toEqual(
+    expect(seaDruid6.speed.swim).toBe(seaDruid6.speed.walk);
+    expect(seaDruid6.defenses.resistances).not.toContain('Cold');
+
+    const seaDruid10 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: 'druid-sea-xphb', level: 10 }],
+        activeBuffs: ['sea-wrath-of-the-sea'],
+      }),
+      compendium
+    );
+    expect(seaDruid10.defenses.resistances).toEqual(
       expect.arrayContaining(['Cold', 'Lightning', 'Thunder'])
     );
-    expect(seaDruid.speed.swim).toBe(seaDruid.speed.walk);
+    expect(seaDruid10.speed.fly).toBe(seaDruid10.speed.walk);
 
     const dreamsDruid = computeCharacterSheet(
       makeBaseState({
@@ -3156,5 +3168,402 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(dualComp.subclassMeta.companions).toHaveLength(2);
     expect(dualComp.subclassMeta.companions?.find((c) => c.id === 'steel-defender')?.currentHp).toBe(12);
     expect(dualComp.subclassMeta.companions?.find((c) => c.id === 'wildfire-spirit')?.currentHp).toBe(7);
+  });
+
+  it('enforces 2014 vs 2024 Edition Accuracy E1–E17', () => {
+    const longsword2014 = compendium.items.find((i) => i.edition === '2014' && i.name === 'Longsword')!;
+    const scimitar2024 = compendium.items.find((i) => i.edition === '2024' && i.name === 'Scimitar')!;
+    const greatclub2014 = compendium.items.find((i) => i.edition === '2014' && i.name === 'Greatclub')!;
+    const epicBoon = compendium.feats.find(
+      (f) =>
+        f.edition === '2024' &&
+        f.category === 'EB' &&
+        f.abilityBonuses?.some((ab) => ab.choose?.from.includes('str'))
+    )!;
+    const fightingStyleFeat = compendium.feats.find(
+      (f) => f.edition === '2024' && (f.category === 'FS' || f.category?.startsWith('FS:'))
+    )!;
+    const shieldSpell2024 = compendium.spells.find((s) => s.edition === '2024' && s.name === 'Shield')!;
+    const emptyChoices = {
+      selections: {},
+      asiChoices: {},
+      backgroundAbilityMode: '2-1' as const,
+      backgroundAbilityBonuses: {},
+      speciesAbilityBonuses: {},
+    };
+
+    // E1: 2024 Lv 19 Epic Boon slot, EB/FS filtering on Lv 4–16 ASIs, and per-ability cap 30
+    const fighter19 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 19 }],
+        baseAbilities: { str: 20, dex: 20, con: 14, int: 10, wis: 10, cha: 10 },
+        choices: {
+          ...emptyChoices,
+          asiChoices: {
+            'asi-fighter-xphb-lv-4': { mode: 'asi', asiIncreases: { dex: 2 } },
+            'asi-fighter-xphb-lv-19': {
+              mode: 'feat',
+              featId: epicBoon.id,
+              featAbilityBonus: 'str',
+            },
+          },
+        },
+      }),
+      compendium
+    );
+    const lv4Asi = fighter19.choiceSlots.find((s) => s.id === 'asi-fighter-xphb-lv-4')!;
+    const lv19Boon = fighter19.choiceSlots.find((s) => s.id === 'asi-fighter-xphb-lv-19')!;
+    expect(lv19Boon).toBeDefined();
+    expect(lv19Boon.title).toContain('Epic Boon');
+    // Lv 4 ASI must NOT offer Epic Boons or Fighting Styles
+    expect(lv4Asi.options.some((o) => o.id === epicBoon.id)).toBe(false);
+    expect(lv4Asi.options.some((o) => o.id === fightingStyleFeat.id)).toBe(false);
+    // Lv 19 slot DOES offer Epic Boons
+    expect(lv19Boon.options.some((o) => o.id === epicBoon.id)).toBe(true);
+    // Epic Boon cap-to-30 applies ONLY to the stat boosted by the Epic Boon (STR -> 21), NOT DEX (stays 20)
+    expect(fighter19.abilities.str.total).toBe(21);
+    expect(fighter19.abilities.dex.total).toBe(20);
+
+    // E2: 2024 Barbarian Lv 20 gets 6 Rages (NOT 99 / unlimited); 2014 Barbarian Lv 20 gets Unlimited
+    const barb20_2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 20 }],
+        baseAbilities: { str: 20, dex: 14, con: 20, int: 8, wis: 10, cha: 8 },
+      }),
+      compendium
+    );
+    const rage2024 = barb20_2024.resources.find((r) => r.id === 'barbarian-rage')!;
+    expect(rage2024.max).toBe(6);
+    expect(rage2024.unlimited).toBe(false);
+    // E14: 2024 Primal Champion raises STR & CON cap to 25 (20 + 4 = 24; with +2 reaches 25!)
+    const barb20_2024_25 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 20 }],
+        baseAbilities: { str: 20, dex: 14, con: 20, int: 8, wis: 10, cha: 8 },
+        choices: {
+          ...emptyChoices,
+          asiChoices: {
+            'asi-barbarian-xphb-lv-4': { mode: 'asi', asiIncreases: { str: 2 } },
+          },
+        },
+      }),
+      compendium
+    );
+    expect(barb20_2024_25.abilities.str.total).toBe(25);
+    expect(barb20_2024_25.abilities.con.total).toBe(24);
+
+    const barb20_2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'barbarian-phb', subclassId: null, level: 20 }],
+        baseAbilities: { str: 20, dex: 14, con: 20, int: 8, wis: 10, cha: 8 },
+        choices: {
+          ...emptyChoices,
+          asiChoices: {
+            'asi-barbarian-phb-lv-4': { mode: 'asi', asiIncreases: { str: 2 } },
+          },
+        },
+      }),
+      compendium
+    );
+    expect(barb20_2014.resources.find((r) => r.id === 'barbarian-rage')?.unlimited).toBe(true);
+    expect(barb20_2014.abilities.str.total).toBe(24); // 2014 Primal Champion caps at 24
+
+    // E14: 2024 Monk Lv 20 Body and Mind (+4 DEX & +4 WIS, cap 25)
+    const monk20_2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'monk-xphb', subclassId: null, level: 20 }],
+        baseAbilities: { str: 10, dex: 20, con: 14, int: 10, wis: 20, cha: 8 },
+        choices: {
+          ...emptyChoices,
+          asiChoices: {
+            'asi-monk-xphb-lv-4': { mode: 'asi', asiIncreases: { dex: 2 } },
+          },
+        },
+      }),
+      compendium
+    );
+    expect(monk20_2024.abilities.dex.total).toBe(25);
+    expect(monk20_2024.abilities.wis.total).toBe(24);
+
+    // E3: 2024 Cleric Lv 18 gets 4 Channel Divinity uses (2014 Lv 18 gets 3)
+    const cleric18_2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'cleric-xphb', subclassId: null, level: 18 }],
+      }),
+      compendium
+    );
+    expect(cleric18_2024.resources.find((r) => r.id === 'cleric-channel-divinity')?.max).toBe(4);
+    const cleric18_2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'cleric-phb', subclassId: null, level: 18 }],
+      }),
+      compendium
+    );
+    expect(cleric18_2014.resources.find((r) => r.id === 'cleric-channel-divinity')?.max).toBe(3);
+
+    // E5: 2024 Sorcerer Innate Sorcery active buff -> +1 Spell Save DC & Advantage on Sorcerer Spell Attacks
+    const sorcInnateOff = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'sorcerer-xphb', subclassId: null, level: 5 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 18 },
+      }),
+      compendium
+    );
+    const sorcInnateOn = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'sorcerer-xphb', subclassId: null, level: 5 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 18 },
+        activeBuffs: ['innate-sorcery'],
+      }),
+      compendium
+    );
+    expect(sorcInnateOff.availableBuffs.some((b) => b.id === 'innate-sorcery')).toBe(true);
+    expect(sorcInnateOn.spellcasting.spellSaveDC).toBe((sorcInnateOff.spellcasting.spellSaveDC ?? 0) + 1);
+    expect(sorcInnateOn.spellcasting.casters[0].spellAttackAdvantage).toBe('Innate Sorcery');
+
+    // E6: 2024 Wild Heart Bear grants published PHB resistances (All except Force, Necrotic, Psychic, & Radiant)
+    const wildHeartBear2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: 'barbarian-wild-heart-xphb', level: 5 }],
+        activeBuffs: ['rage'],
+      }),
+      compendium
+    );
+    expect(wildHeartBear2024.defenses.resistances).toContain(
+      'All Damage except Force, Necrotic, Psychic, & Radiant'
+    );
+
+    // E7: 2024 Beast Master Primal Companion scales AC & Damage off WIS (13 + WIS), while 2014 TCoE scales off PB
+    const bm2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'ranger-xphb', subclassId: 'ranger-beast-master-xphb', level: 5 }],
+        baseAbilities: { str: 10, dex: 14, con: 12, int: 10, wis: 18, cha: 10 },
+      }),
+      compendium
+    );
+    expect(bm2024.subclassMeta.companion?.ac).toBe(17); // 13 + 4 WIS (PB is 3)
+    expect(bm2024.subclassMeta.companion?.attackDamage).toContain('1d8 + 2 + 4');
+
+    const bm2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'ranger-phb', subclassId: 'ranger-beast-master-phb', level: 5 }],
+        baseAbilities: { str: 10, dex: 14, con: 12, int: 10, wis: 18, cha: 10 },
+      }),
+      compendium
+    );
+    expect(bm2014.subclassMeta.companion?.ac).toBe(16); // 13 + 3 PB (2014)
+    expect(bm2014.subclassMeta.companion?.attackDamage).toContain('1d8 + 2 + 3');
+
+    // E8: 2024 Sea Druid Stormborn resistances & Fly speed only at Lv 10 while Wrath of the Sea is active
+    const seaDruid10Inactive = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: 'druid-sea-xphb', level: 10 }],
+      }),
+      compendium
+    );
+    expect(seaDruid10Inactive.defenses.resistances).not.toContain('Cold');
+    expect(seaDruid10Inactive.speed.fly).toBeUndefined();
+
+    // E9: 2024 Land Druid Natural Recovery unlocks at Lv 6 (NOT Lv 3–5), while 2014 unlocks at Lv 2
+    const land2024Lv5 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: 'druid-land-xphb', level: 5 }],
+      }),
+      compendium
+    );
+    expect(land2024Lv5.resources.find((r) => r.id === 'druid-natural-recovery')).toBeUndefined();
+    expect(land2024Lv5.subclassMeta.landDruid?.naturalRecoveryMaxLevels).toBe(0);
+
+    // E10: 2014 Pact of the Blade (non-Hexblade) does NOT switch weapon attacks to CHA; 2024 does
+    const fiendBlade2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'warlock-phb', subclassId: 'warlock-fiend-phb', level: 3 }],
+        baseAbilities: { str: 12, dex: 10, con: 12, int: 10, wis: 10, cha: 18 },
+        choices: {
+          ...emptyChoices,
+          selections: { 'pact-boon-warlock-phb': ['pact-of-the-blade-phb'] },
+        },
+        inventory: [
+          { instanceId: 'pw1', itemId: longsword2014.id, quantity: 1, equipped: true, isPactWeapon: true },
+        ],
+      }),
+      compendium
+    );
+    expect(fiendBlade2014.attacks[0].abilityUsed).toBe('str');
+    expect(fiendBlade2014.attacks[0].proficient).toBe(true);
+
+    // E11: 2014 Ritual Casting restriction (Sorcerer/Ranger false; Wizard/Cleric true; 2024 all true)
+    const sorc2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'sorcerer-phb', subclassId: null, level: 3 }],
+      }),
+      compendium
+    );
+    expect(sorc2014.spellcasting.casters[0].canRitualCast).toBe(false);
+    expect(sorc2014.spellcasting.canRitualCast).toBe(false);
+
+    const wiz2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: null, level: 3 }],
+      }),
+      compendium
+    );
+    expect(wiz2014.spellcasting.casters[0].canRitualCast).toBe(true);
+    expect(sorcInnateOff.spellcasting.casters[0].canRitualCast).toBe(true);
+
+    // E12: 2024 Psi Warrior & Soulknife Psionic Energy Dice scale by class level (not PB*2)
+    const multiPsi2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'fighter-xphb', subclassId: 'fighter-psi-warrior-xphb', level: 3 },
+          { classId: 'rogue-xphb', subclassId: 'rogue-soulknife-xphb', level: 3 },
+        ],
+      }),
+      compendium
+    );
+    // Total level 6 -> PB +3 (PB*2 = 6), but each class is Lv 3 -> 4 dice each in 2024!
+    expect(multiPsi2024.resources.find((r) => r.id === 'fighter-psionic-energy-dice')?.max).toBe(4);
+    expect(multiPsi2024.resources.find((r) => r.id === 'rogue-psionic-energy-dice')?.max).toBe(4);
+
+    // E13: 2024 Champion Remarkable Athlete grants Adv on Initiative & Athletics; legacy 2014 Champion on 2024 Fighter uses 2014 math
+    const champ2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: 'fighter-champion-xphb', level: 3 }],
+      }),
+      compendium
+    );
+    expect(champ2024.subclassMeta.initiativeAdvantageSources).toContain('Remarkable Athlete');
+    expect(champ2024.skills.find((s) => s.key === 'athletics')?.advantage).toBe(true);
+
+    const legacyChampOn2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'fighter-xphb', subclassId: 'fighter-champion-phb', level: 7 }],
+        baseAbilities: { str: 14, dex: 12, con: 14, int: 10, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    expect(legacyChampOn2024.subclassMeta.initiativeAdvantageSources).toBeUndefined();
+    expect(legacyChampOn2024.initiative).toBe(3); // DEX +1 + ceil(3/2)=2 from 2014 Remarkable Athlete
+
+    // E15: 2024 Ranger Lv 1 Deft Explorer Expertise + Monk weapon eligibility (2024 Scimitar vs 2014 Greatclub)
+    const ranger1_2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'ranger-xphb', subclassId: null, level: 1 }],
+      }),
+      compendium
+    );
+    expect(ranger1_2024.choiceSlots.some((s) => s.id === 'expertise-ranger-xphb-lv-1')).toBe(true);
+
+    const monkScimitar2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'monk-xphb', subclassId: null, level: 5 }],
+        baseAbilities: { str: 10, dex: 18, con: 14, int: 10, wis: 16, cha: 10 },
+        inventory: [{ instanceId: 'w1', itemId: scimitar2024.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(monkScimitar2024.attacks[0].abilityUsed).toBe('dex');
+    expect(monkScimitar2024.attacks[0].damage).toContain('1d8 + 4'); // Lv 5 2024 MA die overrides 1d6
+
+    const monkGreatclub2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'monk-phb', subclassId: null, level: 5 }],
+        baseAbilities: { str: 10, dex: 18, con: 14, int: 10, wis: 16, cha: 10 },
+        inventory: [{ instanceId: 'w1', itemId: greatclub2014.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    // 2014 excludes Two-Handed simple weapons (Greatclub) from Monk Weapons -> uses STR, not DEX!
+    expect(monkGreatclub2014.attacks[0].abilityUsed).toBe('str');
+
+    // E16: 2024 Gloom Stalker Lv 11 (2d8), 2024 Warrior of Shadow DV, 2024 Clockwork no swaps, 2024 Artillerist Lv 9 Protector 2d8
+    const gloom11 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'ranger-xphb', subclassId: 'ranger-gloom-stalker-xphb', level: 11 }],
+      }),
+      compendium
+    );
+    expect(gloom11.resources.find((r) => r.id === 'ranger-dreadful-strike')?.note).toContain('2d8');
+
+    const shadowMonk2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'elf-xphb',
+        classes: [{ classId: 'monk-xphb', subclassId: 'monk-shadow-xphb', level: 3 }],
+      }),
+      compendium
+    );
+    expect(shadowMonk2024.senses.some((s) => /Darkvision (120|180) ft/.test(s))).toBe(true);
+
+    const clockwork2024NoSwap = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'sorcerer-xphb', subclassId: 'sorcerer-clockwork-xphb', level: 3 }],
+        subclassTrackers: { sorcererBonusSpellSwaps: { alarm: shieldSpell2024.id } },
+      }),
+      compendium
+    );
+    expect(clockwork2024NoSwap.spellcasting.subclassSpells.some((s) => s.name === 'Alarm')).toBe(true);
+
+    const artillerist9_2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'artificer-efa', subclassId: 'artificer-artillerist-efa', level: 9 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 18, wis: 10, cha: 10 },
+        subclassTrackers: { artilleristCannonMode: 'protector' },
+      }),
+      compendium
+    );
+    expect(artillerist9_2024.subclassMeta.companion?.tempHpAction?.dieCount).toBe(2);
+    expect(artillerist9_2024.subclassMeta.companion?.tempHpAction?.label).toBe('2d8 + 4 Temp HP');
+
+    // E17: 2024 Multiclass half-caster rounds UP (Paladin 3 / Wizard 3 -> ceil(3/2)=2 + 3 = ECL 5; 2014 -> floor(3/2)=1 + 3 = ECL 4)
+    const palWiz2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'paladin-xphb', subclassId: null, level: 3 },
+          { classId: 'wizard-xphb', subclassId: null, level: 3 },
+        ],
+      }),
+      compendium
+    );
+    expect(palWiz2024.spellcasting.effectiveCasterLevel).toBe(5);
+
+    const palWiz2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [
+          { classId: 'paladin-phb', subclassId: null, level: 3 },
+          { classId: 'wizard-phb', subclassId: null, level: 3 },
+        ],
+      }),
+      compendium
+    );
+    expect(palWiz2014.spellcasting.effectiveCasterLevel).toBe(4);
   });
 });

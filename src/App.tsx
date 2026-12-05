@@ -1169,10 +1169,11 @@ export default function App() {
           setConcentrationPrompt(null);
           flashStatus(`Dropped concentration on ${activeConc} (reduced to 0 HP).`);
         } else {
+          const rawDc = Math.max(10, Math.floor(amount / 2));
           setConcentrationPrompt({
             spellName: activeConc,
             damage: amount,
-            dc: Math.max(10, Math.floor(amount / 2)),
+            dc: sheet.state.ruleset === '2024' ? Math.min(30, rawDc) : rawDc,
           });
         }
       }
@@ -1288,7 +1289,8 @@ export default function App() {
       if (!pool || pool.remaining <= 0) return;
 
       const conMod = sheet.abilities.con.modifier;
-      const healed = Math.max(1, rolledValue + conMod);
+      const minHeal = sheet.state.ruleset === '2024' ? 1 : 0;
+      const healed = Math.max(minHeal, rolledValue + conMod);
 
       updateCharacter((prev) => {
         const curHp = prev.currentHp === null ? sheet.maxHp : prev.currentHp;

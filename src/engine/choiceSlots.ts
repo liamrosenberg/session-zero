@@ -15,6 +15,8 @@ import {
   ABILITY_ORDER,
   SKILLS,
   doesSubOptionReplaceBaseAbilities,
+  getEffectiveAsiLevels,
+  getEffectiveExpertiseLevels,
 } from './constants';
 import { normalizeOverlayFeatureId } from './mechanicsOverlay';
 import { getEffectiveSubclassUnlockLevel, isSubclass2024 } from './subclassMechanics';
@@ -704,7 +706,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     }
 
     // 4c. Expertise
-    for (const exp of cls.expertiseLevels) {
+    for (const exp of getEffectiveExpertiseLevels(cls, state.ruleset)) {
       if (level >= exp.level) {
         const proficientOptions = SKILLS.filter((s) => allProficientSkills.has(s.key)).map((s) => ({
           id: s.key,
@@ -1146,17 +1148,33 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       }
     }
 
-    // 4e. ASIs / Feats
-    for (const asiLevel of cls.asiLevels) {
+    // 4e. ASIs / Feats (with 2024 Lv 19 Epic Boon slot & strict EB/FS category gating)
+    const isFightingStyleFeat = (cat?: string) => Boolean(cat === 'FS' || cat?.startsWith('FS:'));
+    const isEpicBoonFeat = (cat?: string) => cat === 'EB';
+    const standardAsiFeats = featsForEdition.filter(
+      (f) => !isFightingStyleFeat(f.category) && !isEpicBoonFeat(f.category)
+    );
+    const epicBoonEligibleFeats = [
+      ...featsForEdition.filter((f) => isEpicBoonFeat(f.category)),
+      ...standardAsiFeats,
+    ];
+
+    for (const asiLevel of getEffectiveAsiLevels(cls, state.ruleset)) {
       if (level >= asiLevel) {
+        const isEpicBoonSlot = state.ruleset === '2024' && asiLevel >= 19;
+        const eligibleFeats = isEpicBoonSlot ? epicBoonEligibleFeats : standardAsiFeats;
         slots.push({
           id: `asi-${cls.id}-lv-${asiLevel}`,
           kind: 'asi',
-          title: `${cls.name} ASI or Feat (Lv ${asiLevel})`,
-          sourceLabel: `${cls.name} Lv ${asiLevel}`,
+          title: isEpicBoonSlot
+            ? `${cls.name} Epic Boon or Feat (Lv ${asiLevel})`
+            : `${cls.name} ASI or Feat (Lv ${asiLevel})`,
+          sourceLabel: isEpicBoonSlot
+            ? `${cls.name} Lv ${asiLevel} · Epic Boon`
+            : `${cls.name} Lv ${asiLevel}`,
           unlockLevel: asiLevel,
           maxSelections: 1,
-          options: featsForEdition.map((f) => ({
+          options: eligibleFeats.map((f) => ({
             id: f.id,
             label: f.name,
             subtitle: f.category ? `${f.source} · ${f.category}` : f.source,

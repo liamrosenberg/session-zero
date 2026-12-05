@@ -217,6 +217,7 @@ function ExpandableSpellRow({
   onToggleConcentration,
   showCastButton = false,
   castMode = 'standard',
+  allowRitualCast = true,
   arcanumExpended = false,
   innateUsage,
   readOnly = false,
@@ -239,6 +240,7 @@ function ExpandableSpellRow({
   onToggleConcentration?: (spellName: string) => void;
   showCastButton?: boolean;
   castMode?: SpellCastMode;
+  allowRitualCast?: boolean;
   arcanumExpended?: boolean;
   innateUsage?: string;
   readOnly?: boolean;
@@ -275,6 +277,7 @@ function ExpandableSpellRow({
       : null;
 
   const canRenderCast = showCastButton && castMode !== 'none';
+  const canRitualHere = allowRitualCast && Boolean(spell.ritual);
   const isArcanumDisabled = castMode === 'arcanum' && arcanumExpended;
   const cantripFormula = spell.level === 0 ? computeCantripScaling(spell, characterLevel) : null;
 
@@ -330,7 +333,7 @@ function ExpandableSpellRow({
     }
 
     // Innate leveled spell with no caster slots: instant free cast unless replacing concentration or ritual
-    if (castMode === 'innate' && slotOptions.length === 0 && !spell.ritual) {
+    if (castMode === 'innate' && slotOptions.length === 0 && !canRitualHere) {
       if (activeOtherConcentration) {
         setCastOpen((v) => !v);
         return;
@@ -407,7 +410,7 @@ function ExpandableSpellRow({
     castMode === 'ritual-only' ||
     castMode === 'arcanum' ||
     (castMode === 'innate' && spell.level === 0) ||
-    (castMode === 'innate' && slotOptions.length === 0 && !spell.ritual);
+    (castMode === 'innate' && slotOptions.length === 0 && !canRitualHere);
 
   const handleConfirmCast = () => {
     if (readOnly || !onCastSpell || isCastBlocked) return;
@@ -831,7 +834,7 @@ function ExpandableSpellRow({
                     <span>Confirm Cast</span>
                   </button>
 
-                  {spell.ritual && (
+                  {canRitualHere && (
                     <button
                       type="button"
                       onClick={handleRitualCast}
@@ -3519,6 +3522,14 @@ export function SheetPane({
                       {formatSigned(caster.spellAttackBonus)}
                     </strong>
                   </span>
+                  {caster.spellAttackAdvantage && (
+                    <span
+                      title={`Advantage on ${caster.className} spell attack rolls (${caster.spellAttackAdvantage})`}
+                      className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100"
+                    >
+                      Adv
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
@@ -3711,6 +3722,10 @@ export function SheetPane({
                             onToggleConcentration={onToggleConcentration}
                             showCastButton={isPlayMode}
                             castMode={sp.level === 0 ? 'cantrip' : 'standard'}
+                            allowRitualCast={
+                              sheet.spellcasting.casters.find((c) => c.className === sp.className)
+                                ?.canRitualCast ?? Boolean(sheet.spellcasting.canRitualCast)
+                            }
                             readOnly={readOnly}
                             castBlockedReason={spellcastingBlockTooltip}
                             discipleOfLife={Boolean(sheet.subclassMeta.lifeDomainDisciple)}
@@ -3848,7 +3863,7 @@ export function SheetPane({
                       ? sp.level === 0
                         ? 'cantrip'
                         : 'standard'
-                      : sp.ritual
+                      : sp.ritual && !exceedsWizMax
                         ? 'ritual-only'
                         : 'none';
 
@@ -3869,6 +3884,7 @@ export function SheetPane({
                             onToggleConcentration={onToggleConcentration}
                             showCastButton={isPlayMode}
                             castMode={spellbookCastMode}
+                            allowRitualCast={!exceedsWizMax}
                             readOnly={readOnly}
                             castBlockedReason={spellcastingBlockTooltip}
                             discipleOfLife={Boolean(sheet.subclassMeta.lifeDomainDisciple)}
@@ -3953,6 +3969,10 @@ export function SheetPane({
                     onToggleConcentration={onToggleConcentration}
                     showCastButton={isPlayMode}
                     castMode={sp.level === 0 ? 'cantrip' : 'standard'}
+                    allowRitualCast={
+                      sheet.spellcasting.casters.find((c) => c.className === sp.className)
+                        ?.canRitualCast ?? Boolean(sheet.spellcasting.canRitualCast)
+                    }
                     readOnly={readOnly}
                     castBlockedReason={spellcastingBlockTooltip}
                     discipleOfLife={Boolean(sheet.subclassMeta.lifeDomainDisciple)}
@@ -4020,6 +4040,7 @@ export function SheetPane({
                     onToggleConcentration={onToggleConcentration}
                     showCastButton={isPlayMode}
                     castMode="innate"
+                    allowRitualCast={/ritual/i.test(sp.usage ?? '')}
                     innateUsage={sp.usage}
                     readOnly={readOnly}
                     castBlockedReason={spellcastingBlockTooltip}

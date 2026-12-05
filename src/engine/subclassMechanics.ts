@@ -557,6 +557,8 @@ export function getSorcererBonusSwapRules(
   subclass: CompendiumSubclass | null | undefined
 ): { kind: 'clockwork' | 'aberrant'; schools: string[]; classes: string[]; label: string } | null {
   if (!subclass) return null;
+  // 2024 PHB Clockwork Sorcery & Aberrant Sorcery removed bonus spell swapping (2014 TCoE retains it)
+  if (isSubclass2024(subclass, '2014')) return null;
   const slug = getSubclassSlug(subclass);
   if (/clockwork/.test(slug)) {
     return {

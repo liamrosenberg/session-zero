@@ -54,6 +54,8 @@ import {
   doesSubOptionReplaceBaseAbilities,
   formatSigned,
   getAbilityModifier,
+  getEffectiveAsiLevels,
+  getEffectiveExpertiseLevels,
   getMonkMartialArtsDie,
   getProficiencyBonus,
 } from './constants';
@@ -608,8 +610,10 @@ export function computeCharacterSheet(
     }
   }
 
+  const epicBoonCap30Abilities = new Set<AbilityKey>();
+
   for (const entry of resolvedClasses) {
-    for (const asiLevel of entry.cls.asiLevels) {
+    for (const asiLevel of getEffectiveAsiLevels(entry.cls, state.ruleset)) {
       if (entry.level < asiLevel) continue;
       const primaryKey = `asi-${entry.cls.id}-lv-${asiLevel}`;
       const legacyKey = entry.isStarting ? `asi-lv-${asiLevel}` : undefined;
@@ -631,6 +635,9 @@ export function computeCharacterSheet(
           compendium.feats.find((f) => f.id === choice.featId && f.edition === state.ruleset) ??
           compendium.feats.find((f) => f.id === choice.featId);
         if (feat) {
+          const isEpicBoon = feat.category === 'EB';
+          // Epic Boons require Level 19+; ignore illegally selected EB on lower-level slots
+          if (isEpicBoon && asiLevel < 19 && totalLevel < 19) continue;
           activeFeats.push(feat);
           for (const abSpec of feat.abilityBonuses ?? []) {
             if (abSpec.fixed) {
@@ -639,6 +646,9 @@ export function computeCharacterSheet(
                 if (amt) {
                   abilityBonuses[key].total += amt;
                   abilityBonuses[key].sources.push(`${feat.name} (+${amt})`);
+                  if (isEpicBoon && state.ruleset === '2024') {
+                    epicBoonCap30Abilities.add(key);
+                  }
                 }
               }
             }
@@ -648,6 +658,9 @@ export function computeCharacterSheet(
                 abilityBonuses[choice.featAbilityBonus].sources.push(
                   `${feat.name} (+${abSpec.choose.amount})`
                 );
+                if (isEpicBoon && state.ruleset === '2024') {
+                  epicBoonCap30Abilities.add(choice.featAbilityBonus);
+                }
               }
             }
           }
@@ -681,7 +694,13 @@ export function computeCharacterSheet(
     return entry.attuned !== false;
   };
 
-  // Barbarian Lv 20 Primal Champion (+4 STR & +4 CON, raises cap to 24)
+  // Barbarian Lv 20 Primal Champion (+4 STR & +4 CON; cap 24 in 2014, cap 25 in 2024)
+  const barbClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'barbarian') ?? null;
+  const barbarianIs2024 = barbClassEntry
+    ? barbClassEntry.cls.edition
+      ? barbClassEntry.cls.edition === '2024'
+      : state.ruleset === '2024'
+    : state.ruleset === '2024';
   const hasPrimalChampion = (classLevels['barbarian'] ?? 0) >= 20;
   if (hasPrimalChampion) {
     abilityBonuses.str.total += 4;
@@ -690,8 +709,20 @@ export function computeCharacterSheet(
     abilityBonuses.con.sources.push('Primal Champion (+4)');
   }
 
-  const hasEpicBoon =
-    state.ruleset === '2024' && activeFeats.some((f) => f.category === 'EB');
+  // 2024 Monk Lv 20 Body and Mind (+4 DEX & +4 WIS, cap 25)
+  const monkClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'monk') ?? null;
+  const monkIs2024 = monkClassEntry
+    ? monkClassEntry.cls.edition
+      ? monkClassEntry.cls.edition === '2024'
+      : state.ruleset === '2024'
+    : state.ruleset === '2024';
+  const hasBodyAndMind = monkIs2024 && (classLevels['monk'] ?? 0) >= 20;
+  if (hasBodyAndMind) {
+    abilityBonuses.dex.total += 4;
+    abilityBonuses.dex.sources.push('Body and Mind (+4)');
+    abilityBonuses.wis.total += 4;
+    abilityBonuses.wis.sources.push('Body and Mind (+4)');
+  }
 
   // Collect highest ability override from equipped (+ attuned if required) magic items
   const magicAbilityOverrides: Partial<Record<AbilityKey, { value: number; itemName: string }>> = {};
@@ -711,8 +742,13 @@ export function computeCharacterSheet(
     const base = Math.max(1, Math.min(30, Math.floor(state.baseAbilities[key] ?? 10)));
     const bonus = abilityBonuses[key].total;
     let cap = 20;
-    if (hasPrimalChampion && (key === 'str' || key === 'con')) cap = Math.max(cap, 24);
-    if (hasEpicBoon) cap = 30;
+    if (hasPrimalChampion && (key === 'str' || key === 'con')) {
+      cap = Math.max(cap, barbarianIs2024 ? 25 : 24);
+    }
+    if (hasBodyAndMind && (key === 'dex' || key === 'wis')) {
+      cap = Math.max(cap, 25);
+    }
+    if (epicBoonCap30Abilities.has(key)) cap = Math.max(cap, 30);
 
     let total = Math.min(cap, base + bonus);
     const sources = [...abilityBonuses[key].sources];
@@ -976,12 +1012,39 @@ export function computeCharacterSheet(
     ? (firstUnarmoredEntry.cls.name.toLowerCase() as 'barbarian' | 'monk')
     : null;
 
+  const findUnlockedSubclass = (classNameLower: string, pattern: RegExp) =>
+    resolvedClasses.find(
+      (e) =>
+        e.level >= getEffectiveSubclassUnlockLevel(e.cls, state.ruleset) &&
+        matchClassSubclass(e.cls, e.subclass, classNameLower, pattern)
+    ) ?? null;
+
+  const championEntry = findUnlockedSubclass('fighter', /champion/);
+  const championIs2024 = isSubclass2024(championEntry?.subclass, state.ruleset);
+  const draconicSorcEntry = findUnlockedSubclass('sorcerer', /draconic/);
+  const draconicIs2024 = isSubclass2024(draconicSorcEntry?.subclass, state.ruleset);
+  const warlockClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'warlock') ?? null;
+  const warlockIs2024 = warlockClassEntry
+    ? warlockClassEntry.cls.edition
+      ? warlockClassEntry.cls.edition === '2024'
+      : state.ruleset === '2024'
+    : state.ruleset === '2024';
+  const sorcererClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'sorcerer') ?? null;
+  const sorcererIs2024 = sorcererClassEntry
+    ? sorcererClassEntry.cls.edition
+      ? sorcererClassEntry.cls.edition === '2024'
+      : state.ruleset === '2024'
+    : state.ruleset === '2024';
+
   const overlays = evaluateMechanicsOverlays(overlayIds, {
     ruleset: state.ruleset,
     totalLevel,
     classLevels,
     firstUnarmoredDefenseClass,
     speciesTraits: mergedSpeciesTraits,
+    championIs2024: championEntry ? championIs2024 : undefined,
+    warlockIs2024: warlockClassEntry ? warlockIs2024 : undefined,
+    draconicIs2024: draconicSorcEntry ? draconicIs2024 : undefined,
     proficiencyBonus,
     abilities,
     armorCategory: effectiveArmorCategory,
@@ -1109,13 +1172,6 @@ export function computeCharacterSheet(
   const rogueLevel = classLevels['rogue'] ?? 0;
   const rangerLevel = classLevels['ranger'] ?? 0;
   const monkLevel = classLevels['monk'] ?? 0;
-
-  const findUnlockedSubclass = (classNameLower: string, pattern: RegExp) =>
-    resolvedClasses.find(
-      (e) =>
-        e.level >= getEffectiveSubclassUnlockLevel(e.cls, state.ruleset) &&
-        matchClassSubclass(e.cls, e.subclass, classNameLower, pattern)
-    ) ?? null;
 
   const hasBladesinger = Boolean(findUnlockedSubclass('wizard', /bladesing/));
   // 0. Artificer subclasses
@@ -1269,6 +1325,7 @@ export function computeCharacterSheet(
   const graviturgyEntry = findUnlockedSubclass('wizard', /graviturgy/);
 
   // Per-subclass edition flags (respects legacy 2014 subclasses picked on a 2024 class)
+  const artilleristIs2024 = isSubclass2024(artilleristEntry?.subclass, state.ruleset);
   const wildHeartIs2024 = isSubclass2024(wildHeartEntry?.subclass, state.ruleset);
   const berserkerIs2024 = isSubclass2024(berserkerEntry?.subclass, state.ruleset);
   const glamourIs2024 = isSubclass2024(glamourBardEntry?.subclass, state.ruleset);
@@ -1279,6 +1336,7 @@ export function computeCharacterSheet(
   const shadowMonkIs2024 = isSubclass2024(shadowMonkEntry?.subclass, state.ruleset);
   const ancientsIs2024 = isSubclass2024(ancientsPaladinEntry?.subclass, state.ruleset);
   const gloomStalkerIs2024 = isSubclass2024(gloomStalkerEntry?.subclass, state.ruleset);
+  const beastMasterIs2024 = isSubclass2024(beastMasterEntry?.subclass, state.ruleset);
   const assassinIs2024 = isSubclass2024(assassinEntry?.subclass, state.ruleset);
   const archfeyIs2024 = isSubclass2024(archfeyWarlockEntry?.subclass, state.ruleset);
   const gooIs2024 = isSubclass2024(gooWarlockEntry?.subclass, state.ruleset);
@@ -1290,6 +1348,9 @@ export function computeCharacterSheet(
   const transmutationHasStone = Boolean(
     transmutationEntry && transmutationEntry.level >= (transmutationIs2024 ? 3 : 6)
   );
+
+  const hasInnateSorcery = Boolean(sorcererClassEntry && sorcererIs2024 && sorcererClassEntry.level >= 1);
+  const innateSorceryActive = hasInnateSorcery && rawBuffSet.has('innate-sorcery');
 
   const rageDamageBonus = barbLevel >= 16 ? 4 : barbLevel >= 9 ? 3 : 2;
   const sneakAttackDice = rogueLevel > 0 ? Math.ceil(rogueLevel / 2) : 0;
@@ -1305,10 +1366,6 @@ export function computeCharacterSheet(
 
   // Subclass-specific buff states
   const bearAspectActive = Boolean(wildHeartEntry) && trackers.barbarianBearAspect !== false;
-  const bear2024Resistances =
-    trackers.barbarianBear2024Resistances && trackers.barbarianBear2024Resistances.length > 0
-      ? trackers.barbarianBear2024Resistances.slice(0, 2)
-      : ['Fire', 'Cold'];
   const zealotDamageType: 'Radiant' | 'Necrotic' =
     trackers.zealotDamageType === 'Necrotic' ? 'Necrotic' : 'Radiant';
   const zealotFlatBonus = zealotEntry ? Math.floor(zealotEntry.level / 2) : 0;
@@ -1765,6 +1822,15 @@ export function computeCharacterSheet(
       active: sneakAttackActive,
     });
   }
+  if (hasInnateSorcery) {
+    availableBuffs.push({
+      id: 'innate-sorcery',
+      label: 'Innate Sorcery (+1 DC)',
+      category: 'class',
+      summary: '+1 to Sorcerer spell save DC & Advantage on Sorcerer spell attack rolls (1 min)',
+      active: innateSorceryActive,
+    });
+  }
   if (hasBladesinger) {
     availableBuffs.push({
       id: 'bladesong',
@@ -1798,6 +1864,13 @@ export function computeCharacterSheet(
     }
   );
 
+  if (innateSorceryActive) {
+    customMechanicNotes.push({
+      featureId: 'buff-innate-sorcery',
+      label: 'Innate Sorcery (Active)',
+      effect: '+1 to Sorcerer spell save DC & Advantage on Sorcerer spell attack rolls',
+    });
+  }
   if (rageActive) {
     customMechanicNotes.push({
       featureId: 'buff-rage',
@@ -1810,7 +1883,7 @@ export function computeCharacterSheet(
       featureId: 'sub-wild-heart-bear',
       label: wildHeartIs2024 ? 'Wild Heart — Bear (Active)' : 'Totem Spirit — Bear (Active)',
       effect: wildHeartIs2024
-        ? `Resistance to ${bear2024Resistances.join(' & ')} damage (plus B/P/S) while Raging`
+        ? 'Resistance to all damage except Force, Necrotic, Psychic, & Radiant while Raging'
         : 'Resistance to all damage except Psychic while Raging',
     });
   }
@@ -1980,7 +2053,11 @@ export function computeCharacterSheet(
     customMechanicNotes.push({
       featureId: 'sub-sea-wrath',
       label: 'Wrath of the Sea (Active)',
-      effect: `${seaDruidEntry.level >= 6 ? '10 ft' : '5 ft'} Emanation: BA ${seaDice} Cold damage & push 15 ft (CON save)`,
+      effect: `${seaDruidEntry.level >= 6 ? '10 ft' : '5 ft'} Emanation: BA ${seaDice} Cold damage & push 15 ft (CON save)${
+        seaDruidEntry.level >= 10
+          ? ' · Stormborn: Fly speed & Cold/Lightning/Thunder Resistance'
+          : ''
+      }`,
     });
   }
   if (dreamsDruidEntry) {
@@ -2096,11 +2173,12 @@ export function computeCharacterSheet(
     });
   }
   if (gloomStalkerEntry) {
+    const gsDice = gloomStalkerEntry.level >= 11 ? '2d8' : '2d6';
     customMechanicNotes.push({
       featureId: 'sub-gloom-stalker',
       label: 'Dread Ambusher (Gloom Stalker)',
       effect: gloomStalkerIs2024
-        ? `+${abilities.wis.modifier} WIS to Initiative · Umbral Sight Darkvision · Dreadful Strike (+2d6 Psychic)`
+        ? `+${abilities.wis.modifier} WIS to Initiative · Umbral Sight Darkvision · Dreadful Strike (+${gsDice} Psychic)`
         : `+${abilities.wis.modifier} WIS to Initiative · Turn 1: +10 ft Speed & extra weapon attack (+1d8 dmg)`,
     });
   }
@@ -3086,7 +3164,12 @@ export function computeCharacterSheet(
       isKenseiWeapon ||
       (isMonkUnarmored &&
         !isRanged &&
-        (item.weaponCategory === 'simple' || item.name.toLowerCase() === 'shortsword'));
+        (monkIs2024
+          ? item.weaponCategory === 'simple' || (item.weaponCategory === 'martial' && isLight)
+          : (item.weaponCategory === 'simple' &&
+              !isTwoHanded &&
+              !lowerProps.includes('heavy')) ||
+            item.name.toLowerCase() === 'shortsword'));
 
     let abilityUsed: AbilityKey = 'str';
     if (isRanged) {
@@ -3097,9 +3180,12 @@ export function computeCharacterSheet(
 
     const notes: string[] = [];
     if (isPactWeapon) {
-      if (abilities.cha.modifier > abilities[abilityUsed].modifier) {
+      if (
+        (warlockIs2024 || Boolean(hexbladeEntry)) &&
+        abilities.cha.modifier > abilities[abilityUsed].modifier
+      ) {
         abilityUsed = 'cha';
-        notes.push('Pact Weapon (CHA)');
+        notes.push(warlockIs2024 ? 'Pact Weapon (CHA)' : 'Pact Weapon · Hex Warrior (CHA)');
       } else {
         notes.push('Pact Weapon');
       }
@@ -3200,9 +3286,10 @@ export function computeCharacterSheet(
     if (huntersMarkActive) notes.push("Hunter's Mark +1d6");
     if (colossusSlayerActive) notes.push('Colossus Slayer +1d8 (1/turn)');
     if (gloomStalkerEntry) {
+      const gsDice = gloomStalkerEntry.level >= 11 ? '2d8' : '2d6';
       notes.push(
         gloomStalkerIs2024
-          ? 'Dreadful Strike (+2d6 Psychic 1/turn)'
+          ? `Dreadful Strike (+${gsDice} Psychic 1/turn)`
           : 'Dread Ambusher (Turn 1: +10 ft · Extra atk +1d8)'
       );
     }
@@ -4276,7 +4363,7 @@ export function computeCharacterSheet(
 
   const expertiseSkills = new Set<SkillKey>(subclassExpertiseSkills);
   for (const entry of resolvedClasses) {
-    for (const exp of entry.cls.expertiseLevels) {
+    for (const exp of getEffectiveExpertiseLevels(entry.cls, state.ruleset)) {
       if (entry.level < exp.level) continue;
       const chosen = readSelection(
         state.choices.selections,
@@ -4366,6 +4453,9 @@ export function computeCharacterSheet(
     if (bladesongEffective && def.key === 'acrobatics') {
       advReasons.push('Bladesong');
     }
+    if (championEntry && championIs2024 && def.key === 'athletics') {
+      advReasons.push('Remarkable Athlete');
+    }
 
     const infiltratorArmorActive = Boolean(armorerEntry && armorerModel === 'infiltrator');
     const stealthDisadvFromArmor = Boolean(equippedArmorItem?.stealthDisadvantage);
@@ -4447,6 +4537,7 @@ export function computeCharacterSheet(
 
   const initiativeAdvantageSources: string[] = [];
   if (twilightClericEntry) initiativeAdvantageSources.push('Vigilant Blessing');
+  if (championEntry && championIs2024) initiativeAdvantageSources.push('Remarkable Athlete');
   if (assassinEntry && assassinIs2024) initiativeAdvantageSources.push('Assassinate');
   if (state.ruleset === '2024' && condInvisible) initiativeAdvantageSources.push('Invisible');
 
@@ -4523,7 +4614,10 @@ export function computeCharacterSheet(
   const speedPenaltyNotes: string[] = [];
 
   // Collect raw alternate speeds before applying global movement penalties (Heavy Armor STR, Exhaustion, Zero-Speed conditions)
-  let flySpeed = mergedSpeciesSpeed.fly;
+  let flySpeed =
+    seaDruidEntry && seaDruidEntry.level >= 10 && wrathOfTheSeaActive
+      ? Math.max(mergedSpeciesSpeed.fly ?? 0, walkSpeed)
+      : mergedSpeciesSpeed.fly;
   let swimSpeed =
     seaDruidEntry && seaDruidEntry.level >= 6
       ? Math.max(mergedSpeciesSpeed.swim ?? 0, walkSpeed)
@@ -4916,14 +5010,36 @@ export function computeCharacterSheet(
         }
       }
 
+      const entryIs2024 = entry.cls.edition
+        ? entry.cls.edition === '2024'
+        : state.ruleset === '2024';
+      const clsLowerName = entry.cls.name.toLowerCase();
+      const hasRitualCasterFeat = activeFeats.some(
+        (f) => normalizeOverlayFeatureId(f.id || f.name) === 'ritual-caster'
+      );
+      const hasBookOfAncientSecrets = normalizedOptIds.has('book-of-ancient-secrets');
+      const canRitualCast = entryIs2024
+        ? true
+        : ['bard', 'cleric', 'druid', 'wizard', 'artificer'].includes(clsLowerName) ||
+          (clsLowerName === 'warlock' && hasBookOfAncientSecrets) ||
+          hasRitualCasterFeat;
+      const isSorcererInnateActive = innateSorceryActive && clsLowerName === 'sorcerer';
+
       casters.push({
         classId: entry.cls.id,
         className: entry.cls.name,
         ability: effectiveSpellAbility,
         abilityLabel: ABILITY_LABELS[effectiveSpellAbility],
-        spellSaveDC: 8 + proficiencyBonus + spellMod + totalItemSpellSaveDcBonus,
+        spellSaveDC:
+          8 +
+          proficiencyBonus +
+          spellMod +
+          totalItemSpellSaveDcBonus +
+          (isSorcererInnateActive ? 1 : 0),
         spellAttackBonus:
           proficiencyBonus + spellMod + totalItemSpellAttackBonus - exhaustionD20Penalty2024,
+        spellAttackAdvantage: isSorcererInnateActive ? 'Innate Sorcery' : undefined,
+        canRitualCast,
         maxSpellLevel: singleProg.maxSpellLevel,
         cantripsLimit,
         spellsLimit,
@@ -5364,6 +5480,10 @@ export function computeCharacterSheet(
 
   const mcSlots = computeMulticlassSpellSlots(casterEntriesForSlots, state.ruleset);
   const primaryCaster = casters[0] ?? null;
+  const globalCanRitualCast =
+    casters.some((c) => c.canRitualCast) ||
+    normalizedFeatIds.has('ritual-caster') ||
+    (state.ruleset === '2024' && normalizedOptIds.has('pact-of-the-tome'));
 
   const spellcasting: ComputedSpellcasting = {
     enabled:
@@ -5379,6 +5499,7 @@ export function computeCharacterSheet(
     abilityLabel: primaryCaster?.abilityLabel ?? null,
     spellSaveDC: primaryCaster?.spellSaveDC ?? null,
     spellAttackBonus: primaryCaster?.spellAttackBonus ?? null,
+    canRitualCast: globalCanRitualCast,
     casters,
     spellSlots: mcSlots.spellSlots,
     pactSlots: mcSlots.pactSlots,
@@ -5447,7 +5568,7 @@ export function computeCharacterSheet(
   const bearRageResistances: string[] =
     wildHeartEntry && bearAspectActive && rageActive
       ? wildHeartIs2024
-        ? bear2024Resistances
+        ? ['All Damage except Force, Necrotic, Psychic, & Radiant']
         : ['All Damage except Psychic']
       : [];
 
@@ -5464,7 +5585,9 @@ export function computeCharacterSheet(
   const forgeFireRes: string[] =
     forgeClericEntry && forgeClericEntry.level >= 6 ? ['Fire'] : [];
   const seaResistances: string[] =
-    seaDruidEntry && seaDruidEntry.level >= 6 ? ['Cold', 'Lightning', 'Thunder'] : [];
+    seaDruidEntry && seaDruidEntry.level >= 10 && wrathOfTheSeaActive
+      ? ['Cold', 'Lightning', 'Thunder']
+      : [];
   const nobleGeniesAuraRes: string[] =
     nobleGeniesEntry && nobleGeniesEntry.level >= 7 ? [nobleGeniesAuraElement] : [];
   const winterWalkerRes: string[] = winterWalkerEntry ? ['Cold'] : [];
@@ -5545,7 +5668,13 @@ export function computeCharacterSheet(
 
   let effectiveDarkvisionFt = mergedSpeciesDarkvision ?? 0;
   if (gloomStalkerEntry) {
-    effectiveDarkvisionFt = effectiveDarkvisionFt > 0 ? effectiveDarkvisionFt + 30 : 60;
+    effectiveDarkvisionFt =
+      effectiveDarkvisionFt > 0
+        ? effectiveDarkvisionFt + (gloomStalkerIs2024 ? 60 : 30)
+        : 60;
+  }
+  if (shadowMonkEntry && shadowMonkIs2024) {
+    effectiveDarkvisionFt = effectiveDarkvisionFt > 0 ? effectiveDarkvisionFt + 60 : 60;
   }
   if (shadowSorcEntry) {
     effectiveDarkvisionFt = Math.max(effectiveDarkvisionFt, 120);
@@ -5583,6 +5712,8 @@ export function computeCharacterSheet(
     const atkBonus = artCaster?.spellAttackBonus ?? abilities.int.modifier + proficiencyBonus;
     const saveDc = artCaster?.spellSaveDC ?? 8 + proficiencyBonus + abilities.int.modifier;
     const cannonDice = alv >= 9 ? '3d8' : '2d8';
+    const protectorDiceCount = artilleristIs2024 && alv >= 9 ? 2 : 1;
+    const protectorIntBonus = Math.max(1, abilities.int.modifier);
     const modeSpec =
       artilleristCannonMode === 'flamethrower'
         ? {
@@ -5597,13 +5728,14 @@ export function computeCharacterSheet(
           ? {
               name: 'Eldritch Cannon (Protector)',
               attackName: 'Protective Pulse (10 ft Aura)',
-              damage: `1d8 + ${Math.max(1, abilities.int.modifier)} Temp HP`,
+              damage: `${protectorDiceCount}d8 + ${protectorIntBonus} Temp HP`,
               specialTitle: 'Bonus Action Shield',
-              specialSummary: `Grants 1d8 + ${Math.max(1, abilities.int.modifier)} (INT) Temp HP to you and allies within 10 ft`,
+              specialSummary: `Grants ${protectorDiceCount}d8 + ${protectorIntBonus} (INT) Temp HP to you and allies within 10 ft`,
               tempHpAction: {
+                dieCount: protectorDiceCount,
                 dieFaces: 8,
-                flatBonus: Math.max(1, abilities.int.modifier),
-                label: `1d8 + ${Math.max(1, abilities.int.modifier)} Temp HP`,
+                flatBonus: protectorIntBonus,
+                label: `${protectorDiceCount}d8 + ${protectorIntBonus} Temp HP`,
               },
             }
           : {
@@ -5707,13 +5839,19 @@ export function computeCharacterSheet(
     const maxHp = form === 'sky' ? 4 + 4 * rlv : 5 + 5 * rlv;
     const rangerCaster = casters.find((c) => c.className.toLowerCase() === 'ranger');
     const atkBonus = rangerCaster?.spellAttackBonus ?? abilities.wis.modifier + proficiencyBonus;
+    // 2024 PHB Primal Companion scales AC & damage off WIS modifier; 2014 TCoE scales off PB
+    const bmBonus = beastMasterIs2024 ? abilities.wis.modifier : proficiencyBonus;
+    const bmDmg = (die: string, flat: number) =>
+      bmBonus >= 0
+        ? `${die} + ${flat} + ${bmBonus}`
+        : `${die}${flat + bmBonus >= 0 ? ` + ${flat + bmBonus}` : ` - ${Math.abs(flat + bmBonus)}`}`;
     const formSpec =
       form === 'sky'
         ? {
             name: 'Beast of the Sky',
             speed: '10 ft · Fly 60 ft',
             attackName: 'Shred',
-            damage: `1d4 + 3 + ${proficiencyBonus} Slashing`,
+            damage: `${bmDmg('1d4', 3)} Slashing`,
             specialTitle: 'Flyby',
             specialSummary: "Doesn't provoke Opportunity Attacks when flying out of enemy reach",
           }
@@ -5722,7 +5860,7 @@ export function computeCharacterSheet(
               name: 'Beast of the Sea',
               speed: '5 ft · Swim 60 ft',
               attackName: 'Binding Strike',
-              damage: `1d6 + 2 + ${proficiencyBonus} Piercing/Bludgeoning`,
+              damage: `${bmDmg('1d6', 2)} Piercing/Bludgeoning`,
               specialTitle: 'Amphibious & Grapple',
               specialSummary: 'Breathes air & water; target is Grappled on hit',
             }
@@ -5730,7 +5868,7 @@ export function computeCharacterSheet(
               name: 'Beast of the Land',
               speed: '40 ft · Climb 40 ft',
               attackName: 'Maul',
-              damage: `1d8 + 2 + ${proficiencyBonus} Slashing`,
+              damage: `${bmDmg('1d8', 2)} Slashing`,
               specialTitle: 'Charge',
               specialSummary: 'Move 20 ft straight before hit: +1d6 damage & Prone (STR save)',
             };
@@ -5742,7 +5880,7 @@ export function computeCharacterSheet(
       subtitle: 'Primal Companion · Beast Master',
       maxHp,
       currentHp: resolveCompanionHp(compId, maxHp),
-      ac: 13 + proficiencyBonus,
+      ac: 13 + bmBonus,
       speed: formSpec.speed,
       attackName: formSpec.attackName,
       attackBonus: atkBonus,
@@ -5913,8 +6051,8 @@ export function computeCharacterSheet(
         }
       : undefined,
     hasWildHeartBear: Boolean(wildHeartEntry) || undefined,
+    wildHeartIs2024: wildHeartEntry ? wildHeartIs2024 : undefined,
     bearAspectActive: wildHeartEntry ? bearAspectActive : undefined,
-    bear2024Resistances: wildHeartEntry && wildHeartIs2024 ? bear2024Resistances : undefined,
     zealot: zealotEntry
       ? {
           level: zealotEntry.level,
@@ -6057,7 +6195,10 @@ export function computeCharacterSheet(
       ? {
           ruleset: landDruidIs2024 ? '2024' : '2014',
           terrain: resolvedLandTerrain,
-          naturalRecoveryMaxLevels: Math.ceil(landDruidEntry.level / 2),
+          naturalRecoveryMaxLevels:
+            !landDruidIs2024 || landDruidEntry.level >= 6
+              ? Math.ceil(landDruidEntry.level / 2)
+              : 0,
         }
       : undefined,
     sporesDruid: sporesDruidEntry
@@ -6083,6 +6224,7 @@ export function computeCharacterSheet(
           wrathDice: `${Math.max(1, abilities.wis.modifier)}d6`,
           saveDc: 8 + proficiencyBonus + abilities.wis.modifier + totalItemSpellSaveDcBonus,
           emanationFeet: seaDruidEntry.level >= 6 ? 10 : 5,
+          hasStormborn: seaDruidEntry.level >= 10,
         }
       : undefined,
     shepherdDruid: shepherdDruidEntry

@@ -40,7 +40,6 @@ import {
   TRANSMUTERS_STONE_MODES,
   VESTIGE_COMPANION_TYPES,
   VESTIGE_DOMAINS,
-  WILD_HEART_2024_DAMAGE_TYPES,
   type DivineSoulAffinityKey,
   type GenieKindKey,
   type LunarPhaseKey,
@@ -452,14 +451,16 @@ export function SubclassCombatTrackers({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
-                {sheet.state.ruleset === '2024' ? 'Wild Heart — Bear' : 'Totem Spirit — Bear'}
+                {meta.wildHeartIs2024 ? 'Wild Heart — Bear' : 'Totem Spirit — Bear'}
               </span>
               <span className="font-mono text-[10px] text-zinc-500">
                 {isRaging && meta.bearAspectActive
-                  ? sheet.state.ruleset === '2024'
-                    ? `Active: ${(meta.bear2024Resistances ?? []).join(' & ')} resist`
+                  ? meta.wildHeartIs2024
+                    ? 'Active: Resistance to all damage except Force, Necrotic, Psychic, & Radiant'
                     : 'Active: Resistance to all damage except Psychic'
-                  : 'Activates when Rage is toggled on'}
+                  : meta.wildHeartIs2024
+                    ? 'While Raging: resist all damage except Force, Necrotic, Psychic, & Radiant'
+                    : 'While Raging: resist all damage except Psychic'}
               </span>
             </div>
 
@@ -487,43 +488,6 @@ export function SubclassCombatTrackers({
               </button>
             )}
           </div>
-
-          {sheet.state.ruleset === '2024' && meta.bearAspectActive && (
-            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-zinc-800/70 pt-2">
-              <span className="text-[10px] text-zinc-500">2024 Bear Resistances (pick 2):</span>
-              {WILD_HEART_2024_DAMAGE_TYPES.map((dmgType) => {
-                const chosen = meta.bear2024Resistances ?? [];
-                const active = chosen.includes(dmgType);
-                return (
-                  <button
-                    key={dmgType}
-                    type="button"
-                    disabled={readOnly}
-                    onClick={() => {
-                      if (readOnly) return;
-                      if (active) {
-                        const next = chosen.filter((x) => x !== dmgType);
-                        if (next.length > 0) patch({ barbarianBear2024Resistances: next });
-                      } else {
-                        const next =
-                          chosen.length >= 2 ? [chosen[1], dmgType] : [...chosen, dmgType];
-                        patch({ barbarianBear2024Resistances: next });
-                      }
-                    }}
-                    className={`rounded border px-1.5 py-0.5 text-[10px] transition ${
-                      active
-                        ? 'border-zinc-200 bg-zinc-100 font-medium text-zinc-950'
-                        : readOnly
-                          ? 'cursor-default border-zinc-800/60 bg-zinc-950 text-zinc-600'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                    }`}
-                  >
-                    {dmgType}
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </div>
       )}
 
@@ -1247,8 +1211,10 @@ export function SubclassCombatTrackers({
               </select>
             )}
             <span className="text-[10px] text-zinc-500">
-              {meta.landDruid.ruleset === '2024' ? 'Switchable on Long Rest' : 'Circle Spells'} ·
-              Natural Recovery: up to {meta.landDruid.naturalRecoveryMaxLevels} slot lv
+              {meta.landDruid.ruleset === '2024' ? 'Switchable on Long Rest' : 'Circle Spells'}
+              {meta.landDruid.naturalRecoveryMaxLevels > 0
+                ? ` · Natural Recovery: up to ${meta.landDruid.naturalRecoveryMaxLevels} slot lv`
+                : ''}
             </span>
           </div>
         </div>
@@ -1310,6 +1276,9 @@ export function SubclassCombatTrackers({
             </span>
             <span className="text-[10px] text-zinc-500">
               {meta.seaDruid.emanationFeet} ft Emanation (Bonus Action)
+              {meta.seaDruid.hasStormborn
+                ? ' · Stormborn: Fly speed & Cold/Lightning/Thunder Res. while active'
+                : ''}
             </span>
           </div>
         </div>
@@ -2097,12 +2066,18 @@ export function SubclassCombatTrackers({
                         type="button"
                         onClick={() => {
                           const action = comp.tempHpAction!;
-                          const roll = Math.floor(Math.random() * action.dieFaces) + 1;
-                          const total = roll + action.flatBonus;
+                          const count = action.dieCount ?? 1;
+                          const rolls = Array.from(
+                            { length: count },
+                            () => Math.floor(Math.random() * action.dieFaces) + 1
+                          );
+                          const rollSum = rolls.reduce((s, r) => s + r, 0);
+                          const total = rollSum + action.flatBonus;
                           const nextTemp = Math.max(sheet.tempHp, total);
+                          const rollExpr = count > 1 ? `(${rolls.join('+')})` : String(rollSum);
                           onApplyTempHp(
                             nextTemp,
-                            `Protector Cannon: rolled ${roll} + ${action.flatBonus} = ${total} Temp HP (Temp HP now ${nextTemp}).`
+                            `Protector Cannon: rolled ${rollExpr} + ${action.flatBonus} = ${total} Temp HP (Temp HP now ${nextTemp}).`
                           );
                         }}
                         className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-950 hover:bg-white"

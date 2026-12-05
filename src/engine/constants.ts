@@ -263,7 +263,9 @@ export function computeMulticlassSpellSlots(
     if (caster.progression === 'full') {
       effectiveCasterLevel += caster.level;
     } else if (caster.progression === 'half') {
-      effectiveCasterLevel += Math.floor(caster.level / 2);
+      // 2024 PHB rounds half-casters (Paladin/Ranger/Artificer) UP; 2014 PHB rounds Paladin/Ranger DOWN
+      effectiveCasterLevel +=
+        ruleset === '2024' ? Math.ceil(caster.level / 2) : Math.floor(caster.level / 2);
     } else if (caster.progression === 'artificer') {
       effectiveCasterLevel += Math.ceil(caster.level / 2);
     } else if (caster.progression === 'third') {
@@ -520,5 +522,38 @@ export function doesSubOptionReplaceBaseAbilities(
   }
 
   return false;
+}
+
+/**
+ * Returns the effective ASI / Epic Boon levels for a class.
+ * In 2024 rules, EVERY class unlocks an Epic Boon feat slot at Level 19.
+ */
+export function getEffectiveAsiLevels(
+  cls: { asiLevels: number[]; edition?: Ruleset },
+  ruleset: Ruleset
+): number[] {
+  const effectiveEdition = cls.edition ?? ruleset;
+  const levels = [...cls.asiLevels];
+  if ((ruleset === '2024' || effectiveEdition === '2024') && !levels.includes(19)) {
+    levels.push(19);
+  }
+  return levels.sort((a, b) => a - b);
+}
+
+/**
+ * Returns the effective Expertise unlock levels for a class.
+ * In 2024 rules, Ranger gains 1 Expertise at Level 1 via Deft Explorer (in addition to Lv 9).
+ */
+export function getEffectiveExpertiseLevels(
+  cls: { name: string; expertiseLevels: Array<{ level: number; count: number }>; edition?: Ruleset },
+  ruleset: Ruleset
+): Array<{ level: number; count: number }> {
+  const levels = [...cls.expertiseLevels];
+  const is2024Ranger =
+    cls.name.toLowerCase() === 'ranger' && (cls.edition === '2024' || ruleset === '2024');
+  if (is2024Ranger && !levels.some((e) => e.level === 1)) {
+    levels.push({ level: 1, count: 1 });
+  }
+  return levels.sort((a, b) => a.level - b.level);
 }
 
