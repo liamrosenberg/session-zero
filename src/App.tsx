@@ -41,8 +41,10 @@ import {
   type StoredCharacterRecord,
 } from './persistence/storage';
 import {
+  addCampaignMembers,
   canEditCampaign,
   clearLocalCampaignCache,
+  collectCampaignMembers,
   createCampaign,
   deleteCampaign,
   fetchCampaignByIdWithStatus,
@@ -225,19 +227,30 @@ export default function App() {
         ? activeCampaign.id
         : character?.campaignId ?? null;
     if (!campId) return [];
+    const targetCamp =
+      (activeCampaign && activeCampaign.id === campId ? activeCampaign : null) ??
+      campaigns.find((c) => c.id === campId) ??
+      null;
+    if (targetCamp) {
+      return collectCampaignMembers(targetCamp, savedCharacters).map((m) => m.username);
+    }
     const seen = new Set<string>();
     const players: string[] = [];
-    for (const rec of savedCharacters) {
-      if (rec.campaign_id !== campId) continue;
-      const u = (rec.username ?? rec.data.ownerUsername ?? '').trim();
-      if (!u) continue;
+    const addUser = (raw: string) => {
+      const u = raw.trim();
+      if (!u) return;
       const lower = u.toLowerCase();
-      if (seen.has(lower)) continue;
+      if (seen.has(lower)) return;
       seen.add(lower);
       players.push(u);
+    };
+    for (const rec of savedCharacters) {
+      if (rec.campaign_id !== campId) continue;
+      addUser(rec.username ?? rec.data.ownerUsername ?? '');
+      for (const ed of rec.editor_usernames ?? []) addUser(ed);
     }
-    return players;
-  }, [viewMode, activeCampaign, character?.campaignId, savedCharacters]);
+    return players.sort((a, b) => a.localeCompare(b));
+  }, [viewMode, activeCampaign, character?.campaignId, campaigns, savedCharacters]);
 
   const hasUnsavedChanges = useMemo(() => {
     if (isReadOnlySheet) return false;
@@ -2772,6 +2785,24 @@ export default function App() {
           pruneLocalCampaignIds([deadId]);
           setCampaigns((prev) => prev.filter((c) => c.id !== deadId));
           detachPrunedCampaignsInMemory([deadId]);
+        } else if (
+          targetCampaignId !== null &&
+          res.record.campaign_id === targetCampaignId &&
+          res.record.editor_usernames.length > 0
+        ) {
+          const destCampaign = visibleCampaigns.find((c) => c.id === targetCampaignId) ?? null;
+          if (destCampaign) {
+            const syncRes = await addCampaignMembers(
+              destCampaign,
+              res.record.editor_usernames,
+              currentUsername
+            );
+            if (syncRes.campaign && syncRes.added.length > 0) {
+              setCampaigns((prev) =>
+                prev.map((c) => (c.id === syncRes.campaign!.id ? syncRes.campaign! : c))
+              );
+            }
+          }
         }
         const campName = campaigns.find((c) => c.id === targetCampaignId)?.name;
         const msg =
@@ -2814,6 +2845,9 @@ export default function App() {
         }
         setIsBusy(true);
         try {
+          const prevEditorLowerSet = new Set(
+            (existingRec.editor_usernames ?? []).map((u) => u.trim().toLowerCase())
+          );
           const res = await updateCharacterEditors(existingRec, editorUsernames);
           if (!res.record) {
             flashStatus(res.error ?? 'Failed to update character editors.', 6500);
@@ -2830,6 +2864,24 @@ export default function App() {
             const nextJson = JSON.stringify(nextChar);
             setCharacter(nextChar);
             setSavedSnapshotJson((snap) => (snap === prevJson ? nextJson : snap));
+          }
+          // Auto-sync newly added character editors into campaigns.member_usernames
+          if (targetCampaign && updatedRecord.campaign_id === targetCampaign.id) {
+            const newlyAddedEditors = updatedRecord.editor_usernames.filter(
+              (u) => !prevEditorLowerSet.has(u.trim().toLowerCase())
+            );
+            if (newlyAddedEditors.length > 0) {
+              const syncRes = await addCampaignMembers(
+                targetCampaign,
+                newlyAddedEditors,
+                currentUsername
+              );
+              if (syncRes.campaign && syncRes.added.length > 0) {
+                setCampaigns((prev) =>
+                  prev.map((c) => (c.id === syncRes.campaign!.id ? syncRes.campaign! : c))
+                );
+              }
+            }
           }
           flashStatus(`Updated share permissions for "${updatedRecord.name}".`);
           return true;
@@ -2856,6 +2908,22 @@ export default function App() {
           ]);
           setCharacter(res.record.data);
           setSavedSnapshotJson(JSON.stringify(res.record.data));
+          if (
+            targetCampaign &&
+            res.record.campaign_id === targetCampaign.id &&
+            res.record.editor_usernames.length > 0
+          ) {
+            const syncRes = await addCampaignMembers(
+              targetCampaign,
+              res.record.editor_usernames,
+              currentUsername
+            );
+            if (syncRes.campaign && syncRes.added.length > 0) {
+              setCampaigns((prev) =>
+                prev.map((c) => (c.id === syncRes.campaign!.id ? syncRes.campaign! : c))
+              );
+            }
+          }
           flashStatus(
             res.notice ??
               res.warning ??
@@ -2938,6 +3006,24 @@ export default function App() {
           pruneLocalCampaignIds([deadId]);
           setCampaigns((prev) => prev.filter((c) => c.id !== deadId));
           detachPrunedCampaignsInMemory([deadId]);
+        } else if (
+          targetCampaignId !== null &&
+          res.record.campaign_id === targetCampaignId &&
+          res.record.editor_usernames.length > 0
+        ) {
+          const destCampaign = visibleCampaigns.find((c) => c.id === targetCampaignId) ?? null;
+          if (destCampaign) {
+            const syncRes = await addCampaignMembers(
+              destCampaign,
+              res.record.editor_usernames,
+              currentUsername
+            );
+            if (syncRes.campaign && syncRes.added.length > 0) {
+              setCampaigns((prev) =>
+                prev.map((c) => (c.id === syncRes.campaign!.id ? syncRes.campaign! : c))
+              );
+            }
+          }
         }
 
         if (targetCampaignId && res.record.campaign_id === targetCampaignId) {

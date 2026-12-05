@@ -336,6 +336,95 @@ export function isCampaignMember(
   return idSet.has(campaign.id);
 }
 
+export interface CampaignMemberCharacterRef {
+  campaign_id: string | null;
+  username?: string | null;
+  editor_usernames?: string[] | null;
+  data?: {
+    ownerUsername?: string | null;
+    editorUsernames?: string[] | null;
+  } | null;
+}
+
+export interface CampaignMemberSummary {
+  username: string;
+  isEditor: boolean;
+  isExplicitMember: boolean;
+  /** Number of characters in the campaign owned by this user */
+  characterCount: number;
+  /** Number of characters in the campaign shared to this user via editor_usernames */
+  sharedCharacterCount: number;
+}
+
+/**
+ * Collect all non-DM party members for a campaign from ALL 4 sources:
+ * 1. `campaign.member_usernames`
+ * 2. `campaign.editor_usernames` (Co-DMs)
+ * 3. `character.username` / `character.data.ownerUsername` (character owners in the campaign)
+ * 4. `character.editor_usernames` / `character.data.editorUsernames` (players shared onto characters in the campaign)
+ * Deduplicated case-insensitively and excluding `campaign.dm_username`.
+ */
+export function collectCampaignMembers(
+  campaign: Pick<CampaignRecord, 'id' | 'dm_username' | 'editor_usernames' | 'member_usernames'>,
+  characters: CampaignMemberCharacterRef[]
+): CampaignMemberSummary[] {
+  const dmLower = campaign.dm_username.trim().toLowerCase();
+  const normalizedEditors = normalizeEditorUsernames(
+    campaign.editor_usernames,
+    campaign.dm_username
+  );
+  const editorSet = new Set(normalizedEditors.map((u) => u.trim().toLowerCase()));
+  const memberSet = new Set(
+    (campaign.member_usernames ?? []).map((u) => u.trim().toLowerCase()).filter(Boolean)
+  );
+  const map = new Map<string, CampaignMemberSummary>();
+
+  const register = (rawName: string, ownedAdd = 0, sharedAdd = 0) => {
+    const cleaned = rawName.trim();
+    if (!cleaned) return;
+    const lower = cleaned.toLowerCase();
+    if (lower === dmLower) return;
+    const existing = map.get(lower);
+    if (existing) {
+      existing.characterCount += ownedAdd;
+      existing.sharedCharacterCount += sharedAdd;
+    } else {
+      map.set(lower, {
+        username: cleaned,
+        isEditor: editorSet.has(lower),
+        isExplicitMember: memberSet.has(lower),
+        characterCount: ownedAdd,
+        sharedCharacterCount: sharedAdd,
+      });
+    }
+  };
+
+  for (const u of campaign.member_usernames ?? []) register(u);
+  for (const u of normalizedEditors) register(u);
+  for (const rec of characters) {
+    if (rec.campaign_id !== campaign.id) continue;
+    const owner = (rec.username ?? rec.data?.ownerUsername ?? '').trim();
+    const ownerLower = owner.toLowerCase();
+    if (owner) register(owner, 1, 0);
+
+    const seenCharEditors = new Set<string>();
+    const rawEditorList = [
+      ...(Array.isArray(rec.editor_usernames) ? rec.editor_usernames : []),
+      ...(Array.isArray(rec.data?.editorUsernames) ? rec.data.editorUsernames : []),
+    ];
+    for (const rawEd of rawEditorList) {
+      const cleaned = typeof rawEd === 'string' ? rawEd.trim() : '';
+      if (!cleaned) continue;
+      const lower = cleaned.toLowerCase();
+      if (lower === ownerLower || seenCharEditors.has(lower)) continue;
+      seenCharEditors.add(lower);
+      register(cleaned, 0, 1);
+    }
+  }
+
+  return [...map.values()].sort((a, b) => a.username.localeCompare(b.username));
+}
+
 function normalizeCampaignRecord(raw: unknown): CampaignRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const rec = raw as Record<string, unknown>;
@@ -1112,6 +1201,111 @@ export async function saveCampaignSharedData(
   const savedLocal = callerUsername ? sanitizeCampaignForUser(updated, callerUsername) : updated;
   upsertLocalCampaign(savedLocal);
   return { campaign: savedLocal, backend: 'local' };
+}
+
+/**
+ * Append one or more usernames to `campaigns.member_usernames` (case-insensitive deduplication,
+ * excluding `dm_username`), persisting to Supabase when configured and updating local cache.
+ * No-ops cleanly if every provided username is already a member or is the primary DM.
+ */
+export async function addCampaignMembers(
+  campaign: CampaignRecord,
+  usernamesToAdd: string[],
+  callerUsername?: string
+): Promise<{
+  campaign: CampaignRecord | null;
+  added: string[];
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  const dmLower = campaign.dm_username.trim().toLowerCase();
+  const existingLower = new Set(
+    (campaign.member_usernames ?? []).map((u) => u.trim().toLowerCase()).filter(Boolean)
+  );
+  const toAdd: string[] = [];
+  const addedLower = new Set<string>();
+  for (const raw of usernamesToAdd) {
+    const cleaned = raw.trim().replace(/^@+/, '').trim();
+    if (!cleaned) continue;
+    const lower = cleaned.toLowerCase();
+    if (lower === dmLower || existingLower.has(lower) || addedLower.has(lower)) continue;
+    addedLower.add(lower);
+    toAdd.push(cleaned);
+  }
+
+  if (toAdd.length === 0) {
+    return {
+      campaign,
+      added: [],
+      backend: supabase ? 'supabase' : 'local',
+    };
+  }
+
+  const now = new Date().toISOString();
+
+  if (supabase) {
+    // Merge against latest remote member_usernames when available so concurrent joins aren't overwritten
+    let baseMembers = campaign.member_usernames ?? [];
+    let dmName = campaign.dm_username;
+    const table = supabase.from('campaigns');
+    if (typeof table.select === 'function') {
+      const { data: remoteRow } = await table
+        .select('dm_username, member_usernames')
+        .eq('id', campaign.id)
+        .maybeSingle();
+      if (remoteRow && typeof remoteRow === 'object') {
+        const rr = remoteRow as Record<string, unknown>;
+        if (typeof rr.dm_username === 'string' && rr.dm_username.trim()) {
+          dmName = rr.dm_username.trim();
+        }
+        if (Array.isArray(rr.member_usernames)) {
+          baseMembers = rr.member_usernames.filter((x): x is string => typeof x === 'string');
+        }
+      }
+    }
+
+    const mergedMembers = normalizeEditorUsernames([...baseMembers, ...toAdd], dmName);
+    const { data, error } = await supabase
+      .from('campaigns')
+      .update({
+        member_usernames: mergedMembers,
+        updated_at: now,
+      })
+      .eq('id', campaign.id)
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      return {
+        campaign: null,
+        added: [],
+        backend: 'supabase',
+        error: `Failed to sync campaign members in Supabase: ${formatSupabaseError(error)}`,
+      };
+    }
+
+    const rawSaved = normalizeCampaignRecord(data) ?? {
+      ...campaign,
+      member_usernames: mergedMembers,
+      updated_at: now,
+    };
+    const saved = callerUsername ? sanitizeCampaignForUser(rawSaved, callerUsername) : rawSaved;
+    upsertLocalCampaign(saved);
+    return { campaign: saved, added: toAdd, backend: 'supabase' };
+  }
+
+  const mergedMembers = normalizeEditorUsernames(
+    [...(campaign.member_usernames ?? []), ...toAdd],
+    campaign.dm_username
+  );
+  const updated: CampaignRecord = {
+    ...campaign,
+    member_usernames: mergedMembers,
+    updated_at: now,
+  };
+  const savedLocal = callerUsername ? sanitizeCampaignForUser(updated, callerUsername) : updated;
+  upsertLocalCampaign(savedLocal);
+  return { campaign: savedLocal, added: toAdd, backend: 'local' };
 }
 
 /** Remove/kick a member from a campaign (Primary DM only): removes from member_usernames & editor_usernames,

@@ -63,8 +63,10 @@ import {
   resolveEffectiveSourceSet,
 } from '../data/sources';
 import {
+  addCampaignMembers,
   canEditCampaign,
   clearLocalCampaignCache,
+  collectCampaignMembers,
   createCampaign,
   createEmptySharedData,
   deleteCampaign,
@@ -1088,5 +1090,218 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     const deletedFetch = await fetchCampaignByIdWithStatus(campId, 'Liam');
     expect(deletedFetch.deletedRemotely).toBe(true);
     expect(deletedFetch.campaign).toBeNull();
+  });
+
+  it('includes shared character editors in campaign members, auto-syncs member_usernames, and strips them cleanly on kick', async () => {
+    const campId = 'ffff1111-1111-4111-8111-111111111111';
+    const baseCampaign = {
+      id: campId,
+      name: 'Icewind Dale',
+      join_code: 'ICE123',
+      dm_username: 'DM_Liam',
+      editor_usernames: ['CoDM_Sam'],
+      member_usernames: ['Joined_Alex'],
+      allowed_sources: null as string[] | null,
+      shared_data: {
+        ...createEmptySharedData(),
+        dmNotes: 'Secret Auril plot',
+      },
+      initiative_state: { round: 1, activeIndex: 0, combatants: [] },
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+
+    // DM created 2 characters and shared them to players via editor_usernames (not yet in member_usernames)
+    const chars: StoredCharacterRecord[] = [
+      {
+        id: 'char-1',
+        name: 'Kaelen',
+        campaign_id: campId,
+        username: 'DM_Liam',
+        editor_usernames: ['Shared_Maya', 'joined_alex'], // joined_alex duplicates member_usernames case-insensitively
+        data: makeTestCharacter({
+          id: 'char-1',
+          name: 'Kaelen',
+          campaignId: campId,
+          ownerUsername: 'DM_Liam',
+          editorUsernames: ['Shared_Maya', 'joined_alex'],
+        }),
+        updated_at: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'char-2',
+        name: 'Bryn',
+        campaign_id: campId,
+        username: 'Owner_Noah',
+        editor_usernames: ['shared_maya'], // case-insensitive duplicate across second character
+        data: makeTestCharacter({
+          id: 'char-2',
+          name: 'Bryn',
+          campaignId: campId,
+          ownerUsername: 'Owner_Noah',
+          editorUsernames: ['shared_maya'],
+        }),
+        updated_at: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'char-other',
+        name: 'Other Table',
+        campaign_id: 'other-camp',
+        username: 'Outsider',
+        editor_usernames: ['Outsider_Editor'],
+        data: makeTestCharacter({ id: 'char-other', campaignId: 'other-camp' }),
+        updated_at: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+
+    // 1. collectCampaignMembers collects all 4 sources, deduplicates case-insensitively, and excludes primary DM
+    const members = collectCampaignMembers(baseCampaign, chars);
+    expect(members.map((m) => m.username)).toEqual([
+      'CoDM_Sam',
+      'Joined_Alex',
+      'Owner_Noah',
+      'Shared_Maya',
+    ]);
+    const maya = members.find((m) => m.username === 'Shared_Maya')!;
+    expect(maya.characterCount).toBe(0);
+    expect(maya.sharedCharacterCount).toBe(2);
+    expect(maya.isEditor).toBe(false);
+    const noah = members.find((m) => m.username === 'Owner_Noah')!;
+    expect(noah.characterCount).toBe(1);
+    expect(noah.sharedCharacterCount).toBe(0);
+    const sam = members.find((m) => m.username === 'CoDM_Sam')!;
+    expect(sam.isEditor).toBe(true);
+
+    // 2. addCampaignMembers merges against remote member_usernames, deduplicates case-insensitively,
+    // excludes dm_username, and sanitizes dmNotes for non-DM callers
+    let writtenMembers: string[] = [];
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'campaigns') {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  dm_username: 'DM_Liam',
+                  member_usernames: ['Joined_Alex', 'Concurrent_Joinee'],
+                },
+                error: null,
+              }),
+            }),
+          }),
+          update: (payload: { member_usernames: string[]; updated_at: string }) => {
+            writtenMembers = payload.member_usernames;
+            return {
+              eq: () => ({
+                select: () => ({
+                  single: async () => ({
+                    data: {
+                      ...baseCampaign,
+                      member_usernames: payload.member_usernames,
+                      updated_at: payload.updated_at,
+                    },
+                    error: null,
+                  }),
+                }),
+              }),
+            };
+          },
+        };
+      }
+      throw new Error(`Unexpected table ${table}`);
+    });
+
+    const addRes = await addCampaignMembers(
+      baseCampaign,
+      ['Shared_Maya', 'joined_alex', 'DM_Liam', 'shared_maya'],
+      'Owner_Noah'
+    );
+    expect(addRes.added).toEqual(['Shared_Maya']);
+    expect(writtenMembers).toEqual(['Joined_Alex', 'Concurrent_Joinee', 'Shared_Maya']);
+    expect(addRes.campaign?.member_usernames).toEqual([
+      'Joined_Alex',
+      'Concurrent_Joinee',
+      'Shared_Maya',
+    ]);
+    // Non-DM caller receives sanitized campaign (dmNotes hidden)
+    expect(addRes.campaign?.shared_data.dmNotes).toBe('');
+
+    // 3. Kicking Shared_Maya removes them from campaigns.member_usernames, campaigns.editor_usernames,
+    // AND characters.editor_usernames on all characters in the campaign so they never reappear
+    const syncedCampaign = {
+      ...baseCampaign,
+      member_usernames: ['Joined_Alex', 'Shared_Maya'],
+      editor_usernames: ['CoDM_Sam', 'Shared_Maya'],
+    };
+    window.localStorage.setItem('session-zero.characters.v1', JSON.stringify(chars));
+
+    const updatedCharacterEditors: Record<string, string[]> = {};
+    let kickedCampaignPayload: { member_usernames: string[]; editor_usernames: string[] } | null = null;
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'campaigns') {
+        return {
+          update: (payload: { member_usernames: string[]; editor_usernames: string[]; updated_at: string }) => {
+            kickedCampaignPayload = {
+              member_usernames: payload.member_usernames,
+              editor_usernames: payload.editor_usernames,
+            };
+            return {
+              eq: () => ({
+                select: () => ({
+                  single: async () => ({
+                    data: {
+                      ...syncedCampaign,
+                      member_usernames: payload.member_usernames,
+                      editor_usernames: payload.editor_usernames,
+                      updated_at: payload.updated_at,
+                    },
+                    error: null,
+                  }),
+                }),
+              }),
+            };
+          },
+        };
+      }
+      if (table === 'characters') {
+        return {
+          select: () => ({
+            eq: async () => ({ data: chars.filter((c) => c.campaign_id === campId), error: null }),
+          }),
+          update: (payload: { editor_usernames?: string[] }) => ({
+            eq: async (_col: string, id: string) => {
+              if (payload.editor_usernames) {
+                updatedCharacterEditors[id] = payload.editor_usernames;
+              }
+              return { error: null };
+            },
+          }),
+        };
+      }
+      throw new Error(`Unexpected table ${table}`);
+    });
+
+    const kickRes = await removeCampaignMember(syncedCampaign, 'Shared_Maya', false);
+    expect(kickRes.campaign).not.toBeNull();
+    expect(kickedCampaignPayload).toEqual({
+      member_usernames: ['Joined_Alex'],
+      editor_usernames: ['CoDM_Sam'],
+    });
+    expect(kickRes.strippedEditorCharacterIds).toEqual(['char-1', 'char-2']);
+    expect(updatedCharacterEditors['char-1']).toEqual(['joined_alex']);
+    expect(updatedCharacterEditors['char-2']).toEqual([]);
+
+    // Verify Shared_Maya no longer appears in collectCampaignMembers after kick
+    const updatedChars = chars.map((c) =>
+      kickRes.strippedEditorCharacterIds.includes(c.id)
+        ? {
+            ...c,
+            editor_usernames: updatedCharacterEditors[c.id],
+            data: { ...c.data, editorUsernames: updatedCharacterEditors[c.id] },
+          }
+        : c
+    );
+    const remainingMembers = collectCampaignMembers(kickRes.campaign!, updatedChars);
+    expect(remainingMembers.some((m) => m.username.toLowerCase() === 'shared_maya')).toBe(false);
   });
 });

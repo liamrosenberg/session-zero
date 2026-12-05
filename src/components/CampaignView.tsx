@@ -43,6 +43,7 @@ import {
 } from '../persistence/storage';
 import {
   canEditCampaign,
+  collectCampaignMembers,
   isCampaignEditor,
   isPrimaryDm,
   normalizeEditorUsernames,
@@ -212,45 +213,16 @@ export function CampaignView({
       }));
   }, [allCharacters, campaign.id, compendium]);
 
-  // All campaign members (excluding primary DM) from member_usernames, editor_usernames, and character owners
-  const campaignMembersList = useMemo(() => {
-    const dmLower = campaign.dm_username.trim().toLowerCase();
-    const editorSet = new Set(editors.map((u) => u.trim().toLowerCase()));
-    const memberSet = new Set(
-      (campaign.member_usernames ?? []).map((u) => u.trim().toLowerCase())
-    );
-    const map = new Map<
-      string,
-      { username: string; isEditor: boolean; isExplicitMember: boolean; characterCount: number }
-    >();
-
-    const register = (rawName: string, charAdd = 0) => {
-      const cleaned = rawName.trim();
-      if (!cleaned) return;
-      const lower = cleaned.toLowerCase();
-      if (lower === dmLower) return;
-      const existing = map.get(lower);
-      if (existing) {
-        existing.characterCount += charAdd;
-      } else {
-        map.set(lower, {
-          username: cleaned,
-          isEditor: editorSet.has(lower),
-          isExplicitMember: memberSet.has(lower),
-          characterCount: charAdd,
-        });
-      }
-    };
-
-    for (const u of campaign.member_usernames ?? []) register(u);
-    for (const u of editors) register(u);
-    for (const { record } of rosterEntries) {
-      const owner = (record.username ?? record.data.ownerUsername ?? '').trim();
-      if (owner) register(owner, 1);
-    }
-
-    return [...map.values()].sort((a, b) => a.username.localeCompare(b.username));
-  }, [campaign.dm_username, campaign.member_usernames, editors, rosterEntries]);
+  // All campaign members (excluding primary DM) from member_usernames, editor_usernames,
+  // character owners, AND character.editor_usernames (players shared onto campaign characters)
+  const campaignMembersList = useMemo(
+    () =>
+      collectCampaignMembers(
+        campaign,
+        rosterEntries.map((e) => e.record)
+      ),
+    [campaign, rosterEntries]
+  );
 
   const rosterClaimantNames = useMemo(() => {
     const names = new Set<string>();
@@ -265,6 +237,7 @@ export function CampaignView({
   const handleKickMember = async (member: {
     username: string;
     characterCount: number;
+    sharedCharacterCount: number;
   }) => {
     let detachCharacters = false;
     if (member.characterCount > 0) {
@@ -275,6 +248,14 @@ export function CampaignView({
       detachCharacters = window.confirm(
         `@${member.username} has ${member.characterCount} character${member.characterCount === 1 ? '' : 's'} in this campaign. Click OK to move their character(s) to Standalone, or Cancel to keep them on the roster.`
       );
+    } else if (member.sharedCharacterCount > 0) {
+      if (
+        !window.confirm(
+          `Remove @${member.username} from "${campaign.name}"? This revokes their campaign membership and access to ${member.sharedCharacterCount} shared character${member.sharedCharacterCount === 1 ? '' : 's'}.`
+        )
+      ) {
+        return;
+      }
     } else {
       if (!window.confirm(`Remove @${member.username} from "${campaign.name}"?`)) {
         return;
@@ -283,25 +264,10 @@ export function CampaignView({
     await onRemoveMember(member.username, detachCharacters);
   };
 
-  const promotableRosterPlayers = useMemo(() => {
-    const dmLower = campaign.dm_username.trim().toLowerCase();
-    const editorSet = new Set(editors.map((u) => u.trim().toLowerCase()));
-    const seen = new Set<string>();
-    const players: string[] = [];
-    const addCandidate = (rawUser: string) => {
-      const cleaned = rawUser.trim();
-      if (!cleaned) return;
-      const lower = cleaned.toLowerCase();
-      if (lower === dmLower || editorSet.has(lower) || seen.has(lower)) return;
-      seen.add(lower);
-      players.push(cleaned);
-    };
-    for (const u of campaign.member_usernames ?? []) addCandidate(u);
-    for (const { record } of rosterEntries) {
-      addCandidate(record.username ?? record.data.ownerUsername ?? '');
-    }
-    return players.sort((a, b) => a.localeCompare(b));
-  }, [campaign.member_usernames, rosterEntries, campaign.dm_username, editors]);
+  const promotableRosterPlayers = useMemo(
+    () => campaignMembersList.filter((m) => !m.isEditor).map((m) => m.username),
+    [campaignMembersList]
+  );
 
   const handleAddEditor = async (rawUsername: string) => {
     setEditorHint(null);
@@ -339,23 +305,10 @@ export function CampaignView({
     [allCharacters, currentUsername]
   );
 
-  const rosterPlayerUsernames = useMemo(() => {
-    const seen = new Set<string>();
-    const players: string[] = [];
-    const addUser = (raw: string) => {
-      const u = raw.trim();
-      if (!u) return;
-      const lower = u.toLowerCase();
-      if (seen.has(lower)) return;
-      seen.add(lower);
-      players.push(u);
-    };
-    for (const u of campaign.member_usernames ?? []) addUser(u);
-    for (const { record } of rosterEntries) {
-      addUser(record.username ?? record.data.ownerUsername ?? '');
-    }
-    return players.sort((a, b) => a.localeCompare(b));
-  }, [campaign.member_usernames, rosterEntries]);
+  const rosterPlayerUsernames = useMemo(
+    () => campaignMembersList.map((m) => m.username),
+    [campaignMembersList]
+  );
 
   const copyTimerRef = useRef<number | null>(null);
 
@@ -812,6 +765,11 @@ export function CampaignView({
                                 <span className="font-mono text-[10px] text-zinc-500">
                                   · {member.characterCount} character
                                   {member.characterCount === 1 ? '' : 's'}
+                                </span>
+                              )}
+                              {member.sharedCharacterCount > 0 && (
+                                <span className="font-mono text-[10px] text-zinc-500">
+                                  · {member.sharedCharacterCount} shared
                                 </span>
                               )}
                             </div>

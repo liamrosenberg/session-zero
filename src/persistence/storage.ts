@@ -778,22 +778,27 @@ export async function stripUserFromCampaignCharacterEditors(
         : [];
       const now = new Date().toISOString();
       for (const rec of rows) {
-        const hasEditor = (rec.editor_usernames ?? []).some(
-          (u) => u.trim().toLowerCase() === userLower
-        );
+        const mergedEditors = [
+          ...(rec.editor_usernames ?? []),
+          ...(rec.data.editorUsernames ?? []),
+        ];
+        const hasEditor = mergedEditors.some((u) => u.trim().toLowerCase() === userLower);
         if (!hasEditor) continue;
         if (!updatedIds.includes(rec.id)) updatedIds.push(rec.id);
-        const nextEditors = rec.editor_usernames.filter(
-          (u) => u.trim().toLowerCase() !== userLower
+        const nextEditors = normalizeCharacterEditors(
+          mergedEditors.filter((u) => u.trim().toLowerCase() !== userLower),
+          getCharacterOwner(rec)
         );
+        const nextData: CharacterState = { ...rec.data, editorUsernames: nextEditors };
         await supabase
           .from('characters')
           .update({
             editor_usernames: nextEditors,
-            data: { ...rec.data, editorUsernames: nextEditors },
+            data: nextData,
             updated_at: now,
           })
           .eq('id', rec.id);
+        upsertLocalRecord(nextData);
       }
     }
   }
