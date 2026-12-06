@@ -3522,7 +3522,7 @@ export default function App() {
     }
 
     return (
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
         <div className="lg:col-span-5">
           <Suspense
             fallback={
@@ -3574,7 +3574,7 @@ export default function App() {
         </div>
 
         <div className="lg:col-span-7">
-          <div className="lg:sticky lg:top-32 lg:z-10 lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto lg:pr-1">
+          <div className="lg:sticky lg:top-[6.75rem] lg:z-10 lg:max-h-[calc(100vh-7.75rem)] lg:overflow-y-auto lg:pr-1">
             <SheetPane
               key={`edit-${character.id}`}
               sheet={sheet}

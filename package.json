@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "ingest": "tsx scripts/ingest.ts",
+    "update-data": "node scripts/update-data.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

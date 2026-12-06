@@ -460,6 +460,16 @@ export function BuilderPane({
     editionClasses.find((c) => c.id === sheet.state.classes[0]?.classId) ?? null;
   const remainingLevelBudget = 20 - sheet.totalLevel;
 
+  const backgroundAbilitySlot = useMemo(
+    () => sheet.choiceSlots.find((s) => s.kind === 'background-ability') ?? null,
+    [sheet.choiceSlots]
+  );
+
+  const remainingChoiceSlots = useMemo(
+    () => sheet.choiceSlots.filter((s) => s.kind !== 'background-ability'),
+    [sheet.choiceSlots]
+  );
+
   const formatSpeciesMeta = () => {
     if (!sheet.species) return null;
     const parts: string[] = [sheet.species.size, `${sheet.species.speed.walk} ft`];
@@ -1001,6 +1011,24 @@ export function BuilderPane({
             );
           })}
         </div>
+
+        {/* 2024 Background Ability Score Bonuses (+2/+1 or +1/+1/+1) right beneath Base Ability Scores */}
+        {backgroundAbilitySlot && (
+          <div className="mt-3 border-t border-zinc-800/70 pt-3">
+            <ChoiceSlotCard
+              slot={backgroundAbilitySlot}
+              state={state}
+              abilities={sheet.abilities}
+              feats={editionFeats}
+              effectiveSources={effectiveSourceSet}
+              optionSourceMap={optionSourceMap}
+              onToggleSelection={onToggleSelection}
+              onUpdateAsi={onUpdateAsi}
+              onUpdateBackgroundAbility={onUpdateBackgroundAbility}
+              onUpdateBonusFeatAbility={onUpdateBonusFeatAbility}
+            />
+          </div>
+        )}
       </div>
 
       {/* Hit Points Mode (Fixed Average / Rolled per Level / Custom Base) */}
@@ -1615,12 +1643,12 @@ export function BuilderPane({
             Choices
           </h2>
           <span className="font-mono text-[11px] text-zinc-500">
-            {sheet.choiceSlots.length} unlocked
+            {remainingChoiceSlots.length} unlocked
           </span>
         </div>
 
         <div className="space-y-2.5">
-          {sheet.choiceSlots.map((slot) => (
+          {remainingChoiceSlots.map((slot) => (
             <ChoiceSlotCard
               key={slot.id}
               slot={slot}
