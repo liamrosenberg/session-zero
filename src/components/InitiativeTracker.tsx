@@ -1,22 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Bookmark,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Dices,
   Eye,
   EyeOff,
+  Play,
   Plus,
   Radio,
   RefreshCw,
   RotateCcw,
+  Save,
   Skull,
+  Tag,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
 import type {
   CampaignRecord,
+  CampaignSharedData,
+  EncounterPreset,
+  EncounterPresetCombatant,
   InitiativeCombatant,
+  InitiativeCombatantTag,
   InitiativeState,
 } from '../types/campaign';
 import type { CharacterSheet } from '../types/character';
@@ -24,6 +33,7 @@ import type { StoredCharacterRecord } from '../persistence/storage';
 import { generateCharacterId } from '../data/defaultCharacter';
 import { sortCombatants } from '../persistence/campaigns';
 import { STANDARD_CONDITIONS, formatSigned } from '../engine/constants';
+import { DmPartyOverviewStrip } from './DmPartyOverviewStrip';
 
 interface InitiativeTrackerProps {
   campaign: CampaignRecord;
@@ -32,7 +42,32 @@ interface InitiativeTrackerProps {
   isSupabaseMode: boolean;
   isSyncing: boolean;
   onUpdateInitiative: (next: InitiativeState) => void;
+  onSaveSharedData?: (
+    next: CampaignSharedData,
+    changedKeys?: Array<keyof CampaignSharedData>
+  ) => Promise<boolean>;
+  onOpenCharacter?: (characterId: string) => void;
   onRefresh: () => void;
+}
+
+const QUICK_TAG_PRESETS: Array<{ label: string; roundsRemaining: number | null }> = [
+  { label: 'Bless', roundsRemaining: 10 },
+  { label: 'Stunned', roundsRemaining: 1 },
+  { label: 'Concentrating', roundsRemaining: null },
+  { label: 'Hex / Mark', roundsRemaining: 10 },
+];
+
+interface DraftPresetRow {
+  name: string;
+  count: string;
+  initMod: string;
+  maxHp: string;
+  ac: string;
+  notes: string;
+}
+
+function createBlankPresetRow(): DraftPresetRow {
+  return { name: '', count: '1', initMod: '0', maxHp: '', ac: '', notes: '' };
 }
 
 export function InitiativeTracker({
@@ -42,6 +77,8 @@ export function InitiativeTracker({
   isSupabaseMode,
   isSyncing,
   onUpdateInitiative,
+  onSaveSharedData,
+  onOpenCharacter,
   onRefresh,
 }: InitiativeTrackerProps) {
   const initState = campaign.initiative_state;
@@ -62,6 +99,23 @@ export function InitiativeTracker({
   // U3: Local draft buffers so typing negative numbers or notes doesn't spam Supabase or re-sort mid-keystroke
   const [initDrafts, setInitDrafts] = useState<Record<string, string>>({});
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  // Combatant duration/condition tag editor & expiry banner state
+  const [tagEditorForId, setTagEditorForId] = useState<string | null>(null);
+  const [newTagLabel, setNewTagLabel] = useState('');
+  const [newTagRounds, setNewTagRounds] = useState('');
+  const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
+  // DM Encounter Presets drawer state
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const [saveCurrentPresetName, setSaveCurrentPresetName] = useState('');
+  const [showCreatePresetForm, setShowCreatePresetForm] = useState(false);
+  const [createPresetName, setCreatePresetName] = useState('');
+  const [createPresetNotes, setCreatePresetNotes] = useState('');
+  const [createPresetRows, setCreatePresetRows] = useState<DraftPresetRow[]>([
+    createBlankPresetRow(),
+  ]);
+  const [presetBusy, setPresetBusy] = useState(false);
+
+  const encounterPresets = campaign.shared_data.encounterPresets ?? [];
   const noteTimersRef = useRef<Record<string, number>>({});
   const latestInitStateRef = useRef(initState);
   latestInitStateRef.current = initState;
@@ -166,12 +220,245 @@ export function InitiativeTracker({
 
   const handleNextTurn = () => {
     if (!canEdit || combatants.length === 0) return;
-    const nextIdx = activeIndex + 1;
-    if (nextIdx >= combatants.length) {
-      onUpdateInitiative({ round: round + 1, activeIndex: 0, combatants, ...visibilityField });
-    } else {
-      onUpdateInitiative({ round, activeIndex: nextIdx, combatants, ...visibilityField });
+    const wrapsRound = activeIndex + 1 >= combatants.length;
+    const nextIdx = wrapsRound ? 0 : activeIndex + 1;
+    const nextRound = wrapsRound ? round + 1 : round;
+
+    // Decrement round-timed tags on the combatant whose turn is now starting
+    const startingCombatant = combatants[nextIdx];
+    const expiredLabels: string[] = [];
+    let tagsChanged = false;
+    const nextCombatants = combatants.map((c, idx) => {
+      if (idx !== nextIdx || !c.tags || c.tags.length === 0) return c;
+      const updatedTags: InitiativeCombatantTag[] = [];
+      for (const tag of c.tags) {
+        if (typeof tag.roundsRemaining === 'number') {
+          tagsChanged = true;
+          const decremented = tag.roundsRemaining - 1;
+          if (decremented <= 0) {
+            expiredLabels.push(tag.label);
+          } else {
+            updatedTags.push({ ...tag, roundsRemaining: decremented });
+          }
+        } else {
+          updatedTags.push(tag);
+        }
+      }
+      return { ...c, tags: updatedTags };
+    });
+
+    if (expiredLabels.length > 0 && startingCombatant) {
+      setExpiredNotice(
+        `Expired at start of ${startingCombatant.name}'s turn: ${expiredLabels.join(', ')}`
+      );
+    } else if (expiredNotice) {
+      setExpiredNotice(null);
     }
+
+    onUpdateInitiative({
+      round: nextRound,
+      activeIndex: nextIdx,
+      combatants: tagsChanged ? nextCombatants : combatants,
+      ...visibilityField,
+    });
+  };
+
+  const handleAddCombatantTag = (
+    combatantId: string,
+    label: string,
+    roundsRemaining: number | null
+  ) => {
+    if (!canEdit) return;
+    const cleaned = label.trim();
+    if (!cleaned) return;
+    const target = combatants.find((c) => c.id === combatantId);
+    if (!target) return;
+    const nextTag: InitiativeCombatantTag = {
+      id: generateCharacterId(),
+      label: cleaned,
+      roundsRemaining:
+        typeof roundsRemaining === 'number' && Number.isFinite(roundsRemaining)
+          ? Math.max(1, Math.floor(roundsRemaining))
+          : null,
+    };
+    handleUpdateCombatant(combatantId, {
+      tags: [...(target.tags ?? []), nextTag],
+    });
+  };
+
+  const handleRemoveCombatantTag = (combatantId: string, tagId: string) => {
+    if (!canEdit) return;
+    const target = combatants.find((c) => c.id === combatantId);
+    if (!target) return;
+    handleUpdateCombatant(combatantId, {
+      tags: (target.tags ?? []).filter((t) => t.id !== tagId),
+    });
+  };
+
+  const handleSaveCurrentMonstersAsPreset = async () => {
+    if (!canEdit || !onSaveSharedData) return;
+    const name = saveCurrentPresetName.trim();
+    const monsters = combatants.filter((c) => c.type === 'monster');
+    if (!name || monsters.length === 0) return;
+
+    // Group numbered duplicates (e.g. "Goblin 1", "Goblin 2") with matching stats back into clean groups
+    const grouped = new Map<string, EncounterPresetCombatant>();
+    for (const m of monsters) {
+      const baseName = m.name.replace(/\s+\d+$/, '').trim() || m.name.trim();
+      const key = `${baseName.toLowerCase()}|${m.initModifier ?? ''}|${m.maxHp ?? ''}|${m.ac ?? ''}|${(m.notes ?? '').trim()}`;
+      const existing = grouped.get(key);
+      if (existing) {
+        existing.count = Math.min(20, existing.count + 1);
+      } else {
+        grouped.set(key, {
+          name: baseName,
+          initiativeBonus: m.initModifier,
+          maxHp: m.maxHp,
+          ac: m.ac,
+          notes: m.notes?.trim() || undefined,
+          count: 1,
+        });
+      }
+    }
+
+    const newPreset: EncounterPreset = {
+      id: generateCharacterId(),
+      name,
+      combatants: [...grouped.values()],
+    };
+    setPresetBusy(true);
+    try {
+      const ok = await onSaveSharedData(
+        {
+          ...campaign.shared_data,
+          encounterPresets: [newPreset, ...encounterPresets],
+        },
+        ['encounterPresets']
+      );
+      if (ok) setSaveCurrentPresetName('');
+    } finally {
+      setPresetBusy(false);
+    }
+  };
+
+  const handleCreateCustomPreset = async () => {
+    if (!canEdit || !onSaveSharedData) return;
+    const name = createPresetName.trim();
+    const validCombatants: EncounterPresetCombatant[] = createPresetRows
+      .filter((r) => r.name.trim().length > 0)
+      .map((r) => ({
+        name: r.name.trim(),
+        count: Math.max(1, Math.min(20, Math.floor(Number(r.count) || 1))),
+        initiativeBonus:
+          r.initMod.trim() !== '' && Number.isFinite(Number(r.initMod))
+            ? Math.trunc(Number(r.initMod))
+            : 0,
+        maxHp:
+          r.maxHp.trim() !== '' && Number.isFinite(Number(r.maxHp))
+            ? Math.max(1, Math.floor(Number(r.maxHp)))
+            : undefined,
+        ac:
+          r.ac.trim() !== '' && Number.isFinite(Number(r.ac))
+            ? Math.max(0, Math.floor(Number(r.ac)))
+            : undefined,
+        notes: r.notes.trim() || undefined,
+      }));
+    if (!name || validCombatants.length === 0) return;
+
+    const newPreset: EncounterPreset = {
+      id: generateCharacterId(),
+      name,
+      notes: createPresetNotes.trim() || undefined,
+      combatants: validCombatants,
+    };
+    setPresetBusy(true);
+    try {
+      const ok = await onSaveSharedData(
+        {
+          ...campaign.shared_data,
+          encounterPresets: [newPreset, ...encounterPresets],
+        },
+        ['encounterPresets']
+      );
+      if (ok) {
+        setCreatePresetName('');
+        setCreatePresetNotes('');
+        setCreatePresetRows([createBlankPresetRow()]);
+        setShowCreatePresetForm(false);
+      }
+    } finally {
+      setPresetBusy(false);
+    }
+  };
+
+  const handleDeletePreset = async (presetId: string) => {
+    if (!canEdit || !onSaveSharedData) return;
+    setPresetBusy(true);
+    try {
+      await onSaveSharedData(
+        {
+          ...campaign.shared_data,
+          encounterPresets: encounterPresets.filter((p) => p.id !== presetId),
+        },
+        ['encounterPresets']
+      );
+    } finally {
+      setPresetBusy(false);
+    }
+  };
+
+  const handleLoadPresetIntoInitiative = (preset: EncounterPreset) => {
+    if (!canEdit || preset.combatants.length === 0) return;
+    const runningList = [...combatants];
+    const created: InitiativeCombatant[] = [];
+
+    for (const group of preset.combatants) {
+      const trimmed = group.name.trim();
+      if (!trimmed) continue;
+      const qty = Math.max(1, Math.min(20, Math.floor(group.count || 1)));
+      const mod = group.initiativeBonus ?? 0;
+      const baseLower = trimmed.toLowerCase();
+      const escapedBase = baseLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const numberedRegex = new RegExp(`^${escapedBase}\\s+(\\d+)$`);
+
+      let maxExistingNum = 0;
+      let hasExactBase = false;
+      for (const existing of [...runningList, ...created]) {
+        const lowerName = existing.name.trim().toLowerCase();
+        if (lowerName === baseLower) {
+          hasExactBase = true;
+          maxExistingNum = Math.max(maxExistingNum, 1);
+        } else {
+          const match = lowerName.match(numberedRegex);
+          if (match) {
+            maxExistingNum = Math.max(maxExistingNum, Number(match[1]) || 0);
+          }
+        }
+      }
+
+      for (let i = 0; i < qty; i++) {
+        const numLabel =
+          qty > 1 || hasExactBase || maxExistingNum > 0 ? ` ${maxExistingNum + i + 1}` : '';
+        const roll = Math.floor(Math.random() * 20) + 1 + mod;
+        created.push({
+          id: generateCharacterId(),
+          name: `${trimmed}${numLabel}`,
+          initiative: roll,
+          initModifier: mod,
+          type: 'monster',
+          maxHp: group.maxHp,
+          currentHp: group.maxHp,
+          ac: group.ac,
+          conditions: [],
+          tags: [],
+          notes: group.notes,
+        });
+      }
+    }
+
+    if (created.length === 0) return;
+    commitWithSort([...runningList, ...created], activeCombatantId);
+    setPresetsOpen(false);
   };
 
   const handlePrevTurn = () => {
@@ -392,6 +679,17 @@ export function InitiativeTracker({
 
   return (
     <div className="space-y-4">
+      {/* Collapsible DM Live Party Overview Strip (DM / Co-DM only) */}
+      {canEdit && (
+        <DmPartyOverviewStrip
+          rosterEntries={rosterEntries}
+          onOpenCharacter={onOpenCharacter}
+          collapsible
+          defaultCollapsed
+          title="Party Overview"
+        />
+      )}
+
       {/* Turn Controls & Combat Toolbar */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -441,6 +739,26 @@ export function InitiativeTracker({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {canEdit && onSaveSharedData && (
+              <button
+                type="button"
+                onClick={() => setPresetsOpen((v) => !v)}
+                aria-expanded={presetsOpen}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                  presetsOpen
+                    ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                    : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                }`}
+              >
+                <Bookmark className="h-3 w-3 text-zinc-400" />
+                Presets
+                {encounterPresets.length > 0 && (
+                  <span className="font-mono text-[10px] text-zinc-400">
+                    ({encounterPresets.length})
+                  </span>
+                )}
+              </button>
+            )}
             {canEdit && (
               <button
                 type="button"
@@ -544,6 +862,260 @@ export function InitiativeTracker({
           </div>
         )}
       </div>
+
+      {/* DM Encounter Presets Drawer (Strictly DM / Co-DM Only) */}
+      {canEdit && onSaveSharedData && presetsOpen && (
+        <div className="space-y-3 rounded-xl border border-zinc-700/90 bg-zinc-900/45 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2.5">
+            <div>
+              <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-200">
+                <Bookmark className="h-3.5 w-3.5 text-zinc-400" />
+                Encounter Presets (DM Only)
+              </h3>
+              <p className="mt-0.5 text-[11px] text-zinc-500">
+                Save reusable monster groups and drop them into initiative without touching party PCs.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowCreatePresetForm((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-zinc-50"
+              >
+                <Plus className="h-3 w-3" />
+                {showCreatePresetForm ? 'Cancel New' : 'New Preset'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPresetsOpen(false)}
+                aria-label="Close encounter presets"
+                className="rounded p-1 text-zinc-500 hover:text-zinc-200"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Save Current Monsters as Preset */}
+          {hasMonstersInTracker && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSaveCurrentMonstersAsPreset();
+              }}
+              className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
+            >
+              <span className="text-[11px] text-zinc-400">Save current monsters:</span>
+              <input
+                type="text"
+                value={saveCurrentPresetName}
+                onChange={(e) => setSaveCurrentPresetName(e.target.value)}
+                placeholder='e.g. "Road Ambush"'
+                className="min-w-[160px] flex-1 rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+              />
+              <button
+                type="submit"
+                disabled={!saveCurrentPresetName.trim() || presetBusy}
+                className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+              >
+                <Save className="h-3 w-3" />
+                Save Preset
+              </button>
+            </form>
+          )}
+
+          {/* Create Custom Preset Form */}
+          {showCreatePresetForm && (
+            <div className="space-y-2.5 rounded-lg border border-zinc-800 bg-zinc-950/80 p-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={createPresetName}
+                  onChange={(e) => setCreatePresetName(e.target.value)}
+                  placeholder="Preset name (e.g. Bandit Camp)"
+                  className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                />
+                <input
+                  type="text"
+                  value={createPresetNotes}
+                  onChange={(e) => setCreatePresetNotes(e.target.value)}
+                  placeholder="Optional DM notes..."
+                  className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                {createPresetRows.map((row, idx) => (
+                  <div key={idx} className="grid grid-cols-12 items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={row.name}
+                      onChange={(e) =>
+                        setCreatePresetRows((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r))
+                        )
+                      }
+                      placeholder="Monster name"
+                      className="col-span-4 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={row.count}
+                      onChange={(e) =>
+                        setCreatePresetRows((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, count: e.target.value } : r))
+                        )
+                      }
+                      title="Count"
+                      placeholder="Qty"
+                      className="col-span-2 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    />
+                    <input
+                      type="number"
+                      value={row.initMod}
+                      onChange={(e) =>
+                        setCreatePresetRows((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, initMod: e.target.value } : r))
+                        )
+                      }
+                      title="Initiative Bonus"
+                      placeholder="Init"
+                      className="col-span-2 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      value={row.maxHp}
+                      onChange={(e) =>
+                        setCreatePresetRows((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, maxHp: e.target.value } : r))
+                        )
+                      }
+                      title="Max HP"
+                      placeholder="HP"
+                      className="col-span-2 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={row.ac}
+                      onChange={(e) =>
+                        setCreatePresetRows((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, ac: e.target.value } : r))
+                        )
+                      }
+                      title="AC"
+                      placeholder="AC"
+                      className="col-span-1 rounded border border-zinc-800 bg-zinc-900 px-1 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    />
+                    <button
+                      type="button"
+                      disabled={createPresetRows.length <= 1}
+                      onClick={() =>
+                        setCreatePresetRows((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      aria-label="Remove monster row"
+                      className="col-span-1 flex justify-center rounded p-1 text-zinc-600 hover:text-zinc-200 disabled:opacity-30"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCreatePresetRows((prev) => [...prev, createBlankPresetRow()])
+                  }
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-100"
+                >
+                  <Plus className="h-3 w-3" />
+                  Add monster group
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    !createPresetName.trim() ||
+                    !createPresetRows.some((r) => r.name.trim().length > 0) ||
+                    presetBusy
+                  }
+                  onClick={() => void handleCreateCustomPreset()}
+                  className="inline-flex items-center gap-1 rounded bg-zinc-100 px-3 py-1 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                >
+                  <Save className="h-3 w-3" />
+                  Save Preset
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Saved Presets List */}
+          {encounterPresets.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/50 py-5 text-center text-xs text-zinc-500">
+              No encounter presets saved yet. Add monsters to Initiative and save them, or create a
+              preset above.
+            </p>
+          ) : (
+            <div className="divide-y divide-zinc-800/70 rounded-lg border border-zinc-800/80 bg-zinc-950/60">
+              {encounterPresets.map((preset) => (
+                <div
+                  key={preset.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-zinc-100">{preset.name}</div>
+                    <div className="mt-0.5 text-[11px] text-zinc-400">
+                      {preset.combatants
+                        .map(
+                          (m) =>
+                            `${m.count}× ${m.name}${
+                              m.maxHp !== undefined ? ` (${m.maxHp} HP` : ''
+                            }${
+                              m.maxHp !== undefined && m.ac !== undefined
+                                ? `, AC ${m.ac})`
+                                : m.maxHp !== undefined
+                                  ? ')'
+                                  : m.ac !== undefined
+                                    ? ` (AC ${m.ac})`
+                                    : ''
+                            }`
+                        )
+                        .join(' · ')}
+                    </div>
+                    {preset.notes && (
+                      <div className="mt-0.5 text-[10px] text-zinc-500">{preset.notes}</div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleLoadPresetIntoInitiative(preset)}
+                      title="Append monsters to active Initiative (auto-rolls initiative, keeps existing PCs)"
+                      className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white"
+                    >
+                      <Play className="h-3 w-3" />
+                      Load
+                    </button>
+                    <button
+                      type="button"
+                      disabled={presetBusy}
+                      onClick={() => void handleDeletePreset(preset.id)}
+                      title={`Delete preset "${preset.name}"`}
+                      className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-500 transition hover:border-zinc-600 hover:text-zinc-200 disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Add Monsters / NPCs Inline Form (DM & Editors only) */}
       {canEdit && (
@@ -661,6 +1233,23 @@ export function InitiativeTracker({
             {combatants.length} combatant{combatants.length === 1 ? '' : 's'}
           </span>
         </div>
+
+        {expiredNotice && (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-zinc-700 bg-zinc-900/80 px-3 py-2 text-xs text-zinc-200">
+            <span className="inline-flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5 text-zinc-400" />
+              <span>{expiredNotice}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setExpiredNotice(null)}
+              aria-label="Dismiss expired timer notice"
+              className="rounded p-0.5 text-zinc-500 hover:text-zinc-200"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {combatants.length === 0 ? (
           <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/50 p-8 text-center text-xs text-zinc-500">
@@ -822,6 +1411,58 @@ export function InitiativeTracker({
                             </select>
                           )}
 
+                          {(c.tags ?? []).map((tag) => (
+                            <span
+                              key={tag.id}
+                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.2 text-[10px] ${
+                                tag.roundsRemaining === 0
+                                  ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
+                                  : 'border-zinc-700/90 bg-zinc-950 text-zinc-200'
+                              }`}
+                            >
+                              <Clock className="h-2.5 w-2.5 text-zinc-400" />
+                              <span>{tag.label}</span>
+                              {tag.roundsRemaining !== null && (
+                                <span className="font-mono text-[9px] text-zinc-400">
+                                  {tag.roundsRemaining}r
+                                </span>
+                              )}
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  aria-label={`Remove tag ${tag.label}`}
+                                  onClick={() => handleRemoveCombatantTag(c.id, tag.id)}
+                                  className="text-zinc-500 hover:text-zinc-100"
+                                >
+                                  <X className="h-2.5 w-2.5" />
+                                </button>
+                              )}
+                            </span>
+                          ))}
+
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (tagEditorForId === c.id) {
+                                  setTagEditorForId(null);
+                                } else {
+                                  setTagEditorForId(c.id);
+                                  setNewTagLabel('');
+                                  setNewTagRounds('');
+                                }
+                              }}
+                              className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.2 text-[10px] transition ${
+                                tagEditorForId === c.id
+                                  ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
+                                  : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
+                              }`}
+                            >
+                              <Tag className="h-2.5 w-2.5" />
+                              + Tag
+                            </button>
+                          )}
+
                           {canEdit ? (
                             <input
                               type="text"
@@ -911,6 +1552,79 @@ export function InitiativeTracker({
                       )}
                     </div>
                   </div>
+
+                  {/* Inline Condition / Buff Duration Tag Editor (DM & Co-DM only) */}
+                  {canEdit && tagEditorForId === c.id && (
+                    <div className="mt-2.5 space-y-2 border-t border-zinc-800/80 pt-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] uppercase tracking-wider text-zinc-500">
+                          Quick:
+                        </span>
+                        {QUICK_TAG_PRESETS.map((qp) => (
+                          <button
+                            key={qp.label}
+                            type="button"
+                            onClick={() => {
+                              handleAddCombatantTag(c.id, qp.label, qp.roundsRemaining);
+                              setTagEditorForId(null);
+                            }}
+                            className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                          >
+                            {qp.label}
+                            {qp.roundsRemaining !== null ? ` (${qp.roundsRemaining}r)` : ''}
+                          </button>
+                        ))}
+                      </div>
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!newTagLabel.trim()) return;
+                          const parsedRounds =
+                            newTagRounds.trim() !== '' && Number.isFinite(Number(newTagRounds))
+                              ? Math.max(1, Math.floor(Number(newTagRounds)))
+                              : null;
+                          handleAddCombatantTag(c.id, newTagLabel, parsedRounds);
+                          setNewTagLabel('');
+                          setNewTagRounds('');
+                          setTagEditorForId(null);
+                        }}
+                        className="flex flex-wrap items-center gap-1.5"
+                      >
+                        <input
+                          type="text"
+                          value={newTagLabel}
+                          onChange={(e) => setNewTagLabel(e.target.value)}
+                          placeholder="Custom tag (e.g. Faerie Fire, Dodge...)"
+                          className="min-w-[160px] flex-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          max={999}
+                          value={newTagRounds}
+                          onChange={(e) => setNewTagRounds(e.target.value)}
+                          placeholder="Rounds (opt)"
+                          aria-label="Duration in rounds"
+                          className="w-24 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!newTagLabel.trim()}
+                          className="rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                        >
+                          Add
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTagEditorForId(null)}
+                          className="rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-200"
+                        >
+                          Cancel
+                        </button>
+                      </form>
+                    </div>
+                  )}
                 </div>
               );
             })}

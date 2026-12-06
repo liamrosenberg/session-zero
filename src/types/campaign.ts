@@ -1,5 +1,11 @@
 import type { CurrencyPouch } from './character';
 
+export interface InitiativeCombatantTag {
+  id: string;
+  label: string;
+  roundsRemaining: number | null;
+}
+
 export interface InitiativeCombatant {
   id: string;
   name: string;
@@ -12,6 +18,8 @@ export interface InitiativeCombatant {
   currentHp?: number;
   ac?: number;
   conditions?: string[];
+  /** Custom condition / buff / concentration tags with optional round countdown timers */
+  tags?: InitiativeCombatantTag[];
   notes?: string;
 }
 
@@ -49,6 +57,22 @@ export interface PartyStashItem {
   claimedBy?: string;
 }
 
+export interface EncounterPresetCombatant {
+  name: string;
+  initiativeBonus?: number;
+  maxHp?: number;
+  ac?: number;
+  notes?: string;
+  count: number;
+}
+
+export interface EncounterPreset {
+  id: string;
+  name: string;
+  notes?: string;
+  combatants: EncounterPresetCombatant[];
+}
+
 export interface CampaignSharedData {
   recaps: CampaignRecapEntry[];
   handouts: CampaignHandout[];
@@ -56,6 +80,8 @@ export interface CampaignSharedData {
   partyStash: PartyStashItem[];
   /** Private DM/Co-DM notes (hidden from regular players in the UI) */
   dmNotes: string;
+  /** Reusable encounter presets (strictly visible/editable by DM / Co-DM only) */
+  encounterPresets?: EncounterPreset[];
 }
 
 export interface CampaignRecord {

@@ -1349,4 +1349,100 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     expect(forPlayer.initiative_state.visibleToPlayers).toBe(false);
     expect(forPlayer.initiative_state.combatants).toEqual([]);
   });
+
+  it('normalizes combatant duration tags and strictly restricts encounterPresets to DM/Co-DM', async () => {
+    const normInit = normalizeInitiativeState({
+      round: 2,
+      activeIndex: 0,
+      combatants: [
+        {
+          id: 'c-tag',
+          name: 'Kaelen',
+          initiative: 18,
+          type: 'pc',
+          tags: [
+            { id: 't1', label: 'Bless', roundsRemaining: 10 },
+            { id: 't2', label: 'Concentrating', roundsRemaining: null },
+            { id: 't3', label: '   ', roundsRemaining: 2 },
+          ],
+        },
+      ],
+    });
+    expect(normInit.combatants[0].tags).toEqual([
+      { id: 't1', label: 'Bless', roundsRemaining: 10 },
+      { id: 't2', label: 'Concentrating', roundsRemaining: null },
+    ]);
+
+    const shared = normalizeCampaignSharedData({
+      ...createEmptySharedData(),
+      encounterPresets: [
+        {
+          id: 'preset-1',
+          name: 'Road Ambush',
+          notes: 'From the ridge',
+          combatants: [
+            { name: 'Goblin', count: 4, initiativeBonus: 2, maxHp: 7, ac: 15 },
+            { name: 'Hobgoblin', count: 1, initiativeBonus: 1, maxHp: 11, ac: 18 },
+          ],
+        },
+      ],
+    });
+    expect(shared.encounterPresets).toHaveLength(1);
+    expect(shared.encounterPresets?.[0].combatants).toHaveLength(2);
+
+    const camp = {
+      id: 'bbbb3333-3333-4333-8333-333333333333',
+      name: 'Phandalin',
+      join_code: 'PHA123',
+      dm_username: 'DM_Liam',
+      editor_usernames: ['CoDM_Sam'],
+      member_usernames: ['Player_Bob'],
+      allowed_sources: null as string[] | null,
+      shared_data: shared,
+      initiative_state: normInit,
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+
+    // Regular players never see DM encounterPresets
+    expect(sanitizeCampaignForUser(camp, 'DM_Liam').shared_data.encounterPresets).toHaveLength(1);
+    expect(sanitizeCampaignForUser(camp, 'CoDM_Sam').shared_data.encounterPresets).toHaveLength(1);
+    expect(sanitizeCampaignForUser(camp, 'Player_Bob').shared_data.encounterPresets).toEqual([]);
+
+    // Non-DM saveCampaignSharedData cannot overwrite encounterPresets on server
+    let writtenShared: unknown = null;
+    mockFrom.mockReturnValue({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({ data: { shared_data: shared }, error: null }),
+        }),
+      }),
+      update: (payload: { shared_data: unknown; updated_at: string }) => {
+        writtenShared = payload.shared_data;
+        return {
+          eq: () => ({
+            select: () => ({
+              single: async () => ({
+                data: { ...camp, shared_data: payload.shared_data, updated_at: payload.updated_at },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      },
+    });
+
+    const playerRes = await saveCampaignSharedData(
+      sanitizeCampaignForUser(camp, 'Player_Bob'),
+      {
+        ...createEmptySharedData(),
+        partyCurrency: { pp: 0, gp: 50, ep: 0, sp: 0, cp: 0 },
+        encounterPresets: [],
+      },
+      { changedKeys: ['partyCurrency', 'encounterPresets'], currentUsername: 'Player_Bob' }
+    );
+    expect((writtenShared as { encounterPresets?: unknown[] }).encounterPresets).toHaveLength(1);
+    expect((writtenShared as { partyCurrency: { gp: number } }).partyCurrency.gp).toBe(50);
+    expect(playerRes.campaign?.shared_data.encounterPresets).toEqual([]);
+  });
 });

@@ -24,8 +24,10 @@ import type {
   CampaignSharedData,
   PartyStashItem,
 } from '../types/campaign';
-import type { CurrencyPouch } from '../types/character';
+import type { CharacterSheet, CurrencyPouch } from '../types/character';
+import type { StoredCharacterRecord } from '../persistence/storage';
 import { generateCharacterId } from '../data/defaultCharacter';
+import { DmPartyOverviewStrip } from './DmPartyOverviewStrip';
 
 type SharedSubSection = 'recaps' | 'handouts' | 'loot' | 'dm-screen';
 
@@ -33,9 +35,11 @@ interface CampaignSharedHubProps {
   campaign: CampaignRecord;
   currentUsername: string;
   canManage: boolean;
+  rosterEntries?: Array<{ record: StoredCharacterRecord; sheet: CharacterSheet }>;
   rosterNames: string[];
   isSupabaseMode: boolean;
   isBusy: boolean;
+  onOpenCharacter?: (characterId: string) => void;
   onSaveSharedData: (
     next: CampaignSharedData,
     changedKeys?: Array<keyof CampaignSharedData>
@@ -55,9 +59,11 @@ export function CampaignSharedHub({
   campaign,
   currentUsername,
   canManage,
+  rosterEntries = [],
   rosterNames,
   isSupabaseMode,
   isBusy,
+  onOpenCharacter,
   onSaveSharedData,
   onRefresh,
 }: CampaignSharedHubProps) {
@@ -1159,7 +1165,14 @@ export function CampaignSharedHub({
 
       {/* Section 4: Private DM Screen (Strictly DM / Co-DM Only) */}
       {section === 'dm-screen' && canManage && (
-        <div className="rounded-xl border border-zinc-700 bg-zinc-900/40 p-4">
+        <div className="space-y-4">
+          <DmPartyOverviewStrip
+            rosterEntries={rosterEntries}
+            onOpenCharacter={onOpenCharacter}
+            title="Live Party Overview"
+          />
+
+          <div className="rounded-xl border border-zinc-700 bg-zinc-900/40 p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Lock className="h-4 w-4 text-zinc-300" />
@@ -1206,6 +1219,7 @@ export function CampaignSharedHub({
             placeholder="Secret plot twists, upcoming encounter plans, NPC motivations, trap DCs, treasure tables..."
             className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/90 p-3.5 font-mono text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-500"
           />
+          </div>
         </div>
       )}
     </div>

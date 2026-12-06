@@ -1139,6 +1139,8 @@ export function CampaignView({
           isSupabaseMode={isSupabaseMode}
           isSyncing={isBusy}
           onUpdateInitiative={onUpdateInitiative}
+          onSaveSharedData={onSaveSharedData}
+          onOpenCharacter={onOpenCharacter}
           onRefresh={onRefreshCampaign}
         />
       )}
@@ -1156,9 +1158,11 @@ export function CampaignView({
             campaign={campaign}
             currentUsername={currentUsername}
             canManage={canManage}
+            rosterEntries={rosterEntries}
             rosterNames={rosterClaimantNames}
             isSupabaseMode={isSupabaseMode}
             isBusy={isBusy}
+            onOpenCharacter={onOpenCharacter}
             onSaveSharedData={onSaveSharedData}
             onRefresh={onRefreshCampaign}
           />

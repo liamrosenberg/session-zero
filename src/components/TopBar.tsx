@@ -10,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Search,
   Trash2,
   Upload,
   User,
@@ -55,6 +56,7 @@ interface TopBarProps {
   onSave: () => void;
   onReload: () => void;
   onDelete: () => void;
+  onOpenQuickSearch?: () => void;
 }
 
 function getRecordTotalLevel(rec: StoredCharacterRecord): number {
@@ -92,6 +94,7 @@ export function TopBar({
   onSave,
   onReload,
   onDelete,
+  onOpenQuickSearch,
 }: TopBarProps) {
   const [editingUser, setEditingUser] = useState(false);
   const [draftUser, setDraftUser] = useState(currentUsername);
@@ -189,8 +192,22 @@ export function TopBar({
           </nav>
         </div>
 
-        {/* Right: Global Account & Sync Status */}
+        {/* Right: Quick-Search, Global Account & Sync Status */}
         <div className="flex shrink-0 items-center gap-2">
+          {onOpenQuickSearch && (
+            <button
+              type="button"
+              onClick={onOpenQuickSearch}
+              title="Search spells, conditions, masteries, feats & items (Ctrl/Cmd + K)"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/70 px-2.5 text-xs text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+            >
+              <Search className="h-3.5 w-3.5 text-zinc-400" />
+              <span className="hidden sm:inline">Search</span>
+              <kbd className="rounded border border-zinc-800 bg-zinc-950 px-1 py-0.2 font-mono text-[10px] text-zinc-500">
+                ⌘K
+              </kbd>
+            </button>
+          )}
           {editingUser ? (
             <form
               onSubmit={(e) => {

@@ -82,6 +82,9 @@ const BuilderPane = lazy(() =>
 const CampaignView = lazy(() =>
   import('./components/CampaignView').then((m) => ({ default: m.CampaignView }))
 );
+const CompendiumSearchModal = lazy(() =>
+  import('./components/CompendiumSearchModal').then((m) => ({ default: m.CompendiumSearchModal }))
+);
 
 const NOOP = () => {};
 
@@ -152,6 +155,19 @@ export default function App() {
   const [campaigns, setCampaigns] = useState<CampaignRecord[]>([]);
   const [currentUsername, setCurrentUsername] = useState<string>(() => getStoredUsername());
   const [viewMode, setViewMode] = useState<AppViewMode>('standalone');
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+
+  // Global Ctrl/Cmd + K shortcut for Compendium & Rules Quick-Search
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickSearchOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, []);
   const [sheetMode, setSheetMode] = useState<SheetMode>(() => readStoredSheetMode() ?? 'play');
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
   const [campaignSubTab, setCampaignSubTab] = useState<CampaignSubTab>('roster');
@@ -2590,11 +2606,15 @@ export default function App() {
       const isDmOrCoDm = canEditCampaign(activeCampaign, currentUsername);
       const touchesDmOnly =
         changedKeys
-          ? changedKeys.includes('dmNotes') || changedKeys.includes('handouts')
+          ? changedKeys.includes('dmNotes') ||
+            changedKeys.includes('handouts') ||
+            changedKeys.includes('encounterPresets')
           : nextShared.dmNotes !== activeCampaign.shared_data.dmNotes ||
-            JSON.stringify(nextShared.handouts) !== JSON.stringify(activeCampaign.shared_data.handouts);
+            JSON.stringify(nextShared.handouts) !== JSON.stringify(activeCampaign.shared_data.handouts) ||
+            JSON.stringify(nextShared.encounterPresets ?? []) !==
+              JSON.stringify(activeCampaign.shared_data.encounterPresets ?? []);
       if (touchesDmOnly && !isDmOrCoDm) {
-        flashStatus('Only the DM or Co-DMs can modify DM Notes or Handouts.', 5000);
+        flashStatus('Only the DM or Co-DMs can modify DM Notes, Handouts, or Encounter Presets.', 5000);
         return false;
       }
 
@@ -3641,6 +3661,7 @@ export default function App() {
         onSave={handleSave}
         onReload={handleReload}
         onDelete={handleDelete}
+        onOpenQuickSearch={() => setQuickSearchOpen(true)}
       />
 
       {viewMode === 'standalone' ? (
@@ -3736,6 +3757,17 @@ export default function App() {
             setCampaignSubTab('roster');
           }}
         />
+      )}
+
+      {quickSearchOpen && (
+        <Suspense fallback={null}>
+          <CompendiumSearchModal
+            open={quickSearchOpen}
+            onClose={() => setQuickSearchOpen(false)}
+            compendium={compendium}
+            ruleset={character.ruleset}
+          />
+        </Suspense>
       )}
     </div>
   );

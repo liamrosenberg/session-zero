@@ -3,7 +3,10 @@ import type {
   CampaignRecapEntry,
   CampaignRecord,
   CampaignSharedData,
+  EncounterPreset,
+  EncounterPresetCombatant,
   InitiativeCombatant,
+  InitiativeCombatantTag,
   InitiativeState,
   PartyStashItem,
 } from '../types/campaign';
@@ -72,6 +75,7 @@ export function sanitizeCampaignForUser(
       ...shared,
       dmNotes: '',
       handouts: shared.handouts.filter((h) => h.visibleToPlayers),
+      encounterPresets: [],
     },
     initiative_state: hiddenInitiative
       ? { round: 1, activeIndex: 0, combatants: [], visibleToPlayers: false }
@@ -207,12 +211,56 @@ export function normalizeCampaignSharedData(raw: unknown): CampaignSharedData {
         }))
     : [];
 
+  const encounterPresets: EncounterPreset[] = Array.isArray(rec.encounterPresets)
+    ? rec.encounterPresets
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+        .map((p) => {
+          const rawList = Array.isArray(p.combatants) ? p.combatants : [];
+          const combatants: EncounterPresetCombatant[] = rawList
+            .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
+            .map((c) => {
+              const rawInit = c.initiativeBonus;
+              const rawMaxHp = c.maxHp;
+              const rawAc = c.ac;
+              const rawCount = Number(c.count);
+              return {
+                name:
+                  typeof c.name === 'string' && c.name.trim() ? c.name.trim() : 'Monster',
+                initiativeBonus:
+                  typeof rawInit === 'number' && Number.isFinite(rawInit)
+                    ? Math.trunc(rawInit)
+                    : undefined,
+                maxHp:
+                  typeof rawMaxHp === 'number' && Number.isFinite(rawMaxHp)
+                    ? Math.max(1, Math.floor(rawMaxHp))
+                    : undefined,
+                ac:
+                  typeof rawAc === 'number' && Number.isFinite(rawAc)
+                    ? Math.max(0, Math.floor(rawAc))
+                    : undefined,
+                notes:
+                  typeof c.notes === 'string' && c.notes.trim() ? c.notes.trim() : undefined,
+                count: Number.isFinite(rawCount) ? Math.max(1, Math.min(20, Math.floor(rawCount))) : 1,
+              };
+            });
+          return {
+            id: typeof p.id === 'string' && p.id ? p.id : generateCharacterId(),
+            name:
+              typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'Unnamed Encounter',
+            notes:
+              typeof p.notes === 'string' && p.notes.trim() ? p.notes.trim() : undefined,
+            combatants,
+          };
+        })
+    : [];
+
   return {
     recaps,
     handouts,
     partyCurrency,
     partyStash,
     dmNotes: typeof rec.dmNotes === 'string' ? rec.dmNotes : '',
+    ...(encounterPresets.length > 0 ? { encounterPresets } : {}),
   };
 }
 
@@ -256,6 +304,27 @@ export function normalizeInitiativeState(raw: unknown): InitiativeState {
       conditions: Array.isArray(c.conditions)
         ? c.conditions.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
         : [],
+      ...(Array.isArray(c.tags)
+        ? {
+            tags: c.tags
+              .filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'))
+              .map((t): InitiativeCombatantTag | null => {
+                const label = typeof t.label === 'string' ? t.label.trim() : '';
+                if (!label) return null;
+                const rawRounds = t.roundsRemaining;
+                const roundsRemaining =
+                  typeof rawRounds === 'number' && Number.isFinite(rawRounds)
+                    ? Math.max(0, Math.floor(rawRounds))
+                    : null;
+                return {
+                  id: typeof t.id === 'string' && t.id ? t.id : generateCharacterId(),
+                  label,
+                  roundsRemaining,
+                };
+              })
+              .filter((t): t is InitiativeCombatantTag => t !== null),
+          }
+        : {}),
       notes: typeof c.notes === 'string' ? c.notes : undefined,
     }));
 
@@ -1144,17 +1213,25 @@ export async function saveCampaignSharedData(
       }
       const merged: CampaignSharedData = { ...baseShared };
       for (const key of requestedKeys) {
-        // Non-DM callers must never overwrite DM-private keys (`dmNotes` or `handouts`)
-        if (!callerCanManageDm && (key === 'dmNotes' || key === 'handouts')) continue;
+        // Non-DM callers must never overwrite DM-private keys (`dmNotes`, `handouts`, or `encounterPresets`)
+        if (
+          !callerCanManageDm &&
+          (key === 'dmNotes' || key === 'handouts' || key === 'encounterPresets')
+        ) {
+          continue;
+        }
         if (key === 'recaps') merged.recaps = normalizedIncoming.recaps;
         else if (key === 'handouts') merged.handouts = normalizedIncoming.handouts;
         else if (key === 'partyCurrency') merged.partyCurrency = normalizedIncoming.partyCurrency;
         else if (key === 'partyStash') merged.partyStash = normalizedIncoming.partyStash;
         else if (key === 'dmNotes') merged.dmNotes = normalizedIncoming.dmNotes;
+        else if (key === 'encounterPresets') {
+          merged.encounterPresets = normalizedIncoming.encounterPresets ?? [];
+        }
       }
       payloadToWrite = normalizeCampaignSharedData(merged);
     } else if (!callerCanManageDm) {
-      // Safety guard: even without changedKeys, never let a non-DM overwrite dmNotes/handouts
+      // Safety guard: even without changedKeys, never let a non-DM overwrite dmNotes/handouts/encounterPresets
       const table = supabase.from('campaigns');
       if (typeof table.select === 'function') {
         const latestRes = await table
@@ -1169,6 +1246,7 @@ export async function saveCampaignSharedData(
               ...normalizedIncoming,
               dmNotes: remoteShared.dmNotes,
               handouts: remoteShared.handouts,
+              encounterPresets: remoteShared.encounterPresets,
             };
           }
         }
