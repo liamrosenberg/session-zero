@@ -57,7 +57,7 @@ import {
   type LunarPhaseKey,
 } from '../engine/subclassMechanics';
 
-import type { CastSpellRequest, ConcentrationPromptState } from '../App';
+import type { CastSpellRequest, ConcentrationPromptState, ShortRestRequest } from '../App';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
 import { PlayModeInventoryTab } from './PlayModeInventoryTab';
 import { PlayModeNotesTab } from './PlayModeNotesTab';
@@ -120,6 +120,7 @@ interface SheetPaneProps {
   ) => void;
   onDeleteCustomResource: (id: string) => void;
   onSpendHitDie: (die: string, rolledValue: number) => void;
+  onAdjustHitDie?: (die: string, deltaRemaining: number) => void;
   onToggleSpellSlot: (spellLevel: number, slotIndex: number) => void;
   onTogglePactSlot: (slotIndex: number) => void;
   onToggleMysticArcanum: (spellLevel: number) => void;
@@ -128,7 +129,7 @@ interface SheetPaneProps {
   onPatchSubclassTrackers?: (patch: Partial<SubclassTrackerState>) => void;
   onApplyTempHpWithNotice?: (tempHp: number, notice?: string) => void;
   onResetResourceWithNotice?: (resourceId: string, notice?: string) => void;
-  onShortRest: () => void;
+  onShortRest: (req?: ShortRestRequest) => void;
   onLongRest: () => void;
 }
 
@@ -1023,6 +1024,7 @@ export function SheetPane({
   onUpdateCustomResource,
   onDeleteCustomResource,
   onSpendHitDie,
+  onAdjustHitDie,
   onToggleSpellSlot,
   onTogglePactSlot,
   onToggleMysticArcanum,
@@ -1105,6 +1107,116 @@ export function SheetPane({
   const [playTab, setPlayTab] = useState<PlayModeTab>('combat');
   const [ritualsOnly, setRitualsOnly] = useState(false);
   const [overrideSpellRestriction, setOverrideSpellRestriction] = useState(false);
+
+  // Short Rest Hit Dice selector modal state
+  const [shortRestOpen, setShortRestOpen] = useState(false);
+  const [shortRestCounts, setShortRestCounts] = useState<Record<string, number>>({});
+  const [shortRestManualTotal, setShortRestManualTotal] = useState('');
+  const [shortRestRollResult, setShortRestRollResult] = useState<{
+    total: number;
+    lines: string[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (!shortRestOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShortRestOpen(false);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [shortRestOpen]);
+
+  const openShortRestModal = () => {
+    if (readOnly) return;
+    const initialCounts: Record<string, number> = {};
+    for (const pool of sheet.hitDicePools) {
+      initialCounts[pool.die] = 0;
+    }
+    setShortRestCounts(initialCounts);
+    setShortRestManualTotal('');
+    setShortRestRollResult(null);
+    setShortRestOpen(true);
+  };
+
+  const adjustShortRestDie = (die: string, maxRemaining: number, delta: number) => {
+    setShortRestCounts((prev) => {
+      const cur = prev[die] ?? 0;
+      const next = Math.max(0, Math.min(maxRemaining, cur + delta));
+      if (next === cur) return prev;
+      return { ...prev, [die]: next };
+    });
+    setShortRestRollResult(null);
+  };
+
+  const computeShortRestRoll = () => {
+    const conMod = sheet.abilities.con.modifier;
+    const minPerDie = sheet.state.ruleset === '2024' ? 1 : 0;
+    let total = 0;
+    const lines: string[] = [];
+    for (const pool of sheet.hitDicePools) {
+      const count = Math.min(pool.remaining, Math.max(0, shortRestCounts[pool.die] ?? 0));
+      if (count <= 0) continue;
+      const dieRolls: string[] = [];
+      let poolSubtotal = 0;
+      for (let i = 0; i < count; i++) {
+        const raw = Math.floor(Math.random() * pool.faces) + 1;
+        const gained = Math.max(minPerDie, raw + conMod);
+        poolSubtotal += gained;
+        dieRolls.push(`${raw}${formatSigned(conMod)}=${gained}`);
+      }
+      total += poolSubtotal;
+      lines.push(`${count}${pool.die}: [${dieRolls.join(', ')}] → +${poolSubtotal} HP`);
+    }
+    return { total, lines };
+  };
+
+  const handleRollShortRestDice = () => {
+    const res = computeShortRestRoll();
+    setShortRestRollResult(res);
+    setShortRestManualTotal('');
+  };
+
+  const totalShortRestDiceSelected = sheet.hitDicePools.reduce(
+    (sum, p) => sum + Math.min(p.remaining, Math.max(0, shortRestCounts[p.die] ?? 0)),
+    0
+  );
+  const hasManualShortRestTotal = shortRestManualTotal.trim() !== '';
+  const parsedManualShortRestTotal = hasManualShortRestTotal
+    ? Math.max(0, Math.floor(Number(shortRestManualTotal) || 0))
+    : null;
+  const effectiveShortRestHeal =
+    totalShortRestDiceSelected === 0
+      ? 0
+      : parsedManualShortRestTotal !== null
+        ? parsedManualShortRestTotal
+        : shortRestRollResult?.total ?? null;
+
+  const handleCompleteShortRest = () => {
+    if (readOnly) return;
+    const spentHitDice: Record<string, number> = {};
+    for (const pool of sheet.hitDicePools) {
+      const count = Math.min(pool.remaining, Math.max(0, shortRestCounts[pool.die] ?? 0));
+      if (count > 0) spentHitDice[pool.die] = count;
+    }
+
+    let hpHealed = 0;
+    let rollSummary: string | undefined;
+    if (totalShortRestDiceSelected > 0) {
+      if (parsedManualShortRestTotal !== null) {
+        hpHealed = parsedManualShortRestTotal;
+      } else if (shortRestRollResult) {
+        hpHealed = shortRestRollResult.total;
+        rollSummary = shortRestRollResult.lines.join(' · ');
+      } else {
+        const autoRes = computeShortRestRoll();
+        hpHealed = autoRes.total;
+        rollSummary = autoRes.lines.join(' · ');
+      }
+    }
+
+    onShortRest({ spentHitDice, hpHealed, rollSummary });
+    setShortRestOpen(false);
+  };
 
   const hasSpellcastingBlockers = sheet.spellcastingBlockedReasons.length > 0;
 
@@ -1354,11 +1466,11 @@ export function SheetPane({
               <button
                 type="button"
                 disabled={readOnly}
-                onClick={() => !readOnly && onShortRest()}
+                onClick={openShortRestModal}
                 title={
                   readOnly
                     ? 'View only'
-                    : 'Reset Pact Magic slots and short-rest class/custom resources'
+                    : 'Spend Hit Dice to heal and restore Pact Magic & short-rest resources'
                 }
                 className={`inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium transition ${
                   readOnly
@@ -1846,9 +1958,42 @@ export function SheetPane({
                   Hit Dice
                 </span>
                 {sheet.hitDicePools.map((pool) => (
-                  <span key={pool.die} className="font-mono text-zinc-300 tabular-nums">
-                    {pool.remaining}/{pool.total}
-                    {pool.die}
+                  <span
+                    key={pool.die}
+                    className="inline-flex items-center gap-1 rounded border border-zinc-800/90 bg-zinc-900/50 px-1.5 py-0.5 font-mono text-zinc-300 tabular-nums"
+                  >
+                    <button
+                      type="button"
+                      disabled={readOnly || !onAdjustHitDie || pool.remaining <= 0}
+                      onClick={() => !readOnly && onAdjustHitDie?.(pool.die, -1)}
+                      aria-label={`Decrease remaining ${pool.die} Hit Dice`}
+                      title={
+                        readOnly
+                          ? 'View only'
+                          : `Spend 1 ${pool.die} Hit Die manually (no healing)`
+                      }
+                      className="inline-flex h-4 w-4 items-center justify-center rounded border border-zinc-800 bg-zinc-950 text-[11px] leading-none text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-30"
+                    >
+                      −
+                    </button>
+                    <span className="px-0.5">
+                      {pool.remaining}/{pool.total}
+                      {pool.die}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={readOnly || !onAdjustHitDie || pool.remaining >= pool.total}
+                      onClick={() => !readOnly && onAdjustHitDie?.(pool.die, 1)}
+                      aria-label={`Increase remaining ${pool.die} Hit Dice`}
+                      title={
+                        readOnly
+                          ? 'View only'
+                          : `Restore 1 ${pool.die} Hit Die manually (no healing)`
+                      }
+                      className="inline-flex h-4 w-4 items-center justify-center rounded border border-zinc-800 bg-zinc-950 text-[11px] leading-none text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-30"
+                    >
+                      +
+                    </button>
                   </span>
                 ))}
               </div>
@@ -4338,6 +4483,204 @@ export function SheetPane({
             Features, Invocations &amp; Feats
           </h3>
           <AccordionList entries={featureAccordionEntries} />
+        </div>
+      )}
+
+      {/* Short Rest Hit Dice Selector Modal */}
+      {shortRestOpen && !readOnly && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]"
+          onClick={() => setShortRestOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="short-rest-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-xl border border-zinc-700 bg-zinc-950 p-5 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-zinc-800/90 pb-3">
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <Sun className="h-4 w-4 text-zinc-200" />
+                  <h3
+                    id="short-rest-modal-title"
+                    className="text-sm font-semibold text-zinc-100"
+                  >
+                    Short Rest
+                  </h3>
+                </div>
+                <p className="mt-0.5 text-[11px] text-zinc-500">
+                  Spend Hit Dice to recover HP, then restore Pact Magic &amp; short-rest resources.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShortRestOpen(false)}
+                aria-label="Close Short Rest dialog"
+                className="rounded p-1 text-zinc-500 transition hover:bg-zinc-900 hover:text-zinc-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Current HP & CON Mod Strip */}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/90 bg-zinc-900/40 px-3 py-2 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-zinc-500">Current HP</span>
+                <span className="font-mono font-semibold text-zinc-100 tabular-nums">
+                  {sheet.currentHp} / {sheet.maxHp}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 font-mono text-[11px] text-zinc-400">
+                <span>CON {formatSigned(sheet.abilities.con.modifier)}/die</span>
+                <span className="text-zinc-600">·</span>
+                <span>min {sheet.state.ruleset === '2024' ? '1' : '0'}/die</span>
+              </div>
+            </div>
+
+            {/* Hit Dice Pools Grouped by Die Size */}
+            <div className="mt-3 space-y-2">
+              <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                <span className="font-medium uppercase tracking-[0.06em] text-zinc-500">
+                  Spend Hit Dice
+                </span>
+                <span className="font-mono text-[10px] text-zinc-500">
+                  {totalRemainingHitDice} available
+                </span>
+              </div>
+
+              {sheet.hitDicePools.length === 0 || totalRemainingHitDice === 0 ? (
+                <p className="rounded-lg border border-zinc-800/80 bg-zinc-900/30 px-3 py-2.5 text-[11px] text-zinc-500">
+                  No remaining Hit Dice available. Completing this Short Rest will still restore
+                  Pact Magic slots and short-rest resources.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {sheet.hitDicePools.map((pool) => {
+                    const chosen = Math.min(
+                      pool.remaining,
+                      Math.max(0, shortRestCounts[pool.die] ?? 0)
+                    );
+                    return (
+                      <div
+                        key={pool.die}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/90 bg-zinc-900/35 px-3 py-2 text-xs"
+                      >
+                        <div>
+                          <span className="font-mono font-semibold text-zinc-100">{pool.die}</span>
+                          <span className="ml-2 font-mono text-[11px] text-zinc-500 tabular-nums">
+                            {pool.remaining} / {pool.total} left
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={chosen <= 0}
+                            aria-label={`Spend fewer ${pool.die}`}
+                            onClick={() => adjustShortRestDie(pool.die, pool.remaining, -1)}
+                            className="h-6 w-6 rounded border border-zinc-800 bg-zinc-950 font-mono text-xs text-zinc-200 transition hover:border-zinc-600 disabled:opacity-30"
+                          >
+                            −
+                          </button>
+                          <span className="w-6 text-center font-mono text-xs font-semibold text-zinc-100 tabular-nums">
+                            {chosen}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={chosen >= pool.remaining}
+                            aria-label={`Spend more ${pool.die}`}
+                            onClick={() => adjustShortRestDie(pool.die, pool.remaining, 1)}
+                            className="h-6 w-6 rounded border border-zinc-800 bg-zinc-950 font-mono text-xs text-zinc-200 transition hover:border-zinc-600 disabled:opacity-30"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Roll Selected or Manual Total */}
+            {totalShortRestDiceSelected > 0 && (
+              <div className="mt-3 space-y-2.5 rounded-lg border border-zinc-800/90 bg-zinc-900/35 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={handleRollShortRestDice}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-zinc-600 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:border-zinc-400 hover:bg-zinc-800"
+                  >
+                    <Dices className="h-3.5 w-3.5" />
+                    Roll Selected ({totalShortRestDiceSelected})
+                  </button>
+
+                  <div className="flex items-center gap-1.5">
+                    <label
+                      htmlFor="short-rest-manual-total"
+                      className="text-[11px] text-zinc-500"
+                    >
+                      or Manual HP:
+                    </label>
+                    <input
+                      id="short-rest-manual-total"
+                      type="number"
+                      min={0}
+                      value={shortRestManualTotal}
+                      onChange={(e) => {
+                        setShortRestManualTotal(e.target.value);
+                        if (e.target.value.trim() !== '') setShortRestRollResult(null);
+                      }}
+                      placeholder="0"
+                      className="w-16 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    />
+                  </div>
+                </div>
+
+                {shortRestRollResult && (
+                  <div className="space-y-0.5 rounded border border-zinc-800 bg-zinc-950/90 px-2.5 py-2 font-mono text-[10px] text-zinc-300">
+                    {shortRestRollResult.lines.map((line, i) => (
+                      <div key={i}>{line}</div>
+                    ))}
+                  </div>
+                )}
+
+                {effectiveShortRestHeal !== null && (
+                  <div className="flex items-center justify-between border-t border-zinc-800/80 pt-2 text-xs">
+                    <span className="text-zinc-400">HP After Rest</span>
+                    <span className="font-mono font-semibold text-zinc-100 tabular-nums">
+                      {sheet.currentHp} → {Math.min(sheet.maxHp, sheet.currentHp + effectiveShortRestHeal)}{' '}
+                      / {sheet.maxHp}
+                      {sheet.currentHp + effectiveShortRestHeal > sheet.maxHp && (
+                        <span className="ml-1 font-normal text-[10px] text-zinc-500">(capped)</span>
+                      )}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="mt-4 flex items-center justify-end gap-2 border-t border-zinc-800/90 pt-3">
+              <button
+                type="button"
+                onClick={() => setShortRestOpen(false)}
+                className="rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleCompleteShortRest}
+                className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white"
+              >
+                <Sun className="h-3.5 w-3.5" />
+                {totalShortRestDiceSelected > 0 && effectiveShortRestHeal === null
+                  ? 'Roll & Complete Short Rest'
+                  : 'Complete Short Rest'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </section>

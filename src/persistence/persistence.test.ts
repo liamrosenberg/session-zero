@@ -80,6 +80,7 @@ import {
   listUserCampaigns,
   normalizeCampaignSharedData,
   normalizeEditorUsernames,
+  normalizeInitiativeState,
   readJoinedCampaignIds,
   regenerateCampaignJoinCode,
   rememberJoinedCampaign,
@@ -1303,5 +1304,49 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     );
     const remainingMembers = collectCampaignMembers(kickRes.campaign!, updatedChars);
     expect(remainingMembers.some((m) => m.username.toLowerCase() === 'shared_maya')).toBe(false);
+  });
+
+  it('preserves InitiativeState.visibleToPlayers and scrubs hidden combatant data for non-DM users', () => {
+    const visibleDefault = normalizeInitiativeState({
+      round: 2,
+      activeIndex: 0,
+      combatants: [{ id: 'c1', name: 'Goblin', initiative: 14, type: 'monster' }],
+    });
+    expect(visibleDefault.visibleToPlayers).toBeUndefined();
+    expect(visibleDefault.combatants).toHaveLength(1);
+
+    const hiddenInit = normalizeInitiativeState({
+      round: 3,
+      activeIndex: 0,
+      visibleToPlayers: false,
+      combatants: [
+        { id: 'c1', name: 'Secret Boss', initiative: 20, type: 'monster', maxHp: 200, currentHp: 200 },
+      ],
+    });
+    expect(hiddenInit.visibleToPlayers).toBe(false);
+    expect(hiddenInit.combatants).toHaveLength(1);
+
+    const camp = {
+      id: 'aaaa2222-2222-4222-8222-222222222222',
+      name: 'Hidden Fight',
+      join_code: 'HID123',
+      dm_username: 'DM_Liam',
+      editor_usernames: ['CoDM_Sam'],
+      member_usernames: ['Player_Bob'],
+      allowed_sources: null as string[] | null,
+      shared_data: createEmptySharedData(),
+      initiative_state: hiddenInit,
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+
+    const forDm = sanitizeCampaignForUser(camp, 'DM_Liam');
+    const forCoDm = sanitizeCampaignForUser(camp, 'CoDM_Sam');
+    const forPlayer = sanitizeCampaignForUser(camp, 'Player_Bob');
+
+    expect(forDm.initiative_state.combatants).toHaveLength(1);
+    expect(forCoDm.initiative_state.combatants).toHaveLength(1);
+    expect(forPlayer.initiative_state.visibleToPlayers).toBe(false);
+    expect(forPlayer.initiative_state.combatants).toEqual([]);
   });
 });

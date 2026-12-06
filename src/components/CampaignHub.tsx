@@ -12,7 +12,12 @@ import {
 } from 'lucide-react';
 import type { CampaignRecord } from '../types/campaign';
 import type { StoredCharacterRecord } from '../persistence/storage';
-import { collectCampaignMembers, isCampaignEditor, isPrimaryDm } from '../persistence/campaigns';
+import {
+  canEditCampaign,
+  collectCampaignMembers,
+  isCampaignEditor,
+  isPrimaryDm,
+} from '../persistence/campaigns';
 
 interface CampaignHubProps {
   campaigns: CampaignRecord[];
@@ -208,7 +213,11 @@ export function CampaignHub({
               const campaignCharacters = allCharacters.filter((c) => c.campaign_id === camp.id);
               const charCount = campaignCharacters.length;
               const partyMemberCount = collectCampaignMembers(camp, campaignCharacters).length;
-              const combatCount = camp.initiative_state.combatants.length;
+              const canManageCamp = canEditCampaign(camp, currentUsername);
+              const combatCount =
+                !canManageCamp && camp.initiative_state.visibleToPlayers === false
+                  ? 0
+                  : camp.initiative_state.combatants.length;
               const editorCount = camp.editor_usernames?.length ?? 0;
 
               return (

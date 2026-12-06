@@ -55,7 +55,7 @@ export function clearLocalCampaignCache(): void {
   }
 }
 
-/** Strip private DM data (`dmNotes` and hidden handouts) from a campaign record for non-DM users (B1) */
+/** Strip private DM data (`dmNotes`, hidden handouts, and hidden initiative state) for non-DM users (B1) */
 export function sanitizeCampaignForUser(
   campaign: CampaignRecord,
   currentUsername: string
@@ -64,6 +64,8 @@ export function sanitizeCampaignForUser(
     return campaign;
   }
   const shared = normalizeCampaignSharedData(campaign.shared_data);
+  const initState = normalizeInitiativeState(campaign.initiative_state);
+  const hiddenInitiative = initState.visibleToPlayers === false;
   return {
     ...campaign,
     shared_data: {
@@ -71,6 +73,9 @@ export function sanitizeCampaignForUser(
       dmNotes: '',
       handouts: shared.handouts.filter((h) => h.visibleToPlayers),
     },
+    initiative_state: hiddenInitiative
+      ? { round: 1, activeIndex: 0, combatants: [], visibleToPlayers: false }
+      : initState,
   };
 }
 
@@ -259,7 +264,12 @@ export function normalizeInitiativeState(raw: unknown): InitiativeState {
   const activeIndex =
     combatants.length > 0 ? Math.max(0, Math.min(combatants.length - 1, rawIdx)) : 0;
 
-  return { round, activeIndex, combatants };
+  return {
+    round,
+    activeIndex,
+    combatants,
+    ...(rec.visibleToPlayers === false ? { visibleToPlayers: false } : {}),
+  };
 }
 
 /** Clean, deduplicate (case-insensitive), and strip optional leading `@` from editor usernames */

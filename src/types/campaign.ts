@@ -19,6 +19,8 @@ export interface InitiativeState {
   round: number;
   activeIndex: number;
   combatants: InitiativeCombatant[];
+  /** Whether regular players can view the initiative tracker (defaults to true when omitted) */
+  visibleToPlayers?: boolean;
 }
 
 export interface CampaignRecapEntry {

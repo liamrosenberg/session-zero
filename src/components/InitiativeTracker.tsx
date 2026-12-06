@@ -3,6 +3,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Dices,
+  Eye,
+  EyeOff,
   Plus,
   Radio,
   RefreshCw,
@@ -44,6 +46,10 @@ export function InitiativeTracker({
 }: InitiativeTrackerProps) {
   const initState = campaign.initiative_state;
   const { round, activeIndex, combatants } = initState;
+  const isVisibleToPlayers = initState.visibleToPlayers !== false;
+  const visibilityField: Partial<InitiativeState> = isVisibleToPlayers
+    ? {}
+    : { visibleToPlayers: false };
 
   // Add Monster / NPC inline form state
   const [npcName, setNpcName] = useState('');
@@ -144,18 +150,27 @@ export function InitiativeTracker({
       round: Math.max(1, nextRound),
       activeIndex: sorted.length > 0 ? Math.max(0, Math.min(sorted.length - 1, nextActiveIndex)) : 0,
       combatants: sorted,
+      ...visibilityField,
     });
   };
 
   const activeCombatantId = combatants[activeIndex]?.id ?? null;
 
+  const handleToggleVisibility = () => {
+    if (!canEdit) return;
+    onUpdateInitiative({
+      ...initState,
+      visibleToPlayers: !isVisibleToPlayers,
+    });
+  };
+
   const handleNextTurn = () => {
     if (!canEdit || combatants.length === 0) return;
     const nextIdx = activeIndex + 1;
     if (nextIdx >= combatants.length) {
-      onUpdateInitiative({ round: round + 1, activeIndex: 0, combatants });
+      onUpdateInitiative({ round: round + 1, activeIndex: 0, combatants, ...visibilityField });
     } else {
-      onUpdateInitiative({ round, activeIndex: nextIdx, combatants });
+      onUpdateInitiative({ round, activeIndex: nextIdx, combatants, ...visibilityField });
     }
   };
 
@@ -166,9 +181,10 @@ export function InitiativeTracker({
         round: Math.max(1, round - 1),
         activeIndex: combatants.length - 1,
         combatants,
+        ...visibilityField,
       });
     } else {
-      onUpdateInitiative({ round, activeIndex: activeIndex - 1, combatants });
+      onUpdateInitiative({ round, activeIndex: activeIndex - 1, combatants, ...visibilityField });
     }
   };
 
@@ -320,11 +336,59 @@ export function InitiativeTracker({
     if (combatants.length > 0 && !window.confirm('Reset combat and clear all combatants?')) {
       return;
     }
-    onUpdateInitiative({ round: 1, activeIndex: 0, combatants: [] });
+    onUpdateInitiative({ round: 1, activeIndex: 0, combatants: [], ...visibilityField });
   };
 
   const hasPcsInTracker = combatants.some((c) => c.type === 'pc');
   const hasMonstersInTracker = combatants.some((c) => c.type === 'monster');
+
+  if (!canEdit && !isVisibleToPlayers) {
+    return (
+      <div className="space-y-4">
+        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-400">
+              <EyeOff className="h-3.5 w-3.5 text-zinc-500" />
+              Hidden by DM
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                title={
+                  isSupabaseMode
+                    ? 'Subscribed to live Supabase Realtime updates'
+                    : 'Local mode (configure Supabase for multi-player live sync)'
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-400"
+              >
+                <Radio className={`h-3 w-3 ${isSupabaseMode ? 'text-zinc-100' : 'text-zinc-600'}`} />
+                {isSupabaseMode ? 'Live' : 'Local'}
+              </span>
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={isSyncing}
+                title="Refresh initiative state from server"
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+              >
+                <RefreshCw className={`h-3 w-3 ${isSyncing ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-lg border border-dashed border-zinc-800 bg-zinc-950/60 px-6 py-12 text-center">
+            <EyeOff className="mx-auto h-5 w-5 text-zinc-600" />
+            <p className="mt-2.5 text-xs font-medium text-zinc-300">
+              Initiative tracker is currently hidden by the DM
+            </p>
+            <p className="mt-1 text-[11px] text-zinc-500">
+              Turn order will appear automatically once the DM makes it visible to players.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -340,6 +404,13 @@ export function InitiativeTracker({
                 {round}
               </div>
             </div>
+
+            {canEdit && !isVisibleToPlayers && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-zinc-600 bg-zinc-900 px-2 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-zinc-200">
+                <EyeOff className="h-3 w-3 text-zinc-300" />
+                Hidden from Players
+              </span>
+            )}
 
             {canEdit ? (
               <div className="flex items-center gap-1.5">
@@ -370,6 +441,34 @@ export function InitiativeTracker({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {canEdit && (
+              <button
+                type="button"
+                onClick={handleToggleVisibility}
+                title={
+                  isVisibleToPlayers
+                    ? 'Click to hide initiative tracker from regular players'
+                    : 'Click to show initiative tracker to regular players'
+                }
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                  isVisibleToPlayers
+                    ? 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                    : 'border-zinc-500 bg-zinc-800 text-zinc-100 hover:border-zinc-400'
+                }`}
+              >
+                {isVisibleToPlayers ? (
+                  <>
+                    <Eye className="h-3 w-3 text-zinc-400" />
+                    Visible to Players
+                  </>
+                ) : (
+                  <>
+                    <EyeOff className="h-3 w-3 text-zinc-200" />
+                    Hidden from Players
+                  </>
+                )}
+              </button>
+            )}
             <span
               title={
                 isSupabaseMode

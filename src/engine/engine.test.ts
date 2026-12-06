@@ -4385,4 +4385,48 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(thievesOpt.disabledReason).toBe('Already proficient');
     expect(rogueSkilled.proficiencies.tools).toContain("Thieves' Tools");
   });
+
+  it('filters redundant base-class Subclass and Ability Score Improvement placeholders while keeping real subclass features', () => {
+    const fighter2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          {
+            classId: 'fighter-xphb',
+            subclassId: 'fighter-battle-master-xphb',
+            level: 8,
+          },
+        ],
+      }),
+      compendium
+    );
+    const names2024 = fighter2024.activeFeatures.map((f) => f.name.toLowerCase());
+    expect(names2024).not.toContain('fighter subclass');
+    expect(names2024).not.toContain('subclass feature');
+    expect(names2024).not.toContain('ability score improvement');
+    // Real class & subclass features remain intact
+    expect(names2024).toContain('second wind');
+    expect(names2024).toContain('action surge');
+    expect(fighter2024.activeFeatures.some((f) => f.className.includes('Battle Master'))).toBe(true);
+
+    const wizard2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [
+          {
+            classId: 'wizard-phb',
+            subclassId: 'wizard-school-of-evocation-phb',
+            level: 8,
+          },
+        ],
+      }),
+      compendium
+    );
+    const names2014 = wizard2014.activeFeatures.map((f) => f.name.toLowerCase());
+    expect(names2014).not.toContain('arcane tradition');
+    expect(names2014).not.toContain('arcane tradition feature');
+    expect(names2014).not.toContain('ability score improvement');
+    expect(names2014).toContain('arcane recovery');
+    expect(names2014).toContain('sculpt spells');
+  });
 });

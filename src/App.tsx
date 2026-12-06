@@ -135,6 +135,15 @@ export interface CastSpellRequest {
   scaledFormula?: string | null;
 }
 
+export interface ShortRestRequest {
+  /** Map of die label (e.g. "d10", "d8") -> number of Hit Dice spent */
+  spentHitDice: Record<string, number>;
+  /** Total HP healed from spent Hit Dice (capped at maxHp by handler) */
+  hpHealed: number;
+  /** Optional concise roll breakdown for the status toast */
+  rollSummary?: string;
+}
+
 export default function App() {
   const [compendium, setCompendium] = useState<CompendiumData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -1603,6 +1612,33 @@ export default function App() {
     [sheet, updateCharacter, flashStatus]
   );
 
+  const handleAdjustHitDie = useCallback(
+    (die: string, deltaRemaining: number) => {
+      if (!sheet || deltaRemaining === 0) return;
+      const pool = sheet.hitDicePools.find((p) => p.die === die);
+      if (!pool) return;
+
+      updateCharacter((prev) => {
+        const curExp = Math.max(0, Math.min(pool.total, prev.expendedHitDice[die] ?? 0));
+        const curRemaining = pool.total - curExp;
+        const nextRemaining = Math.max(
+          0,
+          Math.min(pool.total, curRemaining + Math.trunc(deltaRemaining))
+        );
+        const nextExp = pool.total - nextRemaining;
+        if (nextExp === curExp) return prev;
+        return {
+          ...prev,
+          expendedHitDice: {
+            ...prev.expendedHitDice,
+            [die]: nextExp,
+          },
+        };
+      });
+    },
+    [sheet, updateCharacter]
+  );
+
   const handleToggleSpellSlot = useCallback(
     (spellLevel: number, slotIndex: number) => {
       updateCharacter((prev) => {
@@ -1750,28 +1786,79 @@ export default function App() {
     [isReadOnlySheet, sheet, character, updateCharacter, flashStatus]
   );
 
-  const handleShortRest = useCallback(() => {
-    if (!sheet) return;
-    updateCharacter((prev) => {
-      const nextResources = { ...prev.expendedResources };
-      for (const res of sheet.resources) {
-        if (res.recharge === 'short') {
-          nextResources[res.id] = 0;
-        } else if (res.recharge === 'short-1-long-all') {
-          nextResources[res.id] = Math.max(0, (nextResources[res.id] ?? 0) - 1);
+  const handleShortRest = useCallback(
+    (req?: ShortRestRequest) => {
+      if (!sheet) return;
+      const spentParts: string[] = [];
+      const spentCounts: Record<string, number> = {};
+      if (req?.spentHitDice) {
+        for (const pool of sheet.hitDicePools) {
+          const requested = Math.max(0, Math.floor(req.spentHitDice[pool.die] ?? 0));
+          const clamped = Math.min(pool.remaining, requested);
+          if (clamped > 0) {
+            spentCounts[pool.die] = clamped;
+            spentParts.push(`${clamped}${pool.die}`);
+          }
         }
       }
-      return {
-        ...prev,
-        expendedPactSlots: 0,
-        expendedResources: nextResources,
-        customResources: prev.customResources.map((r) =>
-          r.recharge === 'short' ? { ...r, current: r.max } : r
-        ),
-      };
-    });
-    flashStatus('Short Rest completed: Pact Magic and short-rest resources restored.');
-  }, [sheet, updateCharacter, flashStatus]);
+      const rawHeal = Math.max(0, Math.floor(req?.hpHealed ?? 0));
+      const actualHealed =
+        rawHeal > 0 ? Math.max(0, Math.min(sheet.maxHp, sheet.currentHp + rawHeal) - sheet.currentHp) : 0;
+
+      updateCharacter((prev) => {
+        const nextResources = { ...prev.expendedResources };
+        for (const res of sheet.resources) {
+          if (res.recharge === 'short') {
+            nextResources[res.id] = 0;
+          } else if (res.recharge === 'short-1-long-all') {
+            nextResources[res.id] = Math.max(0, (nextResources[res.id] ?? 0) - 1);
+          }
+        }
+
+        const nextHitDice = { ...prev.expendedHitDice };
+        for (const pool of sheet.hitDicePools) {
+          const spent = spentCounts[pool.die] ?? 0;
+          if (spent > 0) {
+            nextHitDice[pool.die] = Math.min(pool.total, (nextHitDice[pool.die] ?? 0) + spent);
+          }
+        }
+
+        const curHp = prev.currentHp === null ? sheet.maxHp : prev.currentHp;
+        const nextHp = rawHeal > 0 ? Math.min(sheet.maxHp, curHp + rawHeal) : prev.currentHp;
+
+        return {
+          ...prev,
+          currentHp: nextHp,
+          deathSaves:
+            rawHeal > 0 && typeof nextHp === 'number' && nextHp > 0
+              ? { successes: 0, failures: 0 }
+              : prev.deathSaves,
+          expendedHitDice: nextHitDice,
+          expendedPactSlots: 0,
+          expendedResources: nextResources,
+          customResources: prev.customResources.map((r) =>
+            r.recharge === 'short' ? { ...r, current: r.max } : r
+          ),
+        };
+      });
+
+      if (spentParts.length > 0) {
+        const healClause =
+          actualHealed > 0
+            ? `healed ${actualHealed} HP`
+            : rawHeal > 0
+              ? 'HP already full'
+              : '0 HP healed';
+        flashStatus(
+          `Short Rest completed: spent ${spentParts.join(' + ')} (${healClause}); Pact Magic and short-rest resources restored.`,
+          5000
+        );
+      } else {
+        flashStatus('Short Rest completed: Pact Magic and short-rest resources restored.');
+      }
+    },
+    [sheet, updateCharacter, flashStatus]
+  );
 
   const handleLongRest = useCallback(() => {
     if (!sheet) return;
@@ -1780,6 +1867,11 @@ export default function App() {
       sheet.state.ruleset
     );
     const hadExhaustion = sheet.state.exhaustion > 0;
+    const hasResourcefulTrait = Boolean(
+      sheet.species?.traits.some((t) => t.name.trim().toLowerCase() === 'resourceful') ||
+        (sheet.state.ruleset === '2024' &&
+          sheet.species?.name.trim().toLowerCase() === 'human')
+    );
     setConcentrationPrompt(null);
     updateCharacter((prev) => ({
       ...prev,
@@ -1787,6 +1879,7 @@ export default function App() {
       currentHp: null,
       tempHp: 0,
       exhaustion: Math.max(0, prev.exhaustion - 1),
+      heroicInspiration: hasResourcefulTrait ? true : prev.heroicInspiration,
       concentratingSpell: null,
       deathSaves: { successes: 0, failures: 0 },
       expendedSpellSlots: {},
@@ -1816,7 +1909,10 @@ export default function App() {
         sheet.state.ruleset === '2024'
           ? 'Long Rest completed: HP, spell slots, resources, and all Hit Dice restored'
           : 'Long Rest completed: HP, spell slots, resources, and half Hit Dice restored'
-      }; Temp HP cleared${hadExhaustion ? '; Exhaustion reduced by 1' : ''}.`
+      }; Temp HP cleared${hadExhaustion ? '; Exhaustion reduced by 1' : ''}${
+        hasResourcefulTrait ? '; Heroic Inspiration gained (Resourceful)' : ''
+      }.`,
+      hasResourcefulTrait ? 5000 : 3500
     );
   }, [sheet, updateCharacter, flashStatus]);
 
@@ -3333,6 +3429,7 @@ export default function App() {
             onUpdateCustomResource={NOOP}
             onDeleteCustomResource={NOOP}
             onSpendHitDie={NOOP}
+            onAdjustHitDie={NOOP}
             onToggleSpellSlot={NOOP}
             onTogglePactSlot={NOOP}
             onToggleMysticArcanum={NOOP}
@@ -3388,6 +3485,7 @@ export default function App() {
             onUpdateCustomResource={handleUpdateCustomResource}
             onDeleteCustomResource={handleDeleteCustomResource}
             onSpendHitDie={handleSpendHitDie}
+            onAdjustHitDie={handleAdjustHitDie}
             onToggleSpellSlot={handleToggleSpellSlot}
             onTogglePactSlot={handleTogglePactSlot}
             onToggleMysticArcanum={handleToggleMysticArcanum}
@@ -3490,6 +3588,7 @@ export default function App() {
               onUpdateCustomResource={handleUpdateCustomResource}
               onDeleteCustomResource={handleDeleteCustomResource}
               onSpendHitDie={handleSpendHitDie}
+            onAdjustHitDie={handleAdjustHitDie}
               onToggleSpellSlot={handleToggleSpellSlot}
               onTogglePactSlot={handleTogglePactSlot}
               onToggleMysticArcanum={handleToggleMysticArcanum}

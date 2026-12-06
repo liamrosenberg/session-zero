@@ -901,10 +901,20 @@ export function computeCharacterSheet(
   }
 
   // 2. Active Class & Subclass Features
+  // Filter generic base-class placeholders ("Subclass Feature", "[Class] Subclass", "Martial Archetype",
+  // "Ability Score Improvement", etc.) while preserving all real subclass features.
+  const isRedundantBaseClassPlaceholder = (f: CompendiumFeature): boolean => {
+    if (f.isSubclassFeature) return true;
+    const lower = f.name.trim().toLowerCase();
+    if (lower === 'ability score improvement') return true;
+    if (lower === 'subclass feature' || /\bsubclass\b$/i.test(lower)) return true;
+    return false;
+  };
+
   const activeFeatures: Array<CompendiumFeature & { className: string }> = [];
   for (const entry of resolvedClasses) {
     for (const f of entry.cls.features) {
-      if (f.level <= entry.level) {
+      if (f.level <= entry.level && !isRedundantBaseClassPlaceholder(f)) {
         activeFeatures.push({ ...f, className: entry.cls.name });
       }
     }

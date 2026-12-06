@@ -855,11 +855,13 @@ export function CampaignView({
           >
             <Swords className="h-3.5 w-3.5" />
             Initiative Tracker
-            {campaign.initiative_state.combatants.length > 0 && (
+            {!canManage && campaign.initiative_state.visibleToPlayers === false ? (
+              <span className="font-mono text-[10px] opacity-60">(Hidden)</span>
+            ) : campaign.initiative_state.combatants.length > 0 ? (
               <span className="font-mono text-[10px] opacity-75">
                 (Rd {campaign.initiative_state.round})
               </span>
-            )}
+            ) : null}
           </button>
 
           <button
