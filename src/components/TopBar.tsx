@@ -101,6 +101,28 @@ export function TopBar({
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+
+  // Measure sticky header height dynamically into CSS variable `--topbar-height`
+  // so sticky panels below never overlap if Tier 1/Tier 2 wraps on narrower screens.
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const syncHeight = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) {
+        document.documentElement.style.setProperty('--topbar-height', `${h}px`);
+      }
+    };
+    syncHeight();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(syncHeight);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', syncHeight);
+    return () => window.removeEventListener('resize', syncHeight);
+  }, []);
 
   useEffect(() => {
     if (!moreMenuOpen) return;
@@ -124,7 +146,10 @@ export function TopBar({
   const showCharacterToolbar = viewMode === 'standalone' || showSheetActions;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-zinc-800/90 bg-zinc-950/95 backdrop-blur-md">
+    <header
+      ref={headerRef}
+      className="sticky top-0 z-30 border-b border-zinc-800/90 bg-zinc-950/95 backdrop-blur-md"
+    >
       {/* Hidden file input for Import JSON (kept mounted outside dropdown) */}
       <input
         ref={importInputRef}

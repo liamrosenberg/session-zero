@@ -3573,10 +3573,9 @@ export default function App() {
           </Suspense>
         </div>
 
-        <div className="lg:col-span-7">
-          <div className="lg:sticky lg:top-[6.75rem] lg:z-10 lg:max-h-[calc(100vh-7.75rem)] lg:overflow-y-auto lg:pr-1">
-            <SheetPane
-              key={`edit-${character.id}`}
+        <div className="lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-height,96px)+0.75rem)] lg:z-10 lg:max-h-[calc(100vh-var(--topbar-height,96px)-1.5rem)] lg:overflow-y-auto lg:pr-1">
+          <SheetPane
+            key={`edit-${character.id}`}
               sheet={sheet}
               concentrationPrompt={concentrationPrompt}
               layoutMode="edit"
@@ -3620,7 +3619,6 @@ export default function App() {
               onShortRest={handleShortRest}
               onLongRest={handleLongRest}
             />
-          </div>
         </div>
       </div>
     );
