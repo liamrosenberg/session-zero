@@ -162,7 +162,7 @@ export default function App() {
   const [savedCharacters, setSavedCharacters] = useState<StoredCharacterRecord[]>([]);
   const [campaigns, setCampaigns] = useState<CampaignRecord[]>([]);
   const [currentUsername, setCurrentUsername] = useState<string>(() => getStoredUsername());
-  const [viewMode, setViewMode] = useState<AppViewMode>('standalone');
+  const [viewMode, setViewMode] = useState<AppViewMode>('campaigns');
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
 
   // Global Ctrl/Cmd + K shortcut for Compendium & Rules Quick-Search
@@ -3345,7 +3345,11 @@ export default function App() {
 
   const handlePreviewIncomingTransfer = useCallback(
     (record: StoredCharacterRecord) => {
-      if (character && character.id === record.id) return;
+      const isAlreadyViewingSheet =
+        (viewMode === 'standalone' ||
+          (viewMode === 'campaigns' && activeCampaignId !== null && campaignSubTab === 'sheet')) &&
+        character?.id === record.id;
+      if (isAlreadyViewingSheet) return;
       if (
         hasUnsavedChanges &&
         !window.confirm('You have unsaved changes. Preview this transferred character and discard them?')
@@ -3364,7 +3368,15 @@ export default function App() {
         setViewMode('standalone');
       }
     },
-    [character, hasUnsavedChanges, cancelPendingRpAutoSave, campaigns]
+    [
+      viewMode,
+      activeCampaignId,
+      campaignSubTab,
+      character,
+      hasUnsavedChanges,
+      cancelPendingRpAutoSave,
+      campaigns,
+    ]
   );
 
   const handleExportCharacter = useCallback(
@@ -3987,7 +3999,7 @@ export default function App() {
           <div className="mx-auto max-w-[1640px] space-y-2 px-5 py-2.5">
             {incomingTransfers.map((rec) => {
               const fromUser = rec.data.pendingTransfer?.fromUsername ?? 'Unknown';
-              const isViewingThis = character.id === rec.id;
+              const isViewingThis = showingSheet && character.id === rec.id;
               return (
                 <div
                   key={`transfer-${rec.id}`}
