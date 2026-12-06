@@ -34,16 +34,21 @@ vi.mock('./supabaseClient', () => ({
 }));
 
 import {
+  acceptCharacterTransfer,
   canEditCharacter,
   canManageCharacterEditors,
+  cancelCharacterTransfer,
   clearLocalCharacterCache,
+  denyCharacterTransfer,
   getUserCharacterCampaignIds,
   isCampaignForeignKeyError,
   isEditingViaCharacterShare,
+  isPendingTransferRecipient,
   isVisibleStandaloneCharacter,
   listCharacters,
   normalizeCampaignId,
   normalizeCharacterEditors,
+  requestCharacterTransfer,
   resetSupabaseSchemaProbe,
   saveCharacter,
   updateCharacterEditors,
@@ -1444,5 +1449,154 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     expect((writtenShared as { encounterPresets?: unknown[] }).encounterPresets).toHaveLength(1);
     expect((writtenShared as { partyCurrency: { gp: number } }).partyCurrency.gp).toBe(50);
     expect(playerRes.campaign?.shared_data.encounterPresets).toEqual([]);
+  });
+
+  it('enforces two-step character ownership transfer permissions, visibility, accept, deny, and cancel', async () => {
+    // 1. Normalizer sanitization for pendingTransfer
+    const validNorm = normalizeCharacterState({
+      id: 'char-tr-1',
+      name: 'Kaelen',
+      ownerUsername: 'DM_Liam',
+      pendingTransfer: {
+        fromUsername: ' @DM_Liam ',
+        toUsername: ' @Player_Maya ',
+        requestedAt: '2026-01-01T12:00:00.000Z',
+      },
+    });
+    expect(validNorm.pendingTransfer).toEqual({
+      fromUsername: 'DM_Liam',
+      toUsername: 'Player_Maya',
+      requestedAt: '2026-01-01T12:00:00.000Z',
+    });
+
+    const invalidSelf = normalizeCharacterState({
+      id: 'char-tr-2',
+      name: 'Self',
+      pendingTransfer: { fromUsername: 'Liam', toUsername: 'liam', requestedAt: '2026-01-01' },
+    });
+    expect(invalidSelf.pendingTransfer).toBeNull();
+
+    const invalidEmpty = normalizeCharacterState({
+      id: 'char-tr-3',
+      name: 'Blank',
+      pendingTransfer: { fromUsername: 'Liam', toUsername: '   ', requestedAt: '2026-01-01' },
+    });
+    expect(invalidEmpty.pendingTransfer).toBeNull();
+
+    const baseRecord: StoredCharacterRecord = {
+      id: 'char-tr-1',
+      name: 'Kaelen',
+      campaign_id: null,
+      username: 'DM_Liam',
+      editor_usernames: ['Player_Maya', 'Other_Editor'],
+      data: makeTestCharacter({
+        id: 'char-tr-1',
+        name: 'Kaelen',
+        ownerUsername: 'DM_Liam',
+        editorUsernames: ['Player_Maya', 'Other_Editor'],
+      }),
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+
+    // 2. Non-owner cannot initiate transfer; owner cannot transfer to self
+    const unauthReq = await requestCharacterTransfer(baseRecord, 'Player_Maya', 'SomeoneElse');
+    expect(unauthReq.record).toBeNull();
+    expect(unauthReq.error).toContain('Only the current character owner');
+
+    const selfReq = await requestCharacterTransfer(baseRecord, 'DM_Liam', 'dm_liam');
+    expect(selfReq.record).toBeNull();
+    expect(selfReq.error).toContain('already own');
+
+    // Mock Supabase update returning the updated character row
+    let lastUpdatePayload: Record<string, unknown> | null = null;
+    mockFrom.mockReturnValue({
+      update: (payload: Record<string, unknown>) => {
+        lastUpdatePayload = payload;
+        return {
+          eq: () => ({
+            select: () => ({
+              single: async () => ({
+                data: {
+                  id: baseRecord.id,
+                  name: baseRecord.name,
+                  campaign_id: baseRecord.campaign_id,
+                  username: (payload.username as string | undefined) ?? baseRecord.username,
+                  editor_usernames:
+                    (payload.editor_usernames as string[] | undefined) ??
+                    baseRecord.editor_usernames,
+                  data: payload.data,
+                  updated_at: payload.updated_at,
+                },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      },
+    });
+
+    // 3. Owner initiates transfer -> sets pendingTransfer
+    const reqRes = await requestCharacterTransfer(baseRecord, 'DM_Liam', '@Player_Maya');
+    expect(reqRes.record).not.toBeNull();
+    expect(reqRes.record?.data.pendingTransfer?.fromUsername).toBe('DM_Liam');
+    expect(reqRes.record?.data.pendingTransfer?.toUsername).toBe('Player_Maya');
+    expect(isPendingTransferRecipient(reqRes.record!, 'player_maya')).toBe(true);
+    expect(isPendingTransferRecipient(reqRes.record!, 'DM_Liam')).toBe(false);
+
+    // 4. listCharacters includes incoming transfer for recipient even when not an editor
+    const nonEditorPendingRow = {
+      id: 'char-tr-direct',
+      name: 'Direct Hero',
+      campaign_id: null,
+      username: 'DM_Liam',
+      editor_usernames: [],
+      data: makeTestCharacter({
+        id: 'char-tr-direct',
+        name: 'Direct Hero',
+        ownerUsername: 'DM_Liam',
+        editorUsernames: [],
+        pendingTransfer: {
+          fromUsername: 'DM_Liam',
+          toUsername: 'New_Player',
+          requestedAt: '2026-01-01T12:00:00.000Z',
+        },
+      }),
+      updated_at: '2026-01-02T00:00:00.000Z',
+    };
+    mockFrom.mockReturnValueOnce({
+      select: () => ({
+        order: async () => ({ data: [nonEditorPendingRow], error: null }),
+      }),
+    });
+    const listed = await listCharacters('new_player');
+    expect(listed.records.some((r) => r.id === 'char-tr-direct')).toBe(true);
+    const cachedForRecipient = JSON.parse(
+      window.localStorage.getItem('session-zero.characters.v1') || '[]'
+    ) as StoredCharacterRecord[];
+    expect(cachedForRecipient.some((r) => r.id === 'char-tr-direct')).toBe(true);
+
+    // 5. Wrong user cannot accept, deny, or cancel
+    const pendingRec = reqRes.record!;
+    expect((await acceptCharacterTransfer(pendingRec, 'Other_Editor')).record).toBeNull();
+    expect((await denyCharacterTransfer(pendingRec, 'DM_Liam')).record).toBeNull();
+    expect((await cancelCharacterTransfer(pendingRec, 'Player_Maya')).record).toBeNull();
+
+    // 6. Recipient declines -> clears pendingTransfer without changing owner
+    const denyRes = await denyCharacterTransfer(pendingRec, 'player_maya');
+    expect(denyRes.record?.data.pendingTransfer).toBeNull();
+    expect(denyRes.record?.username).toBe('DM_Liam');
+
+    // 7. Owner cancels an active transfer -> clears pendingTransfer
+    const cancelRes = await cancelCharacterTransfer(pendingRec, 'dm_liam');
+    expect(cancelRes.record?.data.pendingTransfer).toBeNull();
+
+    // 8. Recipient accepts -> updates owner, strips recipient from editor_usernames, clears pendingTransfer
+    const acceptRes = await acceptCharacterTransfer(pendingRec, 'Player_Maya');
+    expect(acceptRes.record).not.toBeNull();
+    expect(acceptRes.record?.username).toBe('Player_Maya');
+    expect(acceptRes.record?.data.ownerUsername).toBe('Player_Maya');
+    expect(acceptRes.record?.editor_usernames).toEqual(['Other_Editor']);
+    expect(acceptRes.record?.data.pendingTransfer).toBeNull();
+    expect((lastUpdatePayload as Record<string, unknown> | null)?.username).toBe('Player_Maya');
   });
 });

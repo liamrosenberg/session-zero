@@ -163,6 +163,7 @@ export function parseImportedCharacterJson(
     name: resolvedName,
     ownerUsername: cleanOwner,
     editorUsernames: [],
+    pendingTransfer: null,
     campaignId: targetCampaignId,
   };
 

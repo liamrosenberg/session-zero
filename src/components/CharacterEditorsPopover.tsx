@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Share2, X } from 'lucide-react';
+import { ArrowRightLeft, Plus, Share2, X } from 'lucide-react';
+import type { PendingCharacterTransfer } from '../types/character';
 import { normalizeCharacterEditors } from '../persistence/storage';
 
 interface CharacterEditorsPopoverProps {
@@ -10,7 +11,12 @@ interface CharacterEditorsPopoverProps {
   isBusy?: boolean;
   align?: 'left' | 'right';
   compact?: boolean;
+  /** Strictly true ONLY when the active user owns this character */
+  isOwner?: boolean;
+  pendingTransfer?: PendingCharacterTransfer | null;
   onUpdateEditors: (nextEditors: string[]) => Promise<boolean>;
+  onRequestTransfer?: (toUsername: string) => Promise<boolean>;
+  onCancelTransfer?: () => Promise<boolean>;
 }
 
 export function CharacterEditorsPopover({
@@ -21,11 +27,17 @@ export function CharacterEditorsPopover({
   isBusy = false,
   align = 'right',
   compact = false,
+  isOwner = false,
+  pendingTransfer = null,
   onUpdateEditors,
+  onRequestTransfer,
+  onCancelTransfer,
 }: CharacterEditorsPopoverProps) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [hint, setHint] = useState<string | null>(null);
+  const [transferInput, setTransferInput] = useState('');
+  const [transferHint, setTransferHint] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -63,6 +75,40 @@ export function CharacterEditorsPopover({
     return out.sort((a, b) => a.localeCompare(b));
   }, [suggestedPlayers, ownerUsername, editors]);
 
+  const transferCandidates = useMemo(() => {
+    const ownerLower = ownerUsername?.trim().toLowerCase() ?? '';
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of [...editors, ...suggestedPlayers]) {
+      const cleaned = raw.trim().replace(/^@+/, '').trim();
+      if (!cleaned) continue;
+      const lower = cleaned.toLowerCase();
+      if (ownerLower && lower === ownerLower) continue;
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      out.push(cleaned);
+    }
+    return out.sort((a, b) => a.localeCompare(b));
+  }, [editors, suggestedPlayers, ownerUsername]);
+
+  const handleSendTransfer = async (rawTarget: string) => {
+    if (!isOwner || !onRequestTransfer) return;
+    setTransferHint(null);
+    const cleaned = rawTarget.trim().replace(/^@+/, '').trim();
+    if (!cleaned) {
+      setTransferHint('Enter a recipient username.');
+      return;
+    }
+    if (ownerUsername && cleaned.toLowerCase() === ownerUsername.trim().toLowerCase()) {
+      setTransferHint(`@${cleaned} already owns this character.`);
+      return;
+    }
+    const ok = await onRequestTransfer(cleaned);
+    if (ok) {
+      setTransferInput('');
+    }
+  };
+
   const handleAdd = async (rawUsername: string) => {
     setHint(null);
     const cleaned = rawUsername.trim().replace(/^@+/, '').trim();
@@ -95,6 +141,7 @@ export function CharacterEditorsPopover({
         type="button"
         onClick={() => {
           setHint(null);
+          setTransferHint(null);
           setOpen((v) => !v);
         }}
         aria-expanded={open}
@@ -113,6 +160,12 @@ export function CharacterEditorsPopover({
           <span className="rounded bg-zinc-800 px-1 font-mono text-[9px] text-zinc-200">
             {editors.length}
           </span>
+        )}
+        {isOwner && pendingTransfer && (
+          <span
+            title={`Pending transfer to @${pendingTransfer.toUsername}`}
+            className="h-1.5 w-1.5 rounded-full bg-zinc-200"
+          />
         )}
       </button>
 
@@ -225,6 +278,94 @@ export function CharacterEditorsPopover({
               </div>
             )}
           </div>
+
+          {/* Transfer Ownership (Strictly Current Owner Only) */}
+          {isOwner && onRequestTransfer && onCancelTransfer && (
+            <div className="mt-2.5 border-t border-zinc-800/80 pt-2.5">
+              <div className="mb-1.5 flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wider text-zinc-500">
+                <ArrowRightLeft className="h-2.5 w-2.5" />
+                <span>Transfer Ownership</span>
+              </div>
+
+              {pendingTransfer ? (
+                <div className="space-y-2 rounded-md border border-zinc-800 bg-zinc-900/70 p-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-200">
+                    <span className="truncate">
+                      Pending transfer to{' '}
+                      <span className="font-mono font-semibold text-zinc-50">
+                        @{pendingTransfer.toUsername}
+                      </span>
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-zinc-500">
+                    Waiting for @{pendingTransfer.toUsername} to accept or decline.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void onCancelTransfer()}
+                    className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
+                  >
+                    Cancel Transfer
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!transferInput.trim() || isBusy) return;
+                      await handleSendTransfer(transferInput);
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      type="text"
+                      value={transferInput}
+                      onChange={(e) => {
+                        setTransferInput(e.target.value);
+                        if (transferHint) setTransferHint(null);
+                      }}
+                      placeholder="@username..."
+                      aria-label={`Transfer ownership of ${characterName} to username`}
+                      className="min-w-0 flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-100 outline-none focus:border-zinc-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!transferInput.trim() || isBusy}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-600 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-100 transition hover:border-zinc-400 hover:bg-zinc-800 disabled:opacity-40"
+                    >
+                      Send Transfer
+                    </button>
+                  </form>
+
+                  {transferHint && (
+                    <p className="text-[10px] text-zinc-400">{transferHint}</p>
+                  )}
+
+                  {transferCandidates.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {transferCandidates.map((candidate) => (
+                        <button
+                          key={candidate}
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setTransferInput(candidate);
+                            if (transferHint) setTransferHint(null);
+                          }}
+                          title={`Select @${candidate} as transfer recipient`}
+                          className="rounded border border-zinc-800 bg-zinc-900/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
+                        >
+                          @{candidate}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

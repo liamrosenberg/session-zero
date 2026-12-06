@@ -1,4 +1,4 @@
-import type { CharacterState } from '../types/character';
+import type { CharacterState, PendingCharacterTransfer } from '../types/character';
 import type { CampaignRecord } from '../types/campaign';
 import { isSupabaseConfigured, supabase } from './supabaseClient';
 import { normalizeCharacterState } from './normalizer';
@@ -18,7 +18,7 @@ export interface StoredCharacterRecord {
 
 export type CharacterPermissionTarget =
   | Pick<StoredCharacterRecord, 'username' | 'editor_usernames' | 'data'>
-  | Pick<CharacterState, 'ownerUsername' | 'editorUsernames'>;
+  | Pick<CharacterState, 'ownerUsername' | 'editorUsernames' | 'pendingTransfer'>;
 
 export type CampaignPermissionTarget =
   | Pick<CampaignRecord, 'dm_username' | 'editor_usernames'>
@@ -160,6 +160,18 @@ export function isEditingViaCharacterShare(
   if (isCharacterOwner(character, currentUsername)) return false;
   if (hasCampaignEditAccess(campaign, currentUsername)) return false;
   return true;
+}
+
+/** True if currentUsername is the target recipient of a pending ownership transfer (case-insensitive) */
+export function isPendingTransferRecipient(
+  character: CharacterPermissionTarget,
+  currentUsername: string
+): boolean {
+  const userLower = currentUsername.trim().toLowerCase();
+  if (!userLower) return false;
+  const data = 'data' in character ? character.data : character;
+  const to = data.pendingTransfer?.toUsername?.trim().toLowerCase();
+  return Boolean(to && to === userLower);
 }
 
 /** True when a standalone (campaign_id === null) character should appear in currentUsername's Standalone list */
@@ -438,10 +450,12 @@ export async function listCharacters(
       );
 
       // B1: Only cache characters relevant to the active user when username is provided
+      // Always include characters with an incoming pendingTransfer addressed to currentUsername
       if (currentUsername?.trim()) {
         const cacheable = records.filter(
           (r) =>
             isVisibleStandaloneCharacter(r, currentUsername) ||
+            isPendingTransferRecipient(r, currentUsername) ||
             (r.campaign_id !== null &&
               (allowedCampaignIds ? allowedCampaignIds.has(r.campaign_id) : true))
         );
@@ -643,6 +657,197 @@ export async function updateCharacterEditors(
 
   const localSaved = upsertLocalRecord(updatedData);
   return { record: localSaved, backend: 'local' };
+}
+
+async function persistCharacterTransferData(
+  record: StoredCharacterRecord,
+  updatedData: CharacterState,
+  nextOwner?: string,
+  nextEditors?: string[]
+): Promise<{
+  record: StoredCharacterRecord | null;
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  const now = new Date().toISOString();
+
+  if (supabase) {
+    const buildPayload = (includeUsername: boolean): Record<string, unknown> => {
+      const payload: Record<string, unknown> = {
+        data: updatedData,
+        updated_at: now,
+      };
+      if (nextEditors !== undefined) {
+        payload.editor_usernames = nextEditors;
+      }
+      if (includeUsername && nextOwner !== undefined) {
+        payload.username = nextOwner;
+      }
+      return payload;
+    };
+
+    const shouldTryUsername = nextOwner !== undefined && supabaseHasUsernameColumn !== false;
+    let { data, error } = await supabase
+      .from('characters')
+      .update(buildPayload(shouldTryUsername))
+      .eq('id', record.id)
+      .select('*')
+      .single();
+
+    if (
+      error &&
+      shouldTryUsername &&
+      /\busername\b/i.test(error.message) &&
+      !/editor_usernames/i.test(error.message)
+    ) {
+      supabaseHasUsernameColumn = false;
+      const retry = await supabase
+        .from('characters')
+        .update(buildPayload(false))
+        .eq('id', record.id)
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error || !data) {
+      const msg = error?.message ?? 'Unknown Supabase error';
+      const suffix = error?.code ? ` (code: ${error.code})` : '';
+      return {
+        record: null,
+        backend: 'supabase',
+        error: `Failed to update character transfer in Supabase: ${msg}${suffix}`,
+      };
+    }
+
+    const saved = normalizeRecord(data, true) ?? upsertLocalRecord(updatedData);
+    upsertLocalRecord(saved.data);
+    clearCharacterDirty(saved.id);
+    return { record: saved, backend: 'supabase' };
+  }
+
+  const localSaved = upsertLocalRecord(updatedData);
+  return { record: localSaved, backend: 'local' };
+}
+
+/** Step 1: Owner initiates an ownership transfer request to `targetUsername`. */
+export async function requestCharacterTransfer(
+  record: StoredCharacterRecord,
+  currentUsername: string,
+  targetUsername: string
+): Promise<{
+  record: StoredCharacterRecord | null;
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  if (!isCharacterOwner(record, currentUsername)) {
+    return {
+      record: null,
+      backend: supabase ? 'supabase' : 'local',
+      error: 'Only the current character owner can initiate an ownership transfer.',
+    };
+  }
+  const owner = getCharacterOwner(record) ?? currentUsername.trim();
+  const cleanTarget = targetUsername.trim().replace(/^@+/, '').trim();
+  if (!cleanTarget) {
+    return {
+      record: null,
+      backend: supabase ? 'supabase' : 'local',
+      error: 'Enter a recipient username to transfer ownership.',
+    };
+  }
+  if (cleanTarget.toLowerCase() === owner.toLowerCase()) {
+    return {
+      record: null,
+      backend: supabase ? 'supabase' : 'local',
+      error: 'You already own this character.',
+    };
+  }
+
+  const pendingTransfer: PendingCharacterTransfer = {
+    fromUsername: owner,
+    toUsername: cleanTarget,
+    requestedAt: new Date().toISOString(),
+  };
+  const updatedData: CharacterState = {
+    ...record.data,
+    pendingTransfer,
+  };
+  return persistCharacterTransferData(record, updatedData);
+}
+
+/** Step 1b: Owner cancels an active pending transfer request. */
+export async function cancelCharacterTransfer(
+  record: StoredCharacterRecord,
+  currentUsername: string
+): Promise<{
+  record: StoredCharacterRecord | null;
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  if (!isCharacterOwner(record, currentUsername)) {
+    return {
+      record: null,
+      backend: supabase ? 'supabase' : 'local',
+      error: 'Only the current character owner can cancel a pending transfer.',
+    };
+  }
+  const updatedData: CharacterState = {
+    ...record.data,
+    pendingTransfer: null,
+  };
+  return persistCharacterTransferData(record, updatedData);
+}
+
+/** Step 2a: Exact target recipient accepts the ownership transfer. */
+export async function acceptCharacterTransfer(
+  record: StoredCharacterRecord,
+  currentUsername: string
+): Promise<{
+  record: StoredCharacterRecord | null;
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  if (!isPendingTransferRecipient(record, currentUsername)) {
+    return {
+      record: null,
+      backend: supabase ? 'supabase' : 'local',
+      error: 'Only the designated recipient can accept this ownership transfer.',
+    };
+  }
+  const newOwner = currentUsername.trim();
+  const nextEditors = normalizeCharacterEditors(record.editor_usernames ?? [], newOwner);
+  const updatedData: CharacterState = {
+    ...record.data,
+    ownerUsername: newOwner,
+    editorUsernames: nextEditors,
+    pendingTransfer: null,
+  };
+  return persistCharacterTransferData(record, updatedData, newOwner, nextEditors);
+}
+
+/** Step 2b: Exact target recipient declines the ownership transfer. */
+export async function denyCharacterTransfer(
+  record: StoredCharacterRecord,
+  currentUsername: string
+): Promise<{
+  record: StoredCharacterRecord | null;
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  if (!isPendingTransferRecipient(record, currentUsername)) {
+    return {
+      record: null,
+      backend: supabase ? 'supabase' : 'local',
+      error: 'Only the designated recipient can decline this ownership transfer.',
+    };
+  }
+  const updatedData: CharacterState = {
+    ...record.data,
+    pendingTransfer: null,
+  };
+  return persistCharacterTransferData(record, updatedData);
 }
 
 /** Detach all characters linked to a campaign (sets campaign_id = null without deleting characters) */
@@ -936,6 +1141,60 @@ export function subscribeToCampaignCharacters(
           if (norm.campaign_id === campaignId) {
             upsertLocalRecord(norm.data);
           }
+          handlers.onUpsert(norm);
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase?.removeChannel(channel);
+  };
+}
+
+/** Subscribe to live Supabase Realtime changes on `public.characters` relevant to `currentUsername`
+ *  (owned characters, shared sheets, and incoming/cancelled/accepted/denied ownership transfers). */
+export function subscribeToUserCharacters(
+  currentUsername: string,
+  handlers: {
+    onUpsert: (record: StoredCharacterRecord) => void;
+    onDelete: (characterId: string) => void;
+  }
+): () => void {
+  const cleanUser = currentUsername.trim();
+  if (!cleanUser || !supabase || typeof supabase.channel !== 'function') return () => {};
+
+  const channel = supabase
+    .channel(`user-chars-${cleanUser.toLowerCase()}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'characters',
+      },
+      (payload) => {
+        if (payload.eventType === 'DELETE') {
+          const oldId = (payload.old as { id?: unknown } | null)?.id;
+          if (typeof oldId === 'string' && oldId) {
+            deleteLocalRecord(oldId);
+            clearCharacterDirty(oldId);
+            handlers.onDelete(oldId);
+          }
+          return;
+        }
+        const norm = normalizeRecord(payload.new, true);
+        if (!norm) return;
+        const relevantNow =
+          isCharacterOwner(norm, cleanUser) ||
+          isCharacterEditor(norm, cleanUser) ||
+          isPendingTransferRecipient(norm, cleanUser);
+        if (relevantNow) {
+          upsertLocalRecord(norm.data);
+          handlers.onUpsert(norm);
+        } else if (payload.eventType === 'UPDATE') {
+          // Always propagate UPDATEs to React state handler so cancelled/accepted/denied transfers
+          // on characters already in state clear immediately without requiring a refresh.
           handlers.onUpsert(norm);
         }
       }

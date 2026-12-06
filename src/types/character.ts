@@ -215,6 +215,12 @@ export interface SubclassTrackerState {
   portentDice?: PortentDieEntry[];
 }
 
+export interface PendingCharacterTransfer {
+  fromUsername: string;
+  toUsername: string;
+  requestedAt: string;
+}
+
 export interface CharacterState {
   id: string;
   name: string;
@@ -224,6 +230,8 @@ export interface CharacterState {
   ownerUsername?: string | null;
   /** Usernames granted edit access to this individual character sheet */
   editorUsernames?: string[];
+  /** Pending two-step ownership transfer request awaiting recipient accept/deny */
+  pendingTransfer?: PendingCharacterTransfer | null;
   ruleset: Ruleset;
   speciesId: string | null;
   speciesSubOptionId?: string | null;

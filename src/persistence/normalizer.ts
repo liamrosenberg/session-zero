@@ -12,6 +12,7 @@ import type {
   CustomResourceEntry,
   HpMethod,
   InventoryItemEntry,
+  PendingCharacterTransfer,
   PortentDieEntry,
   SubclassTrackerState,
 } from '../types/character';
@@ -491,6 +492,26 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
         out.push(cleaned);
       }
       return out;
+    })(),
+    pendingTransfer: ((): PendingCharacterTransfer | null => {
+      const pt = raw.pendingTransfer;
+      if (!pt || typeof pt !== 'object') return null;
+      const obj = pt as RawAny;
+      const fromUsername =
+        typeof obj.fromUsername === 'string'
+          ? obj.fromUsername.trim().replace(/^@+/, '').trim()
+          : '';
+      const toUsername =
+        typeof obj.toUsername === 'string'
+          ? obj.toUsername.trim().replace(/^@+/, '').trim()
+          : '';
+      if (!fromUsername || !toUsername) return null;
+      if (fromUsername.toLowerCase() === toUsername.toLowerCase()) return null;
+      const requestedAt =
+        typeof obj.requestedAt === 'string' && obj.requestedAt.trim()
+          ? obj.requestedAt.trim()
+          : new Date().toISOString();
+      return { fromUsername, toUsername, requestedAt };
     })(),
     ruleset,
     speciesId: typeof raw.speciesId === 'string' && raw.speciesId ? raw.speciesId : null,

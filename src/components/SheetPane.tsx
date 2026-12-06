@@ -85,11 +85,14 @@ interface SheetPaneProps {
   layoutMode?: 'play' | 'edit';
   readOnly?: boolean;
   canManageEditors?: boolean;
+  isOwner?: boolean;
   isSharedEditor?: boolean;
   suggestedEditorPlayers?: string[];
   isShareBusy?: boolean;
   notesAutoSaveStatus?: 'idle' | 'saving' | 'saved';
   onUpdateCharacterEditors?: (editorUsernames: string[]) => Promise<boolean>;
+  onRequestCharacterTransfer?: (toUsername: string) => Promise<boolean>;
+  onCancelCharacterTransfer?: () => Promise<boolean>;
   onExportCharacter?: () => void;
   onUpdateRpNotes?: (patch: Partial<CharacterRpNotes>) => void;
   onUpdateCurrency?: (key: keyof CurrencyPouch, value: number) => void;
@@ -992,11 +995,14 @@ export function SheetPane({
   layoutMode = 'edit',
   readOnly = false,
   canManageEditors = false,
+  isOwner = false,
   isSharedEditor = false,
   suggestedEditorPlayers = [],
   isShareBusy = false,
   notesAutoSaveStatus = 'idle',
   onUpdateCharacterEditors,
+  onRequestCharacterTransfer,
+  onCancelCharacterTransfer,
   onExportCharacter,
   onUpdateRpNotes,
   onUpdateCurrency,
@@ -1417,7 +1423,11 @@ export function SheetPane({
                   isBusy={isShareBusy}
                   align="left"
                   compact
+                  isOwner={isOwner}
+                  pendingTransfer={sheet.state.pendingTransfer ?? null}
                   onUpdateEditors={onUpdateCharacterEditors}
+                  onRequestTransfer={onRequestCharacterTransfer}
+                  onCancelTransfer={onCancelCharacterTransfer}
                 />
               )}
               {onExportCharacter && (

@@ -37,6 +37,7 @@ import {
 import {
   canEditCharacter,
   canManageCharacterEditors,
+  isCharacterOwner,
   isEditingViaCharacterShare,
   isVisibleStandaloneCharacter,
   type StoredCharacterRecord,
@@ -108,6 +109,8 @@ interface CampaignViewProps {
   onAssignStandaloneToCampaign: (characterId: string) => Promise<void>;
   onDetachCharacterToStandalone: (characterId: string) => Promise<void>;
   onUpdateCharacterEditors: (characterId: string, editorUsernames: string[]) => Promise<boolean>;
+  onRequestCharacterTransfer?: (characterId: string, toUsername: string) => Promise<boolean>;
+  onCancelCharacterTransfer?: (characterId: string) => Promise<boolean>;
   onOpenCharacter: (characterId: string) => void;
   onUpdateInitiative: (next: InitiativeState) => void;
   onRefreshCampaign: () => void;
@@ -140,6 +143,8 @@ export function CampaignView({
   onAssignStandaloneToCampaign,
   onDetachCharacterToStandalone,
   onUpdateCharacterEditors,
+  onRequestCharacterTransfer,
+  onCancelCharacterTransfer,
   onOpenCharacter,
   onUpdateInitiative,
   onRefreshCampaign,
@@ -1104,8 +1109,21 @@ export function CampaignView({
                               isBusy={isBusy}
                               align="right"
                               compact
+                              isOwner={isCharacterOwner(record, currentUsername)}
+                              pendingTransfer={record.data.pendingTransfer ?? null}
                               onUpdateEditors={(nextEditors) =>
                                 onUpdateCharacterEditors(record.id, nextEditors)
+                              }
+                              onRequestTransfer={
+                                onRequestCharacterTransfer
+                                  ? (toUsername) =>
+                                      onRequestCharacterTransfer(record.id, toUsername)
+                                  : undefined
+                              }
+                              onCancelTransfer={
+                                onCancelCharacterTransfer
+                                  ? () => onCancelCharacterTransfer(record.id)
+                                  : undefined
                               }
                             />
                             <button

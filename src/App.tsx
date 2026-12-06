@@ -24,17 +24,25 @@ import { loadCompendiumData } from './data/loader';
 import { isSourceAllowed, normalizeAllowedSources } from './data/sources';
 import { createDefaultCharacter, generateCharacterId } from './data/defaultCharacter';
 import {
+  acceptCharacterTransfer,
   canEditCharacter,
   canManageCharacterEditors,
+  cancelCharacterTransfer,
   clearLocalCharacterCache,
   deleteCharacter,
+  denyCharacterTransfer,
   getStorageMode,
   getUserCharacterCampaignIds,
+  isCharacterEditor,
+  isCharacterOwner,
   isEditingViaCharacterShare,
+  isPendingTransferRecipient,
   isVisibleStandaloneCharacter,
   listCharacters,
+  requestCharacterTransfer,
   saveCharacter,
   subscribeToCampaignCharacters,
+  subscribeToUserCharacters,
   updateCharacterCampaign,
   updateCharacterEditors,
   type StorageBackendMode,
@@ -240,6 +248,19 @@ export default function App() {
     if (!character) return false;
     return canManageCharacterEditors(character, activeCharacterCampaign, currentUsername);
   }, [activeCharacterCampaign, character, currentUsername]);
+
+  const isActiveCharacterOwner = useMemo(() => {
+    if (!character) return false;
+    return isCharacterOwner(character, currentUsername);
+  }, [character, currentUsername]);
+
+  const incomingTransfers = useMemo(
+    () => savedCharacters.filter((rec) => isPendingTransferRecipient(rec, currentUsername)),
+    [savedCharacters, currentUsername]
+  );
+
+  const activeCampaignIdRef = useRef<string | null>(activeCampaignId);
+  activeCampaignIdRef.current = activeCampaignId;
 
   const isActiveSheetShared = useMemo(() => {
     if (!character) return false;
@@ -513,6 +534,58 @@ export default function App() {
       unsubChars();
     };
   }, [activeCampaignId, currentUsername, detachPrunedCampaignsInMemory, flashStatus]);
+
+  // Global Realtime subscription for incoming, cancelled, accepted, and denied character transfers
+  useEffect(() => {
+    if (!currentUsername) return;
+    const unsubUserChars = subscribeToUserCharacters(currentUsername, {
+      onUpsert: (rec) => {
+        setSavedCharacters((prev) => {
+          const exists = prev.some((r) => r.id === rec.id);
+          const relevant =
+            isCharacterOwner(rec, currentUsername) ||
+            isCharacterEditor(rec, currentUsername) ||
+            isPendingTransferRecipient(rec, currentUsername) ||
+            (rec.campaign_id !== null && rec.campaign_id === activeCampaignIdRef.current);
+          if (exists) {
+            return prev.map((r) => (r.id === rec.id ? rec : r));
+          }
+          if (relevant) {
+            return [rec, ...prev];
+          }
+          return prev;
+        });
+
+        const openChar = latestCharacterRef.current;
+        if (openChar && openChar.id === rec.id) {
+          const prevJson = JSON.stringify(openChar);
+          if (savedSnapshotJsonRef.current === prevJson) {
+            setCharacter(rec.data);
+            setSavedSnapshotJson(JSON.stringify(rec.data));
+          } else {
+            // Preserve local unsaved edits while syncing ownership/sharing/transfer metadata live
+            setCharacter((cur) =>
+              cur && cur.id === rec.id
+                ? {
+                    ...cur,
+                    ownerUsername: rec.data.ownerUsername,
+                    editorUsernames: rec.editor_usernames,
+                    pendingTransfer: rec.data.pendingTransfer ?? null,
+                  }
+                : cur
+            );
+          }
+        }
+      },
+      onDelete: (deletedId) => {
+        setSavedCharacters((prev) => prev.filter((r) => r.id !== deletedId));
+      },
+    });
+
+    return () => {
+      unsubUserChars();
+    };
+  }, [currentUsername]);
 
   const mechanicalSheetCacheRef = useRef<{
     compendium: CompendiumData;
@@ -3058,6 +3131,242 @@ export default function App() {
     [savedCharacters, character, campaigns, currentUsername, flashStatus]
   );
 
+  const handleRequestCharacterTransfer = useCallback(
+    async (characterId: string, toUsername: string): Promise<boolean> => {
+      const existingRec = savedCharacters.find((r) => r.id === characterId) ?? null;
+      const cleanTarget = toUsername.trim().replace(/^@+/, '').trim();
+      if (!cleanTarget) return false;
+
+      if (existingRec) {
+        if (!isCharacterOwner(existingRec, currentUsername)) {
+          flashStatus('Only the current character owner can initiate a transfer.', 5000);
+          return false;
+        }
+        setIsBusy(true);
+        try {
+          const res = await requestCharacterTransfer(existingRec, currentUsername, cleanTarget);
+          if (!res.record) {
+            flashStatus(res.error ?? 'Failed to send transfer request.', 6500);
+            return false;
+          }
+          const updatedRecord = res.record;
+          setSavedCharacters((prev) =>
+            prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r))
+          );
+          const curChar = latestCharacterRef.current;
+          if (curChar && curChar.id === updatedRecord.id) {
+            const prevJson = JSON.stringify(curChar);
+            const nextChar = {
+              ...curChar,
+              pendingTransfer: updatedRecord.data.pendingTransfer ?? null,
+            };
+            const nextJson = JSON.stringify(nextChar);
+            setCharacter(nextChar);
+            setSavedSnapshotJson((snap) => (snap === prevJson ? nextJson : snap));
+          }
+          flashStatus(`Transfer request for "${updatedRecord.name}" sent to @${cleanTarget}.`);
+          return true;
+        } finally {
+          setIsBusy(false);
+        }
+      }
+
+      // Unsaved draft character: save it first with the pending transfer attached
+      if (character && character.id === characterId && isCharacterOwner(character, currentUsername)) {
+        if (cleanTarget.toLowerCase() === currentUsername.trim().toLowerCase()) {
+          flashStatus('You already own this character.', 4500);
+          return false;
+        }
+        setIsBusy(true);
+        try {
+          const res = await saveCharacter(
+            {
+              ...character,
+              pendingTransfer: {
+                fromUsername: character.ownerUsername ?? currentUsername,
+                toUsername: cleanTarget,
+                requestedAt: new Date().toISOString(),
+              },
+            },
+            currentUsername
+          );
+          setStorageMode(res.backend);
+          setSavedCharacters((prev) => [
+            res.record,
+            ...prev.filter((r) => r.id !== res.record.id),
+          ]);
+          setCharacter(res.record.data);
+          setSavedSnapshotJson(JSON.stringify(res.record.data));
+          flashStatus(
+            res.warning ?? `Saved & sent transfer request for "${res.record.name}" to @${cleanTarget}.`,
+            res.warning ? 6500 : 4000
+          );
+          return !res.warning;
+        } finally {
+          setIsBusy(false);
+        }
+      }
+
+      return false;
+    },
+    [savedCharacters, character, currentUsername, flashStatus]
+  );
+
+  const handleCancelCharacterTransfer = useCallback(
+    async (characterId: string): Promise<boolean> => {
+      const existingRec = savedCharacters.find((r) => r.id === characterId) ?? null;
+      if (!existingRec || !isCharacterOwner(existingRec, currentUsername)) {
+        flashStatus('Only the current character owner can cancel a pending transfer.', 5000);
+        return false;
+      }
+      setIsBusy(true);
+      try {
+        const res = await cancelCharacterTransfer(existingRec, currentUsername);
+        if (!res.record) {
+          flashStatus(res.error ?? 'Failed to cancel transfer.', 6500);
+          return false;
+        }
+        const updatedRecord = res.record;
+        setSavedCharacters((prev) =>
+          prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r))
+        );
+        const curChar = latestCharacterRef.current;
+        if (curChar && curChar.id === updatedRecord.id) {
+          const prevJson = JSON.stringify(curChar);
+          const nextChar = { ...curChar, pendingTransfer: null };
+          const nextJson = JSON.stringify(nextChar);
+          setCharacter(nextChar);
+          setSavedSnapshotJson((snap) => (snap === prevJson ? nextJson : snap));
+        }
+        flashStatus(`Cancelled ownership transfer for "${updatedRecord.name}".`);
+        return true;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [savedCharacters, currentUsername, flashStatus]
+  );
+
+  const handleAcceptCharacterTransfer = useCallback(
+    async (record: StoredCharacterRecord): Promise<boolean> => {
+      if (!isPendingTransferRecipient(record, currentUsername)) {
+        flashStatus('Only the designated recipient can accept this transfer.', 5000);
+        return false;
+      }
+      setIsBusy(true);
+      try {
+        const res = await acceptCharacterTransfer(record, currentUsername);
+        if (!res.record) {
+          flashStatus(res.error ?? 'Failed to accept character transfer.', 6500);
+          return false;
+        }
+        const updatedRecord = res.record;
+        setSavedCharacters((prev) => {
+          const exists = prev.some((r) => r.id === updatedRecord.id);
+          return exists
+            ? prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r))
+            : [updatedRecord, ...prev];
+        });
+
+        const curChar = latestCharacterRef.current;
+        if (curChar && curChar.id === updatedRecord.id) {
+          setCharacter(updatedRecord.data);
+          setSavedSnapshotJson(JSON.stringify(updatedRecord.data));
+        }
+
+        // If the transferred character belongs to a campaign, ensure new owner is in campaigns.member_usernames
+        if (updatedRecord.campaign_id) {
+          let targetCamp = campaigns.find((c) => c.id === updatedRecord.campaign_id) ?? null;
+          if (!targetCamp) {
+            const fetched = await fetchCampaignByIdWithStatus(
+              updatedRecord.campaign_id,
+              currentUsername
+            );
+            targetCamp = fetched.campaign;
+          }
+          if (targetCamp) {
+            const syncRes = await addCampaignMembers(
+              targetCamp,
+              [currentUsername],
+              currentUsername
+            );
+            const finalCamp = syncRes.campaign ?? targetCamp;
+            setCampaigns((prev) => {
+              const exists = prev.some((c) => c.id === finalCamp.id);
+              return exists
+                ? prev.map((c) => (c.id === finalCamp.id ? finalCamp : c))
+                : [finalCamp, ...prev];
+            });
+          }
+        }
+
+        flashStatus(`Ownership of ${updatedRecord.name} accepted`, 4500);
+        return true;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [currentUsername, campaigns, flashStatus]
+  );
+
+  const handleDenyCharacterTransfer = useCallback(
+    async (record: StoredCharacterRecord): Promise<boolean> => {
+      if (!isPendingTransferRecipient(record, currentUsername)) {
+        flashStatus('Only the designated recipient can decline this transfer.', 5000);
+        return false;
+      }
+      setIsBusy(true);
+      try {
+        const res = await denyCharacterTransfer(record, currentUsername);
+        if (!res.record) {
+          flashStatus(res.error ?? 'Failed to decline transfer.', 6500);
+          return false;
+        }
+        const updatedRecord = res.record;
+        setSavedCharacters((prev) =>
+          prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r))
+        );
+        const curChar = latestCharacterRef.current;
+        if (curChar && curChar.id === updatedRecord.id) {
+          const prevJson = JSON.stringify(curChar);
+          const nextChar = { ...curChar, pendingTransfer: null };
+          const nextJson = JSON.stringify(nextChar);
+          setCharacter(nextChar);
+          setSavedSnapshotJson((snap) => (snap === prevJson ? nextJson : snap));
+        }
+        flashStatus('Transfer declined');
+        return true;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [currentUsername, flashStatus]
+  );
+
+  const handlePreviewIncomingTransfer = useCallback(
+    (record: StoredCharacterRecord) => {
+      if (character && character.id === record.id) return;
+      if (
+        hasUnsavedChanges &&
+        !window.confirm('You have unsaved changes. Preview this transferred character and discard them?')
+      ) {
+        return;
+      }
+      cancelPendingRpAutoSave();
+      setCharacter(record.data);
+      setSavedSnapshotJson(JSON.stringify(record.data));
+      setConcentrationPrompt(null);
+      if (record.campaign_id && campaigns.some((c) => c.id === record.campaign_id)) {
+        setViewMode('campaigns');
+        setActiveCampaignId(record.campaign_id);
+        setCampaignSubTab('sheet');
+      } else {
+        setViewMode('standalone');
+      }
+    },
+    [character, hasUnsavedChanges, cancelPendingRpAutoSave, campaigns]
+  );
+
   const handleExportCharacter = useCallback(
     (target: CharacterState) => {
       try {
@@ -3471,6 +3780,7 @@ export default function App() {
             layoutMode="play"
             readOnly={false}
             canManageEditors={canManageActiveCharacter}
+            isOwner={isActiveCharacterOwner}
             isSharedEditor={isActiveSheetShared}
             suggestedEditorPlayers={activeCampaignRosterPlayers}
             isShareBusy={isBusy}
@@ -3478,6 +3788,10 @@ export default function App() {
             onUpdateCharacterEditors={(nextEditors) =>
               handleUpdateCharacterEditors(character.id, nextEditors)
             }
+            onRequestCharacterTransfer={(toUsername) =>
+              handleRequestCharacterTransfer(character.id, toUsername)
+            }
+            onCancelCharacterTransfer={() => handleCancelCharacterTransfer(character.id)}
             onExportCharacter={() => handleExportCharacter(character)}
             onUpdateRpNotes={handleUpdateRpNotes}
             onUpdateCurrency={handleUpdateCurrency}
@@ -3581,12 +3895,17 @@ export default function App() {
               layoutMode="edit"
               readOnly={false}
               canManageEditors={canManageActiveCharacter}
+              isOwner={isActiveCharacterOwner}
               isSharedEditor={isActiveSheetShared}
               suggestedEditorPlayers={activeCampaignRosterPlayers}
               isShareBusy={isBusy}
               onUpdateCharacterEditors={(nextEditors) =>
                 handleUpdateCharacterEditors(character.id, nextEditors)
               }
+              onRequestCharacterTransfer={(toUsername) =>
+                handleRequestCharacterTransfer(character.id, toUsername)
+              }
+              onCancelCharacterTransfer={() => handleCancelCharacterTransfer(character.id)}
               onExportCharacter={() => handleExportCharacter(character)}
               onToggleHeroicInspiration={handleToggleHeroicInspiration}
               onToggleBuff={handleToggleBuff}
@@ -3662,6 +3981,67 @@ export default function App() {
         onOpenQuickSearch={() => setQuickSearchOpen(true)}
       />
 
+      {/* Incoming Character Ownership Transfers Banner */}
+      {incomingTransfers.length > 0 && (
+        <div className="border-b border-zinc-800/90 bg-zinc-900/75">
+          <div className="mx-auto max-w-[1640px] space-y-2 px-5 py-2.5">
+            {incomingTransfers.map((rec) => {
+              const fromUser = rec.data.pendingTransfer?.fromUsername ?? 'Unknown';
+              const isViewingThis = character.id === rec.id;
+              return (
+                <div
+                  key={`transfer-${rec.id}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-700/90 bg-zinc-950/90 px-3.5 py-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5 text-zinc-200">
+                    <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-zinc-300">
+                      Transfer
+                    </span>
+                    <span>
+                      <strong className="font-mono text-zinc-100">@{fromUser}</strong> wants to
+                      transfer <strong className="text-zinc-50">{rec.name}</strong> to you
+                    </span>
+                    {rec.campaign_id && (
+                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[9px] text-zinc-400">
+                        Campaign Character
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {!isViewingThis && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handlePreviewIncomingTransfer(rec)}
+                        className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
+                      >
+                        Preview
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleAcceptCharacterTransfer(rec)}
+                      className="rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleDenyCharacterTransfer(rec)}
+                      className="rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
+                    >
+                      Deny
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {viewMode === 'standalone' ? (
         <main className="mx-auto max-w-[1640px] px-5 py-5">
           {renderCharacterWorkspace(isReadOnlySheet)}
@@ -3733,6 +4113,8 @@ export default function App() {
               handleAssignCharacterToCampaign(charId, null)
             }
             onUpdateCharacterEditors={handleUpdateCharacterEditors}
+            onRequestCharacterTransfer={handleRequestCharacterTransfer}
+            onCancelCharacterTransfer={handleCancelCharacterTransfer}
             onOpenCharacter={handleOpenCampaignCharacter}
             onUpdateInitiative={handleUpdateInitiative}
             onRefreshCampaign={handleRefreshActiveCampaign}
