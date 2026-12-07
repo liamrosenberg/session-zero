@@ -46,12 +46,14 @@ import {
   listCharacters,
   requestCharacterTransfer,
   saveCharacter,
-  subscribeToCampaignCharacters,
+  subscribeToCampaignSync,
   subscribeToUserCharacters,
   updateCharacterCampaign,
   updateCharacterEditors,
+  type CampaignSyncHandle,
   type StorageBackendMode,
   type StoredCharacterRecord,
+  type VitalsBroadcastPayload,
 } from './persistence/storage';
 import {
   addCampaignMembers,
@@ -236,6 +238,7 @@ export default function App() {
   const editVersionRef = useRef<number>(0);
   const vitalsWriteSeqRef = useRef<Record<string, number>>({});
   const vitalsInFlightRef = useRef<Record<string, number>>({});
+  const campaignSyncHandleRef = useRef<CampaignSyncHandle | null>(null);
   const [concentrationPrompt, setConcentrationPrompt] =
     useState<ConcentrationPromptState | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -565,6 +568,87 @@ export default function App() {
     };
   }, [flashStatus, detachPrunedCampaignsInMemory]);
 
+  const broadcastSavedVitals = useCallback((record: StoredCharacterRecord) => {
+    if (!record.campaign_id) return;
+    const handle = campaignSyncHandleRef.current;
+    if (!handle) return;
+    void handle.broadcastVitals({
+      characterId: record.id,
+      currentHp: record.data.currentHp,
+      tempHp: record.data.tempHp,
+      deathSaves: {
+        successes: record.data.deathSaves.successes,
+        failures: record.data.deathSaves.failures,
+      },
+      concentratingSpell: record.data.concentratingSpell,
+      updatedAt: record.updated_at,
+    });
+  }, []);
+
+  const applyIncomingVitalsBroadcast = useCallback((payload: VitalsBroadcastPayload) => {
+    // Skip stale echoes while a local vitals write for this character is in flight
+    if ((vitalsInFlightRef.current[payload.characterId] ?? 0) > 0) return;
+
+    const vitalsPatch: Partial<CharacterState> = {
+      currentHp: payload.currentHp,
+      tempHp: payload.tempHp,
+      deathSaves: {
+        successes: payload.deathSaves.successes,
+        failures: payload.deathSaves.failures,
+      },
+      concentratingSpell: payload.concentratingSpell,
+    };
+
+    const prevRecords = savedCharactersRef.current;
+    if (prevRecords.some((r) => r.id === payload.characterId)) {
+      const updated = prevRecords.map((r) =>
+        r.id === payload.characterId
+          ? {
+              ...r,
+              updated_at: payload.updatedAt,
+              data: {
+                ...r.data,
+                ...vitalsPatch,
+              },
+            }
+          : r
+      );
+      savedCharactersRef.current = updated;
+      setSavedCharacters(updated);
+    }
+
+    const openChar = latestCharacterRef.current;
+    if (openChar && openChar.id === payload.characterId) {
+      const wasClean =
+        isReadOnlyRef.current || savedSnapshotJsonRef.current === JSON.stringify(openChar);
+      const merged: CharacterState = {
+        ...openChar,
+        ...vitalsPatch,
+      };
+      latestCharacterRef.current = merged;
+      setCharacter(merged);
+
+      if (wasClean) {
+        const mergedJson = JSON.stringify(merged);
+        savedSnapshotJsonRef.current = mergedJson;
+        setSavedSnapshotJson(mergedJson);
+      } else {
+        const patchedSnap = patchSnapshotJsonFields(savedSnapshotJsonRef.current, vitalsPatch);
+        if (patchedSnap !== null) {
+          savedSnapshotJsonRef.current = patchedSnap;
+          setSavedSnapshotJson(patchedSnap);
+        }
+      }
+
+      if (
+        (payload.currentHp !== null && payload.currentHp <= 0) ||
+        !payload.concentratingSpell
+      ) {
+        setConcentrationPrompt(null);
+      }
+    }
+  }, []);
+
   const applyIncomingRealtimeCharacter = useCallback(
     (rec: StoredCharacterRecord, requireRelevance = false) => {
       // Skip our own in-flight vitals save echo so rapid local clicks are never clobbered
@@ -655,12 +739,15 @@ export default function App() {
     };
   }, [activeCampaignId, currentUsername, detachPrunedCampaignsInMemory, flashStatus]);
 
-  // Subscribe to live Realtime changes on `public.characters` whenever viewing a campaign
-  // OR viewing a character that belongs to a campaign (`character.campaignId`).
-  const liveCampaignIdForChars = activeCampaignId ?? character?.campaignId ?? null;
+  // Subscribe to unified `campaign-sync-${liveCampaignId}` Realtime channel (Postgres Changes + Broadcast)
+  // whenever viewing a campaign OR viewing a character that belongs to a campaign (`character.campaignId`).
+  const liveCampaignIdForChars = activeCampaignId || character?.campaignId || null;
   useEffect(() => {
-    if (!liveCampaignIdForChars) return;
-    const unsubChars = subscribeToCampaignCharacters(liveCampaignIdForChars, {
+    if (!liveCampaignIdForChars) {
+      campaignSyncHandleRef.current = null;
+      return;
+    }
+    const syncHandle = subscribeToCampaignSync(liveCampaignIdForChars, {
       onUpsert: (rec) => {
         applyIncomingRealtimeCharacter(rec, false);
       },
@@ -674,12 +761,24 @@ export default function App() {
           flashStatus(`"${openChar.name}" was deleted remotely.`, 6000);
         }
       },
+      onVitalsBroadcast: (payload) => {
+        applyIncomingVitalsBroadcast(payload);
+      },
     });
+    campaignSyncHandleRef.current = syncHandle;
 
     return () => {
-      unsubChars();
+      if (campaignSyncHandleRef.current === syncHandle) {
+        campaignSyncHandleRef.current = null;
+      }
+      syncHandle.unsubscribe();
     };
-  }, [liveCampaignIdForChars, applyIncomingRealtimeCharacter, flashStatus]);
+  }, [
+    liveCampaignIdForChars,
+    applyIncomingRealtimeCharacter,
+    applyIncomingVitalsBroadcast,
+    flashStatus,
+  ]);
 
   // Global Realtime subscription for incoming, cancelled, accepted, and denied character transfers
   useEffect(() => {
@@ -783,6 +882,7 @@ export default function App() {
           savedSnapshotJsonRef.current = persistedJson;
           setSavedSnapshotJson(persistedJson);
           setAutoSaveStatus('saved');
+          broadcastSavedVitals(res.record);
 
           if (res.notice) {
             flashStatus(res.notice, 6000);
@@ -818,6 +918,7 @@ export default function App() {
     currentSnapshotJson,
     savedSnapshotJson,
     currentUsername,
+    broadcastSavedVitals,
     detachPrunedCampaignsInMemory,
     flashStatus,
   ]);
@@ -957,6 +1058,8 @@ export default function App() {
           if (res.warning) {
             console.error('[Session Zero] Live vitals sync warning:', res.warning);
             flashStatus(res.warning, 6000);
+          } else {
+            broadcastSavedVitals(res.record);
           }
         } catch (err) {
           console.error('[Session Zero] Live vitals auto-save failed:', err);
@@ -972,7 +1075,7 @@ export default function App() {
         }
       })();
     },
-    [currentUsername, flashStatus]
+    [currentUsername, broadcastSavedVitals, flashStatus]
   );
 
   const buildCampaignSourceSet = useCallback(
@@ -2537,6 +2640,9 @@ export default function App() {
       }
 
       setAutoSaveStatus(res.warning ? 'error' : 'saved');
+      if (!res.warning) {
+        broadcastSavedVitals(res.record);
+      }
 
       if (res.notice) {
         flashStatus(res.notice, 6500);
@@ -2559,6 +2665,7 @@ export default function App() {
     isReadOnlySheet,
     cancelPendingRpAutoSave,
     currentUsername,
+    broadcastSavedVitals,
     detachPrunedCampaignsInMemory,
     flashStatus,
   ]);
@@ -4041,6 +4148,8 @@ export default function App() {
         if (res.warning) {
           console.error('[Session Zero] Initiative vitals write warning:', res.warning);
           flashStatus(res.warning, 6000);
+        } else {
+          broadcastSavedVitals(res.record);
         }
       } catch (err) {
         console.error('[Session Zero] Initiative vitals saveCharacter failed:', err);
@@ -4055,7 +4164,7 @@ export default function App() {
         );
       }
     },
-    [compendium, campaigns, activeCampaign, currentUsername, flashStatus]
+    [compendium, campaigns, activeCampaign, currentUsername, broadcastSavedVitals, flashStatus]
   );
 
   const handleRefreshActiveCampaign = useCallback(async () => {

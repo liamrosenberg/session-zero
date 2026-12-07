@@ -443,33 +443,6 @@ export function TopBar({
                   <div className="hidden h-4 w-px bg-zinc-800 sm:block" />
 
                   <div className="flex items-center gap-2">
-                    {autoSaveEnabled ? (
-                      autoSaveStatus === 'saving' ? (
-                        <span className="hidden text-[11px] font-medium text-zinc-400 sm:inline">
-                          Saving…
-                        </span>
-                      ) : autoSaveStatus === 'error' && isDirty ? (
-                        <span
-                          title="Auto-save failed — click Save to retry"
-                          className="hidden text-[11px] font-medium text-zinc-300 sm:inline"
-                        >
-                          Save failed
-                        </span>
-                      ) : !isDirty ? (
-                        <span className="hidden text-[11px] text-zinc-500 sm:inline">
-                          Saved
-                        </span>
-                      ) : (
-                        <span className="hidden text-[11px] text-zinc-500 sm:inline">
-                          Unsaved…
-                        </span>
-                      )
-                    ) : isDirty ? (
-                      <span className="hidden text-[11px] font-medium text-zinc-400 sm:inline">
-                        Unsaved changes
-                      </span>
-                    ) : null}
-
                     <button
                       type="button"
                       role="switch"
@@ -509,11 +482,13 @@ export function TopBar({
                       disabled={isBusy || autoSaveStatus === 'saving'}
                       onClick={onSave}
                       title={
-                        isDirty
-                          ? autoSaveEnabled
-                            ? 'Unsaved changes — click to save immediately'
-                            : 'Unsaved changes — click to save'
-                          : 'All changes saved'
+                        autoSaveStatus === 'error' && isDirty
+                          ? 'Auto-save failed — click Save to retry'
+                          : isDirty
+                            ? autoSaveEnabled
+                              ? 'Unsaved changes — click to save immediately'
+                              : 'Unsaved changes — click to save'
+                            : 'All changes saved'
                       }
                       className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition disabled:opacity-50 ${
                         isDirty
@@ -526,9 +501,11 @@ export function TopBar({
                       <span>
                         {autoSaveStatus === 'saving'
                           ? 'Saving…'
-                          : isDirty
-                            ? 'Save'
-                            : 'Saved'}
+                          : autoSaveStatus === 'error' && isDirty
+                            ? 'Retry Save'
+                            : isDirty
+                              ? 'Save'
+                              : 'Saved'}
                       </span>
                     </button>
                   </div>

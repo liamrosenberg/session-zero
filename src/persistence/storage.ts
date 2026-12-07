@@ -1108,6 +1108,212 @@ export async function deleteCharacter(id: string): Promise<{
   return { backend: 'local' };
 }
 
+export interface VitalsBroadcastPayload {
+  characterId: string;
+  currentHp: number | null;
+  tempHp: number;
+  deathSaves: { successes: number; failures: number };
+  concentratingSpell: string | null;
+  updatedAt: string;
+  senderId?: string;
+}
+
+export interface CampaignSyncHandle {
+  unsubscribe: () => void;
+  broadcastVitals: (payload: Omit<VitalsBroadcastPayload, 'senderId'>) => Promise<void>;
+}
+
+const CLIENT_SYNC_SENDER_ID = `client-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** Update localStorage character vitals cache in-place when a live broadcast arrives */
+export function patchLocalCharacterVitalsCache(payload: VitalsBroadcastPayload): void {
+  const local = readLocalRecords();
+  let changed = false;
+  const next = local.map((rec) => {
+    if (rec.id !== payload.characterId) return rec;
+    changed = true;
+    return {
+      ...rec,
+      updated_at: payload.updatedAt,
+      data: {
+        ...rec.data,
+        currentHp: payload.currentHp,
+        tempHp: payload.tempHp,
+        deathSaves: {
+          successes: payload.deathSaves.successes,
+          failures: payload.deathSaves.failures,
+        },
+        concentratingSpell: payload.concentratingSpell,
+      },
+    };
+  });
+  if (changed) writeLocalRecords(next);
+}
+
+function normalizeVitalsBroadcast(raw: unknown): VitalsBroadcastPayload | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.characterId !== 'string' || !p.characterId.trim()) return null;
+  const rawDs = (p.deathSaves && typeof p.deathSaves === 'object'
+    ? (p.deathSaves as Record<string, unknown>)
+    : {}) as Record<string, unknown>;
+  const currentHp =
+    typeof p.currentHp === 'number' && Number.isFinite(p.currentHp)
+      ? Math.max(0, Math.floor(p.currentHp))
+      : null;
+  const tempHp =
+    typeof p.tempHp === 'number' && Number.isFinite(p.tempHp)
+      ? Math.max(0, Math.floor(p.tempHp))
+      : 0;
+  const successes = Math.max(0, Math.min(3, Math.floor(Number(rawDs.successes) || 0)));
+  const failures = Math.max(0, Math.min(3, Math.floor(Number(rawDs.failures) || 0)));
+  const concentratingSpell =
+    typeof p.concentratingSpell === 'string' && p.concentratingSpell.trim()
+      ? p.concentratingSpell.trim()
+      : null;
+  const updatedAt =
+    typeof p.updatedAt === 'string' && p.updatedAt ? p.updatedAt : new Date().toISOString();
+  const senderId = typeof p.senderId === 'string' ? p.senderId : undefined;
+  return {
+    characterId: p.characterId.trim(),
+    currentHp,
+    tempHp,
+    deathSaves: { successes, failures },
+    concentratingSpell,
+    updatedAt,
+    senderId,
+  };
+}
+
+/**
+ * Subscribe to a unified `campaign-sync-${campaignId}` Supabase Realtime channel combining:
+ * 1. Postgres Changes (`*` on `public.characters`, filtered client-side so server filters never drop updates)
+ * 2. Realtime Broadcast (`event: 'vitals-update'`) for instant cross-client HP / Temp HP / Death Saves / Concentration sync
+ * 3. Same-origin BroadcastChannel fallback for multi-tab local/offline reliability
+ */
+export function subscribeToCampaignSync(
+  campaignId: string,
+  handlers: {
+    onUpsert: (record: StoredCharacterRecord) => void;
+    onDelete: (characterId: string) => void;
+    onVitalsBroadcast: (payload: VitalsBroadcastPayload) => void;
+  }
+): CampaignSyncHandle {
+  const topic = `campaign-sync-${campaignId}`;
+  let localBc: BroadcastChannel | null = null;
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      localBc = new BroadcastChannel(`session-zero:${topic}`);
+      localBc.onmessage = (event) => {
+        const parsed = normalizeVitalsBroadcast(event.data);
+        if (!parsed || parsed.senderId === CLIENT_SYNC_SENDER_ID) return;
+        patchLocalCharacterVitalsCache(parsed);
+        handlers.onVitalsBroadcast(parsed);
+      };
+    } catch {
+      localBc = null;
+    }
+  }
+
+  const channel =
+    supabase && typeof supabase.channel === 'function'
+      ? supabase
+          .channel(topic, {
+            config: {
+              broadcast: { self: false, ack: false },
+            },
+          })
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'characters',
+            },
+            (payload) => {
+              if (payload.eventType === 'DELETE') {
+                const oldId = (payload.old as { id?: unknown } | null)?.id;
+                if (typeof oldId === 'string' && oldId) {
+                  deleteLocalRecord(oldId);
+                  clearCharacterDirty(oldId);
+                  handlers.onDelete(oldId);
+                }
+                return;
+              }
+              const norm = normalizeRecord(payload.new, true);
+              if (!norm) return;
+              const oldCampId = (payload.old as { campaign_id?: unknown } | null)?.campaign_id;
+              // Filter client-side: propagate any row belonging to this campaign or any UPDATE
+              if (
+                norm.campaign_id === campaignId ||
+                oldCampId === campaignId ||
+                payload.eventType === 'UPDATE'
+              ) {
+                if (norm.campaign_id === campaignId) {
+                  upsertLocalRecord(norm.data);
+                }
+                handlers.onUpsert(norm);
+              }
+            }
+          )
+          .on('broadcast', { event: 'vitals-update' }, (msg) => {
+            const parsed = normalizeVitalsBroadcast(msg?.payload);
+            if (!parsed || parsed.senderId === CLIENT_SYNC_SENDER_ID) return;
+            patchLocalCharacterVitalsCache(parsed);
+            handlers.onVitalsBroadcast(parsed);
+          })
+          .subscribe((status, err) => {
+            if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+              console.warn(`[Session Zero] Realtime channel "${topic}" issue:`, status, err);
+            }
+          })
+      : null;
+
+  const broadcastVitals = async (
+    payload: Omit<VitalsBroadcastPayload, 'senderId'>
+  ): Promise<void> => {
+    const fullPayload: VitalsBroadcastPayload = {
+      ...payload,
+      senderId: CLIENT_SYNC_SENDER_ID,
+    };
+    if (localBc) {
+      try {
+        localBc.postMessage(fullPayload);
+      } catch {
+        // ignore closed channel
+      }
+    }
+    if (channel && typeof channel.send === 'function') {
+      try {
+        await channel.send({
+          type: 'broadcast',
+          event: 'vitals-update',
+          payload: fullPayload,
+        });
+      } catch (err) {
+        console.warn(`[Session Zero] Broadcast vitals-update failed on "${topic}":`, err);
+      }
+    }
+  };
+
+  return {
+    broadcastVitals,
+    unsubscribe: () => {
+      if (localBc) {
+        try {
+          localBc.close();
+        } catch {
+          // ignore
+        }
+        localBc = null;
+      }
+      if (channel && supabase) {
+        supabase.removeChannel(channel);
+      }
+    },
+  };
+}
+
 /** Subscribe to live Supabase Realtime changes on `public.characters` for an active campaign.
  *  Delivers upserts (including campaign_id detachments/moves) and deletes. */
 export function subscribeToCampaignCharacters(
@@ -1117,53 +1323,11 @@ export function subscribeToCampaignCharacters(
     onDelete: (characterId: string) => void;
   }
 ): () => void {
-  if (!supabase || typeof supabase.channel !== 'function') return () => {};
-
-  const channelName = `campaign-chars-${campaignId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const channel = supabase
-    .channel(channelName)
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'characters',
-      },
-      (payload) => {
-        if (payload.eventType === 'DELETE') {
-          const oldId = (payload.old as { id?: unknown } | null)?.id;
-          if (typeof oldId === 'string' && oldId) {
-            deleteLocalRecord(oldId);
-            clearCharacterDirty(oldId);
-            handlers.onDelete(oldId);
-          }
-          return;
-        }
-        const norm = normalizeRecord(payload.new, true);
-        if (!norm) return;
-        const oldCampId = (payload.old as { campaign_id?: unknown } | null)?.campaign_id;
-        // Propagate if the row belongs to this campaign OR was updated (e.g. detached from it)
-        if (
-          norm.campaign_id === campaignId ||
-          oldCampId === campaignId ||
-          payload.eventType === 'UPDATE'
-        ) {
-          if (norm.campaign_id === campaignId) {
-            upsertLocalRecord(norm.data);
-          }
-          handlers.onUpsert(norm);
-        }
-      }
-    )
-    .subscribe((status, err) => {
-      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        console.warn('[Session Zero] Campaign characters Realtime subscription issue:', status, err);
-      }
-    });
-
-  return () => {
-    supabase?.removeChannel(channel);
-  };
+  const handle = subscribeToCampaignSync(campaignId, {
+    ...handlers,
+    onVitalsBroadcast: () => {},
+  });
+  return handle.unsubscribe;
 }
 
 /** Subscribe to live Supabase Realtime changes on `public.characters` relevant to `currentUsername`
