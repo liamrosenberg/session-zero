@@ -767,21 +767,36 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
       updated_at: '2026-01-01T00:00:00.000Z',
     };
 
+    const updatePayloads: Record<string, unknown>[] = [];
     mockFrom.mockReturnValue({
-      update: (payload: Record<string, unknown>) => ({
-        eq: () => ({
-          select: () => ({
-            single: async () => ({
-              data: { ...camp, ...payload },
-              error: null,
+      update: (payload: Record<string, unknown>) => {
+        updatePayloads.push(payload);
+        return {
+          eq: () => ({
+            select: () => ({
+              single: async () => ({
+                data: { ...camp, ...payload },
+                error: null,
+              }),
             }),
           }),
-        }),
-      }),
+        };
+      },
     });
 
-    const srcRes = await updateCampaignAllowedSources(camp, ['XPHB', 'XDMG']);
-    expect(srcRes.campaign?.allowed_sources).toEqual(['XPHB', 'XDMG']);
+    const srcRes = await updateCampaignAllowedSources(camp, ['XPHB', 'XDMG', 'XMM']);
+    expect(srcRes.campaign?.allowed_sources).toEqual(['XPHB', 'XDMG', 'XMM']);
+    expect(updatePayloads[0]).toHaveProperty('allowed_sources', ['XPHB', 'XDMG', 'XMM']);
+    // Sanitized view for players preserves allowed_sources during Realtime sync
+    expect(sanitizeCampaignForUser(srcRes.campaign!, 'Sam').allowed_sources).toEqual([
+      'XPHB',
+      'XDMG',
+      'XMM',
+    ]);
+
+    const allSrcRes = await updateCampaignAllowedSources(srcRes.campaign!, null);
+    expect(allSrcRes.campaign?.allowed_sources).toBeNull();
+    expect(updatePayloads[1]).toHaveProperty('allowed_sources', null);
 
     const sharedRes = await saveCampaignSharedData(camp, normShared);
     expect(sharedRes.campaign?.shared_data.dmNotes).toBe('BBEG is the mayor');

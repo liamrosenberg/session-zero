@@ -163,7 +163,12 @@ export function CampaignView({
   const [showSettings, setShowSettings] = useState(false);
   const [newEditorInput, setNewEditorInput] = useState('');
   const [editorHint, setEditorHint] = useState<string | null>(null);
-  const [draftSources, setDraftSources] = useState<string[] | null>(campaign.allowed_sources);
+  const [sourcesSaveStatus, setSourcesSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>(
+    'idle'
+  );
+  const [sourcesHint, setSourcesHint] = useState<string | null>(null);
+  const sourcesSaveSeqRef = useRef(0);
+  const sourcesSavedTimerRef = useRef<number | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const primaryDm = isPrimaryDm(campaign, currentUsername);
@@ -172,32 +177,42 @@ export function CampaignView({
   const editors = campaign.editor_usernames ?? [];
 
   const availableSources = useMemo(() => collectAvailableSources(compendium), [compendium]);
+  const allowedSources = campaign.allowed_sources;
 
-  const sourcesDirty = useMemo(() => {
-    const a = campaign.allowed_sources;
-    const b = draftSources;
-    if (a === null && b === null) return false;
-    if (a === null || b === null) return true;
-    if (a.length !== b.length) return true;
+  const sourcesEqual = (a: string[] | null, b: string[] | null): boolean => {
+    if (a === null && b === null) return true;
+    if (a === null || b === null) return false;
+    if (a.length !== b.length) return false;
     const setA = new Set(a.map((s) => s.toUpperCase()));
-    return b.some((s) => !setA.has(s.toUpperCase()));
-  }, [campaign.allowed_sources, draftSources]);
+    return b.every((s) => setA.has(s.toUpperCase()));
+  };
 
-  const sourcesDirtyRef = useRef(false);
-  sourcesDirtyRef.current = sourcesDirty;
-  const lastSyncedCampIdRef = useRef(campaign.id);
+  const is2024CoreActive = useMemo(
+    () => sourcesEqual(allowedSources, getCoreSourcesForRuleset('2024')),
+    [allowedSources]
+  );
+  const is2014CoreActive = useMemo(
+    () => sourcesEqual(allowedSources, getCoreSourcesForRuleset('2014')),
+    [allowedSources]
+  );
 
-  // U4: Preserve unsaved draftSources edits across unrelated Realtime campaign updates
+  // Reset transient sourcebook status when switching campaigns
   useEffect(() => {
-    if (lastSyncedCampIdRef.current !== campaign.id) {
-      lastSyncedCampIdRef.current = campaign.id;
-      setDraftSources(campaign.allowed_sources);
-      return;
+    setSourcesSaveStatus('idle');
+    setSourcesHint(null);
+    if (sourcesSavedTimerRef.current !== null) {
+      window.clearTimeout(sourcesSavedTimerRef.current);
+      sourcesSavedTimerRef.current = null;
     }
-    if (!sourcesDirtyRef.current) {
-      setDraftSources(campaign.allowed_sources);
-    }
-  }, [campaign.id, campaign.allowed_sources]);
+  }, [campaign.id]);
+
+  useEffect(() => {
+    return () => {
+      if (sourcesSavedTimerRef.current !== null) {
+        window.clearTimeout(sourcesSavedTimerRef.current);
+      }
+    };
+  }, []);
 
   // U6: Immediately exit inline rename if permissions drop (e.g. switching @Username)
   useEffect(() => {
@@ -207,12 +222,43 @@ export function CampaignView({
     }
   }, [primaryDm, editingName, campaign.name]);
 
-  const toggleDraftSource = (code: string) => {
+  const commitAllowedSources = async (nextSources: string[] | null) => {
+    if (!canManage) return;
+    setSourcesHint(null);
+    if (sourcesEqual(allowedSources, nextSources)) return;
+
+    const seq = sourcesSaveSeqRef.current + 1;
+    sourcesSaveSeqRef.current = seq;
+    if (sourcesSavedTimerRef.current !== null) {
+      window.clearTimeout(sourcesSavedTimerRef.current);
+      sourcesSavedTimerRef.current = null;
+    }
+    setSourcesSaveStatus('saving');
+
+    const ok = await onUpdateAllowedSources(nextSources);
+    if (sourcesSaveSeqRef.current !== seq) return;
+
+    if (ok) {
+      setSourcesSaveStatus('saved');
+      sourcesSavedTimerRef.current = window.setTimeout(() => {
+        sourcesSavedTimerRef.current = null;
+        setSourcesSaveStatus((cur) => (cur === 'saved' ? 'idle' : cur));
+      }, 2400);
+    } else {
+      setSourcesSaveStatus('error');
+    }
+  };
+
+  const toggleAllowedSource = (code: string) => {
     const upper = code.toUpperCase();
-    const base = draftSources === null ? [...availableSources] : [...draftSources];
+    const base = allowedSources === null ? [...availableSources] : [...allowedSources];
     const exists = base.some((s) => s.toUpperCase() === upper);
     const next = exists ? base.filter((s) => s.toUpperCase() !== upper) : [...base, code];
-    setDraftSources(next.length >= availableSources.length ? null : next);
+    if (next.length === 0) {
+      setSourcesHint('At least 1 sourcebook must remain selected, or click Allow All.');
+      return;
+    }
+    void commitAllowedSources(next.length >= availableSources.length ? null : next);
   };
 
   const rosterEntries = useMemo(() => {
@@ -531,95 +577,89 @@ export function CampaignView({
                 type="button"
                 onClick={() => setShowSettings(false)}
                 aria-label="Close campaign settings"
-                className="rounded p-1 text-zinc-500 transition hover:text-zinc-200"
+                className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
               >
-                <X className="h-3.5 w-3.5" />
+                Done
+                <X className="h-3 w-3" />
               </button>
             </div>
 
             {/* 1. Allowed Sourcebooks (Primary DM & Co-DM) */}
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Filter className="h-3.5 w-3.5 text-zinc-400" />
                   <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
                     Allowed Sourcebooks
                   </h4>
                   <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-400">
-                    {draftSources === null
+                    {allowedSources === null
                       ? 'All Allowed'
-                      : `${draftSources.length} of ${availableSources.length} allowed`}
+                      : `${allowedSources.length} of ${availableSources.length} allowed`}
                   </span>
+                  {sourcesSaveStatus === 'saving' && (
+                    <span className="font-mono text-[10px] text-zinc-400">Saving…</span>
+                  )}
+                  {sourcesSaveStatus === 'saved' && (
+                    <span className="inline-flex items-center gap-0.5 font-mono text-[10px] text-zinc-400">
+                      <Check className="h-2.5 w-2.5 text-zinc-300" />
+                      Saved
+                    </span>
+                  )}
+                  {sourcesSaveStatus === 'error' && (
+                    <span className="font-mono text-[10px] text-red-400">Save failed</span>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={isBusy}
-                    onClick={() => setDraftSources(null)}
+                    onClick={() => void commitAllowedSources(null)}
                     className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
-                      draftSources === null
+                      allowedSources === null
                         ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
-                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
                     }`}
                   >
                     Allow All
                   </button>
                   <button
                     type="button"
-                    disabled={isBusy}
-                    onClick={() => setDraftSources(getCoreSourcesForRuleset('2024'))}
-                    className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                    onClick={() => void commitAllowedSources(getCoreSourcesForRuleset('2024'))}
+                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                      is2024CoreActive
+                        ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                    }`}
                   >
                     2024 Core
                   </button>
                   <button
                     type="button"
-                    disabled={isBusy}
-                    onClick={() => setDraftSources(getCoreSourcesForRuleset('2014'))}
-                    className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                    onClick={() => void commitAllowedSources(getCoreSourcesForRuleset('2014'))}
+                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                      is2014CoreActive
+                        ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                    }`}
                   >
                     2014 Core
                   </button>
-                  {sourcesDirty && (
-                    <button
-                      type="button"
-                      disabled={isBusy || (draftSources !== null && draftSources.length === 0)}
-                      title={
-                        draftSources !== null && draftSources.length === 0
-                          ? 'Select at least 1 sourcebook or click Allow All'
-                          : 'Save campaign sourcebook restrictions'
-                      }
-                      onClick={() => {
-                        if (draftSources !== null && draftSources.length === 0) return;
-                        void onUpdateAllowedSources(draftSources);
-                      }}
-                      className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-950 transition hover:bg-white disabled:opacity-40"
-                    >
-                      <Check className="h-3 w-3" />
-                      Save Sourcebooks
-                    </button>
-                  )}
                 </div>
               </div>
 
-              {draftSources !== null && draftSources.length === 0 && (
-                <p className="text-[10px] text-zinc-400">
-                  Select at least 1 sourcebook before saving, or click <strong className="text-zinc-200">Allow All</strong>.
-                </p>
-              )}
+              {sourcesHint && <p className="text-[10px] text-zinc-400">{sourcesHint}</p>}
 
               <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5">
                 {availableSources.map((code) => {
                   const active =
-                    draftSources === null ||
-                    draftSources.some((s) => s.toUpperCase() === code.toUpperCase());
+                    allowedSources === null ||
+                    allowedSources.some((s) => s.toUpperCase() === code.toUpperCase());
                   return (
                     <button
                       key={`camp-src-${code}`}
                       type="button"
-                      disabled={isBusy}
-                      onClick={() => toggleDraftSource(code)}
+                      onClick={() => toggleAllowedSource(code)}
                       title={getSourceLabel(code)}
                       className={`rounded border px-2 py-0.5 font-mono text-[10px] font-medium transition ${
                         active

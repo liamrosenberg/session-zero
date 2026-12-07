@@ -721,13 +721,31 @@ export default function App() {
     [currentUsername]
   );
 
-  // U4: Subscribe to Supabase Realtime UPDATE/DELETE on the active campaign
+  // U4: Subscribe to Supabase Realtime UPDATE/DELETE on the active (or open-character's) campaign
+  const liveCampaignIdForChars = activeCampaignId || character?.campaignId || null;
+  const sourcesSaveSeqRef = useRef(0);
+  const sourcesInFlightRef = useRef<{
+    campaignId: string;
+    count: number;
+    rollbackSources: string[] | null;
+  } | null>(null);
+
   useEffect(() => {
-    if (!activeCampaignId) return;
+    if (!liveCampaignIdForChars) return;
     const unsubCampaign = subscribeToCampaign(
-      activeCampaignId,
+      liveCampaignIdForChars,
       (updated) => {
-        setCampaigns((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+        setCampaigns((prev) =>
+          prev.map((c) => {
+            if (c.id !== updated.id) return c;
+            const inFlight = sourcesInFlightRef.current;
+            if (inFlight && inFlight.campaignId === updated.id && inFlight.count > 0) {
+              // Preserve newer optimistic allowed_sources while a local write is still in flight
+              return { ...updated, allowed_sources: c.allowed_sources };
+            }
+            return updated;
+          })
+        );
       },
       currentUsername,
       (deletedId) => {
@@ -740,11 +758,10 @@ export default function App() {
     return () => {
       unsubCampaign();
     };
-  }, [activeCampaignId, currentUsername, detachPrunedCampaignsInMemory, flashStatus]);
+  }, [liveCampaignIdForChars, currentUsername, detachPrunedCampaignsInMemory, flashStatus]);
 
   // Subscribe to unified `campaign-sync-${liveCampaignId}` Realtime channel (Postgres Changes + Broadcast)
   // whenever viewing a campaign OR viewing a character that belongs to a campaign (`character.campaignId`).
-  const liveCampaignIdForChars = activeCampaignId || character?.campaignId || null;
   useEffect(() => {
     if (!liveCampaignIdForChars) {
       campaignSyncHandleRef.current = null;
@@ -3115,22 +3132,55 @@ export default function App() {
   const handleUpdateCampaignAllowedSources = useCallback(
     async (allowedSources: string[] | null): Promise<boolean> => {
       if (!activeCampaign || !canEditCampaign(activeCampaign, currentUsername)) return false;
-      setIsBusy(true);
+
+      const campaignId = activeCampaign.id;
+      const normalizedNext = normalizeAllowedSources(allowedSources);
+      const existingInFlight = sourcesInFlightRef.current;
+      const rollbackSources =
+        existingInFlight && existingInFlight.campaignId === campaignId && existingInFlight.count > 0
+          ? existingInFlight.rollbackSources
+          : activeCampaign.allowed_sources;
+
+      sourcesInFlightRef.current = {
+        campaignId,
+        count:
+          existingInFlight && existingInFlight.campaignId === campaignId
+            ? existingInFlight.count + 1
+            : 1,
+        rollbackSources,
+      };
+      const seq = sourcesSaveSeqRef.current + 1;
+      sourcesSaveSeqRef.current = seq;
+
+      // Optimistically update local state immediately so CampaignView, InitiativeTracker,
+      // QuickSearch, and Character Builder reflect the change right away
+      setCampaigns((prev) =>
+        prev.map((c) => (c.id === campaignId ? { ...c, allowed_sources: normalizedNext } : c))
+      );
+
       try {
-        const res = await updateCampaignAllowedSources(activeCampaign, allowedSources);
+        const res = await updateCampaignAllowedSources(activeCampaign, normalizedNext);
+        if (sourcesSaveSeqRef.current !== seq) {
+          return Boolean(res.campaign);
+        }
         if (!res.campaign) {
+          // Revert optimistic change on Supabase write failure
+          setCampaigns((prev) =>
+            prev.map((c) =>
+              c.id === campaignId ? { ...c, allowed_sources: rollbackSources } : c
+            )
+          );
           flashStatus(res.error ?? 'Failed to update allowed sourcebooks.', 6500);
           return false;
         }
         setCampaigns((prev) => prev.map((c) => (c.id === res.campaign!.id ? res.campaign! : c)));
-        flashStatus(
-          res.campaign.allowed_sources === null
-            ? 'All sourcebooks are now allowed for this campaign.'
-            : `Restricted campaign to ${res.campaign.allowed_sources.length} sourcebook${res.campaign.allowed_sources.length === 1 ? '' : 's'}.`
-        );
         return true;
       } finally {
-        setIsBusy(false);
+        const cur = sourcesInFlightRef.current;
+        if (cur && cur.campaignId === campaignId) {
+          const remaining = cur.count - 1;
+          sourcesInFlightRef.current = remaining > 0 ? { ...cur, count: remaining } : null;
+        }
       }
     },
     [activeCampaign, currentUsername, flashStatus]
