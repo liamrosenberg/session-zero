@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Search, Shield, Skull, Sparkles, Swords, X } from 'lucide-react';
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  Shield,
+  Skull,
+  Sparkles,
+  Swords,
+  X,
+} from 'lucide-react';
 import type { CompendiumData, Ruleset } from '../types/compendium';
 import type { MonsterIndexEntry, MonsterStatBlock } from '../types/monster';
 import { STANDARD_CONDITIONS, WEAPON_MASTERY_DESCRIPTIONS } from '../engine/constants';
@@ -42,7 +52,7 @@ interface CompendiumSearchModalProps {
   allowedSources?: string[] | null;
 }
 
-const MAX_VISIBLE_RESULTS = 40;
+const PAGE_SIZE = 40;
 
 const CATEGORY_TABS: Array<{ id: QuickSearchCategory; label: string }> = [
   { id: 'all', label: 'All' },
@@ -364,6 +374,7 @@ export function CompendiumSearchModal({
 }: CompendiumSearchModalProps) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<QuickSearchCategory>('all');
+  const [page, setPage] = useState(1);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [showAllSources, setShowAllSources] = useState(false);
 
@@ -377,6 +388,7 @@ export function CompendiumSearchModal({
   const [statBlockError, setStatBlockError] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const resultsListRef = useRef<HTMLDivElement>(null);
   const activeItemRef = useRef<HTMLButtonElement>(null);
   const statBlockSeqRef = useRef(0);
   const statBlockTimerRef = useRef<number | null>(null);
@@ -426,7 +438,7 @@ export function CompendiumSearchModal({
     [baseSearchIndex, monsterSearchEntries]
   );
 
-  const results = useMemo(() => {
+  const filteredResults = useMemo(() => {
     const q = query.trim().toLowerCase();
     const enforceSources = Boolean(effectiveSourceSet && !showAllSources);
     const scored: Array<{ entry: SearchEntry; score: number }> = [];
@@ -448,10 +460,32 @@ export function CompendiumSearchModal({
     scored.sort(
       (a, b) => b.score - a.score || a.entry.title.localeCompare(b.entry.title)
     );
-    return scored.slice(0, MAX_VISIBLE_RESULTS).map((s) => s.entry);
+    return scored.map((s) => s.entry);
   }, [searchIndex, query, category, ruleset, effectiveSourceSet, showAllSources]);
 
-  const activeEntry = results[Math.min(selectedIndex, Math.max(0, results.length - 1))] ?? null;
+  const totalPages = Math.max(1, Math.ceil(filteredResults.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * PAGE_SIZE;
+
+  const pageResults = useMemo(
+    () => filteredResults.slice(pageStart, pageStart + PAGE_SIZE),
+    [filteredResults, pageStart]
+  );
+
+  const activeEntry =
+    pageResults[Math.min(selectedIndex, Math.max(0, pageResults.length - 1))] ?? null;
+
+  const goToPage = useCallback(
+    (nextPage: number) => {
+      const clamped = Math.max(1, Math.min(totalPages, nextPage));
+      setPage(clamped);
+      setSelectedIndex(0);
+      if (resultsListRef.current) {
+        resultsListRef.current.scrollTop = 0;
+      }
+    },
+    [totalPages]
+  );
 
   const fetchMonsterStatBlockNow = useCallback(
     (monsterId: string) => {
@@ -515,7 +549,11 @@ export function CompendiumSearchModal({
 
   useEffect(() => {
     if (!open) return;
+    setPage(1);
     setSelectedIndex(0);
+    if (resultsListRef.current) {
+      resultsListRef.current.scrollTop = 0;
+    }
     const raf = window.requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
@@ -524,13 +562,17 @@ export function CompendiumSearchModal({
   }, [open]);
 
   useEffect(() => {
+    setPage(1);
     setSelectedIndex(0);
-  }, [query, category, showAllSources]);
+    if (resultsListRef.current) {
+      resultsListRef.current.scrollTop = 0;
+    }
+  }, [query, category, showAllSources, allowedSources]);
 
   useEffect(() => {
     if (!open) return;
     activeItemRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [open, selectedIndex]);
+  }, [open, selectedIndex, safePage]);
 
   useEffect(() => {
     if (!open) return;
@@ -540,13 +582,15 @@ export function CompendiumSearchModal({
         onClose();
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSelectedIndex((prev) => (results.length > 0 ? Math.min(results.length - 1, prev + 1) : 0));
+        setSelectedIndex((prev) =>
+          pageResults.length > 0 ? Math.min(pageResults.length - 1, prev + 1) : 0
+        );
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setSelectedIndex((prev) => Math.max(0, prev - 1));
-      } else if (e.key === 'Enter' && results.length > 0) {
+      } else if (e.key === 'Enter' && pageResults.length > 0) {
         e.preventDefault();
-        const current = results[Math.min(selectedIndex, results.length - 1)];
+        const current = pageResults[Math.min(selectedIndex, pageResults.length - 1)];
         if (current?.monsterId) {
           fetchMonsterStatBlockNow(current.monsterId);
         }
@@ -554,7 +598,7 @@ export function CompendiumSearchModal({
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose, results, selectedIndex, fetchMonsterStatBlockNow]);
+  }, [open, onClose, pageResults, selectedIndex, fetchMonsterStatBlockNow]);
 
   if (!open) return null;
 
@@ -646,8 +690,8 @@ export function CompendiumSearchModal({
               </button>
             )}
             <span className="font-mono text-[10px] text-zinc-500">
-              {results.length}
-              {results.length === MAX_VISIBLE_RESULTS ? '+' : ''} shown · {ruleset} priority
+              {filteredResults.length} match{filteredResults.length === 1 ? '' : 'es'} · {ruleset}{' '}
+              priority
               {monsterIndexLoading && category === 'monsters' ? ' · Loading bestiary…' : ''}
             </span>
           </div>
@@ -655,48 +699,87 @@ export function CompendiumSearchModal({
 
         {/* Split Results List & Full Rules Detail Pane */}
         <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-zinc-800/80 overflow-hidden md:grid-cols-12 md:divide-x md:divide-y-0">
-          {/* Results List */}
-          <div className="max-h-[34vh] overflow-y-auto md:col-span-5 md:max-h-none">
-            {results.length === 0 ? (
-              <div className="px-4 py-10 text-center text-xs text-zinc-500">
-                {category === 'monsters' && monsterIndexLoading
-                  ? 'Loading 5etools bestiary index...'
-                  : `No matching compendium entries for “${query}”.`}
-              </div>
-            ) : (
-              <div className="divide-y divide-zinc-800/50">
-                {results.map((entry, idx) => {
-                  const isActive = idx === selectedIndex;
-                  return (
+          {/* Results List + Compact Pagination Footer */}
+          <div className="flex max-h-[38vh] min-h-0 flex-col md:col-span-5 md:max-h-none">
+            <div ref={resultsListRef} className="min-h-0 flex-1 overflow-y-auto">
+              {pageResults.length === 0 ? (
+                <div className="px-4 py-10 text-center text-xs text-zinc-500">
+                  {category === 'monsters' && monsterIndexLoading
+                    ? 'Loading 5etools bestiary index...'
+                    : `No matching compendium entries for “${query}”.`}
+                </div>
+              ) : (
+                <div className="divide-y divide-zinc-800/50">
+                  {pageResults.map((entry, idx) => {
+                    const isActive = idx === selectedIndex;
+                    return (
+                      <button
+                        key={entry.id}
+                        ref={isActive ? activeItemRef : undefined}
+                        type="button"
+                        onClick={() => {
+                          setSelectedIndex(idx);
+                          if (entry.monsterId) {
+                            fetchMonsterStatBlockNow(entry.monsterId);
+                          }
+                        }}
+                        onMouseEnter={() => setSelectedIndex(idx)}
+                        className={`flex w-full items-start justify-between gap-2 px-3.5 py-2.5 text-left transition ${
+                          isActive ? 'bg-zinc-900 text-zinc-50' : 'text-zinc-300 hover:bg-zinc-900/50'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-xs font-semibold">{entry.title}</span>
+                          </div>
+                          <div className="mt-0.5 truncate text-[10px] text-zinc-500">
+                            {entry.subtitle}
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[9px] uppercase text-zinc-400">
+                          {entry.badges[0]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Compact Monochrome Pagination Footer */}
+            {filteredResults.length > 0 && (
+              <div className="flex shrink-0 items-center justify-between gap-2 border-t border-zinc-800/80 bg-zinc-900/40 px-3 py-1.5 font-mono text-[10px] text-zinc-400">
+                <span className="tabular-nums text-zinc-500">
+                  {pageStart + 1}–{Math.min(filteredResults.length, pageStart + pageResults.length)}{' '}
+                  of {filteredResults.length}
+                </span>
+                {totalPages > 1 && (
+                  <div className="flex items-center gap-1">
                     <button
-                      key={entry.id}
-                      ref={isActive ? activeItemRef : undefined}
                       type="button"
-                      onClick={() => {
-                        setSelectedIndex(idx);
-                        if (entry.monsterId) {
-                          fetchMonsterStatBlockNow(entry.monsterId);
-                        }
-                      }}
-                      onMouseEnter={() => setSelectedIndex(idx)}
-                      className={`flex w-full items-start justify-between gap-2 px-3.5 py-2.5 text-left transition ${
-                        isActive ? 'bg-zinc-900 text-zinc-50' : 'text-zinc-300 hover:bg-zinc-900/50'
-                      }`}
+                      disabled={safePage <= 1}
+                      onClick={() => goToPage(safePage - 1)}
+                      aria-label="Previous page"
+                      className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-default disabled:opacity-35"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-xs font-semibold">{entry.title}</span>
-                        </div>
-                        <div className="mt-0.5 truncate text-[10px] text-zinc-500">
-                          {entry.subtitle}
-                        </div>
-                      </div>
-                      <span className="shrink-0 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[9px] uppercase text-zinc-400">
-                        {entry.badges[0]}
-                      </span>
+                      <ChevronLeft className="h-3 w-3" />
+                      Prev
                     </button>
-                  );
-                })}
+                    <span className="px-1 text-[10px] tabular-nums text-zinc-400">
+                      Page {safePage} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => goToPage(safePage + 1)}
+                      aria-label="Next page"
+                      className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-default disabled:opacity-35"
+                    >
+                      Next
+                      <ChevronRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
