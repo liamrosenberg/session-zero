@@ -89,6 +89,7 @@ import {
 import { TopBar, type AppViewMode, type SheetMode } from './components/TopBar';
 import { SheetPane } from './components/SheetPane';
 import { CampaignHub } from './components/CampaignHub';
+import { SplitFlapLoader } from './components/SplitFlapLoader';
 import type { CampaignSubTab } from './components/CampaignView';
 
 const BuilderPane = lazy(() =>
@@ -4221,11 +4222,7 @@ export default function App() {
   }
 
   if (!compendium || !character || !sheet) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-xs text-zinc-500">
-        Loading compendium...
-      </div>
-    );
+    return <SplitFlapLoader />;
   }
 
   const effectiveSheetMode: SheetMode = isReadOnlySheet ? 'play' : sheetMode;
@@ -4672,6 +4669,9 @@ export default function App() {
             onClose={() => setQuickSearchOpen(false)}
             compendium={compendium}
             ruleset={character.ruleset}
+            allowedSources={
+              activeCampaign?.allowed_sources ?? activeCharacterCampaign?.allowed_sources ?? null
+            }
           />
         </Suspense>
       )}

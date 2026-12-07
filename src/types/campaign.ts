@@ -14,6 +14,8 @@ export interface InitiativeCombatant {
   initModifier?: number;
   type: 'pc' | 'monster';
   characterId?: string;
+  /** Optional 5etools monster reference ("Name|SOURCE") for DM-only lazy stat block lookup */
+  monsterId?: string;
   maxHp?: number;
   currentHp?: number;
   ac?: number;
@@ -59,6 +61,8 @@ export interface PartyStashItem {
 
 export interface EncounterPresetCombatant {
   name: string;
+  /** Optional 5etools monster reference ("Name|SOURCE") */
+  monsterId?: string;
   initiativeBonus?: number;
   maxHp?: number;
   ac?: number;

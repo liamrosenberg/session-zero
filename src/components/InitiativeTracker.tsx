@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -13,6 +14,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Search,
   Skull,
   Tag,
   Trash2,
@@ -29,12 +31,20 @@ import type {
   InitiativeState,
 } from '../types/campaign';
 import type { CharacterSheet } from '../types/character';
+import type { MonsterIndexEntry, MonsterStatBlock } from '../types/monster';
 import { canEditCharacter, type StoredCharacterRecord } from '../persistence/storage';
 import { generateCharacterId } from '../data/defaultCharacter';
+import {
+  loadMonsterIndex,
+  loadMonsterStatBlock,
+  rollMonsterHpFormula,
+} from '../data/monsters';
+import { isSourceAllowed, normalizeAllowedSources } from '../data/sources';
 import { sortCombatants } from '../persistence/campaigns';
 import { STANDARD_CONDITIONS, formatSigned } from '../engine/constants';
 import type { CharacterVitalsAction } from '../engine/vitals';
 import { DmPartyOverviewStrip } from './DmPartyOverviewStrip';
+import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
 
 interface InitiativeTrackerProps {
   campaign: CampaignRecord;
@@ -148,6 +158,27 @@ export function InitiativeTracker({
   };
 
   // Add Monster / NPC inline form state
+  const [addMonsterMode, setAddMonsterMode] = useState<'bestiary' | 'custom'>('bestiary');
+  const [monsterPickerOpen, setMonsterPickerOpen] = useState(false);
+  const [monsterIndex, setMonsterIndex] = useState<MonsterIndexEntry[] | null>(null);
+  const [monsterIndexLoading, setMonsterIndexLoading] = useState(false);
+  const [monsterIndexError, setMonsterIndexError] = useState<string | null>(null);
+  const [monsterQuery, setMonsterQuery] = useState('');
+  const [monsterCount, setMonsterCount] = useState('1');
+  const [monsterHpMode, setMonsterHpMode] = useState<'avg' | 'roll'>('avg');
+  const [showAllMonsterSources, setShowAllMonsterSources] = useState(false);
+  const [selectedMonster, setSelectedMonster] = useState<MonsterIndexEntry | null>(null);
+  // DM-Only Monster Stat Block Side Panel state
+  const [activeStatBlockTarget, setActiveStatBlockTarget] = useState<{
+    combatantId: string;
+    combatantName: string;
+    monsterId: string;
+  } | null>(null);
+  const [activeStatBlock, setActiveStatBlock] = useState<MonsterStatBlock | null>(null);
+  const [statBlockLoading, setStatBlockLoading] = useState(false);
+  const [statBlockError, setStatBlockError] = useState<string | null>(null);
+  const statBlockReqSeqRef = useRef(0);
+
   const [npcName, setNpcName] = useState('');
   const [npcInit, setNpcInit] = useState('10');
   const [npcMod, setNpcMod] = useState('0');
@@ -192,6 +223,150 @@ export function InitiativeTracker({
       }
     };
   }, []);
+
+  // Immediately close DM-only monster UI if edit permissions drop (e.g. switching @Username)
+  useEffect(() => {
+    if (!canEdit && activeStatBlockTarget) {
+      setActiveStatBlockTarget(null);
+      setActiveStatBlock(null);
+      setStatBlockError(null);
+    }
+  }, [canEdit, activeStatBlockTarget]);
+
+  const allowedSourceSet = useMemo(() => {
+    const normalized = normalizeAllowedSources(campaign.allowed_sources);
+    if (!normalized) return null;
+    const set = new Set(normalized.map((s) => s.toUpperCase()));
+    // Automatically include core Monster Manuals when core PHB is enabled so existing campaigns work immediately
+    if (set.has('XPHB')) set.add('XMM');
+    if (set.has('PHB')) set.add('MM');
+    return set;
+  }, [campaign.allowed_sources]);
+
+  const ensureMonsterIndexLoaded = () => {
+    if (!canEdit || monsterIndex !== null || monsterIndexLoading) return;
+    setMonsterIndexLoading(true);
+    setMonsterIndexError(null);
+    void loadMonsterIndex()
+      .then((list) => {
+        setMonsterIndex(list);
+      })
+      .catch((err) => {
+        setMonsterIndexError(
+          err instanceof Error ? err.message : 'Failed to load monster index.'
+        );
+      })
+      .finally(() => {
+        setMonsterIndexLoading(false);
+      });
+  };
+
+  const filteredMonsters = useMemo(() => {
+    if (!monsterIndex) return [];
+    const raw = monsterQuery.trim().toLowerCase();
+    const crQuery = raw.startsWith('cr ') ? raw.slice(3).trim() : raw;
+    const enforceSources = Boolean(allowedSourceSet && !showAllMonsterSources);
+
+    const results: MonsterIndexEntry[] = [];
+    for (const m of monsterIndex) {
+      if (enforceSources && allowedSourceSet && !isSourceAllowed(m.source, allowedSourceSet)) continue;
+      if (raw) {
+        const nameMatch = m.name.toLowerCase().includes(raw);
+        const typeMatch = m.type.toLowerCase().includes(raw);
+        const crMatch = m.cr.toLowerCase() === crQuery || `cr ${m.cr.toLowerCase()}` === raw;
+        const srcMatch = m.source.toLowerCase() === raw;
+        if (!nameMatch && !typeMatch && !crMatch && !srcMatch) continue;
+      }
+      results.push(m);
+      if (results.length >= 40) break;
+    }
+    return results;
+  }, [monsterIndex, monsterQuery, allowedSourceSet, showAllMonsterSources]);
+
+  const handleOpenMonsterStatBlock = (combatant: InitiativeCombatant) => {
+    if (!canEdit || combatant.type !== 'monster' || !combatant.monsterId) return;
+    if (activeStatBlockTarget?.combatantId === combatant.id) {
+      setActiveStatBlockTarget(null);
+      return;
+    }
+    const targetMonsterId = combatant.monsterId;
+    setActiveStatBlockTarget({
+      combatantId: combatant.id,
+      combatantName: combatant.name,
+      monsterId: targetMonsterId,
+    });
+    setStatBlockLoading(true);
+    setStatBlockError(null);
+    const reqId = statBlockReqSeqRef.current + 1;
+    statBlockReqSeqRef.current = reqId;
+
+    void loadMonsterStatBlock(targetMonsterId)
+      .then((block) => {
+        if (statBlockReqSeqRef.current !== reqId) return;
+        setActiveStatBlock(block);
+      })
+      .catch((err) => {
+        if (statBlockReqSeqRef.current !== reqId) return;
+        setActiveStatBlock(null);
+        setStatBlockError(err instanceof Error ? err.message : 'Failed to load stat block.');
+      })
+      .finally(() => {
+        if (statBlockReqSeqRef.current === reqId) {
+          setStatBlockLoading(false);
+        }
+      });
+  };
+
+  const handleAddBestiaryMonster = (monster: MonsterIndexEntry) => {
+    if (!canEdit) return;
+    const qty = Math.max(1, Math.min(20, Math.floor(Number(monsterCount) || 1)));
+    const trimmed = monster.name.trim();
+    if (!trimmed) return;
+
+    const baseLower = trimmed.toLowerCase();
+    const escapedBase = baseLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const numberedRegex = new RegExp(`^${escapedBase}\\s+(\\d+)$`);
+    let maxExistingNum = 0;
+    let hasExactBase = false;
+    for (const c of combatants) {
+      const lowerName = c.name.trim().toLowerCase();
+      if (lowerName === baseLower) {
+        hasExactBase = true;
+        maxExistingNum = Math.max(maxExistingNum, 1);
+      } else {
+        const match = lowerName.match(numberedRegex);
+        if (match) {
+          maxExistingNum = Math.max(maxExistingNum, Number(match[1]) || 0);
+        }
+      }
+    }
+
+    const created: InitiativeCombatant[] = [];
+    for (let i = 0; i < qty; i++) {
+      const numLabel =
+        qty > 1 || hasExactBase || maxExistingNum > 0 ? ` ${maxExistingNum + i + 1}` : '';
+      const initVal = Math.floor(Math.random() * 20) + 1 + monster.dexMod;
+      const rolledHp =
+        monsterHpMode === 'roll'
+          ? rollMonsterHpFormula(monster.hpFormula, monster.hp)
+          : monster.hp;
+      created.push({
+        id: generateCharacterId(),
+        name: `${trimmed}${numLabel}`,
+        initiative: initVal,
+        initModifier: monster.dexMod,
+        type: 'monster',
+        monsterId: monster.id,
+        maxHp: rolledHp,
+        currentHp: rolledHp,
+        ac: monster.ac,
+        conditions: [],
+      });
+    }
+
+    commitWithSort([...combatants, ...created], activeCombatantId);
+    setMonsterCount('1');
+  };
 
   const commitInitDraft = (c: InitiativeCombatant) => {
     const raw = initDrafts[c.id];
@@ -370,13 +545,14 @@ export function InitiativeTracker({
     const grouped = new Map<string, EncounterPresetCombatant>();
     for (const m of monsters) {
       const baseName = m.name.replace(/\s+\d+$/, '').trim() || m.name.trim();
-      const key = `${baseName.toLowerCase()}|${m.initModifier ?? ''}|${m.maxHp ?? ''}|${m.ac ?? ''}|${(m.notes ?? '').trim()}`;
+      const key = `${baseName.toLowerCase()}|${m.monsterId ?? ''}|${m.initModifier ?? ''}|${m.maxHp ?? ''}|${m.ac ?? ''}|${(m.notes ?? '').trim()}`;
       const existing = grouped.get(key);
       if (existing) {
         existing.count = Math.min(20, existing.count + 1);
       } else {
         grouped.set(key, {
           name: baseName,
+          ...(m.monsterId ? { monsterId: m.monsterId } : {}),
           initiativeBonus: m.initModifier,
           maxHp: m.maxHp,
           ac: m.ac,
@@ -511,6 +687,7 @@ export function InitiativeTracker({
           initiative: roll,
           initModifier: mod,
           type: 'monster',
+          ...(group.monsterId ? { monsterId: group.monsterId } : {}),
           maxHp: group.maxHp,
           currentHp: group.maxHp,
           ac: group.ac,
@@ -786,6 +963,9 @@ export function InitiativeTracker({
     } else if (nextActive >= next.length) {
       nextActive = 0;
     }
+    if (activeStatBlockTarget?.combatantId === id) {
+      setActiveStatBlockTarget(null);
+    }
     onUpdateInitiative({
       ...initState,
       round: nextRound,
@@ -796,6 +976,7 @@ export function InitiativeTracker({
 
   const handleClearMonsters = () => {
     if (!canEdit) return;
+    setActiveStatBlockTarget(null);
     const remaining = combatants.filter((c) => c.type === 'pc');
     commitWithSort(remaining, activeCombatantId, round);
   };
@@ -805,6 +986,7 @@ export function InitiativeTracker({
     if (combatants.length > 0 && !window.confirm('Reset combat and clear all combatants?')) {
       return;
     }
+    setActiveStatBlockTarget(null);
     onUpdateInitiative({ round: 1, activeIndex: 0, combatants: [], ...visibilityField });
   };
 
@@ -1299,114 +1481,379 @@ export function InitiativeTracker({
         </div>
       )}
 
-      {/* Add Monsters / NPCs Inline Form (DM & Editors only) */}
+      {/* Add Monsters / NPCs Card (DM & Editors only) */}
       {canEdit && (
         <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-          <div className="mb-2.5 flex items-center justify-between">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              Add Monster / NPC
-            </h3>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                Add Monster / NPC
+              </h3>
+              <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddMonsterMode('bestiary');
+                    setMonsterPickerOpen(true);
+                    ensureMonsterIndexLoaded();
+                  }}
+                  className={`rounded px-2 py-0.5 font-medium transition ${
+                    addMonsterMode === 'bestiary'
+                      ? 'bg-zinc-100 text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  5etools Bestiary
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddMonsterMode('custom')}
+                  className={`rounded px-2 py-0.5 font-medium transition ${
+                    addMonsterMode === 'custom'
+                      ? 'bg-zinc-100 text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  Custom NPC
+                </button>
+              </div>
+            </div>
             <span className="font-mono text-[10px] text-zinc-500">
-              Qty &gt; 1 auto-numbers (e.g. Goblin 1, 2, 3)
+              {addMonsterMode === 'bestiary'
+                ? 'Auto-rolls 1d20 + DEX · Click added monster for stat block'
+                : 'Qty > 1 auto-numbers (e.g. Goblin 1, 2, 3)'}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-12">
-            <div className="col-span-2 sm:col-span-4">
-              <label className="mb-1 block text-[10px] text-zinc-500">Name</label>
-              <input
-                type="text"
-                value={npcName}
-                onChange={(e) => setNpcName(e.target.value)}
-                placeholder="e.g. Goblin, Owlbear..."
-                className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-              />
-            </div>
+          {addMonsterMode === 'bestiary' ? (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-[220px] flex-1">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                  <input
+                    type="text"
+                    value={monsterQuery}
+                    onFocus={() => {
+                      setMonsterPickerOpen(true);
+                      ensureMonsterIndexLoaded();
+                    }}
+                    onChange={(e) => {
+                      setMonsterQuery(e.target.value);
+                      setMonsterPickerOpen(true);
+                      ensureMonsterIndexLoaded();
+                    }}
+                    placeholder="Search monster by name, CR (e.g. 1/4, CR 5), or type (e.g. undead)..."
+                    aria-label="Search 5etools monsters"
+                    className="w-full rounded-md border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-7 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  />
+                  {monsterQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setMonsterQuery('')}
+                      aria-label="Clear monster search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
 
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-[10px] text-zinc-500">Init / Mod</label>
-              <div className="flex items-center gap-1">
+                {/* Count input */}
+                <div className="flex items-center gap-1">
+                  <label htmlFor="bestiary-qty" className="text-[10px] text-zinc-500">
+                    Qty
+                  </label>
+                  <input
+                    id="bestiary-qty"
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={monsterCount}
+                    onChange={(e) => setMonsterCount(e.target.value)}
+                    className="w-14 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  />
+                </div>
+
+                {/* HP Mode toggle (Avg vs Roll) */}
+                <div
+                  className="inline-flex items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]"
+                  title="Choose Average HP or Roll HP formula for each monster"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setMonsterHpMode('avg')}
+                    className={`rounded px-2 py-1 font-medium transition ${
+                      monsterHpMode === 'avg'
+                        ? 'bg-zinc-100 text-zinc-950'
+                        : 'text-zinc-400 hover:text-zinc-100'
+                    }`}
+                  >
+                    Avg HP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMonsterHpMode('roll')}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-1 font-medium transition ${
+                      monsterHpMode === 'roll'
+                        ? 'bg-zinc-100 text-zinc-950'
+                        : 'text-zinc-400 hover:text-zinc-100'
+                    }`}
+                  >
+                    <Dices className="h-3 w-3" />
+                    Roll HP
+                  </button>
+                </div>
+
+                {/* Campaign Sourcebook filter toggle */}
+                {allowedSourceSet && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllMonsterSources((v) => !v)}
+                    title={
+                      showAllMonsterSources
+                        ? 'Showing monsters from all sourcebooks — click to filter by campaign sources'
+                        : 'Filtered to campaign allowed sourcebooks — click to show all sources'
+                    }
+                    className={`rounded-md border px-2 py-1.5 font-mono text-[10px] font-medium transition ${
+                      showAllMonsterSources
+                        ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
+                        : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                    }`}
+                  >
+                    {showAllMonsterSources ? 'All Sources' : 'Campaign Sources'}
+                  </button>
+                )}
+
+                {monsterPickerOpen && (
+                  <button
+                    type="button"
+                    onClick={() => setMonsterPickerOpen(false)}
+                    className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-[10px] text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+                  >
+                    Hide List
+                  </button>
+                )}
+              </div>
+
+              {/* Selected Monster Quick-Add Bar */}
+              {selectedMonster && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-700 bg-zinc-950/90 px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-zinc-100">{selectedMonster.name}</span>
+                    <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] text-zinc-400">
+                      {selectedMonster.source}
+                    </span>
+                    <span className="font-mono text-[11px] text-zinc-400">
+                      CR {selectedMonster.cr} · AC {selectedMonster.ac} · HP {selectedMonster.hp}
+                      {selectedMonster.hpFormula ? ` (${selectedMonster.hpFormula})` : ''} · Init{' '}
+                      {formatSigned(selectedMonster.dexMod)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleAddBestiaryMonster(selectedMonster)}
+                      className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Add {Math.max(1, Math.min(20, Math.floor(Number(monsterCount) || 1))) > 1
+                        ? `${Math.max(1, Math.min(20, Math.floor(Number(monsterCount) || 1)))}×`
+                        : ''}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMonster(null)}
+                      aria-label="Clear selected monster"
+                      className="rounded p-1 text-zinc-500 hover:text-zinc-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Search Results List (Lazy-loaded on first open) */}
+              {monsterPickerOpen && (
+                <div className="max-h-56 overflow-y-auto rounded-lg border border-zinc-800/90 bg-zinc-950/80">
+                  {monsterIndexLoading ? (
+                    <div className="py-6 text-center text-xs text-zinc-500">
+                      Loading 5etools bestiary index...
+                    </div>
+                  ) : monsterIndexError ? (
+                    <div className="py-5 text-center text-xs text-zinc-400">
+                      {monsterIndexError}
+                    </div>
+                  ) : filteredMonsters.length === 0 ? (
+                    <div className="py-5 text-center text-xs text-zinc-500">
+                      No matching monsters found.
+                      {allowedSourceSet && !showAllMonsterSources && (
+                        <>
+                          {' '}
+                          Try toggling <strong className="text-zinc-300">All Sources</strong>.
+                        </>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-zinc-800/60">
+                      {filteredMonsters.map((m) => {
+                        const isPicked = selectedMonster?.id === m.id;
+                        return (
+                          <div
+                            key={m.id}
+                            className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-xs transition ${
+                              isPicked ? 'bg-zinc-900/90' : 'hover:bg-zinc-900/50'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setSelectedMonster(m)}
+                              className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-left"
+                            >
+                              <span className="font-medium text-zinc-100">{m.name}</span>
+                              <span className="rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-400">
+                                {m.source}
+                              </span>
+                              <span className="font-mono text-[10px] text-zinc-400">
+                                CR {m.cr}
+                              </span>
+                              <span className="truncate text-[11px] text-zinc-500">
+                                {m.size} {m.type}
+                              </span>
+                            </button>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <span className="hidden font-mono text-[10px] text-zinc-500 sm:inline">
+                                AC {m.ac} · HP {m.hp}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedMonster(m);
+                                  handleAddBestiaryMonster(m);
+                                }}
+                                title={`Add ${m.name} (${m.source}) to Initiative (${monsterHpMode === 'roll' ? 'Roll HP' : 'Avg HP'}, auto-roll Init)`}
+                                className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
+                              >
+                                <Plus className="h-3 w-3" />
+                                Add
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-12">
+              <div className="col-span-2 sm:col-span-4">
+                <label className="mb-1 block text-[10px] text-zinc-500">Name</label>
                 <input
-                  type="number"
-                  value={npcInit}
-                  onChange={(e) => setNpcInit(e.target.value)}
-                  title="Fixed initiative score"
-                  className="w-1/2 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                />
-                <input
-                  type="number"
-                  value={npcMod}
-                  onChange={(e) => setNpcMod(e.target.value)}
-                  title="Initiative modifier when rolling"
-                  placeholder="+0"
-                  className="w-1/2 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-400 outline-none focus:border-zinc-500"
+                  type="text"
+                  value={npcName}
+                  onChange={(e) => setNpcName(e.target.value)}
+                  placeholder="e.g. Goblin, Owlbear..."
+                  className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
                 />
               </div>
-            </div>
 
-            <div className="sm:col-span-1">
-              <label className="mb-1 block text-[10px] text-zinc-500">HP</label>
-              <input
-                type="number"
-                min={1}
-                value={npcHp}
-                onChange={(e) => setNpcHp(e.target.value)}
-                placeholder="opt"
-                className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-              />
-            </div>
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[10px] text-zinc-500">Init / Mod</label>
+                <div className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    value={npcInit}
+                    onChange={(e) => setNpcInit(e.target.value)}
+                    title="Fixed initiative score"
+                    className="w-1/2 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  />
+                  <input
+                    type="number"
+                    value={npcMod}
+                    onChange={(e) => setNpcMod(e.target.value)}
+                    title="Initiative modifier when rolling"
+                    placeholder="+0"
+                    className="w-1/2 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-400 outline-none focus:border-zinc-500"
+                  />
+                </div>
+              </div>
 
-            <div className="sm:col-span-1">
-              <label className="mb-1 block text-[10px] text-zinc-500">AC</label>
-              <input
-                type="number"
-                min={0}
-                value={npcAc}
-                onChange={(e) => setNpcAc(e.target.value)}
-                placeholder="opt"
-                className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-              />
-            </div>
+              <div className="sm:col-span-1">
+                <label className="mb-1 block text-[10px] text-zinc-500">HP</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={npcHp}
+                  onChange={(e) => setNpcHp(e.target.value)}
+                  placeholder="opt"
+                  className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                />
+              </div>
 
-            <div className="sm:col-span-1">
-              <label className="mb-1 block text-[10px] text-zinc-500">Qty</label>
-              <input
-                type="number"
-                min={1}
-                max={20}
-                value={npcQty}
-                onChange={(e) => setNpcQty(e.target.value)}
-                className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-              />
-            </div>
+              <div className="sm:col-span-1">
+                <label className="mb-1 block text-[10px] text-zinc-500">AC</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={npcAc}
+                  onChange={(e) => setNpcAc(e.target.value)}
+                  placeholder="opt"
+                  className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                />
+              </div>
 
-            <div className="col-span-2 flex items-end gap-1.5 sm:col-span-3">
-              <button
-                type="button"
-                disabled={!npcName.trim()}
-                onClick={() => handleAddMonster(false)}
-                className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add
-              </button>
-              <button
-                type="button"
-                disabled={!npcName.trim()}
-                onClick={() => handleAddMonster(true)}
-                title="Roll 1d20 + Mod for each added NPC/monster"
-                className="inline-flex flex-1 items-center justify-center gap-1 rounded-md bg-zinc-100 px-2 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
-              >
-                <Dices className="h-3.5 w-3.5" />
-                Roll
-              </button>
+              <div className="sm:col-span-1">
+                <label className="mb-1 block text-[10px] text-zinc-500">Qty</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={npcQty}
+                  onChange={(e) => setNpcQty(e.target.value)}
+                  className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                />
+              </div>
+
+              <div className="col-span-2 flex items-end gap-1.5 sm:col-span-3">
+                <button
+                  type="button"
+                  disabled={!npcName.trim()}
+                  onClick={() => handleAddMonster(false)}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add
+                </button>
+                <button
+                  type="button"
+                  disabled={!npcName.trim()}
+                  onClick={() => handleAddMonster(true)}
+                  title="Roll 1d20 + Mod for each added NPC/monster"
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-md bg-zinc-100 px-2 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                >
+                  <Dices className="h-3.5 w-3.5" />
+                  Roll
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 
-      {/* Turn Order List */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+      {/* Turn Order List (+ DM-Only Side Stat Block Panel when a linked monster is selected) */}
+      <div
+        className={
+          canEdit && activeStatBlockTarget
+            ? 'grid grid-cols-1 items-start gap-4 xl:grid-cols-12'
+            : ''
+        }
+      >
+      <div
+        className={`rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 ${
+          canEdit && activeStatBlockTarget ? 'xl:col-span-7' : ''
+        }`}
+      >
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
             Turn Order
@@ -1449,17 +1896,26 @@ export function InitiativeTracker({
             {combatants.map((c, idx) => {
               const isActive = idx === activeIndex;
               const linkedRoster = resolveLinkedRoster(c);
-              const hasHp = linkedRoster !== undefined || c.maxHp !== undefined;
+              const isMonsterRow = c.type === 'monster';
+              // Never expose monster HP/AC/stat blocks to non-DM players even when initiative is visible
+              const hasHp = linkedRoster !== undefined || (canEdit && c.maxHp !== undefined);
               const displayMaxHp = linkedRoster ? linkedRoster.sheet.maxHp : (c.maxHp ?? 0);
               const displayCurrentHp = linkedRoster
                 ? linkedRoster.sheet.currentHp
                 : (c.currentHp ?? c.maxHp ?? 0);
               const displayTempHp = linkedRoster ? linkedRoster.sheet.tempHp : 0;
-              const displayAc = linkedRoster ? linkedRoster.sheet.armorClass : c.ac;
+              const displayAc = linkedRoster
+                ? linkedRoster.sheet.armorClass
+                : canEdit
+                  ? c.ac
+                  : undefined;
               const displayConc = linkedRoster ? linkedRoster.sheet.state.concentratingSpell : null;
               const displayDeathSaves = linkedRoster ? linkedRoster.sheet.state.deathSaves : null;
               const isDown = hasHp && displayCurrentHp <= 0;
               const canEditRowHp = linkedRoster ? canEditLinkedPc(linkedRoster.record) : canEdit;
+              const canViewStatBlock = Boolean(canEdit && isMonsterRow && c.monsterId);
+              const isStatBlockSelected =
+                canViewStatBlock && activeStatBlockTarget?.combatantId === c.id;
               const conds = c.conditions ?? [];
               const availableConds = STANDARD_CONDITIONS.filter(
                 (sc) => !conds.includes(sc.name)
@@ -1538,13 +1994,36 @@ export function InitiativeTracker({
                               Active
                             </span>
                           )}
-                          <span
-                            className={`truncate text-sm font-semibold ${
-                              isDown ? 'text-zinc-500 line-through' : 'text-zinc-100'
-                            }`}
-                          >
-                            {linkedRoster ? linkedRoster.record.name : c.name}
-                          </span>
+                          {canViewStatBlock ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenMonsterStatBlock(c)}
+                              title="View 5etools Monster Stat Block (DM Only)"
+                              className={`inline-flex items-center gap-1.5 truncate text-left text-sm font-semibold transition hover:text-white ${
+                                isDown ? 'text-zinc-500 line-through' : 'text-zinc-100'
+                              }`}
+                            >
+                              <span className="truncate">{c.name}</span>
+                              <span
+                                className={`inline-flex items-center gap-0.5 rounded border px-1 py-0.2 font-mono text-[9px] font-medium not-italic no-underline ${
+                                  isStatBlockSelected
+                                    ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
+                                    : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500'
+                                }`}
+                              >
+                                <BookOpen className="h-2.5 w-2.5" />
+                                Stat Block
+                              </span>
+                            </button>
+                          ) : (
+                            <span
+                              className={`truncate text-sm font-semibold ${
+                                isDown ? 'text-zinc-500 line-through' : 'text-zinc-100'
+                              }`}
+                            >
+                              {linkedRoster ? linkedRoster.record.name : c.name}
+                            </span>
+                          )}
                           <span
                             className={`rounded border px-1 font-mono text-[9px] uppercase ${
                               c.type === 'pc'
@@ -2064,6 +2543,20 @@ export function InitiativeTracker({
             })}
           </div>
         )}
+      </div>
+
+      {canEdit && activeStatBlockTarget && (
+        <div className="xl:col-span-5 xl:sticky xl:top-24">
+          <MonsterStatBlockPanel
+            combatantName={activeStatBlockTarget.combatantName}
+            monsterId={activeStatBlockTarget.monsterId}
+            statBlock={activeStatBlock}
+            isLoading={statBlockLoading}
+            error={statBlockError}
+            onClose={() => setActiveStatBlockTarget(null)}
+          />
+        </div>
+      )}
       </div>
     </div>
   );

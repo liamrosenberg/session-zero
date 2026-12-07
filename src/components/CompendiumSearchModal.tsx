@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Search, Shield, Sparkles, Swords, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, Search, Shield, Skull, Sparkles, Swords, X } from 'lucide-react';
 import type { CompendiumData, Ruleset } from '../types/compendium';
+import type { MonsterIndexEntry, MonsterStatBlock } from '../types/monster';
 import { STANDARD_CONDITIONS, WEAPON_MASTERY_DESCRIPTIONS } from '../engine/constants';
+import { loadMonsterIndex, loadMonsterStatBlock } from '../data/monsters';
+import { isSourceAllowed, normalizeAllowedSources } from '../data/sources';
+import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
 
 export type QuickSearchCategory =
   | 'all'
@@ -9,7 +13,8 @@ export type QuickSearchCategory =
   | 'conditions'
   | 'masteries'
   | 'feats'
-  | 'items';
+  | 'items'
+  | 'monsters';
 
 interface SearchEntry {
   id: string;
@@ -24,6 +29,9 @@ interface SearchEntry {
   extraNoteTitle?: string;
   extraNoteBody?: string;
   edition?: Ruleset;
+  source?: string;
+  monsterId?: string;
+  crLower?: string;
 }
 
 interface CompendiumSearchModalProps {
@@ -31,6 +39,7 @@ interface CompendiumSearchModalProps {
   onClose: () => void;
   compendium: CompendiumData;
   ruleset: Ruleset;
+  allowedSources?: string[] | null;
 }
 
 const MAX_VISIBLE_RESULTS = 40;
@@ -42,7 +51,19 @@ const CATEGORY_TABS: Array<{ id: QuickSearchCategory; label: string }> = [
   { id: 'masteries', label: 'Masteries' },
   { id: 'feats', label: 'Feats' },
   { id: 'items', label: 'Items' },
+  { id: 'monsters', label: 'Monsters' },
 ];
+
+const SOURCES_2024_MONSTERS = new Set([
+  'XMM',
+  'XPHB',
+  'XDMG',
+  'FreeRules2024',
+  'FRAiF',
+  'FRHoF',
+  'EFA',
+  'ABH',
+]);
 
 const FEAT_CATEGORY_LABELS: Record<string, string> = {
   O: 'Origin Feat',
@@ -141,6 +162,7 @@ function buildSearchIndex(compendium: CompendiumData, ruleset: Ruleset): SearchE
       extraNoteTitle: sp.atHigherLevels ? 'At Higher Levels' : undefined,
       extraNoteBody: sp.atHigherLevels,
       edition: sp.edition,
+      source: sp.source,
     });
   }
 
@@ -168,6 +190,7 @@ function buildSearchIndex(compendium: CompendiumData, ruleset: Ruleset): SearchE
       body: feat.description,
       bodyLower: `${feat.prerequisite ?? ''} ${feat.description}`.toLowerCase(),
       edition: feat.edition,
+      source: feat.source,
     });
   }
 
@@ -238,10 +261,32 @@ function buildSearchIndex(compendium: CompendiumData, ruleset: Ruleset): SearchE
       body: bodyText,
       bodyLower: `${item.rarity ?? ''} ${item.category} ${bodyText}`.toLowerCase(),
       edition: item.edition,
+      source: item.source,
     });
   }
 
   return entries;
+}
+
+function buildMonsterSearchEntries(monsters: MonsterIndexEntry[]): SearchEntry[] {
+  return monsters.map((m) => {
+    const edition: Ruleset = SOURCES_2024_MONSTERS.has(m.source) ? '2024' : '2014';
+    return {
+      id: `monster-${m.id}`,
+      category: 'monsters',
+      title: m.name,
+      titleLower: m.name.toLowerCase(),
+      subtitle: `${m.size} ${m.type} · AC ${m.ac} · HP ${m.hp}`,
+      badges: [`CR ${m.cr} · ${m.source}`, m.size, m.type],
+      metaRows: [],
+      body: `${m.size} ${m.type} · CR ${m.cr} · AC ${m.ac} · HP ${m.hp}`,
+      bodyLower: `${m.type} ${m.size} cr ${m.cr} ${m.cr} ${m.source}`.toLowerCase(),
+      edition,
+      source: m.source,
+      monsterId: m.id,
+      crLower: m.cr.toLowerCase(),
+    };
+  });
 }
 
 function scoreMatch(entry: SearchEntry, queryLower: string, activeRuleset: Ruleset): number {
@@ -257,7 +302,9 @@ function scoreMatch(entry: SearchEntry, queryLower: string, activeRuleset: Rules
             ? 300
             : entry.category === 'feats'
               ? 200
-              : 100;
+              : entry.category === 'items'
+                ? 150
+                : 100;
     return catWeight + editionBoost;
   }
 
@@ -267,6 +314,17 @@ function scoreMatch(entry: SearchEntry, queryLower: string, activeRuleset: Rules
   const wordIdx = t.indexOf(` ${queryLower}`);
   if (wordIdx !== -1) return 650 + editionBoost;
   if (t.includes(queryLower)) return 500 + editionBoost;
+
+  // Direct monster CR / source match (e.g. "cr 1/4", "1/4", "xmm")
+  if (entry.category === 'monsters') {
+    const crQuery = queryLower.startsWith('cr ') ? queryLower.slice(3).trim() : queryLower;
+    if (entry.crLower && (entry.crLower === crQuery || `cr ${entry.crLower}` === queryLower)) {
+      return 480 + editionBoost;
+    }
+    if (entry.source && entry.source.toLowerCase() === queryLower) {
+      return 380 + editionBoost;
+    }
+  }
 
   // Multi-token AND match across title + body
   const tokens = queryLower.split(/\s+/).filter(Boolean);
@@ -290,6 +348,8 @@ function getCategoryIcon(category: SearchEntry['category']) {
       return <Shield className="h-3.5 w-3.5 text-zinc-400" />;
     case 'masteries':
       return <Swords className="h-3.5 w-3.5 text-zinc-400" />;
+    case 'monsters':
+      return <Skull className="h-3.5 w-3.5 text-zinc-400" />;
     default:
       return <BookOpen className="h-3.5 w-3.5 text-zinc-400" />;
   }
@@ -300,23 +360,86 @@ export function CompendiumSearchModal({
   onClose,
   compendium,
   ruleset,
+  allowedSources = null,
 }: CompendiumSearchModalProps) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<QuickSearchCategory>('all');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [showAllSources, setShowAllSources] = useState(false);
+
+  // Lazy-loaded monster index & selected monster full stat block
+  const [monsterIndex, setMonsterIndex] = useState<MonsterIndexEntry[] | null>(null);
+  const [monsterIndexLoading, setMonsterIndexLoading] = useState(false);
+  const [loadedMonsterBlocks, setLoadedMonsterBlocks] = useState<
+    Record<string, MonsterStatBlock | null>
+  >({});
+  const [statBlockLoadingId, setStatBlockLoadingId] = useState<string | null>(null);
+  const [statBlockError, setStatBlockError] = useState<string | null>(null);
+
   const inputRef = useRef<HTMLInputElement>(null);
   const activeItemRef = useRef<HTMLButtonElement>(null);
+  const statBlockSeqRef = useRef(0);
+  const statBlockTimerRef = useRef<number | null>(null);
 
-  const searchIndex = useMemo(
+  const effectiveSourceSet = useMemo(() => {
+    const normalized = normalizeAllowedSources(allowedSources);
+    if (!normalized) return null;
+    const set = new Set(normalized.map((s) => s.toUpperCase()));
+    // Automatically include core Monster Manuals when core PHB is enabled
+    if (set.has('XPHB')) set.add('XMM');
+    if (set.has('PHB')) set.add('MM');
+    return set;
+  }, [allowedSources]);
+
+  // Lazy-load monsters-index.json when modal opens (cached after first fetch)
+  useEffect(() => {
+    if (!open || monsterIndex !== null) return;
+    let cancelled = false;
+    setMonsterIndexLoading(true);
+    void loadMonsterIndex()
+      .then((list) => {
+        if (!cancelled) setMonsterIndex(list);
+      })
+      .catch((err) => {
+        console.warn('[Session Zero] Failed to lazy-load monster index for Quick-Search:', err);
+      })
+      .finally(() => {
+        if (!cancelled) setMonsterIndexLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, monsterIndex]);
+
+  const baseSearchIndex = useMemo(
     () => buildSearchIndex(compendium, ruleset),
     [compendium, ruleset]
   );
 
+  const monsterSearchEntries = useMemo(
+    () => (monsterIndex ? buildMonsterSearchEntries(monsterIndex) : []),
+    [monsterIndex]
+  );
+
+  const searchIndex = useMemo(
+    () => [...baseSearchIndex, ...monsterSearchEntries],
+    [baseSearchIndex, monsterSearchEntries]
+  );
+
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const enforceSources = Boolean(effectiveSourceSet && !showAllSources);
     const scored: Array<{ entry: SearchEntry; score: number }> = [];
     for (const entry of searchIndex) {
       if (category !== 'all' && entry.category !== category) continue;
+      if (
+        enforceSources &&
+        effectiveSourceSet &&
+        entry.source &&
+        !isSourceAllowed(entry.source, effectiveSourceSet)
+      ) {
+        continue;
+      }
       const score = scoreMatch(entry, q, ruleset);
       if (score >= 0) {
         scored.push({ entry, score });
@@ -326,7 +449,69 @@ export function CompendiumSearchModal({
       (a, b) => b.score - a.score || a.entry.title.localeCompare(b.entry.title)
     );
     return scored.slice(0, MAX_VISIBLE_RESULTS).map((s) => s.entry);
-  }, [searchIndex, query, category, ruleset]);
+  }, [searchIndex, query, category, ruleset, effectiveSourceSet, showAllSources]);
+
+  const activeEntry = results[Math.min(selectedIndex, Math.max(0, results.length - 1))] ?? null;
+
+  const fetchMonsterStatBlockNow = useCallback(
+    (monsterId: string) => {
+      if (statBlockTimerRef.current !== null) {
+        window.clearTimeout(statBlockTimerRef.current);
+        statBlockTimerRef.current = null;
+      }
+      if (monsterId in loadedMonsterBlocks) {
+        setStatBlockLoadingId(null);
+        setStatBlockError(null);
+        return;
+      }
+      const seq = statBlockSeqRef.current + 1;
+      statBlockSeqRef.current = seq;
+      setStatBlockLoadingId(monsterId);
+      setStatBlockError(null);
+      void loadMonsterStatBlock(monsterId)
+        .then((block) => {
+          if (statBlockSeqRef.current !== seq) return;
+          setLoadedMonsterBlocks((prev) => ({ ...prev, [monsterId]: block }));
+        })
+        .catch((err) => {
+          if (statBlockSeqRef.current !== seq) return;
+          setStatBlockError(
+            err instanceof Error ? err.message : 'Failed to load monster stat block.'
+          );
+        })
+        .finally(() => {
+          if (statBlockSeqRef.current === seq) {
+            setStatBlockLoadingId(null);
+          }
+        });
+    },
+    [loadedMonsterBlocks]
+  );
+
+  // Auto-load selected monster stat block with a light debounce so hovering rapidly doesn't spam chunks
+  useEffect(() => {
+    if (statBlockTimerRef.current !== null) {
+      window.clearTimeout(statBlockTimerRef.current);
+      statBlockTimerRef.current = null;
+    }
+    if (!open || !activeEntry?.monsterId) return;
+    const targetId = activeEntry.monsterId;
+    if (targetId in loadedMonsterBlocks) {
+      setStatBlockLoadingId(null);
+      setStatBlockError(null);
+      return;
+    }
+    statBlockTimerRef.current = window.setTimeout(() => {
+      statBlockTimerRef.current = null;
+      fetchMonsterStatBlockNow(targetId);
+    }, 110);
+    return () => {
+      if (statBlockTimerRef.current !== null) {
+        window.clearTimeout(statBlockTimerRef.current);
+        statBlockTimerRef.current = null;
+      }
+    };
+  }, [open, activeEntry?.monsterId, loadedMonsterBlocks, fetchMonsterStatBlockNow]);
 
   useEffect(() => {
     if (!open) return;
@@ -340,7 +525,7 @@ export function CompendiumSearchModal({
 
   useEffect(() => {
     setSelectedIndex(0);
-  }, [query, category]);
+  }, [query, category, showAllSources]);
 
   useEffect(() => {
     if (!open) return;
@@ -360,17 +545,18 @@ export function CompendiumSearchModal({
         e.preventDefault();
         setSelectedIndex((prev) => Math.max(0, prev - 1));
       } else if (e.key === 'Enter' && results.length > 0) {
-        // Keep selection locked onto highlighted item without leaving the modal
         e.preventDefault();
+        const current = results[Math.min(selectedIndex, results.length - 1)];
+        if (current?.monsterId) {
+          fetchMonsterStatBlockNow(current.monsterId);
+        }
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose, results.length]);
+  }, [open, onClose, results, selectedIndex, fetchMonsterStatBlockNow]);
 
   if (!open) return null;
-
-  const activeEntry = results[Math.min(selectedIndex, Math.max(0, results.length - 1))] ?? null;
 
   return (
     <div
@@ -392,7 +578,7 @@ export function CompendiumSearchModal({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search spells, conditions, weapon masteries, feats, magic items..."
+            placeholder="Search spells, monsters, conditions, weapon masteries, feats, items..."
             aria-label="Search compendium"
             className="min-w-0 flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 outline-none"
           />
@@ -440,10 +626,31 @@ export function CompendiumSearchModal({
               </button>
             ))}
           </div>
-          <span className="font-mono text-[10px] text-zinc-500">
-            {results.length}
-            {results.length === MAX_VISIBLE_RESULTS ? '+' : ''} shown · {ruleset} priority
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {effectiveSourceSet && (
+              <button
+                type="button"
+                onClick={() => setShowAllSources((v) => !v)}
+                title={
+                  showAllSources
+                    ? 'Showing all sourcebooks — click to filter by active campaign sources'
+                    : 'Filtered to active campaign sources — click to search all sourcebooks'
+                }
+                className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium transition ${
+                  showAllSources
+                    ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
+                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                }`}
+              >
+                {showAllSources ? 'All Sources' : 'Campaign Sources'}
+              </button>
+            )}
+            <span className="font-mono text-[10px] text-zinc-500">
+              {results.length}
+              {results.length === MAX_VISIBLE_RESULTS ? '+' : ''} shown · {ruleset} priority
+              {monsterIndexLoading && category === 'monsters' ? ' · Loading bestiary…' : ''}
+            </span>
+          </div>
         </div>
 
         {/* Split Results List & Full Rules Detail Pane */}
@@ -452,7 +659,9 @@ export function CompendiumSearchModal({
           <div className="max-h-[34vh] overflow-y-auto md:col-span-5 md:max-h-none">
             {results.length === 0 ? (
               <div className="px-4 py-10 text-center text-xs text-zinc-500">
-                No matching compendium entries for &ldquo;{query}&rdquo;.
+                {category === 'monsters' && monsterIndexLoading
+                  ? 'Loading 5etools bestiary index...'
+                  : `No matching compendium entries for “${query}”.`}
               </div>
             ) : (
               <div className="divide-y divide-zinc-800/50">
@@ -463,7 +672,12 @@ export function CompendiumSearchModal({
                       key={entry.id}
                       ref={isActive ? activeItemRef : undefined}
                       type="button"
-                      onClick={() => setSelectedIndex(idx)}
+                      onClick={() => {
+                        setSelectedIndex(idx);
+                        if (entry.monsterId) {
+                          fetchMonsterStatBlockNow(entry.monsterId);
+                        }
+                      }}
                       onMouseEnter={() => setSelectedIndex(idx)}
                       className={`flex w-full items-start justify-between gap-2 px-3.5 py-2.5 text-left transition ${
                         isActive ? 'bg-zinc-900 text-zinc-50' : 'text-zinc-300 hover:bg-zinc-900/50'
@@ -489,7 +703,20 @@ export function CompendiumSearchModal({
 
           {/* Detail Pane */}
           <div className="min-h-0 flex-1 overflow-y-auto bg-zinc-950/80 p-4 md:col-span-7">
-            {activeEntry ? (
+            {activeEntry?.monsterId ? (
+              <MonsterStatBlockPanel
+                embedded
+                showDmBadge={false}
+                combatantName={activeEntry.title}
+                monsterId={activeEntry.monsterId}
+                statBlock={loadedMonsterBlocks[activeEntry.monsterId] ?? null}
+                isLoading={
+                  statBlockLoadingId === activeEntry.monsterId ||
+                  (!(activeEntry.monsterId in loadedMonsterBlocks) && !statBlockError)
+                }
+                error={statBlockError}
+              />
+            ) : activeEntry ? (
               <div className="space-y-3">
                 <div className="border-b border-zinc-800/80 pb-3">
                   <div className="flex items-center gap-2">
@@ -565,7 +792,7 @@ export function CompendiumSearchModal({
               Close
             </span>
           </div>
-          <span className="font-mono">Offline compendium index · 0 network calls</span>
+          <span className="font-mono">Compendium index · Lazy bestiary chunks</span>
         </div>
       </div>
     </div>

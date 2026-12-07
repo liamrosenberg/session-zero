@@ -311,6 +311,7 @@ export interface CompendiumManifest {
     optionalFeatures: number;
     items: number;
     magicItems?: number;
+    monsters?: number;
   };
   files: Record<string, { bytes: number }>;
 }

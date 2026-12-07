@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T02:27:38.130Z",
+  "generatedAt": "2026-12-07T04:31:45.651Z",
   "sourceType": "5etools-src",
   "counts": {
     "classes": 40,
@@ -10,7 +10,8 @@
     "spells": 1038,
     "optionalFeatures": 233,
     "items": 636,
-    "magicItems": 2094
+    "magicItems": 2094,
+    "monsters": 4692
   },
   "files": {
     "classes.json": {

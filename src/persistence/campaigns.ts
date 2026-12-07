@@ -79,7 +79,15 @@ export function sanitizeCampaignForUser(
     },
     initiative_state: hiddenInitiative
       ? { round: 1, activeIndex: 0, combatants: [], visibleToPlayers: false }
-      : initState,
+      : {
+          ...initState,
+          // Never expose monster stat blocks, HP, or AC to non-DM players even when initiative is visible
+          combatants: initState.combatants.map((c) => {
+            if (c.type !== 'monster') return c;
+            const { monsterId: _mid, maxHp: _mhp, currentHp: _chp, ac: _ac, ...safeMonster } = c;
+            return safeMonster;
+          }),
+        },
   };
 }
 
@@ -226,6 +234,9 @@ export function normalizeCampaignSharedData(raw: unknown): CampaignSharedData {
               return {
                 name:
                   typeof c.name === 'string' && c.name.trim() ? c.name.trim() : 'Monster',
+                ...(typeof c.monsterId === 'string' && c.monsterId.trim()
+                  ? { monsterId: c.monsterId.trim() }
+                  : {}),
                 initiativeBonus:
                   typeof rawInit === 'number' && Number.isFinite(rawInit)
                     ? Math.trunc(rawInit)
@@ -289,6 +300,9 @@ export function normalizeInitiativeState(raw: unknown): InitiativeState {
           : undefined,
       type: c.type === 'pc' ? 'pc' : 'monster',
       characterId: typeof c.characterId === 'string' && c.characterId ? c.characterId : undefined,
+      ...(typeof c.monsterId === 'string' && c.monsterId.trim()
+        ? { monsterId: c.monsterId.trim() }
+        : {}),
       maxHp:
         typeof c.maxHp === 'number' && !Number.isNaN(c.maxHp)
           ? Math.max(1, Math.floor(c.maxHp))

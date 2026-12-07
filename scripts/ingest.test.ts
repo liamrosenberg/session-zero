@@ -8,6 +8,7 @@ import {
   ingestFiveToolsData,
   resolveCopyInheritance,
   stripFiveToolsTags,
+  transformMonsters,
 } from './ingest.ts';
 
 describe('scripts/ingest.ts', () => {
@@ -302,5 +303,76 @@ describe('scripts/ingest.ts', () => {
     expect(backgrounds[0].originFeat).toBe('Tough');
 
     await fs.rm(tmpRoot, { recursive: true, force: true });
+  });
+
+  it('transforms 5etools monsters with _copy inheritance, 2024 tag cleaning, and source chunking', () => {
+    const { index, bySource } = transformMonsters([
+      {
+        name: 'Goblin',
+        source: 'MM',
+        size: ['S'],
+        type: { type: 'humanoid', tags: ['goblinoid'] },
+        ac: [{ ac: 15, from: ['{@item leather armor|phb}', '{@item shield|phb}'] }],
+        hp: { average: 7, formula: '2d6' },
+        speed: { walk: 30 },
+        str: 8,
+        dex: 14,
+        con: 10,
+        int: 10,
+        wis: 8,
+        cha: 8,
+        skill: { stealth: '+6' },
+        senses: ['darkvision 60 ft.'],
+        passive: 9,
+        languages: ['Common', 'Goblin'],
+        cr: '1/4',
+        action: [
+          {
+            name: 'Scimitar',
+            entries: ['{@atk mw} {@hit 4} to hit, reach 5 ft. {@h}5 ({@damage 1d6 + 2}) slashing damage.'],
+          },
+        ],
+      },
+      {
+        name: 'Goblin Boss',
+        source: 'XMM',
+        _copy: { name: 'Goblin', source: 'MM' },
+        hp: { average: 21, formula: '6d6' },
+        cr: { cr: '1' },
+        trait: [
+          {
+            name: 'Redirect',
+            entries: ['{@actSave dex} {@dc 12}. {@actSaveFail} Target is {@condition prone|XPHB}.'],
+          },
+        ],
+      },
+    ]);
+
+    expect(index).toHaveLength(2);
+    const goblinIdx = index.find((m) => m.id === 'Goblin|MM');
+    expect(goblinIdx).toEqual({
+      id: 'Goblin|MM',
+      name: 'Goblin',
+      source: 'MM',
+      cr: '1/4',
+      type: 'Humanoid (Goblinoid)',
+      size: 'Small',
+      ac: 15,
+      hp: 7,
+      hpFormula: '2d6',
+      dexMod: 2,
+    });
+
+    const bossBlock = bySource['XMM']?.['Goblin Boss|XMM'];
+    expect(bossBlock).toBeDefined();
+    // Inherited from MM Goblin via _copy
+    expect(bossBlock.ac).toBe(15);
+    expect(bossBlock.dexMod).toBe(2);
+    expect(bossBlock.actions[0].text).toContain('Melee Weapon Attack: +4 to hit');
+    expect(bossBlock.actions[0].text).toContain('Hit: 5 (1d6 + 2) slashing damage.');
+    // 2024 tags cleaned
+    expect(bossBlock.traits[0].text).toBe(
+      'Dexterity Saving Throw: DC 12. Failure: Target is prone.'
+    );
   });
 });

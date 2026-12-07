@@ -30,3 +30,97 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #3f3f46;
 }
+
+/* Monochrome Mechanical Split-Flap Display */
+@keyframes splitFlapTopFold {
+  0% {
+    transform: rotateX(0deg);
+    filter: brightness(1);
+  }
+  100% {
+    transform: rotateX(-90deg);
+    filter: brightness(0.65);
+  }
+}
+
+@keyframes splitFlapBottomUnfold {
+  0% {
+    transform: rotateX(90deg);
+    filter: brightness(0.7);
+  }
+  100% {
+    transform: rotateX(0deg);
+    filter: brightness(1);
+  }
+}
+
+.split-flap-tile {
+  position: relative;
+  perspective: 260px;
+  transform-style: preserve-3d;
+}
+
+.split-flap-half {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 50%;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.split-flap-top {
+  top: 0;
+  border-top-left-radius: 0.3rem;
+  border-top-right-radius: 0.3rem;
+  background: linear-gradient(180deg, #1b1b1f 0%, #141417 100%);
+}
+
+.split-flap-bottom {
+  bottom: 0;
+  border-bottom-left-radius: 0.3rem;
+  border-bottom-right-radius: 0.3rem;
+  background: linear-gradient(180deg, #101013 0%, #16161a 100%);
+}
+
+.split-flap-glyph {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 200%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  user-select: none;
+}
+
+.split-flap-top .split-flap-glyph {
+  top: 0;
+}
+
+.split-flap-bottom .split-flap-glyph {
+  bottom: 0;
+}
+
+.split-flap-anim-top {
+  transform-origin: bottom center;
+  animation: splitFlapTopFold 115ms cubic-bezier(0.45, 0.05, 0.55, 0.95) forwards;
+  z-index: 3;
+}
+
+.split-flap-anim-bottom {
+  transform-origin: top center;
+  transform: rotateX(90deg);
+  animation: splitFlapBottomUnfold 115ms cubic-bezier(0.25, 0.46, 0.45, 0.94) 115ms forwards;
+  z-index: 4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .split-flap-anim-top,
+  .split-flap-anim-bottom {
+    animation: none !important;
+    display: none !important;
+  }
+}

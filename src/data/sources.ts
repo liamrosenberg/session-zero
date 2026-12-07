@@ -40,6 +40,8 @@ const SOURCE_PRIORITY = [
   'PHB',
   'XDMG',
   'DMG',
+  'XMM',
+  'MM',
   'XGE',
   'TCE',
   'MPMM',
@@ -64,7 +66,7 @@ export function getSourceLabel(code: string): string {
 }
 
 export function getCoreSourcesForRuleset(ruleset: Ruleset): string[] {
-  return ruleset === '2024' ? ['XPHB', 'XDMG'] : ['PHB', 'DMG'];
+  return ruleset === '2024' ? ['XPHB', 'XDMG', 'XMM'] : ['PHB', 'DMG', 'MM'];
 }
 
 /** Normalize an optional allowed_sources array (null/undefined = all sources allowed) */
@@ -109,6 +111,9 @@ export function collectAvailableSources(compendium: CompendiumData): string[] {
   for (const sp of compendium.spells) add(sp.source);
   for (const opt of compendium.optionalFeatures ?? []) add(opt.source);
   for (const it of compendium.items) add(it.source);
+  // Always expose core Monster Manuals in the Campaign Sources selector (loaded lazily on demand)
+  add('XMM');
+  add('MM');
 
   const priorityIndex = new Map(SOURCE_PRIORITY.map((code, idx) => [code.toUpperCase(), idx]));
   return [...byUpper.values()].sort((a, b) => {

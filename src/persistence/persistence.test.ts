@@ -1599,4 +1599,65 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     expect(acceptRes.record?.data.pendingTransfer).toBeNull();
     expect((lastUpdatePayload as Record<string, unknown> | null)?.username).toBe('Player_Maya');
   });
+
+  it('preserves monsterId for DM/Co-DM and strips monster stat blocks, HP, and AC for non-DM players', () => {
+    const init = normalizeInitiativeState({
+      round: 2,
+      activeIndex: 0,
+      visibleToPlayers: true,
+      combatants: [
+        {
+          id: 'm1',
+          name: 'Goblin 1',
+          initiative: 14,
+          type: 'monster',
+          monsterId: 'Goblin|MM',
+          maxHp: 7,
+          currentHp: 4,
+          ac: 15,
+        },
+        {
+          id: 'p1',
+          name: 'John Dungeon',
+          initiative: 18,
+          type: 'pc',
+          characterId: 'char-pc-1',
+          maxHp: 20,
+          currentHp: 18,
+          ac: 16,
+        },
+      ],
+    });
+
+    expect(init.combatants[0].monsterId).toBe('Goblin|MM');
+
+    const camp = {
+      id: 'camp-monster-priv',
+      name: 'Cave',
+      join_code: 'CAV123',
+      dm_username: 'DM_Liam',
+      editor_usernames: ['CoDM_Sam'],
+      member_usernames: ['Player_Bob'],
+      allowed_sources: null as string[] | null,
+      shared_data: createEmptySharedData(),
+      initiative_state: init,
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+
+    const forDm = sanitizeCampaignForUser(camp, 'DM_Liam');
+    expect(forDm.initiative_state.combatants[0].monsterId).toBe('Goblin|MM');
+    expect(forDm.initiative_state.combatants[0].maxHp).toBe(7);
+    expect(forDm.initiative_state.combatants[0].ac).toBe(15);
+
+    const forPlayer = sanitizeCampaignForUser(camp, 'Player_Bob');
+    const playerMonster = forPlayer.initiative_state.combatants[0];
+    expect(playerMonster.name).toBe('Goblin 1');
+    expect(playerMonster.monsterId).toBeUndefined();
+    expect(playerMonster.maxHp).toBeUndefined();
+    expect(playerMonster.currentHp).toBeUndefined();
+    expect(playerMonster.ac).toBeUndefined();
+    // PC entries remain intact
+    expect(forPlayer.initiative_state.combatants[1].characterId).toBe('char-pc-1');
+  });
 });
