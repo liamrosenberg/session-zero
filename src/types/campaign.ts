@@ -18,6 +18,7 @@ export interface InitiativeCombatant {
   monsterId?: string;
   maxHp?: number;
   currentHp?: number;
+  tempHp?: number;
   ac?: number;
   conditions?: string[];
   /** Custom condition / buff / concentration tags with optional round countdown timers */

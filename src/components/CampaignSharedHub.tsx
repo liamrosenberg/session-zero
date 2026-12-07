@@ -1168,6 +1168,7 @@ export function CampaignSharedHub({
         <div className="space-y-4">
           <DmPartyOverviewStrip
             rosterEntries={rosterEntries}
+            companions={campaign.shared_data.companions ?? []}
             onOpenCharacter={onOpenCharacter}
             title="Live Party Overview"
           />

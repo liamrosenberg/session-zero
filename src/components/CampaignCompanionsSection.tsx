@@ -364,6 +364,7 @@ export function CampaignCompanionsSection({
       ...(comp.monsterId ? { monsterId: comp.monsterId } : {}),
       maxHp: comp.maxHp,
       currentHp: comp.currentHp,
+      ...(comp.tempHp > 0 ? { tempHp: comp.tempHp } : {}),
       ac: comp.ac,
       conditions: [],
       ...(comp.customNotes ? { notes: comp.customNotes } : {}),

@@ -18,10 +18,12 @@ import {
   Skull,
   Tag,
   Trash2,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import type {
+  CampaignCompanion,
   CampaignRecord,
   CampaignSharedData,
   EncounterPreset,
@@ -207,8 +209,12 @@ export function InitiativeTracker({
     createBlankPresetRow(),
   ]);
   const [presetBusy, setPresetBusy] = useState(false);
+  // DM "Add Companions" selection modal state
+  const [companionsModalOpen, setCompanionsModalOpen] = useState(false);
+  const [selectedCompanionIds, setSelectedCompanionIds] = useState<Set<string>>(() => new Set());
 
   const encounterPresets = campaign.shared_data.encounterPresets ?? [];
+  const campaignCompanions = campaign.shared_data.companions ?? [];
   const noteTimersRef = useRef<Record<string, number>>({});
   const latestInitStateRef = useRef(initState);
   latestInitStateRef.current = initState;
@@ -264,6 +270,20 @@ export function InitiativeTracker({
     }
   }, [canEdit, isVisibleToPlayers, combatants, sharedCompanionMonsterIds, activeStatBlockTarget]);
 
+  // Close Add Companions modal on Escape or if edit permissions drop
+  useEffect(() => {
+    if (!companionsModalOpen) return;
+    if (!canEdit) {
+      setCompanionsModalOpen(false);
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCompanionsModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [companionsModalOpen, canEdit]);
+
   const allowedSourceSet = useMemo(() => {
     const normalized = normalizeAllowedSources(campaign.allowed_sources);
     if (!normalized) return null;
@@ -314,16 +334,18 @@ export function InitiativeTracker({
     return results;
   }, [monsterIndex, monsterQuery, allowedSourceSet, showAllMonsterSources]);
 
-  const handleOpenMonsterStatBlock = (combatant: InitiativeCombatant) => {
-    if (!canViewCombatantStatBlock(combatant) || !combatant.monsterId) return;
-    if (activeStatBlockTarget?.combatantId === combatant.id) {
+  const openMonsterStatBlockPanel = (
+    targetKey: string,
+    displayName: string,
+    targetMonsterId: string
+  ) => {
+    if (activeStatBlockTarget?.combatantId === targetKey) {
       setActiveStatBlockTarget(null);
       return;
     }
-    const targetMonsterId = combatant.monsterId;
     setActiveStatBlockTarget({
-      combatantId: combatant.id,
-      combatantName: combatant.name,
+      combatantId: targetKey,
+      combatantName: displayName,
       monsterId: targetMonsterId,
     });
     setStatBlockLoading(true);
@@ -346,6 +368,16 @@ export function InitiativeTracker({
           setStatBlockLoading(false);
         }
       });
+  };
+
+  const handleOpenMonsterStatBlock = (combatant: InitiativeCombatant) => {
+    if (!canViewCombatantStatBlock(combatant) || !combatant.monsterId) return;
+    openMonsterStatBlockPanel(combatant.id, combatant.name, combatant.monsterId);
+  };
+
+  const handleOpenCompanionStatBlock = (companion: CampaignCompanion) => {
+    if (!canEdit || !companion.monsterId) return;
+    openMonsterStatBlockPanel(`companion:${companion.id}`, companion.name, companion.monsterId);
   };
 
   const handleAddBestiaryMonster = (monster: MonsterIndexEntry) => {
@@ -784,6 +816,74 @@ export function InitiativeTracker({
     commitWithSort([...backfilled, ...additions], activeCombatantId);
   };
 
+  const companionInInitiativeSet = useMemo(() => {
+    const names = new Set(
+      combatants
+        .filter((c) => !c.characterId)
+        .map((c) => c.name.trim().toLowerCase())
+    );
+    const inInit = new Set<string>();
+    for (const comp of campaignCompanions) {
+      if (names.has(comp.name.trim().toLowerCase())) {
+        inInit.add(comp.id);
+      }
+    }
+    return inInit;
+  }, [combatants, campaignCompanions]);
+
+  const handleOpenAddCompanionsModal = () => {
+    if (!canEdit || campaignCompanions.length === 0) return;
+    ensureMonsterIndexLoaded();
+    const notInInit = campaignCompanions
+      .filter((c) => !companionInInitiativeSet.has(c.id))
+      .map((c) => c.id);
+    setSelectedCompanionIds(
+      new Set(notInInit.length > 0 ? notInInit : campaignCompanions.map((c) => c.id))
+    );
+    setCompanionsModalOpen(true);
+  };
+
+  const handleToggleCompanionSelection = (companionId: string) => {
+    setSelectedCompanionIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(companionId)) next.delete(companionId);
+      else next.add(companionId);
+      return next;
+    });
+  };
+
+  const handleAddSelectedCompanions = () => {
+    if (!canEdit || selectedCompanionIds.size === 0) return;
+    const chosen = campaignCompanions.filter((c) => selectedCompanionIds.has(c.id));
+    if (chosen.length === 0) return;
+
+    const additions: InitiativeCombatant[] = chosen.map((comp) => {
+      const dexMod =
+        monsterIndex && comp.monsterId
+          ? monsterIndex.find((m) => m.id === comp.monsterId)?.dexMod ?? 0
+          : 0;
+      const roll = Math.floor(Math.random() * 20) + 1 + dexMod;
+      return {
+        id: generateCharacterId(),
+        name: comp.name,
+        initiative: roll,
+        initModifier: dexMod,
+        // Allied party companions use 'pc' so "Clear Monsters" preserves them
+        type: 'pc',
+        ...(comp.monsterId ? { monsterId: comp.monsterId } : {}),
+        maxHp: comp.maxHp,
+        currentHp: comp.currentHp,
+        ...(comp.tempHp > 0 ? { tempHp: comp.tempHp } : {}),
+        ac: comp.ac,
+        conditions: [],
+        ...(comp.customNotes ? { notes: comp.customNotes } : {}),
+      };
+    });
+
+    commitWithSort([...combatants, ...additions], activeCombatantId);
+    setCompanionsModalOpen(false);
+  };
+
   const handleRollAllPcs = () => {
     if (!canEdit) return;
     const updated = combatants.map((c) => {
@@ -902,10 +1002,20 @@ export function InitiativeTracker({
 
     if (!canEdit) return;
     const cur = combatant.currentHp ?? combatant.maxHp ?? 0;
+    const curTemp = combatant.tempHp ?? 0;
     const max = combatant.maxHp ?? Math.max(cur, cur + amt);
-    const nextHp =
-      sign < 0 ? Math.max(0, cur - amt) : Math.min(max, cur + amt);
-    handleUpdateCombatant(combatant.id, { currentHp: nextHp });
+    if (sign < 0) {
+      const absorbed = Math.min(curTemp, amt);
+      const nextTemp = curTemp - absorbed;
+      const nextHp = Math.max(0, cur - (amt - absorbed));
+      handleUpdateCombatant(combatant.id, {
+        currentHp: nextHp,
+        ...(curTemp > 0 ? { tempHp: nextTemp } : {}),
+      });
+    } else {
+      const nextHp = Math.min(max, cur + amt);
+      handleUpdateCombatant(combatant.id, { currentHp: nextHp });
+    }
   };
 
   const commitDirectHpDraft = (
@@ -1078,7 +1188,9 @@ export function InitiativeTracker({
       {canEdit && (
         <DmPartyOverviewStrip
           rosterEntries={rosterEntries}
+          companions={campaignCompanions}
           onOpenCharacter={onOpenCharacter}
+          onOpenCompanionStatBlock={handleOpenCompanionStatBlock}
           collapsible
           defaultCollapsed
           title="Party Overview"
@@ -1220,6 +1332,16 @@ export function InitiativeTracker({
                 <Users className="h-3 w-3" />
                 Add Party ({rosterEntries.length})
               </button>
+              {campaignCompanions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleOpenAddCompanionsModal}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
+                >
+                  <UserPlus className="h-3 w-3" />
+                  Add Companions ({campaignCompanions.length})
+                </button>
+              )}
               {hasPcsInTracker && (
                 <button
                   type="button"
@@ -1933,7 +2055,11 @@ export function InitiativeTracker({
               const displayCurrentHp = linkedRoster
                 ? linkedRoster.sheet.currentHp
                 : (c.currentHp ?? c.maxHp ?? 0);
-              const displayTempHp = linkedRoster ? linkedRoster.sheet.tempHp : 0;
+              const displayTempHp = linkedRoster
+                ? linkedRoster.sheet.tempHp
+                : canEdit
+                  ? (c.tempHp ?? 0)
+                  : 0;
               const displayAc = linkedRoster
                 ? linkedRoster.sheet.armorClass
                 : canEdit
@@ -2592,6 +2718,123 @@ export function InitiativeTracker({
         </div>
       )}
       </div>
+
+      {/* DM "Add Companions" Selection Modal */}
+      {canEdit && companionsModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Companions to Initiative"
+          onClick={() => setCompanionsModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md overflow-hidden rounded-xl border border-zinc-700/90 bg-zinc-950 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-zinc-800 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <UserPlus className="h-4 w-4 text-zinc-300" />
+                <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-zinc-100">
+                  Add Companions to Initiative
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCompanionsModalOpen(false)}
+                aria-label="Close Add Companions modal"
+                className="rounded p-1 text-zinc-500 transition hover:bg-zinc-900 hover:text-zinc-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 bg-zinc-900/40 px-4 py-2">
+              <span className="font-mono text-[10px] text-zinc-400">
+                {selectedCompanionIds.size} of {campaignCompanions.length} selected · auto-rolls 1d20 + DEX
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedCompanionIds(new Set(campaignCompanions.map((c) => c.id)))
+                  }
+                  className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCompanionIds(new Set())}
+                  className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+                >
+                  None
+                </button>
+              </div>
+            </div>
+
+            <div className="max-h-72 divide-y divide-zinc-800/60 overflow-y-auto">
+              {campaignCompanions.map((comp) => {
+                const checked = selectedCompanionIds.has(comp.id);
+                const inInit = companionInInitiativeSet.has(comp.id);
+                return (
+                  <label
+                    key={comp.id}
+                    className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-xs transition ${
+                      checked ? 'bg-zinc-900/70 text-zinc-50' : 'text-zinc-400 hover:bg-zinc-900/35'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => handleToggleCompanionSelection(comp.id)}
+                        className="h-3.5 w-3.5 shrink-0 rounded border-zinc-700 bg-zinc-950 accent-zinc-100"
+                      />
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span className="truncate font-medium text-zinc-100">{comp.name}</span>
+                        {inInit && (
+                          <span className="rounded border border-zinc-800 bg-zinc-950 px-1 py-0.2 font-mono text-[9px] text-zinc-500">
+                            In Initiative
+                          </span>
+                        )}
+                        {!comp.visibleToPlayers && (
+                          <span className="rounded border border-zinc-800 bg-zinc-950 px-1 py-0.2 font-mono text-[9px] uppercase text-zinc-500">
+                            Hidden
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-mono text-[10px] text-zinc-400 tabular-nums">
+                      AC {comp.ac} · HP {comp.currentHp}/{comp.maxHp}
+                      {comp.tempHp > 0 ? ` (+${comp.tempHp})` : ''}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-zinc-800 bg-zinc-900/30 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setCompanionsModalOpen(false)}
+                className="rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={selectedCompanionIds.size === 0}
+                onClick={handleAddSelectedCompanions}
+                className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Selected ({selectedCompanionIds.size})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

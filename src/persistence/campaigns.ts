@@ -112,7 +112,14 @@ export function sanitizeCampaignForUser(
               const { monsterId: _mid, ...safeAlly } = c;
               return safeAlly;
             }
-            const { monsterId: _mid, maxHp: _mhp, currentHp: _chp, ac: _ac, ...safeMonster } = c;
+            const {
+              monsterId: _mid,
+              maxHp: _mhp,
+              currentHp: _chp,
+              tempHp: _thp,
+              ac: _ac,
+              ...safeMonster
+            } = c;
             return safeMonster;
           }),
         },
@@ -371,6 +378,9 @@ export function normalizeInitiativeState(raw: unknown): InitiativeState {
         typeof c.currentHp === 'number' && !Number.isNaN(c.currentHp)
           ? Math.max(0, Math.floor(c.currentHp))
           : undefined,
+      ...(typeof c.tempHp === 'number' && !Number.isNaN(c.tempHp) && c.tempHp > 0
+        ? { tempHp: Math.floor(c.tempHp) }
+        : {}),
       ac:
         typeof c.ac === 'number' && !Number.isNaN(c.ac)
           ? Math.max(0, Math.floor(c.ac))
