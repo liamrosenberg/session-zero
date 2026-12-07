@@ -10,6 +10,11 @@ import { computeHitDiceAfterLongRest } from './resources';
 import { isHealingSpell } from './subclassMechanics';
 import { applyCharacterVitalsAction } from './vitals';
 import {
+  computeCompanionStats,
+  createCompanionFromTemplate,
+  detectSuggestedCompanions,
+} from '../rules/companions';
+import {
   computeCantripScaling,
   computeSpellUpcastSummary,
   getAvailableCastSlotOptions,
@@ -4489,5 +4494,166 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(withTemp.tempHp).toBe(12);
     const clampedTemp = applyCharacterVitalsAction(withTemp, 24, { kind: 'setTempHp', tempHp: -5 });
     expect(clampedTemp.tempHp).toBe(0);
+  });
+
+  it('auto-detects and computes level-scaled Find Familiar and pet subclass companion stats', () => {
+    // 1. Wizard with Find Familiar (2024)
+    const findFamiliar2024 = compendium.spells.find(
+      (s) => s.name.toLowerCase() === 'find familiar' && s.source === 'XPHB'
+    );
+    expect(findFamiliar2024).toBeDefined();
+    const wizardSheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', level: 3 }],
+        wizardSpellbook: [findFamiliar2024!.id],
+      }),
+      compendium
+    );
+    const wizSuggested = detectSuggestedCompanions(wizardSheet);
+    expect(wizSuggested.some((t) => t.templateId === 'find-familiar')).toBe(true);
+    const owl = createCompanionFromTemplate('find-familiar', wizardSheet);
+    expect(owl.kind).toBe('familiar');
+    expect(owl.monsterId).toBe('Owl|XMM');
+    expect(owl.creatureType).toBe('Fey');
+
+    // 2. Beast Master Ranger Lv 5 (WIS 16 -> +3, PB +3, Spell Atk +6): Land, Sky, Sea
+    const beastMasterSheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'ranger-xphb', subclassId: 'ranger-beast-master-xphb', level: 5 }],
+        baseAbilities: { str: 10, dex: 16, con: 14, int: 10, wis: 16, cha: 10 },
+      }),
+      compendium
+    );
+    expect(
+      detectSuggestedCompanions(beastMasterSheet).some((t) => t.templateId === 'beast-master-primal')
+    ).toBe(true);
+    const landBeast = {
+      ...createCompanionFromTemplate('beast-master-primal', beastMasterSheet),
+      form: 'land',
+    };
+    const landStats = computeCompanionStats(landBeast, beastMasterSheet);
+    expect(landStats.ac).toBe(16); // 13 + PB(3)
+    expect(landStats.maxHp).toBe(30); // 5 + 5 * 5
+    expect(landStats.attacks[0].toHit).toBe('+6');
+    expect(landStats.attacks[0].damage).toContain('1d8 + 5'); // 2 + PB(3)
+
+    const skyStats = computeCompanionStats({ ...landBeast, form: 'sky' }, beastMasterSheet);
+    expect(skyStats.maxHp).toBe(24); // 4 + 4 * 5
+    expect(skyStats.attacks[0].damage).toContain('1d4 + 6'); // 3 + PB(3)
+
+    // 3. Battle Smith Artificer Lv 5 & Lv 15 (INT 18 -> +4)
+    const bs5Sheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-battle-smith-tce', level: 5 }],
+        baseAbilities: { str: 10, dex: 14, con: 14, int: 18, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    const defender5 = createCompanionFromTemplate('battle-smith-defender', bs5Sheet);
+    const sd5Stats = computeCompanionStats(defender5, bs5Sheet);
+    expect(sd5Stats.ac).toBe(15);
+    expect(sd5Stats.maxHp).toBe(31); // 2 + INT(4) + 5 * 5
+    expect(sd5Stats.attacks[0].damage).toBe('1d8 + 3 force');
+
+    const bs15Sheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-battle-smith-tce', level: 15 }],
+        baseAbilities: { str: 10, dex: 14, con: 14, int: 20, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    const sd15Stats = computeCompanionStats(defender5, bs15Sheet);
+    expect(sd15Stats.ac).toBe(17); // Improved Defender at Lv 15
+    expect(sd15Stats.maxHp).toBe(82); // 2 + INT(5) + 5 * 15
+
+    // 4. Drakewarden Ranger Lv 7 (PB +3) with Lightning essence
+    const drakeSheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'ranger-phb', subclassId: 'ranger-drakewarden-ftd', level: 7 }],
+      }),
+      compendium
+    );
+    const drake = {
+      ...createCompanionFromTemplate('drakewarden-drake', drakeSheet),
+      essence: 'Lightning' as const,
+    };
+    const drakeStats = computeCompanionStats(drake, drakeSheet);
+    expect(drakeStats.ac).toBe(17); // 14 + PB(3)
+    expect(drakeStats.maxHp).toBe(40); // 5 + 5 * 7
+    expect(drakeStats.immunities).toContain('Lightning');
+    expect(drakeStats.attacks[0].damage.toLowerCase()).toContain('1d6 lightning');
+
+    // 5. Circle of Wildfire Druid Lv 6 (WIS 18 -> +4, PB +3, Spell Atk +7, DC 15)
+    const wildfireSheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'druid-phb', subclassId: 'druid-wildfire-tce', level: 6 }],
+        baseAbilities: { str: 10, dex: 14, con: 14, int: 10, wis: 18, cha: 10 },
+      }),
+      compendium
+    );
+    const spirit = createCompanionFromTemplate('wildfire-spirit', wildfireSheet);
+    const spiritStats = computeCompanionStats(spirit, wildfireSheet);
+    expect(spiritStats.ac).toBe(13);
+    expect(spiritStats.maxHp).toBe(35); // 5 + 5 * 6
+    expect(spiritStats.attacks[0].toHit).toBe('+7');
+    expect(spiritStats.attacks[0].damage).toBe('1d6 + 3 fire');
+    expect(
+      spiritStats.traits.some(
+        (t) => t.name === 'Fiery Teleportation' && t.text.includes('DC 15')
+      )
+    ).toBe(true);
+
+    // 6. Artillerist Artificer Lv 9 (INT 18 -> +4, PB +4)
+    const artilleristSheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-artillerist-tce', level: 9 }],
+        baseAbilities: { str: 10, dex: 14, con: 14, int: 18, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    const cannon = {
+      ...createCompanionFromTemplate('artillerist-cannon', artilleristSheet),
+      form: 'force-ballista',
+    };
+    const cannonStats = computeCompanionStats(cannon, artilleristSheet);
+    expect(cannonStats.ac).toBe(18);
+    expect(cannonStats.maxHp).toBe(45); // 5 * 9
+    expect(cannonStats.attacks[0].damage).toContain('3d8 force'); // Explosive Cannon at Lv 9
+
+    // 7. College of Creation Bard Lv 6 (CHA 18 -> +4, PB +3)
+    const creationSheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'bard-phb', subclassId: 'bard-creation-tce', level: 6 }],
+        baseAbilities: { str: 10, dex: 14, con: 14, int: 10, wis: 10, cha: 18 },
+      }),
+      compendium
+    );
+    const item = createCompanionFromTemplate('creation-dancing-item', creationSheet);
+    const itemStats = computeCompanionStats(item, creationSheet);
+    expect(itemStats.ac).toBe(16);
+    expect(itemStats.maxHp).toBe(40); // 10 + 5 * 6
+    expect(itemStats.attacks[0].damage).toBe('1d10 + 3 force');
+
+    // 8. Shadow Magic Sorcerer Lv 7 -> Dire Wolf + floor(7 / 2) = 3 Temp HP
+    const shadowSheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'sorcerer-phb', subclassId: 'sorcerer-shadow-xge', level: 7 }],
+      }),
+      compendium
+    );
+    const hound = createCompanionFromTemplate('shadow-hound', shadowSheet);
+    const houndStats = computeCompanionStats(hound, shadowSheet);
+    expect(hound.monsterId).toBe('Dire Wolf|MM');
+    expect(houndStats.maxHp).toBe(37);
+    expect(houndStats.recommendedTempHp).toBe(3);
   });
 });

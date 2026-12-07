@@ -1660,4 +1660,98 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     // PC entries remain intact
     expect(forPlayer.initiative_state.combatants[1].characterId).toBe('char-pc-1');
   });
+
+  it('normalizes and filters campaign companions by visibleToPlayers and sanitizes character companions', () => {
+    const shared = normalizeCampaignSharedData({
+      companions: [
+        {
+          id: 'ally-1',
+          name: 'Sildar Hallwinter',
+          monsterId: 'Knight|MM',
+          currentHp: 45,
+          maxHp: 52,
+          tempHp: 5,
+          ac: 18,
+          visibleToPlayers: true,
+        },
+        {
+          id: 'ally-secret',
+          name: 'Hidden Spy',
+          customNotes: 'Secretly works for the Zhentarim',
+          currentHp: 27,
+          maxHp: 27,
+          tempHp: 0,
+          ac: 12,
+          visibleToPlayers: false,
+        },
+      ],
+    });
+    expect(shared.companions).toHaveLength(2);
+    expect(shared.companions?.[0].monsterId).toBe('Knight|MM');
+
+    const camp = {
+      id: 'camp-comp-1',
+      name: 'Phandalin',
+      join_code: 'PHA123',
+      dm_username: 'DM_Liam',
+      editor_usernames: ['CoDM_Sam'],
+      member_usernames: ['Player_Bob'],
+      allowed_sources: null as string[] | null,
+      shared_data: shared,
+      initiative_state: normalizeInitiativeState(null),
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    };
+
+    // DM and Co-DM see all companions
+    expect(sanitizeCampaignForUser(camp, 'DM_Liam').shared_data.companions).toHaveLength(2);
+    expect(sanitizeCampaignForUser(camp, 'CoDM_Sam').shared_data.companions).toHaveLength(2);
+
+    // Players only see companions marked visibleToPlayers === true
+    const playerView = sanitizeCampaignForUser(camp, 'Player_Bob');
+    expect(playerView.shared_data.companions).toHaveLength(1);
+    expect(playerView.shared_data.companions?.[0].id).toBe('ally-1');
+
+    // Backward-compatible CharacterState.companions normalization
+    const legacyNormalized = normalizeCharacterState({ id: 'legacy-char', name: 'Old Hero' });
+    expect(legacyNormalized.companions).toEqual([]);
+
+    const withPets = normalizeCharacterState({
+      id: 'pet-char',
+      name: 'Ranger',
+      companions: [
+        {
+          id: 'pet-1',
+          kind: 'subclass_pet',
+          templateId: 'drake_companion',
+          name: 'Cinder',
+          essence: 'Fire',
+          currentHp: 25,
+          maxHp: 30,
+          tempHp: 4,
+          ac: 16,
+          active: true,
+        },
+        {
+          id: 'pet-1', // duplicate id should be deduplicated cleanly
+          kind: 'familiar',
+          templateId: 'find_familiar',
+          name: 'Hoot',
+          form: 'owl',
+          creatureType: 'Fey',
+          monsterId: 'Owl|XMM',
+          currentHp: 1,
+          maxHp: 1,
+          tempHp: -5,
+          ac: 11,
+          active: true,
+        },
+      ],
+    });
+    expect(withPets.companions).toHaveLength(2);
+    expect(withPets.companions?.[0].id).not.toBe(withPets.companions?.[1].id);
+    expect(withPets.companions?.[0].essence).toBe('Fire');
+    expect(withPets.companions?.[1].monsterId).toBe('Owl|XMM');
+    expect(withPets.companions?.[1].tempHp).toBe(0);
+  });
 });
