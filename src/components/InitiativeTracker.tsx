@@ -224,14 +224,45 @@ export function InitiativeTracker({
     };
   }, []);
 
-  // Immediately close DM-only monster UI if edit permissions drop (e.g. switching @Username)
+  // Monster IDs of campaign companions whose stat blocks the DM explicitly shared with players
+  const sharedCompanionMonsterIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const comp of campaign.shared_data.companions ?? []) {
+      if (comp.visibleToPlayers && comp.statBlockVisibleToPlayers && comp.monsterId) {
+        set.add(comp.monsterId);
+      }
+    }
+    return set;
+  }, [campaign.shared_data.companions]);
+
+  const canViewCombatantStatBlock = (combatant: InitiativeCombatant): boolean => {
+    if (!combatant.monsterId) return false;
+    if (canEdit) return true;
+    return (
+      isVisibleToPlayers &&
+      combatant.type !== 'monster' &&
+      sharedCompanionMonsterIds.has(combatant.monsterId)
+    );
+  };
+
+  // Immediately close monster stat block UI if permissions drop or DM unshares companion stat block
   useEffect(() => {
-    if (!canEdit && activeStatBlockTarget) {
+    if (!activeStatBlockTarget) return;
+    if (canEdit) return;
+    const combatant = combatants.find((c) => c.id === activeStatBlockTarget.combatantId);
+    const stillAllowed = Boolean(
+      isVisibleToPlayers &&
+        combatant &&
+        combatant.type !== 'monster' &&
+        combatant.monsterId &&
+        sharedCompanionMonsterIds.has(combatant.monsterId)
+    );
+    if (!stillAllowed) {
       setActiveStatBlockTarget(null);
       setActiveStatBlock(null);
       setStatBlockError(null);
     }
-  }, [canEdit, activeStatBlockTarget]);
+  }, [canEdit, isVisibleToPlayers, combatants, sharedCompanionMonsterIds, activeStatBlockTarget]);
 
   const allowedSourceSet = useMemo(() => {
     const normalized = normalizeAllowedSources(campaign.allowed_sources);
@@ -284,7 +315,7 @@ export function InitiativeTracker({
   }, [monsterIndex, monsterQuery, allowedSourceSet, showAllMonsterSources]);
 
   const handleOpenMonsterStatBlock = (combatant: InitiativeCombatant) => {
-    if (!canEdit || !combatant.monsterId) return;
+    if (!canViewCombatantStatBlock(combatant) || !combatant.monsterId) return;
     if (activeStatBlockTarget?.combatantId === combatant.id) {
       setActiveStatBlockTarget(null);
       return;
@@ -1841,17 +1872,17 @@ export function InitiativeTracker({
         </div>
       )}
 
-      {/* Turn Order List (+ DM-Only Side Stat Block Panel when a linked monster is selected) */}
+      {/* Turn Order List (+ Side Stat Block Panel when a permitted linked stat block is selected) */}
       <div
         className={
-          canEdit && activeStatBlockTarget
+          activeStatBlockTarget
             ? 'grid grid-cols-1 items-start gap-4 xl:grid-cols-12'
             : ''
         }
       >
       <div
         className={`rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 ${
-          canEdit && activeStatBlockTarget ? 'xl:col-span-7' : ''
+          activeStatBlockTarget ? 'xl:col-span-7' : ''
         }`}
       >
         <div className="mb-3 flex items-center justify-between">
@@ -1912,7 +1943,7 @@ export function InitiativeTracker({
               const displayDeathSaves = linkedRoster ? linkedRoster.sheet.state.deathSaves : null;
               const isDown = hasHp && displayCurrentHp <= 0;
               const canEditRowHp = linkedRoster ? canEditLinkedPc(linkedRoster.record) : canEdit;
-              const canViewStatBlock = Boolean(canEdit && c.monsterId);
+              const canViewStatBlock = canViewCombatantStatBlock(c);
               const isStatBlockSelected =
                 canViewStatBlock && activeStatBlockTarget?.combatantId === c.id;
               const conds = c.conditions ?? [];
@@ -1997,7 +2028,11 @@ export function InitiativeTracker({
                             <button
                               type="button"
                               onClick={() => handleOpenMonsterStatBlock(c)}
-                              title="View 5etools Monster Stat Block (DM Only)"
+                              title={
+                                canEdit
+                                  ? 'View 5etools Monster Stat Block'
+                                  : 'View Shared Companion Stat Block'
+                              }
                               className={`inline-flex items-center gap-1.5 truncate text-left text-sm font-semibold transition hover:text-white ${
                                 isDown ? 'text-zinc-500 line-through' : 'text-zinc-100'
                               }`}
@@ -2544,7 +2579,7 @@ export function InitiativeTracker({
         )}
       </div>
 
-      {canEdit && activeStatBlockTarget && (
+      {activeStatBlockTarget && (
         <div className="xl:col-span-5 xl:sticky xl:top-24">
           <MonsterStatBlockPanel
             combatantName={activeStatBlockTarget.combatantName}

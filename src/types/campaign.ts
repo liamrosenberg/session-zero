@@ -88,6 +88,8 @@ export interface CampaignCompanion {
   tempHp: number;
   ac: number;
   visibleToPlayers: boolean;
+  /** Optional DM toggle allowing players to view this companion's linked 5etools stat block */
+  statBlockVisibleToPlayers?: boolean;
 }
 
 export interface CampaignSharedData {

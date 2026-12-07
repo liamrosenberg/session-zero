@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -267,11 +267,38 @@ export function CampaignCompanionsSection({
     );
   };
 
+  // Close open stat block drawer if permissions or sharing status are revoked
+  useEffect(() => {
+    if (!statTarget) return;
+    const matched = allCompanions.find((c) => c.id === statTarget.id);
+    const stillAllowed = Boolean(
+      matched &&
+        matched.monsterId &&
+        (canManage || (matched.visibleToPlayers && matched.statBlockVisibleToPlayers))
+    );
+    if (!stillAllowed) {
+      setStatTarget(null);
+      setStatBlock(null);
+      setStatError(null);
+    }
+  }, [allCompanions, canManage, statTarget]);
+
   const handleToggleVisible = (comp: CampaignCompanion) => {
     if (!canManage) return;
     void persistCompanions(
       allCompanions.map((c) =>
         c.id === comp.id ? { ...c, visibleToPlayers: !c.visibleToPlayers } : c
+      )
+    );
+  };
+
+  const handleToggleShareStatBlock = (comp: CampaignCompanion) => {
+    if (!canManage || !comp.monsterId || !comp.visibleToPlayers) return;
+    void persistCompanions(
+      allCompanions.map((c) =>
+        c.id === comp.id
+          ? { ...c, statBlockVisibleToPlayers: !c.statBlockVisibleToPlayers }
+          : c
       )
     );
   };
@@ -287,7 +314,11 @@ export function CampaignCompanionsSection({
   };
 
   const handleViewStatBlock = (comp: CampaignCompanion) => {
-    if (!canManage || !comp.monsterId) return;
+    const allowed = Boolean(
+      comp.monsterId &&
+        (canManage || (comp.visibleToPlayers && comp.statBlockVisibleToPlayers))
+    );
+    if (!allowed || !comp.monsterId) return;
     if (statTarget?.id === comp.id) {
       setStatTarget(null);
       return;
@@ -697,33 +728,59 @@ export function CampaignCompanionsSection({
                     </div>
 
                     {canManage && (
-                      <button
-                        type="button"
-                        disabled={saving || isBusy}
-                        onClick={() => handleToggleVisible(comp)}
-                        title={
-                          comp.visibleToPlayers
-                            ? 'Visible to players — click to hide'
-                            : 'Hidden from players — click to share'
-                        }
-                        className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9px] transition ${
-                          comp.visibleToPlayers
-                            ? 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500'
-                            : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600'
-                        }`}
-                      >
-                        {comp.visibleToPlayers ? (
-                          <>
-                            <Eye className="h-2.5 w-2.5" />
-                            Visible
-                          </>
-                        ) : (
-                          <>
-                            <EyeOff className="h-2.5 w-2.5" />
-                            Hidden
-                          </>
+                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          disabled={saving || isBusy}
+                          onClick={() => handleToggleVisible(comp)}
+                          title={
+                            comp.visibleToPlayers
+                              ? 'Visible to players — click to hide'
+                              : 'Hidden from players — click to share'
+                          }
+                          className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9px] transition ${
+                            comp.visibleToPlayers
+                              ? 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500'
+                              : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600'
+                          }`}
+                        >
+                          {comp.visibleToPlayers ? (
+                            <>
+                              <Eye className="h-2.5 w-2.5" />
+                              Visible
+                            </>
+                          ) : (
+                            <>
+                              <EyeOff className="h-2.5 w-2.5" />
+                              Hidden
+                            </>
+                          )}
+                        </button>
+                        {comp.monsterId && (
+                          <button
+                            type="button"
+                            disabled={!comp.visibleToPlayers || saving || isBusy}
+                            onClick={() => handleToggleShareStatBlock(comp)}
+                            title={
+                              !comp.visibleToPlayers
+                                ? 'Make companion visible to players first to share its stat block'
+                                : comp.statBlockVisibleToPlayers
+                                  ? 'Stat block shared with players — click to restrict to DM only'
+                                  : 'Stat block DM only — click to share with players'
+                            }
+                            className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9px] transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                              comp.visibleToPlayers && comp.statBlockVisibleToPlayers
+                                ? 'border-zinc-300 bg-zinc-100 text-zinc-950 hover:bg-white'
+                                : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
+                            }`}
+                          >
+                            <BookOpen className="h-2.5 w-2.5" />
+                            {comp.visibleToPlayers && comp.statBlockVisibleToPlayers
+                              ? 'Stat Block Shared'
+                              : 'Share Stat Block'}
+                          </button>
                         )}
-                      </button>
+                      </div>
                     )}
                   </div>
 
@@ -833,8 +890,8 @@ export function CampaignCompanionsSection({
                   )}
                 </div>
 
-                {/* Footer Actions (DM / Co-DM) */}
-                {canManage && (
+                {/* Footer Actions */}
+                {canManage ? (
                   <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-zinc-800/70 pt-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
@@ -870,15 +927,30 @@ export function CampaignCompanionsSection({
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                )}
+                ) : comp.visibleToPlayers && comp.statBlockVisibleToPlayers && comp.monsterId ? (
+                  <div className="flex items-center justify-start border-t border-zinc-800/70 pt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleViewStatBlock(comp)}
+                      className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium transition ${
+                        statTarget?.id === comp.id
+                          ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
+                          : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                      }`}
+                    >
+                      <BookOpen className="h-3 w-3" />
+                      View Stat Block
+                    </button>
+                  </div>
+                ) : null}
               </div>
             );
           })}
         </div>
       )}
 
-      {/* Lazy-Loaded Stat Block Drawer (DM/Co-DM only) */}
-      {canManage && statTarget && (
+      {/* Lazy-Loaded Stat Block Drawer (DM/Co-DM or player-shared companion) */}
+      {statTarget && (
         <MonsterStatBlockPanel
           combatantName={statTarget.name}
           monsterId={statTarget.monsterId}

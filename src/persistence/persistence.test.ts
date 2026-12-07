@@ -1690,19 +1690,33 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
           visibleToPlayers: true,
         },
         {
+          id: 'ally-shared-stat',
+          name: 'Droop',
+          monsterId: 'Goblin|MM',
+          currentHp: 7,
+          maxHp: 7,
+          tempHp: 0,
+          ac: 15,
+          visibleToPlayers: true,
+          statBlockVisibleToPlayers: true,
+        },
+        {
           id: 'ally-secret',
           name: 'Hidden Spy',
+          monsterId: 'Spy|MM',
           customNotes: 'Secretly works for the Zhentarim',
           currentHp: 27,
           maxHp: 27,
           tempHp: 0,
           ac: 12,
           visibleToPlayers: false,
+          statBlockVisibleToPlayers: true,
         },
       ],
     });
-    expect(shared.companions).toHaveLength(2);
+    expect(shared.companions).toHaveLength(3);
     expect(shared.companions?.[0].monsterId).toBe('Knight|MM');
+    expect(shared.companions?.[1].statBlockVisibleToPlayers).toBe(true);
 
     const camp = {
       id: 'camp-comp-1',
@@ -1713,23 +1727,72 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
       member_usernames: ['Player_Bob'],
       allowed_sources: null as string[] | null,
       shared_data: shared,
-      initiative_state: normalizeInitiativeState(null),
+      initiative_state: normalizeInitiativeState({
+        round: 1,
+        activeIndex: 0,
+        visibleToPlayers: true,
+        combatants: [
+          {
+            id: 'init-droop',
+            name: 'Droop',
+            initiative: 15,
+            type: 'pc',
+            monsterId: 'Goblin|MM',
+            maxHp: 7,
+            currentHp: 7,
+            ac: 15,
+          },
+          {
+            id: 'init-sildar',
+            name: 'Sildar Hallwinter',
+            initiative: 12,
+            type: 'pc',
+            monsterId: 'Knight|MM',
+            maxHp: 52,
+            currentHp: 45,
+            ac: 18,
+          },
+          {
+            id: 'init-enemy-goblin',
+            name: 'Enemy Goblin',
+            initiative: 10,
+            type: 'monster',
+            monsterId: 'Goblin|MM',
+            maxHp: 7,
+            currentHp: 7,
+            ac: 15,
+          },
+        ],
+      }),
       created_at: '2026-01-01T00:00:00.000Z',
       updated_at: '2026-01-01T00:00:00.000Z',
     };
 
     // DM and Co-DM see all companions including underlying monsterId
     const dmCompanions = sanitizeCampaignForUser(camp, 'DM_Liam').shared_data.companions;
-    expect(dmCompanions).toHaveLength(2);
+    expect(dmCompanions).toHaveLength(3);
     expect(dmCompanions?.[0].monsterId).toBe('Knight|MM');
-    expect(sanitizeCampaignForUser(camp, 'CoDM_Sam').shared_data.companions).toHaveLength(2);
+    expect(sanitizeCampaignForUser(camp, 'CoDM_Sam').shared_data.companions).toHaveLength(3);
 
-    // Players only see companions marked visibleToPlayers === true, with monsterId stripped
+    // Players only see visible companions; monsterId is stripped unless statBlockVisibleToPlayers === true
     const playerView = sanitizeCampaignForUser(camp, 'Player_Bob');
-    expect(playerView.shared_data.companions).toHaveLength(1);
+    expect(playerView.shared_data.companions).toHaveLength(2);
     expect(playerView.shared_data.companions?.[0].id).toBe('ally-1');
     expect(playerView.shared_data.companions?.[0].name).toBe('Sildar Hallwinter');
     expect(playerView.shared_data.companions?.[0].monsterId).toBeUndefined();
+    expect(playerView.shared_data.companions?.[1].id).toBe('ally-shared-stat');
+    expect(playerView.shared_data.companions?.[1].monsterId).toBe('Goblin|MM');
+    expect(playerView.shared_data.companions?.[1].statBlockVisibleToPlayers).toBe(true);
+
+    // In Initiative: shared allied companion keeps monsterId, unshared companion & enemy monster have monsterId stripped
+    const initDroop = playerView.initiative_state.combatants.find((c) => c.id === 'init-droop');
+    const initSildar = playerView.initiative_state.combatants.find((c) => c.id === 'init-sildar');
+    const initEnemy = playerView.initiative_state.combatants.find((c) => c.id === 'init-enemy-goblin');
+    expect(initDroop?.monsterId).toBe('Goblin|MM');
+    expect(initSildar?.monsterId).toBeUndefined();
+    expect(initEnemy?.monsterId).toBeUndefined();
+    expect(initEnemy?.maxHp).toBeUndefined();
+    expect(initEnemy?.ac).toBeUndefined();
 
     // Backward-compatible CharacterState.companions normalization
     const legacyNormalized = normalizeCharacterState({ id: 'legacy-char', name: 'Old Hero' });

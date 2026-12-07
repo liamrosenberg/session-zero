@@ -70,6 +70,11 @@ export function sanitizeCampaignForUser(
   const shared = normalizeCampaignSharedData(campaign.shared_data);
   const initState = normalizeInitiativeState(campaign.initiative_state);
   const hiddenInitiative = initState.visibleToPlayers === false;
+  const sharedCompanionMonsterIds = new Set<string>(
+    (shared.companions ?? [])
+      .filter((c) => c.visibleToPlayers && c.statBlockVisibleToPlayers && c.monsterId)
+      .map((c) => c.monsterId as string)
+  );
   return {
     ...campaign,
     shared_data: {
@@ -81,7 +86,17 @@ export function sanitizeCampaignForUser(
         ? {
             companions: shared.companions
               .filter((c) => c.visibleToPlayers)
-              .map(({ monsterId: _mid, ...safeCompanion }) => safeCompanion),
+              .map((c) => {
+                if (c.statBlockVisibleToPlayers && c.monsterId) {
+                  return c;
+                }
+                const {
+                  monsterId: _mid,
+                  statBlockVisibleToPlayers: _sbv,
+                  ...safeCompanion
+                } = c;
+                return safeCompanion;
+              }),
           }
         : {}),
     },
@@ -89,10 +104,11 @@ export function sanitizeCampaignForUser(
       ? { round: 1, activeIndex: 0, combatants: [], visibleToPlayers: false }
       : {
           ...initState,
-          // Never expose monster stat blocks, HP, or AC to non-DM players even when initiative is visible
+          // Never expose enemy monster stat blocks, HP, or AC to non-DM players;
+          // only retain monsterId on allied (non-monster) combatants whose companion explicitly shares its stat block
           combatants: initState.combatants.map((c) => {
             if (c.type !== 'monster') {
-              if (!c.monsterId) return c;
+              if (!c.monsterId || sharedCompanionMonsterIds.has(c.monsterId)) return c;
               const { monsterId: _mid, ...safeAlly } = c;
               return safeAlly;
             }
@@ -303,6 +319,7 @@ export function normalizeCampaignSharedData(raw: unknown): CampaignSharedData {
             tempHp,
             ac,
             visibleToPlayers: Boolean(c.visibleToPlayers),
+            ...(c.statBlockVisibleToPlayers === true ? { statBlockVisibleToPlayers: true } : {}),
           };
         })
     : [];
