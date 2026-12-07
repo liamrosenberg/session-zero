@@ -1118,9 +1118,21 @@ export interface VitalsBroadcastPayload {
   senderId?: string;
 }
 
+export interface CompanionVitalsBroadcastPayload {
+  campaignId: string;
+  companionId: string;
+  currentHp: number;
+  tempHp: number;
+  updatedAt: string;
+  senderId?: string;
+}
+
 export interface CampaignSyncHandle {
   unsubscribe: () => void;
   broadcastVitals: (payload: Omit<VitalsBroadcastPayload, 'senderId'>) => Promise<void>;
+  broadcastCompanionVitals: (
+    payload: Omit<CompanionVitalsBroadcastPayload, 'senderId'>
+  ) => Promise<void>;
 }
 
 const CLIENT_SYNC_SENDER_ID = `client-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -1185,10 +1197,42 @@ function normalizeVitalsBroadcast(raw: unknown): VitalsBroadcastPayload | null {
   };
 }
 
+function normalizeCompanionVitalsBroadcast(
+  raw: unknown,
+  fallbackCampaignId: string
+): CompanionVitalsBroadcastPayload | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.companionId !== 'string' || !p.companionId.trim()) return null;
+  const currentHp =
+    typeof p.currentHp === 'number' && Number.isFinite(p.currentHp)
+      ? Math.max(0, Math.floor(p.currentHp))
+      : 0;
+  const tempHp =
+    typeof p.tempHp === 'number' && Number.isFinite(p.tempHp)
+      ? Math.max(0, Math.floor(p.tempHp))
+      : 0;
+  const campaignId =
+    typeof p.campaignId === 'string' && p.campaignId.trim()
+      ? p.campaignId.trim()
+      : fallbackCampaignId;
+  const updatedAt =
+    typeof p.updatedAt === 'string' && p.updatedAt ? p.updatedAt : new Date().toISOString();
+  const senderId = typeof p.senderId === 'string' ? p.senderId : undefined;
+  return {
+    campaignId,
+    companionId: p.companionId.trim(),
+    currentHp,
+    tempHp,
+    updatedAt,
+    senderId,
+  };
+}
+
 /**
  * Subscribe to a unified `campaign-sync-${campaignId}` Supabase Realtime channel combining:
  * 1. Postgres Changes (`*` on `public.characters`, filtered client-side so server filters never drop updates)
- * 2. Realtime Broadcast (`event: 'vitals-update'`) for instant cross-client HP / Temp HP / Death Saves / Concentration sync
+ * 2. Realtime Broadcast (`event: 'vitals-update'` & `event: 'companion-vitals-update'`) for instant cross-client HP / Temp HP sync
  * 3. Same-origin BroadcastChannel fallback for multi-tab local/offline reliability
  */
 export function subscribeToCampaignSync(
@@ -1197,6 +1241,7 @@ export function subscribeToCampaignSync(
     onUpsert: (record: StoredCharacterRecord) => void;
     onDelete: (characterId: string) => void;
     onVitalsBroadcast: (payload: VitalsBroadcastPayload) => void;
+    onCompanionVitalsBroadcast?: (payload: CompanionVitalsBroadcastPayload) => void;
   }
 ): CampaignSyncHandle {
   const topic = `campaign-sync-${campaignId}`;
@@ -1205,7 +1250,18 @@ export function subscribeToCampaignSync(
     try {
       localBc = new BroadcastChannel(`session-zero:${topic}`);
       localBc.onmessage = (event) => {
-        const parsed = normalizeVitalsBroadcast(event.data);
+        const msg = event.data as { event?: string; payload?: unknown } | Record<string, unknown> | null;
+        if (msg && typeof msg === 'object' && 'event' in msg && msg.event === 'companion-vitals-update') {
+          const parsedComp = normalizeCompanionVitalsBroadcast(msg.payload, campaignId);
+          if (!parsedComp || parsedComp.senderId === CLIENT_SYNC_SENDER_ID) return;
+          handlers.onCompanionVitalsBroadcast?.(parsedComp);
+          return;
+        }
+        const rawPayload =
+          msg && typeof msg === 'object' && 'event' in msg && msg.event === 'vitals-update'
+            ? msg.payload
+            : msg;
+        const parsed = normalizeVitalsBroadcast(rawPayload);
         if (!parsed || parsed.senderId === CLIENT_SYNC_SENDER_ID) return;
         patchLocalCharacterVitalsCache(parsed);
         handlers.onVitalsBroadcast(parsed);
@@ -1262,6 +1318,11 @@ export function subscribeToCampaignSync(
             patchLocalCharacterVitalsCache(parsed);
             handlers.onVitalsBroadcast(parsed);
           })
+          .on('broadcast', { event: 'companion-vitals-update' }, (msg) => {
+            const parsed = normalizeCompanionVitalsBroadcast(msg?.payload, campaignId);
+            if (!parsed || parsed.senderId === CLIENT_SYNC_SENDER_ID) return;
+            handlers.onCompanionVitalsBroadcast?.(parsed);
+          })
           .subscribe((status, err) => {
             if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
               console.warn(`[Session Zero] Realtime channel "${topic}" issue:`, status, err);
@@ -1278,7 +1339,7 @@ export function subscribeToCampaignSync(
     };
     if (localBc) {
       try {
-        localBc.postMessage(fullPayload);
+        localBc.postMessage({ event: 'vitals-update', payload: fullPayload });
       } catch {
         // ignore closed channel
       }
@@ -1296,8 +1357,36 @@ export function subscribeToCampaignSync(
     }
   };
 
+  const broadcastCompanionVitals = async (
+    payload: Omit<CompanionVitalsBroadcastPayload, 'senderId'>
+  ): Promise<void> => {
+    const fullPayload: CompanionVitalsBroadcastPayload = {
+      ...payload,
+      senderId: CLIENT_SYNC_SENDER_ID,
+    };
+    if (localBc) {
+      try {
+        localBc.postMessage({ event: 'companion-vitals-update', payload: fullPayload });
+      } catch {
+        // ignore closed channel
+      }
+    }
+    if (channel && typeof channel.send === 'function') {
+      try {
+        await channel.send({
+          type: 'broadcast',
+          event: 'companion-vitals-update',
+          payload: fullPayload,
+        });
+      } catch (err) {
+        console.warn(`[Session Zero] Broadcast companion-vitals-update failed on "${topic}":`, err);
+      }
+    }
+  };
+
   return {
     broadcastVitals,
+    broadcastCompanionVitals,
     unsubscribe: () => {
       if (localBc) {
         try {

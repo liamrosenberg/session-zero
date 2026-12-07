@@ -53,6 +53,7 @@ import {
   updateCharacterCampaign,
   updateCharacterEditors,
   type CampaignSyncHandle,
+  type CompanionVitalsBroadcastPayload,
   type StorageBackendMode,
   type StoredCharacterRecord,
   type VitalsBroadcastPayload,
@@ -588,6 +589,40 @@ export default function App() {
     });
   }, []);
 
+  const companionVitalsInFlightRef = useRef<Record<string, number>>({});
+
+  const applyIncomingCompanionVitalsBroadcast = useCallback(
+    (payload: CompanionVitalsBroadcastPayload) => {
+      // Skip stale echoes while a local vitals write for this companion is in flight
+      if ((companionVitalsInFlightRef.current[payload.companionId] ?? 0) > 0) return;
+
+      setCampaigns((prev) =>
+        prev.map((camp) => {
+          if (camp.id !== payload.campaignId) return camp;
+          const existing = camp.shared_data.companions;
+          if (!existing || !existing.some((comp) => comp.id === payload.companionId)) return camp;
+          return {
+            ...camp,
+            updated_at: payload.updatedAt,
+            shared_data: {
+              ...camp.shared_data,
+              companions: existing.map((comp) =>
+                comp.id === payload.companionId
+                  ? {
+                      ...comp,
+                      currentHp: Math.max(0, Math.min(comp.maxHp, payload.currentHp)),
+                      tempHp: Math.max(0, payload.tempHp),
+                    }
+                  : comp
+              ),
+            },
+          };
+        })
+      );
+    },
+    []
+  );
+
   const applyIncomingVitalsBroadcast = useCallback((payload: VitalsBroadcastPayload) => {
     // Skip stale echoes while a local vitals write for this character is in flight
     if ((vitalsInFlightRef.current[payload.characterId] ?? 0) > 0) return;
@@ -738,12 +773,41 @@ export default function App() {
         setCampaigns((prev) =>
           prev.map((c) => {
             if (c.id !== updated.id) return c;
+            let nextCamp = updated;
             const inFlight = sourcesInFlightRef.current;
             if (inFlight && inFlight.campaignId === updated.id && inFlight.count > 0) {
               // Preserve newer optimistic allowed_sources while a local write is still in flight
-              return { ...updated, allowed_sources: c.allowed_sources };
+              nextCamp = { ...nextCamp, allowed_sources: c.allowed_sources };
             }
-            return updated;
+            // Preserve newer optimistic companion HP/Temp HP while a local write is still in flight
+            const localCompanions = c.shared_data.companions ?? [];
+            const incomingCompanions = nextCamp.shared_data.companions;
+            if (incomingCompanions && localCompanions.length > 0) {
+              const inFlightMap = companionVitalsInFlightRef.current;
+              const hasInFlightCompanion = incomingCompanions.some(
+                (comp) => (inFlightMap[comp.id] ?? 0) > 0
+              );
+              if (hasInFlightCompanion) {
+                const localById = new Map(localCompanions.map((comp) => [comp.id, comp]));
+                nextCamp = {
+                  ...nextCamp,
+                  shared_data: {
+                    ...nextCamp.shared_data,
+                    companions: incomingCompanions.map((comp) => {
+                      if ((inFlightMap[comp.id] ?? 0) <= 0) return comp;
+                      const localComp = localById.get(comp.id);
+                      if (!localComp) return comp;
+                      return {
+                        ...comp,
+                        currentHp: localComp.currentHp,
+                        tempHp: localComp.tempHp,
+                      };
+                    }),
+                  },
+                };
+              }
+            }
+            return nextCamp;
           })
         );
       },
@@ -784,6 +848,9 @@ export default function App() {
       onVitalsBroadcast: (payload) => {
         applyIncomingVitalsBroadcast(payload);
       },
+      onCompanionVitalsBroadcast: (payload) => {
+        applyIncomingCompanionVitalsBroadcast(payload);
+      },
     });
     campaignSyncHandleRef.current = syncHandle;
 
@@ -797,6 +864,7 @@ export default function App() {
     liveCampaignIdForChars,
     applyIncomingRealtimeCharacter,
     applyIncomingVitalsBroadcast,
+    applyIncomingCompanionVitalsBroadcast,
     flashStatus,
   ]);
 
@@ -3201,37 +3269,118 @@ export default function App() {
         changedKeys
           ? changedKeys.includes('dmNotes') ||
             changedKeys.includes('handouts') ||
-            changedKeys.includes('encounterPresets')
+            changedKeys.includes('encounterPresets') ||
+            changedKeys.includes('companions')
           : nextShared.dmNotes !== activeCampaign.shared_data.dmNotes ||
             JSON.stringify(nextShared.handouts) !== JSON.stringify(activeCampaign.shared_data.handouts) ||
             JSON.stringify(nextShared.encounterPresets ?? []) !==
-              JSON.stringify(activeCampaign.shared_data.encounterPresets ?? []);
+              JSON.stringify(activeCampaign.shared_data.encounterPresets ?? []) ||
+            JSON.stringify(nextShared.companions ?? []) !==
+              JSON.stringify(activeCampaign.shared_data.companions ?? []);
       if (touchesDmOnly && !isDmOrCoDm) {
-        flashStatus('Only the DM or Co-DMs can modify DM Notes, Handouts, or Encounter Presets.', 5000);
+        flashStatus('Only the DM or Co-DMs can modify DM Notes, Handouts, Companions, or Encounter Presets.', 5000);
         return false;
       }
 
       const previousCampaign = activeCampaign;
+      const updatedAt = new Date().toISOString();
+
+      // Detect any companion whose currentHp or tempHp changed so we broadcast instantly
+      const prevCompById = new Map(
+        (previousCampaign.shared_data.companions ?? []).map((comp) => [comp.id, comp])
+      );
+      const changedCompanionVitals = (nextShared.companions ?? []).filter((comp) => {
+        const prevComp = prevCompById.get(comp.id);
+        return (
+          prevComp !== undefined &&
+          (prevComp.currentHp !== comp.currentHp || prevComp.tempHp !== comp.tempHp)
+        );
+      });
+
+      for (const comp of changedCompanionVitals) {
+        companionVitalsInFlightRef.current[comp.id] =
+          (companionVitalsInFlightRef.current[comp.id] ?? 0) + 1;
+      }
+
       const optimistic: CampaignRecord = {
         ...activeCampaign,
         shared_data: nextShared,
-        updated_at: new Date().toISOString(),
+        updated_at: updatedAt,
       };
       setCampaigns((prev) => prev.map((c) => (c.id === optimistic.id ? optimistic : c)));
-      const res = await saveCampaignSharedData(previousCampaign, nextShared, {
-        changedKeys,
-        currentUsername,
-      });
-      if (!res.campaign) {
-        // B8: Roll back optimistic update on failure
-        setCampaigns((prev) =>
-          prev.map((c) => (c.id === previousCampaign.id ? previousCampaign : c))
-        );
-        flashStatus(res.error ?? 'Failed to save shared campaign data.', 6500);
-        return false;
+
+      const syncHandle = campaignSyncHandleRef.current;
+      if (syncHandle && changedCompanionVitals.length > 0) {
+        for (const comp of changedCompanionVitals) {
+          void syncHandle.broadcastCompanionVitals({
+            campaignId: previousCampaign.id,
+            companionId: comp.id,
+            currentHp: comp.currentHp,
+            tempHp: comp.tempHp,
+            updatedAt,
+          });
+        }
       }
-      setCampaigns((prev) => prev.map((c) => (c.id === res.campaign!.id ? res.campaign! : c)));
-      return true;
+
+      try {
+        const res = await saveCampaignSharedData(previousCampaign, nextShared, {
+          changedKeys,
+          currentUsername,
+        });
+        // Decrement in-flight counts before patching state so we can tell if a newer click is still pending
+        for (const comp of changedCompanionVitals) {
+          const nextCount = (companionVitalsInFlightRef.current[comp.id] ?? 1) - 1;
+          if (nextCount <= 0) delete companionVitalsInFlightRef.current[comp.id];
+          else companionVitalsInFlightRef.current[comp.id] = nextCount;
+        }
+        const stillInFlight = new Set(
+          changedCompanionVitals
+            .filter((comp) => (companionVitalsInFlightRef.current[comp.id] ?? 0) > 0)
+            .map((comp) => comp.id)
+        );
+        if (!res.campaign) {
+          // B8: Roll back optimistic update on failure (unless superseded by a newer in-flight write)
+          if (stillInFlight.size === 0) {
+            setCampaigns((prev) =>
+              prev.map((c) => (c.id === previousCampaign.id ? previousCampaign : c))
+            );
+          }
+          flashStatus(res.error ?? 'Failed to save shared campaign data.', 6500);
+          return false;
+        }
+        setCampaigns((prev) =>
+          prev.map((c) => {
+            if (c.id !== res.campaign!.id) return c;
+            if (stillInFlight.size === 0 || !res.campaign!.shared_data.companions) {
+              return res.campaign!;
+            }
+            const localById = new Map(
+              (c.shared_data.companions ?? []).map((comp) => [comp.id, comp])
+            );
+            return {
+              ...res.campaign!,
+              shared_data: {
+                ...res.campaign!.shared_data,
+                companions: res.campaign!.shared_data.companions.map((comp) => {
+                  if (!stillInFlight.has(comp.id)) return comp;
+                  const localComp = localById.get(comp.id);
+                  return localComp
+                    ? { ...comp, currentHp: localComp.currentHp, tempHp: localComp.tempHp }
+                    : comp;
+                }),
+              },
+            };
+          })
+        );
+        return true;
+      } catch (err) {
+        for (const comp of changedCompanionVitals) {
+          const nextCount = (companionVitalsInFlightRef.current[comp.id] ?? 1) - 1;
+          if (nextCount <= 0) delete companionVitalsInFlightRef.current[comp.id];
+          else companionVitalsInFlightRef.current[comp.id] = nextCount;
+        }
+        throw err;
+      }
     },
     [activeCampaign, currentUsername, userCharacterCampaignIds, flashStatus]
   );

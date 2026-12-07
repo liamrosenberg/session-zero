@@ -133,6 +133,31 @@ export function InitiativeTracker({
     return map;
   }, [rosterEntries]);
 
+  const campaignCompanions = campaign.shared_data.companions ?? [];
+
+  const companionById = useMemo(() => {
+    const map = new Map<string, CampaignCompanion>();
+    for (const comp of campaignCompanions) {
+      map.set(comp.id, comp);
+    }
+    return map;
+  }, [campaignCompanions]);
+
+  const companionByNameLower = useMemo(() => {
+    const map = new Map<string, CampaignCompanion>();
+    const counts = new Map<string, number>();
+    for (const comp of campaignCompanions) {
+      const key = comp.name.trim().toLowerCase();
+      if (!key) continue;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      if (!map.has(key)) map.set(key, comp);
+    }
+    for (const [key, count] of counts.entries()) {
+      if (count > 1) map.delete(key);
+    }
+    return map;
+  }, [campaignCompanions]);
+
   const resolveLinkedRoster = (
     combatant: InitiativeCombatant
   ): { record: StoredCharacterRecord; sheet: CharacterSheet } | undefined => {
@@ -141,8 +166,23 @@ export function InitiativeTracker({
       if (byId) return byId;
     }
     // Fallback: match pre-existing PC combatants (never monsters) by exact case-insensitive name
-    if (combatant.type === 'pc') {
+    if (combatant.type === 'pc' && !combatant.companionId) {
       return rosterByNameLower.get(combatant.name.trim().toLowerCase());
+    }
+    return undefined;
+  };
+
+  const resolveLinkedCompanion = (
+    combatant: InitiativeCombatant
+  ): CampaignCompanion | undefined => {
+    if (combatant.characterId) return undefined;
+    if (combatant.companionId) {
+      const byId = companionById.get(combatant.companionId);
+      if (byId) return byId;
+    }
+    // Fallback: match pre-existing companion combatants by exact case-insensitive name
+    if (combatant.type !== 'monster') {
+      return companionByNameLower.get(combatant.name.trim().toLowerCase());
     }
     return undefined;
   };
@@ -150,11 +190,19 @@ export function InitiativeTracker({
   const backfillCharacterIds = (list: InitiativeCombatant[]): InitiativeCombatant[] => {
     let changed = false;
     const mapped = list.map((c) => {
-      if (c.type !== 'pc' || c.characterId) return c;
-      const matched = rosterByNameLower.get(c.name.trim().toLowerCase());
-      if (!matched) return c;
-      changed = true;
-      return { ...c, characterId: matched.record.id };
+      if (c.type === 'pc' && !c.characterId && !c.companionId) {
+        const matchedPc = rosterByNameLower.get(c.name.trim().toLowerCase());
+        if (matchedPc) {
+          changed = true;
+          return { ...c, characterId: matchedPc.record.id };
+        }
+        const matchedComp = companionByNameLower.get(c.name.trim().toLowerCase());
+        if (matchedComp) {
+          changed = true;
+          return { ...c, companionId: matchedComp.id };
+        }
+      }
+      return c;
     });
     return changed ? mapped : list;
   };
@@ -214,7 +262,6 @@ export function InitiativeTracker({
   const [selectedCompanionIds, setSelectedCompanionIds] = useState<Set<string>>(() => new Set());
 
   const encounterPresets = campaign.shared_data.encounterPresets ?? [];
-  const campaignCompanions = campaign.shared_data.companions ?? [];
   const noteTimersRef = useRef<Record<string, number>>({});
   const latestInitStateRef = useRef(initState);
   latestInitStateRef.current = initState;
@@ -817,14 +864,15 @@ export function InitiativeTracker({
   };
 
   const companionInInitiativeSet = useMemo(() => {
-    const names = new Set(
-      combatants
-        .filter((c) => !c.characterId)
-        .map((c) => c.name.trim().toLowerCase())
-    );
+    const ids = new Set<string>();
+    const names = new Set<string>();
+    for (const c of combatants) {
+      if (c.companionId) ids.add(c.companionId);
+      else if (!c.characterId) names.add(c.name.trim().toLowerCase());
+    }
     const inInit = new Set<string>();
     for (const comp of campaignCompanions) {
-      if (names.has(comp.name.trim().toLowerCase())) {
+      if (ids.has(comp.id) || names.has(comp.name.trim().toLowerCase())) {
         inInit.add(comp.id);
       }
     }
@@ -870,6 +918,7 @@ export function InitiativeTracker({
         initModifier: dexMod,
         // Allied party companions use 'pc' so "Clear Monsters" preserves them
         type: 'pc',
+        companionId: comp.id,
         ...(comp.monsterId ? { monsterId: comp.monsterId } : {}),
         maxHp: comp.maxHp,
         currentHp: comp.currentHp,
@@ -984,6 +1033,37 @@ export function InitiativeTracker({
     }
   };
 
+  const ensureBackfilledCompanionLink = (
+    combatant: InitiativeCombatant,
+    companionId: string
+  ) => {
+    if (canEdit && !combatant.companionId) {
+      handleUpdateCombatant(combatant.id, { companionId });
+    }
+  };
+
+  const updateLinkedCompanionVitals = (
+    companion: CampaignCompanion,
+    nextCurrentHp: number,
+    nextTempHp: number
+  ) => {
+    if (!canEdit || !onSaveSharedData) return;
+    const clampedHp = Math.max(0, Math.min(companion.maxHp, Math.floor(nextCurrentHp)));
+    const clampedTemp = Math.max(0, Math.floor(nextTempHp));
+    if (clampedHp === companion.currentHp && clampedTemp === companion.tempHp) return;
+    void onSaveSharedData(
+      {
+        ...campaign.shared_data,
+        companions: campaignCompanions.map((c) =>
+          c.id === companion.id
+            ? { ...c, currentHp: clampedHp, tempHp: clampedTemp }
+            : c
+        ),
+      },
+      ['companions']
+    );
+  };
+
   const handleApplyCombatantHpDelta = (combatant: InitiativeCombatant, sign: -1 | 1) => {
     const raw = hpDeltas[combatant.id] ?? '5';
     const amt = Math.max(0, Math.floor(Number(raw) || 0));
@@ -997,6 +1077,23 @@ export function InitiativeTracker({
         kind: sign < 0 ? 'damage' : 'heal',
         amount: amt,
       });
+      return;
+    }
+
+    const linkedComp = resolveLinkedCompanion(combatant);
+    if (linkedComp && onSaveSharedData) {
+      if (!canEdit) return;
+      ensureBackfilledCompanionLink(combatant, linkedComp.id);
+      let nextHp = linkedComp.currentHp;
+      let nextTemp = linkedComp.tempHp;
+      if (sign < 0) {
+        const absorbed = Math.min(nextTemp, amt);
+        nextTemp -= absorbed;
+        nextHp = Math.max(0, nextHp - (amt - absorbed));
+      } else {
+        nextHp = Math.min(linkedComp.maxHp, nextHp + amt);
+      }
+      updateLinkedCompanionVitals(linkedComp, nextHp, nextTemp);
       return;
     }
 
@@ -1020,7 +1117,8 @@ export function InitiativeTracker({
 
   const commitDirectHpDraft = (
     combatant: InitiativeCombatant,
-    linked: { record: StoredCharacterRecord; sheet: CharacterSheet } | undefined
+    linked: { record: StoredCharacterRecord; sheet: CharacterSheet } | undefined,
+    linkedComp?: CampaignCompanion
   ) => {
     const raw = directHpDrafts[combatant.id];
     setDirectHpDrafts((prev) => {
@@ -1049,6 +1147,14 @@ export function InitiativeTracker({
       return;
     }
 
+    if (linkedComp && onSaveSharedData) {
+      if (!canEdit) return;
+      ensureBackfilledCompanionLink(combatant, linkedComp.id);
+      const nextHp = Math.max(0, Math.min(linkedComp.maxHp, Math.floor(parsed)));
+      updateLinkedCompanionVitals(linkedComp, nextHp, linkedComp.tempHp);
+      return;
+    }
+
     if (!canEdit || combatant.maxHp === undefined) return;
     const nextHp = Math.max(0, Math.min(combatant.maxHp, Math.floor(parsed)));
     if (nextHp !== (combatant.currentHp ?? combatant.maxHp)) {
@@ -1058,7 +1164,8 @@ export function InitiativeTracker({
 
   const commitDirectTempDraft = (
     combatant: InitiativeCombatant,
-    linked: { record: StoredCharacterRecord; sheet: CharacterSheet }
+    linked: { record: StoredCharacterRecord; sheet: CharacterSheet } | undefined,
+    linkedComp?: CampaignCompanion
   ) => {
     const raw = directTempDrafts[combatant.id];
     setDirectTempDrafts((prev) => {
@@ -1071,14 +1178,24 @@ export function InitiativeTracker({
     const trimmed = raw.trim();
     const parsed = trimmed === '' ? 0 : Number(trimmed);
     if (!Number.isFinite(parsed)) return;
-    if (!canEditLinkedPc(linked.record) || !onUpdateLinkedCharacterVitals) return;
-    ensureBackfilledCombatantLink(combatant, linked.record.id);
     const nextTemp = Math.max(0, Math.floor(parsed));
-    if (nextTemp !== linked.sheet.tempHp) {
-      void onUpdateLinkedCharacterVitals(linked.record.id, {
-        kind: 'setTempHp',
-        tempHp: nextTemp,
-      });
+
+    if (linked) {
+      if (!canEditLinkedPc(linked.record) || !onUpdateLinkedCharacterVitals) return;
+      ensureBackfilledCombatantLink(combatant, linked.record.id);
+      if (nextTemp !== linked.sheet.tempHp) {
+        void onUpdateLinkedCharacterVitals(linked.record.id, {
+          kind: 'setTempHp',
+          tempHp: nextTemp,
+        });
+      }
+      return;
+    }
+
+    if (linkedComp && onSaveSharedData) {
+      if (!canEdit) return;
+      ensureBackfilledCompanionLink(combatant, linkedComp.id);
+      updateLinkedCompanionVitals(linkedComp, linkedComp.currentHp, nextTemp);
     }
   };
 
@@ -2049,22 +2166,42 @@ export function InitiativeTracker({
             {combatants.map((c, idx) => {
               const isActive = idx === activeIndex;
               const linkedRoster = resolveLinkedRoster(c);
-              // Never expose monster HP/AC/stat blocks to non-DM players even when initiative is visible
-              const hasHp = linkedRoster !== undefined || (canEdit && c.maxHp !== undefined);
-              const displayMaxHp = linkedRoster ? linkedRoster.sheet.maxHp : (c.maxHp ?? 0);
+              const linkedCompanion = linkedRoster ? undefined : resolveLinkedCompanion(c);
+              // Single source of truth: read live vitals from linked PC sheet or linked CampaignCompanion
+              // Never expose enemy monster HP/AC/stat blocks to non-DM players even when initiative is visible
+              const hasHp =
+                linkedRoster !== undefined ||
+                linkedCompanion !== undefined ||
+                (canEdit && c.maxHp !== undefined);
+              const displayName = linkedRoster
+                ? linkedRoster.record.name
+                : linkedCompanion
+                  ? linkedCompanion.name
+                  : c.name;
+              const displayMaxHp = linkedRoster
+                ? linkedRoster.sheet.maxHp
+                : linkedCompanion
+                  ? linkedCompanion.maxHp
+                  : (c.maxHp ?? 0);
               const displayCurrentHp = linkedRoster
                 ? linkedRoster.sheet.currentHp
-                : (c.currentHp ?? c.maxHp ?? 0);
+                : linkedCompanion
+                  ? linkedCompanion.currentHp
+                  : (c.currentHp ?? c.maxHp ?? 0);
               const displayTempHp = linkedRoster
                 ? linkedRoster.sheet.tempHp
-                : canEdit
-                  ? (c.tempHp ?? 0)
-                  : 0;
+                : linkedCompanion
+                  ? linkedCompanion.tempHp
+                  : canEdit
+                    ? (c.tempHp ?? 0)
+                    : 0;
               const displayAc = linkedRoster
                 ? linkedRoster.sheet.armorClass
-                : canEdit
-                  ? c.ac
-                  : undefined;
+                : linkedCompanion
+                  ? linkedCompanion.ac
+                  : canEdit
+                    ? c.ac
+                    : undefined;
               const displayConc = linkedRoster ? linkedRoster.sheet.state.concentratingSpell : null;
               const displayDeathSaves = linkedRoster ? linkedRoster.sheet.state.deathSaves : null;
               const isDown = hasHp && displayCurrentHp <= 0;
@@ -2163,7 +2300,7 @@ export function InitiativeTracker({
                                 isDown ? 'text-zinc-500 line-through' : 'text-zinc-100'
                               }`}
                             >
-                              <span className="truncate">{c.name}</span>
+                              <span className="truncate">{displayName}</span>
                               <span
                                 className={`inline-flex items-center gap-0.5 rounded border px-1 py-0.2 font-mono text-[9px] font-medium not-italic no-underline ${
                                   isStatBlockSelected
@@ -2181,17 +2318,19 @@ export function InitiativeTracker({
                                 isDown ? 'text-zinc-500 line-through' : 'text-zinc-100'
                               }`}
                             >
-                              {linkedRoster ? linkedRoster.record.name : c.name}
+                              {displayName}
                             </span>
                           )}
                           <span
                             className={`rounded border px-1 font-mono text-[9px] uppercase ${
-                              c.type === 'pc'
-                                ? 'border-zinc-600 bg-zinc-800 text-zinc-200'
-                                : 'border-zinc-800 bg-zinc-950 text-zinc-500'
+                              linkedCompanion
+                                ? 'border-zinc-700 bg-zinc-900 text-zinc-300'
+                                : c.type === 'pc'
+                                  ? 'border-zinc-600 bg-zinc-800 text-zinc-200'
+                                  : 'border-zinc-800 bg-zinc-950 text-zinc-500'
                             }`}
                           >
-                            {c.type === 'pc' ? 'PC' : 'NPC'}
+                            {linkedCompanion ? 'Companion' : c.type === 'pc' ? 'PC' : 'NPC'}
                           </span>
                           {displayAc !== undefined && (
                             <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 font-mono text-[10px] text-zinc-400">
@@ -2359,10 +2498,10 @@ export function InitiativeTracker({
                                       [c.id]: e.target.value,
                                     }))
                                   }
-                                  onBlur={() => commitDirectHpDraft(c, linkedRoster)}
+                                  onBlur={() => commitDirectHpDraft(c, linkedRoster, linkedCompanion)}
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter') {
-                                      commitDirectHpDraft(c, linkedRoster);
+                                      commitDirectHpDraft(c, linkedRoster, linkedCompanion);
                                       e.currentTarget.blur();
                                     } else if (e.key === 'Escape') {
                                       setDirectHpDrafts((prev) => {
@@ -2396,14 +2535,14 @@ export function InitiativeTracker({
                             <span className="text-zinc-500">/{displayMaxHp}</span>
                           </span>
 
-                          {/* Linked PC Temp HP Display / Inline Editor */}
-                          {linkedRoster && (
+                          {/* Linked PC or Companion Temp HP Display / Inline Editor */}
+                          {(linkedRoster || linkedCompanion) && (
                             isEditingDirectTemp && canEditRowHp ? (
                               <input
                                 type="number"
                                 min={0}
                                 autoFocus
-                                aria-label={`Set temp HP for ${linkedRoster.record.name}`}
+                                aria-label={`Set temp HP for ${displayName}`}
                                 value={directTempDrafts[c.id]}
                                 onChange={(e) =>
                                   setDirectTempDrafts((prev) => ({
@@ -2411,10 +2550,10 @@ export function InitiativeTracker({
                                     [c.id]: e.target.value,
                                   }))
                                 }
-                                onBlur={() => commitDirectTempDraft(c, linkedRoster)}
+                                onBlur={() => commitDirectTempDraft(c, linkedRoster, linkedCompanion)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') {
-                                    commitDirectTempDraft(c, linkedRoster);
+                                    commitDirectTempDraft(c, linkedRoster, linkedCompanion);
                                     e.currentTarget.blur();
                                   } else if (e.key === 'Escape') {
                                     setDirectTempDrafts((prev) => {

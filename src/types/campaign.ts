@@ -14,6 +14,8 @@ export interface InitiativeCombatant {
   initModifier?: number;
   type: 'pc' | 'monster';
   characterId?: string;
+  /** Optional link to CampaignCompanion.id in campaigns.shared_data.companions for live vitals sync */
+  companionId?: string;
   /** Optional 5etools monster reference ("Name|SOURCE") for DM-only lazy stat block lookup */
   monsterId?: string;
   maxHp?: number;

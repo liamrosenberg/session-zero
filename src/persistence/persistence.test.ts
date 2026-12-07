@@ -1737,9 +1737,11 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
             name: 'Droop',
             initiative: 15,
             type: 'pc',
+            companionId: 'ally-shared-stat',
             monsterId: 'Goblin|MM',
             maxHp: 7,
             currentHp: 7,
+            tempHp: 3,
             ac: 15,
           },
           {
@@ -1747,10 +1749,22 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
             name: 'Sildar Hallwinter',
             initiative: 12,
             type: 'pc',
+            companionId: 'ally-1',
             monsterId: 'Knight|MM',
             maxHp: 52,
             currentHp: 45,
             ac: 18,
+          },
+          {
+            id: 'init-hidden-spy',
+            name: 'Hidden Spy',
+            initiative: 11,
+            type: 'pc',
+            companionId: 'ally-secret',
+            monsterId: 'Spy|MM',
+            maxHp: 27,
+            currentHp: 27,
+            ac: 12,
           },
           {
             id: 'init-enemy-goblin',
@@ -1784,12 +1798,19 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     expect(playerView.shared_data.companions?.[1].monsterId).toBe('Goblin|MM');
     expect(playerView.shared_data.companions?.[1].statBlockVisibleToPlayers).toBe(true);
 
-    // In Initiative: shared allied companion keeps monsterId, unshared companion & enemy monster have monsterId stripped
+    // In Initiative: visible companions keep companionId (and shared companion keeps monsterId);
+    // hidden companion & enemy monster have companionId/monsterId stripped
     const initDroop = playerView.initiative_state.combatants.find((c) => c.id === 'init-droop');
     const initSildar = playerView.initiative_state.combatants.find((c) => c.id === 'init-sildar');
+    const initHidden = playerView.initiative_state.combatants.find((c) => c.id === 'init-hidden-spy');
     const initEnemy = playerView.initiative_state.combatants.find((c) => c.id === 'init-enemy-goblin');
+    expect(initDroop?.companionId).toBe('ally-shared-stat');
     expect(initDroop?.monsterId).toBe('Goblin|MM');
+    expect(initDroop?.tempHp).toBe(3);
+    expect(initSildar?.companionId).toBe('ally-1');
     expect(initSildar?.monsterId).toBeUndefined();
+    expect(initHidden?.companionId).toBeUndefined();
+    expect(initHidden?.monsterId).toBeUndefined();
     expect(initEnemy?.monsterId).toBeUndefined();
     expect(initEnemy?.maxHp).toBeUndefined();
     expect(initEnemy?.ac).toBeUndefined();

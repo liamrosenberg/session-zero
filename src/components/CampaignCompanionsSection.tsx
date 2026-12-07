@@ -359,8 +359,9 @@ export function CampaignCompanionsSection({
       name: comp.name,
       initiative: roll,
       initModifier: cachedDexMod,
-      // Allied party companions use 'pc' so "Clear Monsters" preserves them, while retaining monsterId for DM stat block lookup
+      // Allied party companions use 'pc' so "Clear Monsters" preserves them, while retaining companionId & monsterId
       type: 'pc',
+      companionId: comp.id,
       ...(comp.monsterId ? { monsterId: comp.monsterId } : {}),
       maxHp: comp.maxHp,
       currentHp: comp.currentHp,

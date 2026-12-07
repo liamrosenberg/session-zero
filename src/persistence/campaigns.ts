@@ -70,6 +70,9 @@ export function sanitizeCampaignForUser(
   const shared = normalizeCampaignSharedData(campaign.shared_data);
   const initState = normalizeInitiativeState(campaign.initiative_state);
   const hiddenInitiative = initState.visibleToPlayers === false;
+  const visibleCompanionIds = new Set<string>(
+    (shared.companions ?? []).filter((c) => c.visibleToPlayers).map((c) => c.id)
+  );
   const sharedCompanionMonsterIds = new Set<string>(
     (shared.companions ?? [])
       .filter((c) => c.visibleToPlayers && c.statBlockVisibleToPlayers && c.monsterId)
@@ -108,12 +111,20 @@ export function sanitizeCampaignForUser(
           // only retain monsterId on allied (non-monster) combatants whose companion explicitly shares its stat block
           combatants: initState.combatants.map((c) => {
             if (c.type !== 'monster') {
-              if (!c.monsterId || sharedCompanionMonsterIds.has(c.monsterId)) return c;
-              const { monsterId: _mid, ...safeAlly } = c;
-              return safeAlly;
+              let next = c;
+              if (next.companionId && !visibleCompanionIds.has(next.companionId)) {
+                const { companionId: _cid, monsterId: _mid, ...safeHiddenAlly } = next;
+                return safeHiddenAlly;
+              }
+              if (next.monsterId && !sharedCompanionMonsterIds.has(next.monsterId)) {
+                const { monsterId: _mid, ...safeAlly } = next;
+                next = safeAlly;
+              }
+              return next;
             }
             const {
               monsterId: _mid,
+              companionId: _cid,
               maxHp: _mhp,
               currentHp: _chp,
               tempHp: _thp,
@@ -367,6 +378,9 @@ export function normalizeInitiativeState(raw: unknown): InitiativeState {
           : undefined,
       type: c.type === 'pc' ? 'pc' : 'monster',
       characterId: typeof c.characterId === 'string' && c.characterId ? c.characterId : undefined,
+      ...(typeof c.companionId === 'string' && c.companionId.trim()
+        ? { companionId: c.companionId.trim() }
+        : {}),
       ...(typeof c.monsterId === 'string' && c.monsterId.trim()
         ? { monsterId: c.monsterId.trim() }
         : {}),
