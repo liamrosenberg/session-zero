@@ -104,5 +104,6 @@ export function createDefaultCharacter(
       asiChoices: {},
       backgroundAbilityBonus: undefined,
     },
+    companions: [],
   };
 }

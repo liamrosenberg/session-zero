@@ -1,4 +1,5 @@
 import type {
+  CampaignCompanion,
   CampaignHandout,
   CampaignRecapEntry,
   CampaignRecord,
@@ -76,6 +77,9 @@ export function sanitizeCampaignForUser(
       dmNotes: '',
       handouts: shared.handouts.filter((h) => h.visibleToPlayers),
       encounterPresets: [],
+      ...(shared.companions
+        ? { companions: shared.companions.filter((c) => c.visibleToPlayers) }
+        : {}),
     },
     initiative_state: hiddenInitiative
       ? { round: 1, activeIndex: 0, combatants: [], visibleToPlayers: false }
@@ -265,6 +269,36 @@ export function normalizeCampaignSharedData(raw: unknown): CampaignSharedData {
         })
     : [];
 
+  const companions: CampaignCompanion[] = Array.isArray(rec.companions)
+    ? rec.companions
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+        .map((c) => {
+          const maxHp = Math.max(1, Math.floor(Number(c.maxHp) || 1));
+          const rawCurrent = Number(c.currentHp);
+          const currentHp = Number.isFinite(rawCurrent)
+            ? Math.max(0, Math.min(maxHp, Math.floor(rawCurrent)))
+            : maxHp;
+          const tempHp = Math.max(0, Math.floor(Number(c.tempHp) || 0));
+          const ac = Math.max(0, Math.floor(Number(c.ac) || 10));
+          return {
+            id: typeof c.id === 'string' && c.id ? c.id : generateCharacterId(),
+            name:
+              typeof c.name === 'string' && c.name.trim() ? c.name.trim() : 'Companion',
+            ...(typeof c.monsterId === 'string' && c.monsterId.trim()
+              ? { monsterId: c.monsterId.trim() }
+              : {}),
+            ...(typeof c.customNotes === 'string' && c.customNotes.trim()
+              ? { customNotes: c.customNotes.trim() }
+              : {}),
+            currentHp,
+            maxHp,
+            tempHp,
+            ac,
+            visibleToPlayers: Boolean(c.visibleToPlayers),
+          };
+        })
+    : [];
+
   return {
     recaps,
     handouts,
@@ -272,6 +306,7 @@ export function normalizeCampaignSharedData(raw: unknown): CampaignSharedData {
     partyStash,
     dmNotes: typeof rec.dmNotes === 'string' ? rec.dmNotes : '',
     ...(encounterPresets.length > 0 ? { encounterPresets } : {}),
+    ...(companions.length > 0 ? { companions } : {}),
   };
 }
 
@@ -1227,10 +1262,13 @@ export async function saveCampaignSharedData(
       }
       const merged: CampaignSharedData = { ...baseShared };
       for (const key of requestedKeys) {
-        // Non-DM callers must never overwrite DM-private keys (`dmNotes`, `handouts`, or `encounterPresets`)
+        // Non-DM callers must never overwrite DM-private keys (`dmNotes`, `handouts`, `encounterPresets`, or `companions`)
         if (
           !callerCanManageDm &&
-          (key === 'dmNotes' || key === 'handouts' || key === 'encounterPresets')
+          (key === 'dmNotes' ||
+            key === 'handouts' ||
+            key === 'encounterPresets' ||
+            key === 'companions')
         ) {
           continue;
         }
@@ -1241,11 +1279,13 @@ export async function saveCampaignSharedData(
         else if (key === 'dmNotes') merged.dmNotes = normalizedIncoming.dmNotes;
         else if (key === 'encounterPresets') {
           merged.encounterPresets = normalizedIncoming.encounterPresets ?? [];
+        } else if (key === 'companions') {
+          merged.companions = normalizedIncoming.companions ?? [];
         }
       }
       payloadToWrite = normalizeCampaignSharedData(merged);
     } else if (!callerCanManageDm) {
-      // Safety guard: even without changedKeys, never let a non-DM overwrite dmNotes/handouts/encounterPresets
+      // Safety guard: even without changedKeys, never let a non-DM overwrite dmNotes/handouts/encounterPresets/companions
       const table = supabase.from('campaigns');
       if (typeof table.select === 'function') {
         const latestRes = await table
@@ -1261,6 +1301,7 @@ export async function saveCampaignSharedData(
               dmNotes: remoteShared.dmNotes,
               handouts: remoteShared.handouts,
               encounterPresets: remoteShared.encounterPresets,
+              companions: remoteShared.companions,
             };
           }
         }

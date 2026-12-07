@@ -5,8 +5,11 @@ import type {
   AsiChoiceValue,
   BackgroundAbilityBonusChoice,
   CharacterClassEntry,
+  CharacterCompanion,
   CharacterRpNotes,
   CharacterState,
+  CompanionCreatureType,
+  CompanionEssence,
   CurrencyPouch,
   CustomItemDefinition,
   CustomResourceEntry,
@@ -150,6 +153,79 @@ function sanitizeCustomItem(raw: unknown, seenIds: Set<string>): CustomItemDefin
     requiresAttunement: typeof x.requiresAttunement === 'boolean' ? x.requiresAttunement : undefined,
     description: typeof x.description === 'string' ? x.description : undefined,
   };
+}
+
+const VALID_COMPANION_CREATURE_TYPES = new Set<CompanionCreatureType>([
+  'Celestial',
+  'Fey',
+  'Fiend',
+  'Beast',
+  'Construct',
+  'Dragon',
+  'Elemental',
+]);
+
+const VALID_COMPANION_ESSENCES = new Set<CompanionEssence>([
+  'Acid',
+  'Cold',
+  'Fire',
+  'Lightning',
+  'Poison',
+]);
+
+function sanitizeCharacterCompanions(raw: unknown): CharacterCompanion[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: CharacterCompanion[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const x = item as RawAny;
+    const rawId = typeof x.id === 'string' && x.id.trim() ? x.id.trim() : generateCharacterId();
+    const id = seen.has(rawId) ? generateCharacterId() : rawId;
+    seen.add(id);
+
+    const kind: CharacterCompanion['kind'] =
+      x.kind === 'familiar' || x.kind === 'subclass_pet' || x.kind === 'custom'
+        ? x.kind
+        : 'custom';
+    const name = typeof x.name === 'string' && x.name.trim() ? x.name.trim() : 'Companion';
+    const maxHp = toFiniteInt(x.maxHp, 1, 1, 9999);
+    const currentHp = toFiniteInt(x.currentHp, maxHp, 0, 9999);
+    const tempHp = toFiniteInt(x.tempHp, 0, 0, 9999);
+    const ac = toFiniteInt(x.ac, 10, 0, 99);
+    const creatureType =
+      typeof x.creatureType === 'string' &&
+      VALID_COMPANION_CREATURE_TYPES.has(x.creatureType as CompanionCreatureType)
+        ? (x.creatureType as CompanionCreatureType)
+        : undefined;
+    const essence =
+      typeof x.essence === 'string' &&
+      VALID_COMPANION_ESSENCES.has(x.essence as CompanionEssence)
+        ? (x.essence as CompanionEssence)
+        : undefined;
+
+    out.push({
+      id,
+      kind,
+      ...(typeof x.templateId === 'string' && x.templateId.trim()
+        ? { templateId: x.templateId.trim() }
+        : {}),
+      name,
+      ...(typeof x.form === 'string' && x.form.trim() ? { form: x.form.trim() } : {}),
+      ...(creatureType ? { creatureType } : {}),
+      ...(essence ? { essence } : {}),
+      ...(typeof x.monsterId === 'string' && x.monsterId.trim()
+        ? { monsterId: x.monsterId.trim() }
+        : {}),
+      currentHp,
+      maxHp,
+      tempHp,
+      ac,
+      ...(typeof x.notes === 'string' && x.notes.trim() ? { notes: x.notes.trim() } : {}),
+      active: typeof x.active === 'boolean' ? x.active : true,
+    });
+  }
+  return out;
 }
 
 const DEFAULT_ABILITIES: Record<AbilityKey, number> = {
@@ -828,5 +904,6 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
         ? rawChoices.bonusFeatAbility
         : undefined,
     },
+    companions: sanitizeCharacterCompanions(raw.companions),
   };
 }

@@ -77,6 +77,19 @@ export interface EncounterPreset {
   combatants: EncounterPresetCombatant[];
 }
 
+export interface CampaignCompanion {
+  id: string;
+  name: string;
+  /** Optional 5etools monster reference ("Name|SOURCE") for lazy stat block lookup */
+  monsterId?: string;
+  customNotes?: string;
+  currentHp: number;
+  maxHp: number;
+  tempHp: number;
+  ac: number;
+  visibleToPlayers: boolean;
+}
+
 export interface CampaignSharedData {
   recaps: CampaignRecapEntry[];
   handouts: CampaignHandout[];
@@ -86,6 +99,8 @@ export interface CampaignSharedData {
   dmNotes: string;
   /** Reusable encounter presets (strictly visible/editable by DM / Co-DM only) */
   encounterPresets?: EncounterPreset[];
+  /** Allied NPCs & party companions managed by the DM/Co-DM */
+  companions?: CampaignCompanion[];
 }
 
 export interface CampaignRecord {

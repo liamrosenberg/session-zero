@@ -284,7 +284,7 @@ export function InitiativeTracker({
   }, [monsterIndex, monsterQuery, allowedSourceSet, showAllMonsterSources]);
 
   const handleOpenMonsterStatBlock = (combatant: InitiativeCombatant) => {
-    if (!canEdit || combatant.type !== 'monster' || !combatant.monsterId) return;
+    if (!canEdit || !combatant.monsterId) return;
     if (activeStatBlockTarget?.combatantId === combatant.id) {
       setActiveStatBlockTarget(null);
       return;
@@ -1896,7 +1896,6 @@ export function InitiativeTracker({
             {combatants.map((c, idx) => {
               const isActive = idx === activeIndex;
               const linkedRoster = resolveLinkedRoster(c);
-              const isMonsterRow = c.type === 'monster';
               // Never expose monster HP/AC/stat blocks to non-DM players even when initiative is visible
               const hasHp = linkedRoster !== undefined || (canEdit && c.maxHp !== undefined);
               const displayMaxHp = linkedRoster ? linkedRoster.sheet.maxHp : (c.maxHp ?? 0);
@@ -1913,7 +1912,7 @@ export function InitiativeTracker({
               const displayDeathSaves = linkedRoster ? linkedRoster.sheet.state.deathSaves : null;
               const isDown = hasHp && displayCurrentHp <= 0;
               const canEditRowHp = linkedRoster ? canEditLinkedPc(linkedRoster.record) : canEdit;
-              const canViewStatBlock = Boolean(canEdit && isMonsterRow && c.monsterId);
+              const canViewStatBlock = Boolean(canEdit && c.monsterId);
               const isStatBlockSelected =
                 canViewStatBlock && activeStatBlockTarget?.combatantId === c.id;
               const conds = c.conditions ?? [];

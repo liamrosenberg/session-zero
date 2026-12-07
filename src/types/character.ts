@@ -221,6 +221,34 @@ export interface PendingCharacterTransfer {
   requestedAt: string;
 }
 
+export type CompanionCreatureType =
+  | 'Celestial'
+  | 'Fey'
+  | 'Fiend'
+  | 'Beast'
+  | 'Construct'
+  | 'Dragon'
+  | 'Elemental';
+
+export type CompanionEssence = 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Poison';
+
+export interface CharacterCompanion {
+  id: string;
+  kind: 'familiar' | 'subclass_pet' | 'custom';
+  templateId?: string;
+  name: string;
+  form?: string;
+  creatureType?: CompanionCreatureType;
+  essence?: CompanionEssence;
+  monsterId?: string;
+  currentHp: number;
+  maxHp: number;
+  tempHp: number;
+  ac: number;
+  notes?: string;
+  active: boolean;
+}
+
 export interface CharacterState {
   id: string;
   name: string;
@@ -276,6 +304,8 @@ export interface CharacterState {
   notes: string;
   /** Structured roleplay & session notes (backward-compatible default) */
   rpNotes?: CharacterRpNotes;
+  /** Character familiars, subclass pets, mounts, and custom companions */
+  companions?: CharacterCompanion[];
   /** Subclass-specific live play trackers & configuration */
   subclassTrackers?: SubclassTrackerState;
   choices: CharacterChoices;

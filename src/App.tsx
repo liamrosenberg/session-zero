@@ -9,6 +9,7 @@ import type {
   AsiChoiceValue,
   BackgroundAbilityBonusChoice,
   CharacterClassEntry,
+  CharacterCompanion,
   CharacterRpNotes,
   CharacterSheet,
   CharacterState,
@@ -25,6 +26,7 @@ import {
   computeHitDiceAfterLongRest,
   type CharacterVitalsAction,
 } from './engine';
+import { computeCompanionStats } from './rules/companions';
 import { loadCompendiumData } from './data/loader';
 import { isSourceAllowed, normalizeAllowedSources } from './data/sources';
 import { createDefaultCharacter, generateCharacterId } from './data/defaultCharacter';
@@ -2424,6 +2426,16 @@ export default function App() {
             spiritsActiveTaleRoll: null,
           }
         : prev.subclassTrackers,
+      companions: (prev.companions ?? []).map((comp) => {
+        const stats = computeCompanionStats(comp, sheet);
+        return {
+          ...comp,
+          currentHp: stats.maxHp,
+          maxHp: stats.maxHp,
+          ac: stats.ac,
+          tempHp: stats.recommendedTempHp ?? 0,
+        };
+      }),
     }));
     flashStatus(
       `${
@@ -2436,6 +2448,16 @@ export default function App() {
       hasResourcefulTrait ? 5000 : 3500
     );
   }, [sheet, updateCharacter, flashStatus]);
+
+  const handleUpdateCompanions = useCallback(
+    (updater: (prev: CharacterCompanion[]) => CharacterCompanion[]) => {
+      updateCharacter((prev) => ({
+        ...prev,
+        companions: updater(prev.companions ?? []),
+      }));
+    },
+    [updateCharacter]
+  );
 
   const handleToggleEquip = useCallback(
     (instanceId: string, item?: CompendiumItem) => {
@@ -4348,6 +4370,7 @@ export default function App() {
             onToggleWizardPrepared={handleToggleWizardPrepared}
             onCastSpell={handleCastSpell}
             onPatchSubclassTrackers={handlePatchSubclassTrackers}
+            onUpdateCompanions={handleUpdateCompanions}
             onApplyTempHpWithNotice={handleApplyTempHpWithNotice}
             onResetResourceWithNotice={handleResetResourceWithNotice}
             onShortRest={handleShortRest}
@@ -4455,6 +4478,7 @@ export default function App() {
               onToggleWizardPrepared={handleToggleWizardPrepared}
               onCastSpell={handleCastSpell}
               onPatchSubclassTrackers={handlePatchSubclassTrackers}
+              onUpdateCompanions={handleUpdateCompanions}
               onApplyTempHpWithNotice={handleApplyTempHpWithNotice}
               onResetResourceWithNotice={handleResetResourceWithNotice}
               onShortRest={handleShortRest}

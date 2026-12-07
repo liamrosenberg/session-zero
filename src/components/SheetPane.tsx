@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  CharacterCompanion,
   CharacterRpNotes,
   CharacterSheet,
   ComputedSpellEntry,
@@ -59,6 +60,7 @@ import {
 } from '../engine/subclassMechanics';
 
 import type { CastSpellRequest, ConcentrationPromptState, ShortRestRequest } from '../App';
+import { CharacterCompanionsPanel } from './CharacterCompanionsPanel';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
 import { PlayModeInventoryTab } from './PlayModeInventoryTab';
 import { PlayModeNotesTab } from './PlayModeNotesTab';
@@ -132,6 +134,9 @@ interface SheetPaneProps {
   onToggleWizardPrepared: (spellId: string) => void;
   onCastSpell?: (req: CastSpellRequest) => void;
   onPatchSubclassTrackers?: (patch: Partial<SubclassTrackerState>) => void;
+  onUpdateCompanions?: (
+    updater: (prev: CharacterCompanion[]) => CharacterCompanion[]
+  ) => void;
   onApplyTempHpWithNotice?: (tempHp: number, notice?: string) => void;
   onResetResourceWithNotice?: (resourceId: string, notice?: string) => void;
   onShortRest: (req?: ShortRestRequest) => void;
@@ -1039,6 +1044,7 @@ export function SheetPane({
   onToggleWizardPrepared,
   onCastSpell,
   onPatchSubclassTrackers,
+  onUpdateCompanions,
   onApplyTempHpWithNotice,
   onResetResourceWithNotice,
   onShortRest,
@@ -3185,6 +3191,15 @@ export function SheetPane({
             ))}
           </ul>
         </div>
+      )}
+
+      {/* Play Mode Combat & All Tabs: Companions & Familiars */}
+      {isPlayMode && showCombatSection && (
+        <CharacterCompanionsPanel
+          sheet={sheet}
+          readOnly={readOnly}
+          onUpdateCompanions={onUpdateCompanions}
+        />
       )}
 
       {/* Play Mode "All" Section Heading: Skills & Proficiencies */}

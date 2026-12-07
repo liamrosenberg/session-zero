@@ -51,6 +51,7 @@ import {
 } from '../persistence/campaigns';
 import { computeCharacterSheet, formatSigned, type CharacterVitalsAction } from '../engine';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
+import { CampaignCompanionsSection } from './CampaignCompanionsSection';
 import { InitiativeTracker } from './InitiativeTracker';
 
 const CampaignSharedHub = lazy(() =>
@@ -1150,6 +1151,15 @@ export function CampaignView({
               })}
             </div>
           )}
+
+          {/* Companions & Allied NPCs Section */}
+          <CampaignCompanionsSection
+            campaign={campaign}
+            canManage={canManage}
+            isBusy={isBusy}
+            onSaveSharedData={onSaveSharedData}
+            onUpdateInitiative={onUpdateInitiative}
+          />
         </div>
       )}
 
