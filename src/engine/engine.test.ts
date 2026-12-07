@@ -4234,6 +4234,10 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(defChar.classes).toHaveLength(1);
     expect(defChar.classes[0].level).toBe(1);
     expect(defChar.classes[0].classId).toContain('fighter');
+    expect(defChar.inventory).toEqual([]);
+    expect(defChar.armorId).toBe('none');
+    expect(defChar.hasShield).toBe(false);
+    expect(defChar.currency).toEqual({ cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 });
     const defSheet = computeCharacterSheet(defChar, compendium);
     expect(defSheet.species).toBeNull();
     expect(defSheet.backgroundName).toBeNull();

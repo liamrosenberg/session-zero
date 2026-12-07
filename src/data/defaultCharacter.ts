@@ -1,5 +1,5 @@
 import type { CompendiumData, Ruleset } from '../types/compendium';
-import type { CharacterState, InventoryItemEntry } from '../types/character';
+import type { CharacterState } from '../types/character';
 
 export function generateCharacterId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -20,28 +20,6 @@ export function createDefaultCharacter(
   const editionClasses = compendium.classes.filter((c) => c.edition === ruleset);
   const preferredClass =
     editionClasses.find((c) => c.name.toLowerCase() === 'fighter') ?? editionClasses[0];
-
-  // Starter equipped gear from compendium.items if available
-  const editionItems = compendium.items.filter((i) => i.edition === ruleset);
-  const chainMail = editionItems.find((i) => i.name.toLowerCase() === 'chain mail');
-  const longsword = editionItems.find((i) => i.name.toLowerCase() === 'longsword');
-  const starterInventory: InventoryItemEntry[] = [];
-  if (chainMail) {
-    starterInventory.push({
-      instanceId: generateCharacterId(),
-      itemId: chainMail.id,
-      quantity: 1,
-      equipped: true,
-    });
-  }
-  if (longsword) {
-    starterInventory.push({
-      instanceId: generateCharacterId(),
-      itemId: longsword.id,
-      quantity: 1,
-      equipped: true,
-    });
-  }
 
   return {
     id: generateCharacterId(),
@@ -67,9 +45,9 @@ export function createDefaultCharacter(
     },
     armorId: 'none',
     hasShield: false,
-    inventory: starterInventory,
+    inventory: [],
     customItems: [],
-    currency: { cp: 0, sp: 0, ep: 0, gp: 15, pp: 0 },
+    currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
     hpMethod: 'average',
     hpRolls: [],
     customBaseHp: null,
