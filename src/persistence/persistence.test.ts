@@ -1703,14 +1703,18 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
       updated_at: '2026-01-01T00:00:00.000Z',
     };
 
-    // DM and Co-DM see all companions
-    expect(sanitizeCampaignForUser(camp, 'DM_Liam').shared_data.companions).toHaveLength(2);
+    // DM and Co-DM see all companions including underlying monsterId
+    const dmCompanions = sanitizeCampaignForUser(camp, 'DM_Liam').shared_data.companions;
+    expect(dmCompanions).toHaveLength(2);
+    expect(dmCompanions?.[0].monsterId).toBe('Knight|MM');
     expect(sanitizeCampaignForUser(camp, 'CoDM_Sam').shared_data.companions).toHaveLength(2);
 
-    // Players only see companions marked visibleToPlayers === true
+    // Players only see companions marked visibleToPlayers === true, with monsterId stripped
     const playerView = sanitizeCampaignForUser(camp, 'Player_Bob');
     expect(playerView.shared_data.companions).toHaveLength(1);
     expect(playerView.shared_data.companions?.[0].id).toBe('ally-1');
+    expect(playerView.shared_data.companions?.[0].name).toBe('Sildar Hallwinter');
+    expect(playerView.shared_data.companions?.[0].monsterId).toBeUndefined();
 
     // Backward-compatible CharacterState.companions normalization
     const legacyNormalized = normalizeCharacterState({ id: 'legacy-char', name: 'Old Hero' });

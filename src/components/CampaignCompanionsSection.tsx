@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Check,
   Eye,
   EyeOff,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -66,6 +68,11 @@ export function CampaignCompanionsSection({
   const [draftMonsterId, setDraftMonsterId] = useState<string | undefined>(undefined);
   const [draftVisible, setDraftVisible] = useState(true);
   const [saving, setSaving] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Inline rename state (DM/Co-DM only)
+  const [editingNameId, setEditingNameId] = useState<string | null>(null);
+  const [editingNameDraft, setEditingNameDraft] = useState('');
 
   // Inline HP & Temp HP controls
   const [hpDeltas, setHpDeltas] = useState<Record<string, string>>({});
@@ -157,9 +164,35 @@ export function CampaignCompanionsSection({
     setDraftAc(String(m.ac));
     setDraftMaxHp(String(m.hp));
     setDraftMonsterId(m.id);
-    if (!draftNotes.trim()) {
-      setDraftNotes(`${m.size} ${m.type} · CR ${m.cr} (${m.source})`);
+    window.requestAnimationFrame(() => {
+      nameInputRef.current?.focus();
+      nameInputRef.current?.select();
+    });
+  };
+
+  const handleStartRename = (comp: CampaignCompanion) => {
+    if (!canManage) return;
+    setEditingNameId(comp.id);
+    setEditingNameDraft(comp.name);
+  };
+
+  const handleCancelRename = () => {
+    setEditingNameId(null);
+    setEditingNameDraft('');
+  };
+
+  const handleCommitRename = async (comp: CampaignCompanion) => {
+    if (!canManage) return;
+    const trimmed = editingNameDraft.trim();
+    setEditingNameId(null);
+    setEditingNameDraft('');
+    if (!trimmed || trimmed === comp.name) return;
+    if (statTarget?.id === comp.id) {
+      setStatTarget((prev) => (prev ? { ...prev, name: trimmed } : prev));
     }
+    await persistCompanions(
+      allCompanions.map((c) => (c.id === comp.id ? { ...c, name: trimmed } : c))
+    );
   };
 
   const handleAddCompanion = async () => {
@@ -479,11 +512,26 @@ export function CampaignCompanionsSection({
           {/* Companion Details & Submit */}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-12">
             <div className="col-span-2 sm:col-span-4">
-              <label className="mb-1 block text-[10px] text-zinc-500">Companion Name</label>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="block text-[10px] text-zinc-500">Companion Name</label>
+                {draftMonsterId && (
+                  <span className="truncate font-mono text-[9px] text-zinc-500">
+                    Stat block: {draftMonsterId.split('|')[0]}
+                    {draftMonsterId.split('|')[1] ? ` · ${draftMonsterId.split('|')[1]}` : ''}
+                  </span>
+                )}
+              </div>
               <input
+                ref={nameInputRef}
                 type="text"
                 value={draftName}
                 onChange={(e) => setDraftName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && draftName.trim() && !saving && !isBusy) {
+                    e.preventDefault();
+                    void handleAddCompanion();
+                  }
+                }}
                 placeholder="e.g. Sildar Hallwinter, Droop..."
                 className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
               />
@@ -553,6 +601,14 @@ export function CampaignCompanionsSection({
           {visibleCompanions.map((comp) => {
             const deltaVal = hpDeltas[comp.id] ?? '5';
             const isEditingTemp = comp.id in tempDrafts;
+            const isEditingName = canManage && editingNameId === comp.id;
+            const [baseMonsterName = '', monsterSource = ''] = comp.monsterId
+              ? comp.monsterId.split('|')
+              : [];
+            const cleanBaseName = baseMonsterName.trim();
+            const hasCustomMonsterName = Boolean(
+              cleanBaseName && cleanBaseName.toLowerCase() !== comp.name.trim().toLowerCase()
+            );
             return (
               <div
                 key={comp.id}
@@ -560,20 +616,81 @@ export function CampaignCompanionsSection({
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <h4 className="truncate text-sm font-semibold text-zinc-50">
-                          {comp.name}
-                        </h4>
-                        <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] uppercase text-zinc-400">
-                          NPC
-                        </span>
-                        {comp.monsterId && (
-                          <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-500">
-                            {comp.monsterId.split('|')[1]}
+                    <div className="min-w-0 flex-1">
+                      {isEditingName ? (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={editingNameDraft}
+                            onChange={(e) => setEditingNameDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleCommitRename(comp);
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                handleCancelRename();
+                              }
+                            }}
+                            aria-label={`Edit name for ${comp.name}`}
+                            className="min-w-0 flex-1 rounded border border-zinc-600 bg-zinc-950 px-2 py-0.5 text-xs font-semibold text-zinc-50 outline-none focus:border-zinc-400"
+                          />
+                          <button
+                            type="button"
+                            disabled={!editingNameDraft.trim() || saving || isBusy}
+                            onClick={() => void handleCommitRename(comp)}
+                            title="Save name"
+                            aria-label="Save companion name"
+                            className="rounded border border-zinc-700 bg-zinc-100 p-1 text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                          >
+                            <Check className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleCancelRename}
+                            title="Cancel rename"
+                            aria-label="Cancel rename"
+                            className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h4 className="truncate text-sm font-semibold text-zinc-50">
+                            {comp.name}
+                          </h4>
+                          {canManage && (
+                            <button
+                              type="button"
+                              disabled={saving || isBusy}
+                              onClick={() => handleStartRename(comp)}
+                              title={`Rename ${comp.name}`}
+                              aria-label={`Rename ${comp.name}`}
+                              className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                          )}
+                          <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] uppercase text-zinc-400">
+                            NPC
                           </span>
-                        )}
-                      </div>
+                          {canManage && hasCustomMonsterName && (
+                            <span
+                              title={`Stat block: ${cleanBaseName}${monsterSource ? ` (${monsterSource})` : ''}`}
+                              className="rounded border border-zinc-800/90 bg-zinc-950/80 px-1.5 font-mono text-[9px] text-zinc-500"
+                            >
+                              {cleanBaseName}
+                            </span>
+                          )}
+                          {canManage && !hasCustomMonsterName && monsterSource && (
+                            <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-500">
+                              {monsterSource}
+                            </span>
+                          )}
+                        </div>
+                      )}
                       {comp.customNotes && (
                         <p className="mt-0.5 text-[11px] text-zinc-400">{comp.customNotes}</p>
                       )}

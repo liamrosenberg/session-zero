@@ -78,7 +78,11 @@ export function sanitizeCampaignForUser(
       handouts: shared.handouts.filter((h) => h.visibleToPlayers),
       encounterPresets: [],
       ...(shared.companions
-        ? { companions: shared.companions.filter((c) => c.visibleToPlayers) }
+        ? {
+            companions: shared.companions
+              .filter((c) => c.visibleToPlayers)
+              .map(({ monsterId: _mid, ...safeCompanion }) => safeCompanion),
+          }
         : {}),
     },
     initiative_state: hiddenInitiative
@@ -87,7 +91,11 @@ export function sanitizeCampaignForUser(
           ...initState,
           // Never expose monster stat blocks, HP, or AC to non-DM players even when initiative is visible
           combatants: initState.combatants.map((c) => {
-            if (c.type !== 'monster') return c;
+            if (c.type !== 'monster') {
+              if (!c.monsterId) return c;
+              const { monsterId: _mid, ...safeAlly } = c;
+              return safeAlly;
+            }
             const { monsterId: _mid, maxHp: _mhp, currentHp: _chp, ac: _ac, ...safeMonster } = c;
             return safeMonster;
           }),
