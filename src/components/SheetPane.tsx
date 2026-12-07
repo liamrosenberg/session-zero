@@ -1112,7 +1112,7 @@ export function SheetPane({
   const [editResName, setEditResName] = useState('');
   const [editResMax, setEditResMax] = useState('3');
   const [editResRecharge, setEditResRecharge] = useState<'short' | 'long' | 'none'>('long');
-  const [playTab, setPlayTab] = useState<PlayModeTab>('combat');
+  const [playTab, setPlayTab] = useState<PlayModeTab>('all');
   const [ritualsOnly, setRitualsOnly] = useState(false);
   const [overrideSpellRestriction, setOverrideSpellRestriction] = useState(false);
 

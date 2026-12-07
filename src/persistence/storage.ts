@@ -277,14 +277,22 @@ export function clearLocalCharacterCache(): void {
 function normalizeRecord(raw: unknown, fromSupabase = false): StoredCharacterRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const rec = raw as Record<string, unknown>;
-  if (typeof rec.id !== 'string' || !rec.data || typeof rec.data !== 'object') return null;
+  let rawData: unknown = rec.data;
+  if (typeof rawData === 'string') {
+    try {
+      rawData = JSON.parse(rawData);
+    } catch {
+      return null;
+    }
+  }
+  if (typeof rec.id !== 'string' || !rawData || typeof rawData !== 'object') return null;
 
   // B7: Only update the schema probe from real Supabase rows, never from localStorage cache
   if (fromSupabase) {
     supabaseHasUsernameColumn = 'username' in rec;
   }
 
-  const normalizedData = normalizeCharacterState(rec.data, rec.id);
+  const normalizedData = normalizeCharacterState(rawData, rec.id);
   const name =
     typeof rec.name === 'string' && rec.name.trim()
       ? rec.name.trim()
@@ -587,6 +595,7 @@ export async function saveCharacter(
       };
     }
 
+    console.error('[Session Zero] Supabase saveCharacter failed:', res.error);
     markCharacterDirty(localRecord.id);
     return {
       record: localRecord,
@@ -1110,8 +1119,9 @@ export function subscribeToCampaignCharacters(
 ): () => void {
   if (!supabase || typeof supabase.channel !== 'function') return () => {};
 
+  const channelName = `campaign-chars-${campaignId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const channel = supabase
-    .channel(`campaign-chars-${campaignId}`)
+    .channel(channelName)
     .on(
       'postgres_changes',
       {
@@ -1145,7 +1155,11 @@ export function subscribeToCampaignCharacters(
         }
       }
     )
-    .subscribe();
+    .subscribe((status, err) => {
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        console.warn('[Session Zero] Campaign characters Realtime subscription issue:', status, err);
+      }
+    });
 
   return () => {
     supabase?.removeChannel(channel);
@@ -1164,8 +1178,9 @@ export function subscribeToUserCharacters(
   const cleanUser = currentUsername.trim();
   if (!cleanUser || !supabase || typeof supabase.channel !== 'function') return () => {};
 
+  const channelName = `user-chars-${cleanUser.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const channel = supabase
-    .channel(`user-chars-${cleanUser.toLowerCase()}`)
+    .channel(channelName)
     .on(
       'postgres_changes',
       {
@@ -1194,12 +1209,16 @@ export function subscribeToUserCharacters(
           handlers.onUpsert(norm);
         } else if (payload.eventType === 'UPDATE') {
           // Always propagate UPDATEs to React state handler so cancelled/accepted/denied transfers
-          // on characters already in state clear immediately without requiring a refresh.
+          // and campaign character updates sync immediately without requiring a refresh.
           handlers.onUpsert(norm);
         }
       }
     )
-    .subscribe();
+    .subscribe((status, err) => {
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        console.warn('[Session Zero] User characters Realtime subscription issue:', status, err);
+      }
+    });
 
   return () => {
     supabase?.removeChannel(channel);

@@ -104,6 +104,49 @@ export function InitiativeTracker({
     return map;
   }, [rosterEntries]);
 
+  // Exact case-insensitive name lookup for backfilling pre-existing PC combatants missing `characterId`
+  const rosterByNameLower = useMemo(() => {
+    const map = new Map<string, { record: StoredCharacterRecord; sheet: CharacterSheet }>();
+    const counts = new Map<string, number>();
+    for (const entry of rosterEntries) {
+      const key = entry.record.name.trim().toLowerCase();
+      if (!key) continue;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      if (!map.has(key)) map.set(key, entry);
+    }
+    // Only allow unambiguous exact name matches
+    for (const [key, count] of counts.entries()) {
+      if (count > 1) map.delete(key);
+    }
+    return map;
+  }, [rosterEntries]);
+
+  const resolveLinkedRoster = (
+    combatant: InitiativeCombatant
+  ): { record: StoredCharacterRecord; sheet: CharacterSheet } | undefined => {
+    if (combatant.characterId) {
+      const byId = rosterByCharId.get(combatant.characterId);
+      if (byId) return byId;
+    }
+    // Fallback: match pre-existing PC combatants (never monsters) by exact case-insensitive name
+    if (combatant.type === 'pc') {
+      return rosterByNameLower.get(combatant.name.trim().toLowerCase());
+    }
+    return undefined;
+  };
+
+  const backfillCharacterIds = (list: InitiativeCombatant[]): InitiativeCombatant[] => {
+    let changed = false;
+    const mapped = list.map((c) => {
+      if (c.type !== 'pc' || c.characterId) return c;
+      const matched = rosterByNameLower.get(c.name.trim().toLowerCase());
+      if (!matched) return c;
+      changed = true;
+      return { ...c, characterId: matched.record.id };
+    });
+    return changed ? mapped : list;
+  };
+
   // Add Monster / NPC inline form state
   const [npcName, setNpcName] = useState('');
   const [npcInit, setNpcInit] = useState('10');
@@ -186,8 +229,10 @@ export function InitiativeTracker({
     if (!current || (current.notes ?? '') === val) return;
     onUpdateRef.current({
       ...latestInitStateRef.current,
-      combatants: latestInitStateRef.current.combatants.map((x) =>
-        x.id === id ? { ...x, notes: val } : x
+      combatants: backfillCharacterIds(
+        latestInitStateRef.current.combatants.map((x) =>
+          x.id === id ? { ...x, notes: val } : x
+        )
       ),
     });
   };
@@ -209,7 +254,7 @@ export function InitiativeTracker({
     nextRound = round,
     explicitActiveIndex?: number
   ) => {
-    const sorted = sortCombatants(nextCombatants);
+    const sorted = sortCombatants(backfillCharacterIds(nextCombatants));
     let nextActiveIndex = explicitActiveIndex ?? 0;
     if (explicitActiveIndex === undefined) {
       if (preserveActiveId) {
@@ -233,6 +278,7 @@ export function InitiativeTracker({
     if (!canEdit) return;
     onUpdateInitiative({
       ...initState,
+      combatants: backfillCharacterIds(combatants),
       visibleToPlayers: !isVisibleToPlayers,
     });
   };
@@ -277,7 +323,7 @@ export function InitiativeTracker({
     onUpdateInitiative({
       round: nextRound,
       activeIndex: nextIdx,
-      combatants: tagsChanged ? nextCombatants : combatants,
+      combatants: backfillCharacterIds(tagsChanged ? nextCombatants : combatants),
       ...visibilityField,
     });
   };
@@ -482,24 +528,36 @@ export function InitiativeTracker({
 
   const handlePrevTurn = () => {
     if (!canEdit || combatants.length === 0 || (round <= 1 && activeIndex === 0)) return;
+    const syncedCombatants = backfillCharacterIds(combatants);
     if (activeIndex === 0) {
       onUpdateInitiative({
         round: Math.max(1, round - 1),
-        activeIndex: combatants.length - 1,
-        combatants,
+        activeIndex: syncedCombatants.length - 1,
+        combatants: syncedCombatants,
         ...visibilityField,
       });
     } else {
-      onUpdateInitiative({ round, activeIndex: activeIndex - 1, combatants, ...visibilityField });
+      onUpdateInitiative({
+        round,
+        activeIndex: activeIndex - 1,
+        combatants: syncedCombatants,
+        ...visibilityField,
+      });
     }
   };
 
   const handleAddParty = () => {
     if (!canEdit) return;
-    const existingCharIds = new Set(combatants.map((c) => c.characterId).filter(Boolean));
+    const backfilled = backfillCharacterIds(combatants);
+    const existingCharIds = new Set(backfilled.map((c) => c.characterId).filter(Boolean));
+    const existingPcNames = new Set(
+      backfilled.filter((c) => c.type === 'pc').map((c) => c.name.trim().toLowerCase())
+    );
     const additions: InitiativeCombatant[] = [];
     for (const { record, sheet } of rosterEntries) {
-      if (existingCharIds.has(record.id)) continue;
+      if (existingCharIds.has(record.id) || existingPcNames.has(record.name.trim().toLowerCase())) {
+        continue;
+      }
       additions.push({
         id: generateCharacterId(),
         name: record.name,
@@ -514,18 +572,23 @@ export function InitiativeTracker({
         notes: sheet.state.concentratingSpell ? `Conc: ${sheet.state.concentratingSpell}` : undefined,
       });
     }
-    if (additions.length === 0) return;
-    commitWithSort([...combatants, ...additions], activeCombatantId);
+    if (additions.length === 0 && backfilled === combatants) return;
+    commitWithSort([...backfilled, ...additions], activeCombatantId);
   };
 
   const handleRollAllPcs = () => {
     if (!canEdit) return;
     const updated = combatants.map((c) => {
       if (c.type !== 'pc') return c;
-      const linked = c.characterId ? rosterByCharId.get(c.characterId) : undefined;
+      const linked = resolveLinkedRoster(c);
       const mod = linked ? linked.sheet.initiative : (c.initModifier ?? 0);
       const roll = Math.floor(Math.random() * 20) + 1;
-      return { ...c, initModifier: mod, initiative: roll + mod };
+      return {
+        ...c,
+        ...(linked && !c.characterId ? { characterId: linked.record.id } : {}),
+        initModifier: mod,
+        initiative: roll + mod,
+      };
     });
     commitWithSort(updated, null, round, 0);
   };
@@ -588,7 +651,9 @@ export function InitiativeTracker({
     resort = false
   ) => {
     if (!canEdit) return;
-    const next = combatants.map((c) => (c.id === id ? { ...c, ...patch } : c));
+    const next = backfillCharacterIds(
+      combatants.map((c) => (c.id === id ? { ...c, ...patch } : c))
+    );
     if (resort) {
       commitWithSort(next, activeCombatantId);
     } else {
@@ -602,14 +667,24 @@ export function InitiativeTracker({
         (canEdit || canEditCharacter(record, campaign, currentUsername))
     );
 
+  const ensureBackfilledCombatantLink = (
+    combatant: InitiativeCombatant,
+    characterId: string
+  ) => {
+    if (canEdit && !combatant.characterId) {
+      handleUpdateCombatant(combatant.id, { characterId });
+    }
+  };
+
   const handleApplyCombatantHpDelta = (combatant: InitiativeCombatant, sign: -1 | 1) => {
     const raw = hpDeltas[combatant.id] ?? '5';
     const amt = Math.max(0, Math.floor(Number(raw) || 0));
     if (amt <= 0) return;
 
-    const linked = combatant.characterId ? rosterByCharId.get(combatant.characterId) : undefined;
+    const linked = resolveLinkedRoster(combatant);
     if (linked) {
       if (!canEditLinkedPc(linked.record) || !onUpdateLinkedCharacterVitals) return;
+      ensureBackfilledCombatantLink(combatant, linked.record.id);
       void onUpdateLinkedCharacterVitals(linked.record.id, {
         kind: sign < 0 ? 'damage' : 'heal',
         amount: amt,
@@ -644,6 +719,7 @@ export function InitiativeTracker({
 
     if (linked) {
       if (!canEditLinkedPc(linked.record) || !onUpdateLinkedCharacterVitals) return;
+      ensureBackfilledCombatantLink(combatant, linked.record.id);
       const nextHp = Math.max(0, Math.min(linked.sheet.maxHp, Math.floor(parsed)));
       if (nextHp !== linked.sheet.currentHp) {
         void onUpdateLinkedCharacterVitals(linked.record.id, {
@@ -663,14 +739,14 @@ export function InitiativeTracker({
   };
 
   const commitDirectTempDraft = (
-    combatantId: string,
+    combatant: InitiativeCombatant,
     linked: { record: StoredCharacterRecord; sheet: CharacterSheet }
   ) => {
-    const raw = directTempDrafts[combatantId];
+    const raw = directTempDrafts[combatant.id];
     setDirectTempDrafts((prev) => {
-      if (!(combatantId in prev)) return prev;
+      if (!(combatant.id in prev)) return prev;
       const copy = { ...prev };
-      delete copy[combatantId];
+      delete copy[combatant.id];
       return copy;
     });
     if (raw === undefined) return;
@@ -678,6 +754,7 @@ export function InitiativeTracker({
     const parsed = trimmed === '' ? 0 : Number(trimmed);
     if (!Number.isFinite(parsed)) return;
     if (!canEditLinkedPc(linked.record) || !onUpdateLinkedCharacterVitals) return;
+    ensureBackfilledCombatantLink(combatant, linked.record.id);
     const nextTemp = Math.max(0, Math.floor(parsed));
     if (nextTemp !== linked.sheet.tempHp) {
       void onUpdateLinkedCharacterVitals(linked.record.id, {
@@ -709,7 +786,12 @@ export function InitiativeTracker({
     } else if (nextActive >= next.length) {
       nextActive = 0;
     }
-    onUpdateInitiative({ ...initState, round: nextRound, activeIndex: nextActive, combatants: next });
+    onUpdateInitiative({
+      ...initState,
+      round: nextRound,
+      activeIndex: nextActive,
+      combatants: backfillCharacterIds(next),
+    });
   };
 
   const handleClearMonsters = () => {
@@ -1366,7 +1448,7 @@ export function InitiativeTracker({
           <div className="space-y-2">
             {combatants.map((c, idx) => {
               const isActive = idx === activeIndex;
-              const linkedRoster = c.characterId ? rosterByCharId.get(c.characterId) : undefined;
+              const linkedRoster = resolveLinkedRoster(c);
               const hasHp = linkedRoster !== undefined || c.maxHp !== undefined;
               const displayMaxHp = linkedRoster ? linkedRoster.sheet.maxHp : (c.maxHp ?? 0);
               const displayCurrentHp = linkedRoster
@@ -1690,10 +1772,10 @@ export function InitiativeTracker({
                                     [c.id]: e.target.value,
                                   }))
                                 }
-                                onBlur={() => commitDirectTempDraft(c.id, linkedRoster)}
+                                onBlur={() => commitDirectTempDraft(c, linkedRoster)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') {
-                                    commitDirectTempDraft(c.id, linkedRoster);
+                                    commitDirectTempDraft(c, linkedRoster);
                                     e.currentTarget.blur();
                                   } else if (e.key === 'Escape') {
                                     setDirectTempDrafts((prev) => {
@@ -1815,15 +1897,15 @@ export function InitiativeTracker({
                                 key={`init-ds-s-${c.id}-${pipIdx}`}
                                 type="button"
                                 disabled={!canEditRowHp}
-                                onClick={() =>
-                                  canEditRowHp &&
-                                  onUpdateLinkedCharacterVitals &&
+                                onClick={() => {
+                                  if (!canEditRowHp || !onUpdateLinkedCharacterVitals) return;
+                                  ensureBackfilledCombatantLink(c, linkedRoster.record.id);
                                   void onUpdateLinkedCharacterVitals(linkedRoster.record.id, {
                                     kind: 'toggleDeathSave',
                                     saveKind: 'successes',
                                     index: pipIdx,
-                                  })
-                                }
+                                  });
+                                }}
                                 aria-label={`${linkedRoster.record.name} death save success ${pipIdx + 1}`}
                                 className={`h-3 w-3 rounded-full border transition ${
                                   !canEditRowHp ? 'cursor-default' : 'cursor-pointer'
@@ -1848,15 +1930,15 @@ export function InitiativeTracker({
                                 key={`init-ds-f-${c.id}-${pipIdx}`}
                                 type="button"
                                 disabled={!canEditRowHp}
-                                onClick={() =>
-                                  canEditRowHp &&
-                                  onUpdateLinkedCharacterVitals &&
+                                onClick={() => {
+                                  if (!canEditRowHp || !onUpdateLinkedCharacterVitals) return;
+                                  ensureBackfilledCombatantLink(c, linkedRoster.record.id);
                                   void onUpdateLinkedCharacterVitals(linkedRoster.record.id, {
                                     kind: 'toggleDeathSave',
                                     saveKind: 'failures',
                                     index: pipIdx,
-                                  })
-                                }
+                                  });
+                                }}
                                 aria-label={`${linkedRoster.record.name} death save failure ${pipIdx + 1}`}
                                 className={`h-3 w-3 rounded-[2px] border transition ${
                                   !canEditRowHp ? 'cursor-default' : 'cursor-pointer'
@@ -1888,12 +1970,13 @@ export function InitiativeTracker({
                         (displayDeathSaves.successes > 0 || displayDeathSaves.failures > 0) && (
                           <button
                             type="button"
-                            onClick={() =>
-                              onUpdateLinkedCharacterVitals &&
+                            onClick={() => {
+                              if (!onUpdateLinkedCharacterVitals) return;
+                              ensureBackfilledCombatantLink(c, linkedRoster.record.id);
                               void onUpdateLinkedCharacterVitals(linkedRoster.record.id, {
                                 kind: 'resetDeathSaves',
-                              })
-                            }
+                              });
+                            }}
                             title="Reset death saves"
                             className="inline-flex items-center gap-1 text-[10px] text-zinc-500 transition hover:text-zinc-200"
                           >

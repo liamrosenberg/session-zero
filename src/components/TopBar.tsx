@@ -27,6 +27,7 @@ import {
 
 export type AppViewMode = 'standalone' | 'campaigns';
 export type SheetMode = 'play' | 'edit';
+export type AutoSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 interface TopBarProps {
   viewMode: AppViewMode;
@@ -45,6 +46,9 @@ interface TopBarProps {
   canDeleteActiveSheet?: boolean;
   isDirty: boolean;
   isBusy: boolean;
+  autoSaveEnabled: boolean;
+  autoSaveStatus: AutoSaveStatus;
+  onToggleAutoSave: () => void;
   storageMode: StorageBackendMode;
   statusMessage: string | null;
   manifest: CompendiumManifest;
@@ -83,6 +87,9 @@ export function TopBar({
   canDeleteActiveSheet = canEditActiveSheet,
   isDirty,
   isBusy,
+  autoSaveEnabled,
+  autoSaveStatus,
+  onToggleAutoSave,
   storageMode,
   statusMessage,
   manifest,
@@ -436,16 +443,78 @@ export function TopBar({
                   <div className="hidden h-4 w-px bg-zinc-800 sm:block" />
 
                   <div className="flex items-center gap-2">
-                    {isDirty && (
+                    {autoSaveEnabled ? (
+                      autoSaveStatus === 'saving' ? (
+                        <span className="hidden text-[11px] font-medium text-zinc-400 sm:inline">
+                          Saving…
+                        </span>
+                      ) : autoSaveStatus === 'error' && isDirty ? (
+                        <span
+                          title="Auto-save failed — click Save to retry"
+                          className="hidden text-[11px] font-medium text-zinc-300 sm:inline"
+                        >
+                          Save failed
+                        </span>
+                      ) : !isDirty ? (
+                        <span className="hidden text-[11px] text-zinc-500 sm:inline">
+                          Saved
+                        </span>
+                      ) : (
+                        <span className="hidden text-[11px] text-zinc-500 sm:inline">
+                          Unsaved…
+                        </span>
+                      )
+                    ) : isDirty ? (
                       <span className="hidden text-[11px] font-medium text-zinc-400 sm:inline">
                         Unsaved changes
                       </span>
-                    )}
+                    ) : null}
+
                     <button
                       type="button"
-                      disabled={isBusy}
+                      role="switch"
+                      aria-checked={autoSaveEnabled}
+                      onClick={onToggleAutoSave}
+                      title={
+                        autoSaveEnabled
+                          ? 'Auto-Save is On (automatically saves after 1.2s). Click to switch to manual Save.'
+                          : 'Auto-Save is Off (manual Save only). Click to enable Auto-Save.'
+                      }
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition ${
+                        autoSaveEnabled
+                          ? 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500 hover:text-zinc-100'
+                          : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300'
+                      }`}
+                    >
+                      <span
+                        className={`relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full border transition ${
+                          autoSaveEnabled
+                            ? 'border-zinc-300 bg-zinc-100'
+                            : 'border-zinc-700 bg-zinc-900'
+                        }`}
+                      >
+                        <span
+                          className={`h-2.5 w-2.5 rounded-full transition-transform ${
+                            autoSaveEnabled
+                              ? 'translate-x-2.5 bg-zinc-950'
+                              : 'translate-x-0.5 bg-zinc-500'
+                          }`}
+                        />
+                      </span>
+                      <span className="hidden sm:inline">Auto-Save</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isBusy || autoSaveStatus === 'saving'}
                       onClick={onSave}
-                      title={isDirty ? 'Unsaved changes — click to save' : 'All changes saved'}
+                      title={
+                        isDirty
+                          ? autoSaveEnabled
+                            ? 'Unsaved changes — click to save immediately'
+                            : 'Unsaved changes — click to save'
+                          : 'All changes saved'
+                      }
                       className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition disabled:opacity-50 ${
                         isDirty
                           ? 'bg-zinc-100 text-zinc-950 hover:bg-white'
@@ -454,7 +523,13 @@ export function TopBar({
                     >
                       {isDirty && <span className="h-1.5 w-1.5 rounded-full bg-zinc-950" />}
                       <Save className="h-3.5 w-3.5" />
-                      <span>{isDirty ? 'Save' : 'Saved'}</span>
+                      <span>
+                        {autoSaveStatus === 'saving'
+                          ? 'Saving…'
+                          : isDirty
+                            ? 'Save'
+                            : 'Saved'}
+                      </span>
                     </button>
                   </div>
                 </>

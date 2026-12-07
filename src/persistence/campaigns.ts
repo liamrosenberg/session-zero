@@ -1680,6 +1680,7 @@ export async function saveCampaignInitiative(
       upsertLocalCampaign(saved);
       return { campaign: saved, backend: 'supabase' };
     }
+    console.error('[Session Zero] Supabase saveCampaignInitiative failed:', error);
     return {
       campaign: updated,
       backend: 'local',
@@ -1699,8 +1700,9 @@ export function subscribeToCampaign(
 ): () => void {
   if (!supabase) return () => {};
 
+  const channelName = `campaign-live-${campaignId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const channel = supabase
-    .channel(`campaign-live-${campaignId}`)
+    .channel(channelName)
     .on(
       'postgres_changes',
       {
@@ -1731,7 +1733,11 @@ export function subscribeToCampaign(
         onDelete?.(campaignId);
       }
     )
-    .subscribe();
+    .subscribe((status, err) => {
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        console.warn('[Session Zero] Campaign Realtime subscription issue:', status, err);
+      }
+    });
 
   return () => {
     supabase?.removeChannel(channel);
