@@ -8,6 +8,7 @@ import { getConditionSummary } from './constants';
 import { normalizeOverlayFeatureId } from './mechanicsOverlay';
 import { computeHitDiceAfterLongRest } from './resources';
 import { isHealingSpell } from './subclassMechanics';
+import { applyCharacterVitalsAction } from './vitals';
 import {
   computeCantripScaling,
   computeSpellUpcastSummary,
@@ -4428,5 +4429,65 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(names2014).not.toContain('ability score improvement');
     expect(names2014).toContain('arcane recovery');
     expect(names2014).toContain('sculpt spells');
+  });
+
+  it('applies shared vitals math consistently for sheet & initiative HP/Temp HP/Death Saves sync', () => {
+    const start = makeBaseState({
+      currentHp: 18,
+      tempHp: 7,
+      concentratingSpell: 'Bless',
+      deathSaves: { successes: 0, failures: 0 },
+    });
+
+    // Damage absorbs Temp HP first before reducing Current HP
+    const afterPartial = applyCharacterVitalsAction(start, 24, { kind: 'damage', amount: 10 });
+    expect(afterPartial.tempHp).toBe(0);
+    expect(afterPartial.currentHp).toBe(15);
+    expect(afterPartial.concentratingSpell).toBe('Bless');
+
+    // Dropping to 0 HP clamps at 0 and clears concentratingSpell
+    const downed = applyCharacterVitalsAction(afterPartial, 24, { kind: 'damage', amount: 30 });
+    expect(downed.currentHp).toBe(0);
+    expect(downed.concentratingSpell).toBeNull();
+
+    // Toggling Death Saves increments & decrements cleanly (0..3)
+    const ds1 = applyCharacterVitalsAction(downed, 24, {
+      kind: 'toggleDeathSave',
+      saveKind: 'successes',
+      index: 1,
+    });
+    expect(ds1.deathSaves).toEqual({ successes: 2, failures: 0 });
+    const ds2 = applyCharacterVitalsAction(ds1, 24, {
+      kind: 'toggleDeathSave',
+      saveKind: 'failures',
+      index: 2,
+    });
+    expect(ds2.deathSaves).toEqual({ successes: 2, failures: 3 });
+    const dsUndo = applyCharacterVitalsAction(ds2, 24, {
+      kind: 'toggleDeathSave',
+      saveKind: 'failures',
+      index: 2,
+    });
+    expect(dsUndo.deathSaves).toEqual({ successes: 2, failures: 2 });
+
+    // Healing from 0 HP to > 0 HP automatically resets Death Saves and caps at maxHp
+    const healed = applyCharacterVitalsAction(dsUndo, 24, { kind: 'heal', amount: 50 });
+    expect(healed.currentHp).toBe(24);
+    expect(healed.deathSaves).toEqual({ successes: 0, failures: 0 });
+
+    // Direct HP edit to 0 clears concentration; setting Temp HP clamps >= 0
+    const withConc = { ...healed, concentratingSpell: 'Spirit Guardians' };
+    const zeroed = applyCharacterVitalsAction(withConc, 24, {
+      kind: 'setHp',
+      currentHp: 0,
+      clampToMax: true,
+    });
+    expect(zeroed.currentHp).toBe(0);
+    expect(zeroed.concentratingSpell).toBeNull();
+
+    const withTemp = applyCharacterVitalsAction(zeroed, 24, { kind: 'setTempHp', tempHp: 12 });
+    expect(withTemp.tempHp).toBe(12);
+    const clampedTemp = applyCharacterVitalsAction(withTemp, 24, { kind: 'setTempHp', tempHp: -5 });
+    expect(clampedTemp.tempHp).toBe(0);
   });
 });

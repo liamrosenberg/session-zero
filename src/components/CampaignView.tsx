@@ -49,7 +49,7 @@ import {
   isPrimaryDm,
   normalizeEditorUsernames,
 } from '../persistence/campaigns';
-import { computeCharacterSheet, formatSigned } from '../engine';
+import { computeCharacterSheet, formatSigned, type CharacterVitalsAction } from '../engine';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
 import { InitiativeTracker } from './InitiativeTracker';
 
@@ -113,6 +113,10 @@ interface CampaignViewProps {
   onCancelCharacterTransfer?: (characterId: string) => Promise<boolean>;
   onOpenCharacter: (characterId: string) => void;
   onUpdateInitiative: (next: InitiativeState) => void;
+  onUpdateLinkedCharacterVitals?: (
+    characterId: string,
+    action: CharacterVitalsAction
+  ) => Promise<void>;
   onRefreshCampaign: () => void;
   sheetSlot?: React.ReactNode;
 }
@@ -147,6 +151,7 @@ export function CampaignView({
   onCancelCharacterTransfer,
   onOpenCharacter,
   onUpdateInitiative,
+  onUpdateLinkedCharacterVitals,
   onRefreshCampaign,
   sheetSlot,
 }: CampaignViewProps) {
@@ -1153,10 +1158,12 @@ export function CampaignView({
         <InitiativeTracker
           campaign={campaign}
           rosterEntries={rosterEntries}
+          currentUsername={currentUsername}
           canEdit={canManage}
           isSupabaseMode={isSupabaseMode}
           isSyncing={isBusy}
           onUpdateInitiative={onUpdateInitiative}
+          onUpdateLinkedCharacterVitals={onUpdateLinkedCharacterVitals}
           onSaveSharedData={onSaveSharedData}
           onOpenCharacter={onOpenCharacter}
           onRefresh={onRefreshCampaign}

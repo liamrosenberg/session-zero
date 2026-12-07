@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   ChevronLeft,
@@ -29,19 +29,25 @@ import type {
   InitiativeState,
 } from '../types/campaign';
 import type { CharacterSheet } from '../types/character';
-import type { StoredCharacterRecord } from '../persistence/storage';
+import { canEditCharacter, type StoredCharacterRecord } from '../persistence/storage';
 import { generateCharacterId } from '../data/defaultCharacter';
 import { sortCombatants } from '../persistence/campaigns';
 import { STANDARD_CONDITIONS, formatSigned } from '../engine/constants';
+import type { CharacterVitalsAction } from '../engine/vitals';
 import { DmPartyOverviewStrip } from './DmPartyOverviewStrip';
 
 interface InitiativeTrackerProps {
   campaign: CampaignRecord;
   rosterEntries: Array<{ record: StoredCharacterRecord; sheet: CharacterSheet }>;
+  currentUsername: string;
   canEdit: boolean;
   isSupabaseMode: boolean;
   isSyncing: boolean;
   onUpdateInitiative: (next: InitiativeState) => void;
+  onUpdateLinkedCharacterVitals?: (
+    characterId: string,
+    action: CharacterVitalsAction
+  ) => Promise<void>;
   onSaveSharedData?: (
     next: CampaignSharedData,
     changedKeys?: Array<keyof CampaignSharedData>
@@ -73,10 +79,12 @@ function createBlankPresetRow(): DraftPresetRow {
 export function InitiativeTracker({
   campaign,
   rosterEntries,
+  currentUsername,
   canEdit,
   isSupabaseMode,
   isSyncing,
   onUpdateInitiative,
+  onUpdateLinkedCharacterVitals,
   onSaveSharedData,
   onOpenCharacter,
   onRefresh,
@@ -88,6 +96,14 @@ export function InitiativeTracker({
     ? {}
     : { visibleToPlayers: false };
 
+  const rosterByCharId = useMemo(() => {
+    const map = new Map<string, { record: StoredCharacterRecord; sheet: CharacterSheet }>();
+    for (const entry of rosterEntries) {
+      map.set(entry.record.id, entry);
+    }
+    return map;
+  }, [rosterEntries]);
+
   // Add Monster / NPC inline form state
   const [npcName, setNpcName] = useState('');
   const [npcInit, setNpcInit] = useState('10');
@@ -96,6 +112,9 @@ export function InitiativeTracker({
   const [npcAc, setNpcAc] = useState('');
   const [npcQty, setNpcQty] = useState('1');
   const [hpDeltas, setHpDeltas] = useState<Record<string, string>>({});
+  // Inline direct HP & Temp HP edit buffers
+  const [directHpDrafts, setDirectHpDrafts] = useState<Record<string, string>>({});
+  const [directTempDrafts, setDirectTempDrafts] = useState<Record<string, string>>({});
   // U3: Local draft buffers so typing negative numbers or notes doesn't spam Supabase or re-sort mid-keystroke
   const [initDrafts, setInitDrafts] = useState<Record<string, string>>({});
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
@@ -503,8 +522,10 @@ export function InitiativeTracker({
     if (!canEdit) return;
     const updated = combatants.map((c) => {
       if (c.type !== 'pc') return c;
+      const linked = c.characterId ? rosterByCharId.get(c.characterId) : undefined;
+      const mod = linked ? linked.sheet.initiative : (c.initModifier ?? 0);
       const roll = Math.floor(Math.random() * 20) + 1;
-      return { ...c, initiative: roll + (c.initModifier ?? 0) };
+      return { ...c, initModifier: mod, initiative: roll + mod };
     });
     commitWithSort(updated, null, round, 0);
   };
@@ -575,16 +596,95 @@ export function InitiativeTracker({
     }
   };
 
+  const canEditLinkedPc = (record: StoredCharacterRecord): boolean =>
+    Boolean(
+      onUpdateLinkedCharacterVitals &&
+        (canEdit || canEditCharacter(record, campaign, currentUsername))
+    );
+
   const handleApplyCombatantHpDelta = (combatant: InitiativeCombatant, sign: -1 | 1) => {
-    if (!canEdit) return;
     const raw = hpDeltas[combatant.id] ?? '5';
     const amt = Math.max(0, Math.floor(Number(raw) || 0));
     if (amt <= 0) return;
+
+    const linked = combatant.characterId ? rosterByCharId.get(combatant.characterId) : undefined;
+    if (linked) {
+      if (!canEditLinkedPc(linked.record) || !onUpdateLinkedCharacterVitals) return;
+      void onUpdateLinkedCharacterVitals(linked.record.id, {
+        kind: sign < 0 ? 'damage' : 'heal',
+        amount: amt,
+      });
+      return;
+    }
+
+    if (!canEdit) return;
     const cur = combatant.currentHp ?? combatant.maxHp ?? 0;
     const max = combatant.maxHp ?? Math.max(cur, cur + amt);
     const nextHp =
       sign < 0 ? Math.max(0, cur - amt) : Math.min(max, cur + amt);
     handleUpdateCombatant(combatant.id, { currentHp: nextHp });
+  };
+
+  const commitDirectHpDraft = (
+    combatant: InitiativeCombatant,
+    linked: { record: StoredCharacterRecord; sheet: CharacterSheet } | undefined
+  ) => {
+    const raw = directHpDrafts[combatant.id];
+    setDirectHpDrafts((prev) => {
+      if (!(combatant.id in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[combatant.id];
+      return copy;
+    });
+    if (raw === undefined) return;
+    const trimmed = raw.trim();
+    if (trimmed === '') return;
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) return;
+
+    if (linked) {
+      if (!canEditLinkedPc(linked.record) || !onUpdateLinkedCharacterVitals) return;
+      const nextHp = Math.max(0, Math.min(linked.sheet.maxHp, Math.floor(parsed)));
+      if (nextHp !== linked.sheet.currentHp) {
+        void onUpdateLinkedCharacterVitals(linked.record.id, {
+          kind: 'setHp',
+          currentHp: nextHp,
+          clampToMax: true,
+        });
+      }
+      return;
+    }
+
+    if (!canEdit || combatant.maxHp === undefined) return;
+    const nextHp = Math.max(0, Math.min(combatant.maxHp, Math.floor(parsed)));
+    if (nextHp !== (combatant.currentHp ?? combatant.maxHp)) {
+      handleUpdateCombatant(combatant.id, { currentHp: nextHp });
+    }
+  };
+
+  const commitDirectTempDraft = (
+    combatantId: string,
+    linked: { record: StoredCharacterRecord; sheet: CharacterSheet }
+  ) => {
+    const raw = directTempDrafts[combatantId];
+    setDirectTempDrafts((prev) => {
+      if (!(combatantId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[combatantId];
+      return copy;
+    });
+    if (raw === undefined) return;
+    const trimmed = raw.trim();
+    const parsed = trimmed === '' ? 0 : Number(trimmed);
+    if (!Number.isFinite(parsed)) return;
+    if (!canEditLinkedPc(linked.record) || !onUpdateLinkedCharacterVitals) return;
+    const nextTemp = Math.max(0, Math.floor(parsed));
+    if (nextTemp !== linked.sheet.tempHp) {
+      void onUpdateLinkedCharacterVitals(linked.record.id, {
+        kind: 'setTempHp',
+        tempHp: nextTemp,
+      });
+    }
   };
 
   const handleRemoveCombatant = (id: string) => {
@@ -1266,12 +1366,25 @@ export function InitiativeTracker({
           <div className="space-y-2">
             {combatants.map((c, idx) => {
               const isActive = idx === activeIndex;
-              const isDown = c.maxHp !== undefined && (c.currentHp ?? c.maxHp) <= 0;
+              const linkedRoster = c.characterId ? rosterByCharId.get(c.characterId) : undefined;
+              const hasHp = linkedRoster !== undefined || c.maxHp !== undefined;
+              const displayMaxHp = linkedRoster ? linkedRoster.sheet.maxHp : (c.maxHp ?? 0);
+              const displayCurrentHp = linkedRoster
+                ? linkedRoster.sheet.currentHp
+                : (c.currentHp ?? c.maxHp ?? 0);
+              const displayTempHp = linkedRoster ? linkedRoster.sheet.tempHp : 0;
+              const displayAc = linkedRoster ? linkedRoster.sheet.armorClass : c.ac;
+              const displayConc = linkedRoster ? linkedRoster.sheet.state.concentratingSpell : null;
+              const displayDeathSaves = linkedRoster ? linkedRoster.sheet.state.deathSaves : null;
+              const isDown = hasHp && displayCurrentHp <= 0;
+              const canEditRowHp = linkedRoster ? canEditLinkedPc(linkedRoster.record) : canEdit;
               const conds = c.conditions ?? [];
               const availableConds = STANDARD_CONDITIONS.filter(
                 (sc) => !conds.includes(sc.name)
               );
               const deltaVal = hpDeltas[c.id] ?? '5';
+              const isEditingDirectHp = c.id in directHpDrafts;
+              const isEditingDirectTemp = c.id in directTempDrafts;
 
               return (
                 <div
@@ -1280,7 +1393,7 @@ export function InitiativeTracker({
                     isActive
                       ? 'border-zinc-300 bg-zinc-900/90'
                       : 'border-zinc-800/90 bg-zinc-950/70'
-                  } ${isDown ? 'opacity-65' : ''}`}
+                  } ${isDown && !linkedRoster ? 'opacity-65' : ''}`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     {/* Left: Initiative score + Name + Type + AC */}
@@ -1348,7 +1461,7 @@ export function InitiativeTracker({
                               isDown ? 'text-zinc-500 line-through' : 'text-zinc-100'
                             }`}
                           >
-                            {c.name}
+                            {linkedRoster ? linkedRoster.record.name : c.name}
                           </span>
                           <span
                             className={`rounded border px-1 font-mono text-[9px] uppercase ${
@@ -1359,9 +1472,17 @@ export function InitiativeTracker({
                           >
                             {c.type === 'pc' ? 'PC' : 'NPC'}
                           </span>
-                          {c.ac !== undefined && (
+                          {displayAc !== undefined && (
                             <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 font-mono text-[10px] text-zinc-400">
-                              AC {c.ac}
+                              AC {displayAc}
+                            </span>
+                          )}
+                          {displayConc && (
+                            <span
+                              title={`Concentrating on ${displayConc} (synced from character sheet)`}
+                              className="rounded border border-zinc-600 bg-zinc-900 px-1.5 font-mono text-[10px] text-zinc-200"
+                            >
+                              Conc: {displayConc}
                             </span>
                           )}
                         </div>
@@ -1498,16 +1619,132 @@ export function InitiativeTracker({
 
                     {/* Right: HP Controls & Remove */}
                     <div className="flex flex-wrap items-center gap-2">
-                      {c.maxHp !== undefined && (
-                        <div className="flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs">
-                          <span className="font-mono text-xs text-zinc-200 tabular-nums">
-                            HP{' '}
-                            <strong className="text-zinc-50">
-                              {c.currentHp ?? c.maxHp}
-                            </strong>
-                            <span className="text-zinc-500">/{c.maxHp}</span>
+                      {hasHp && (
+                        <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs">
+                          <span className="inline-flex items-center gap-0.5 font-mono text-xs text-zinc-200 tabular-nums">
+                            <span className="mr-0.5 text-zinc-400">HP</span>
+                            {canEditRowHp ? (
+                              isEditingDirectHp ? (
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={displayMaxHp}
+                                  autoFocus
+                                  aria-label={`Set current HP for ${linkedRoster ? linkedRoster.record.name : c.name}`}
+                                  value={directHpDrafts[c.id]}
+                                  onChange={(e) =>
+                                    setDirectHpDrafts((prev) => ({
+                                      ...prev,
+                                      [c.id]: e.target.value,
+                                    }))
+                                  }
+                                  onBlur={() => commitDirectHpDraft(c, linkedRoster)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      commitDirectHpDraft(c, linkedRoster);
+                                      e.currentTarget.blur();
+                                    } else if (e.key === 'Escape') {
+                                      setDirectHpDrafts((prev) => {
+                                        const copy = { ...prev };
+                                        delete copy[c.id];
+                                        return copy;
+                                      });
+                                      e.currentTarget.blur();
+                                    }
+                                  }}
+                                  className="w-11 rounded border border-zinc-600 bg-zinc-900 px-1 py-0 text-center font-mono text-xs font-semibold text-zinc-50 outline-none"
+                                />
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDirectHpDrafts((prev) => ({
+                                      ...prev,
+                                      [c.id]: String(displayCurrentHp),
+                                    }))
+                                  }
+                                  title="Click to directly edit current HP"
+                                  className="rounded px-0.5 font-semibold text-zinc-50 underline decoration-zinc-700 decoration-dotted underline-offset-2 transition hover:bg-zinc-900 hover:decoration-zinc-400"
+                                >
+                                  {displayCurrentHp}
+                                </button>
+                              )
+                            ) : (
+                              <strong className="text-zinc-50">{displayCurrentHp}</strong>
+                            )}
+                            <span className="text-zinc-500">/{displayMaxHp}</span>
                           </span>
-                          {canEdit && (
+
+                          {/* Linked PC Temp HP Display / Inline Editor */}
+                          {linkedRoster && (
+                            isEditingDirectTemp && canEditRowHp ? (
+                              <input
+                                type="number"
+                                min={0}
+                                autoFocus
+                                aria-label={`Set temp HP for ${linkedRoster.record.name}`}
+                                value={directTempDrafts[c.id]}
+                                onChange={(e) =>
+                                  setDirectTempDrafts((prev) => ({
+                                    ...prev,
+                                    [c.id]: e.target.value,
+                                  }))
+                                }
+                                onBlur={() => commitDirectTempDraft(c.id, linkedRoster)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    commitDirectTempDraft(c.id, linkedRoster);
+                                    e.currentTarget.blur();
+                                  } else if (e.key === 'Escape') {
+                                    setDirectTempDrafts((prev) => {
+                                      const copy = { ...prev };
+                                      delete copy[c.id];
+                                      return copy;
+                                    });
+                                    e.currentTarget.blur();
+                                  }
+                                }}
+                                placeholder="THP"
+                                className="w-11 rounded border border-zinc-600 bg-zinc-900 px-1 py-0 text-center font-mono text-[11px] text-zinc-100 outline-none"
+                              />
+                            ) : displayTempHp > 0 ? (
+                              canEditRowHp ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDirectTempDrafts((prev) => ({
+                                      ...prev,
+                                      [c.id]: String(displayTempHp),
+                                    }))
+                                  }
+                                  title="Click to edit Temporary HP"
+                                  className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] font-medium text-zinc-200 tabular-nums transition hover:border-zinc-500"
+                                >
+                                  +{displayTempHp} THP
+                                </button>
+                              ) : (
+                                <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-300 tabular-nums">
+                                  +{displayTempHp} THP
+                                </span>
+                              )
+                            ) : canEditRowHp ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDirectTempDrafts((prev) => ({
+                                    ...prev,
+                                    [c.id]: '0',
+                                  }))
+                                }
+                                title="Set Temporary HP"
+                                className="rounded border border-zinc-800/80 bg-zinc-950 px-1 py-0.2 font-mono text-[9px] text-zinc-500 transition hover:border-zinc-600 hover:text-zinc-300"
+                              >
+                                +THP
+                              </button>
+                            ) : null
+                          )}
+
+                          {canEditRowHp && (
                             <>
                               <input
                                 type="number"
@@ -1516,13 +1753,17 @@ export function InitiativeTracker({
                                 onChange={(e) =>
                                   setHpDeltas((prev) => ({ ...prev, [c.id]: e.target.value }))
                                 }
-                                aria-label={`HP delta for ${c.name}`}
+                                aria-label={`HP delta for ${linkedRoster ? linkedRoster.record.name : c.name}`}
                                 className="w-10 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-center font-mono text-[11px] text-zinc-100 outline-none"
                               />
                               <button
                                 type="button"
                                 onClick={() => handleApplyCombatantHpDelta(c, -1)}
-                                title="Apply damage"
+                                title={
+                                  linkedRoster
+                                    ? 'Apply damage (absorbs Temp HP first; syncs live to character sheet)'
+                                    : 'Apply damage'
+                                }
                                 className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-500"
                               >
                                 Dmg
@@ -1530,7 +1771,11 @@ export function InitiativeTracker({
                               <button
                                 type="button"
                                 onClick={() => handleApplyCombatantHpDelta(c, 1)}
-                                title="Apply healing"
+                                title={
+                                  linkedRoster
+                                    ? 'Apply healing (caps at Max HP, resets Death Saves from 0 HP; syncs live)'
+                                    : 'Apply healing'
+                                }
                                 className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-950 hover:bg-white"
                               >
                                 Heal
@@ -1552,6 +1797,112 @@ export function InitiativeTracker({
                       )}
                     </div>
                   </div>
+
+                  {/* Real-Time Linked PC Death Saves Control (visible at 0 HP) */}
+                  {linkedRoster && displayDeathSaves && displayCurrentHp <= 0 && (
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-2">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                          Death Saves
+                        </span>
+
+                        <div className="flex items-center gap-1" title="Death Save Successes">
+                          <span className="font-mono text-[10px] text-zinc-500">S</span>
+                          {[0, 1, 2].map((pipIdx) => {
+                            const filled = pipIdx < displayDeathSaves.successes;
+                            return (
+                              <button
+                                key={`init-ds-s-${c.id}-${pipIdx}`}
+                                type="button"
+                                disabled={!canEditRowHp}
+                                onClick={() =>
+                                  canEditRowHp &&
+                                  onUpdateLinkedCharacterVitals &&
+                                  void onUpdateLinkedCharacterVitals(linkedRoster.record.id, {
+                                    kind: 'toggleDeathSave',
+                                    saveKind: 'successes',
+                                    index: pipIdx,
+                                  })
+                                }
+                                aria-label={`${linkedRoster.record.name} death save success ${pipIdx + 1}`}
+                                className={`h-3 w-3 rounded-full border transition ${
+                                  !canEditRowHp ? 'cursor-default' : 'cursor-pointer'
+                                } ${
+                                  filled
+                                    ? 'border-zinc-100 bg-zinc-100'
+                                    : canEditRowHp
+                                      ? 'border-zinc-600 bg-transparent hover:border-zinc-400'
+                                      : 'border-zinc-600 bg-transparent'
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex items-center gap-1" title="Death Save Failures">
+                          <span className="font-mono text-[10px] text-zinc-500">F</span>
+                          {[0, 1, 2].map((pipIdx) => {
+                            const filled = pipIdx < displayDeathSaves.failures;
+                            return (
+                              <button
+                                key={`init-ds-f-${c.id}-${pipIdx}`}
+                                type="button"
+                                disabled={!canEditRowHp}
+                                onClick={() =>
+                                  canEditRowHp &&
+                                  onUpdateLinkedCharacterVitals &&
+                                  void onUpdateLinkedCharacterVitals(linkedRoster.record.id, {
+                                    kind: 'toggleDeathSave',
+                                    saveKind: 'failures',
+                                    index: pipIdx,
+                                  })
+                                }
+                                aria-label={`${linkedRoster.record.name} death save failure ${pipIdx + 1}`}
+                                className={`h-3 w-3 rounded-[2px] border transition ${
+                                  !canEditRowHp ? 'cursor-default' : 'cursor-pointer'
+                                } ${
+                                  filled
+                                    ? 'border-zinc-300 bg-zinc-500'
+                                    : canEditRowHp
+                                      ? 'border-zinc-700 bg-transparent hover:border-zinc-500'
+                                      : 'border-zinc-700 bg-transparent'
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+
+                        {displayDeathSaves.failures >= 3 ? (
+                          <span className="inline-flex items-center gap-1 rounded border border-zinc-400 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] font-semibold uppercase tracking-wider text-zinc-100">
+                            <Skull className="h-2.5 w-2.5" />
+                            Dead
+                          </span>
+                        ) : displayDeathSaves.successes >= 3 ? (
+                          <span className="rounded bg-zinc-100 px-1.5 py-0.2 font-mono text-[9px] font-semibold uppercase tracking-wider text-zinc-950">
+                            Stabilized
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {canEditRowHp &&
+                        (displayDeathSaves.successes > 0 || displayDeathSaves.failures > 0) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateLinkedCharacterVitals &&
+                              void onUpdateLinkedCharacterVitals(linkedRoster.record.id, {
+                                kind: 'resetDeathSaves',
+                              })
+                            }
+                            title="Reset death saves"
+                            className="inline-flex items-center gap-1 text-[10px] text-zinc-500 transition hover:text-zinc-200"
+                          >
+                            <RotateCcw className="h-2.5 w-2.5" />
+                            Reset
+                          </button>
+                        )}
+                    </div>
+                  )}
 
                   {/* Inline Condition / Buff Duration Tag Editor (DM & Co-DM only) */}
                   {canEdit && tagEditorForId === c.id && (

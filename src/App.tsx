@@ -19,7 +19,12 @@ import type {
   HpMethod,
   SubclassTrackerState,
 } from './types/character';
-import { computeCharacterSheet, computeHitDiceAfterLongRest } from './engine';
+import {
+  applyCharacterVitalsAction,
+  computeCharacterSheet,
+  computeHitDiceAfterLongRest,
+  type CharacterVitalsAction,
+} from './engine';
 import { loadCompendiumData } from './data/loader';
 import { isSourceAllowed, normalizeAllowedSources } from './data/sources';
 import { createDefaultCharacter, generateCharacterId } from './data/defaultCharacter';
@@ -189,9 +194,12 @@ export default function App() {
   const rpSavedResetTimerRef = useRef<number | null>(null);
   const latestCharacterRef = useRef<CharacterState | null>(null);
   latestCharacterRef.current = character;
+  const savedCharactersRef = useRef<StoredCharacterRecord[]>(savedCharacters);
+  savedCharactersRef.current = savedCharacters;
   const savedSnapshotJsonRef = useRef<string | null>(null);
   savedSnapshotJsonRef.current = savedSnapshotJson;
   const editVersionRef = useRef<number>(0);
+  const vitalsWriteSeqRef = useRef<Record<string, number>>({});
   const [concentrationPrompt, setConcentrationPrompt] =
     useState<ConcentrationPromptState | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -1459,6 +1467,77 @@ export default function App() {
     [compendium, updateCharacter, flashStatus]
   );
 
+  // Helper: Apply HP / Temp HP / Death Save changes on the active sheet, and when editing a clean
+  // saved campaign character, immediately sync to savedCharacters + Supabase so Initiative stays live.
+  const applyActiveSheetVitals = useCallback(
+    (action: CharacterVitalsAction) => {
+      if (isReadOnlyRef.current) return;
+      const cur = latestCharacterRef.current;
+      if (!cur) return;
+      const maxHp =
+        sheet && sheet.state.id === cur.id
+          ? sheet.maxHp
+          : compendium
+            ? computeCharacterSheet(cur, compendium).maxHp
+            : Math.max(1, cur.currentHp ?? 1);
+      const next = applyCharacterVitalsAction(cur, maxHp, action);
+      if (next === cur) return;
+
+      const existingSaved = cur.campaignId
+        ? savedCharactersRef.current.find((r) => r.id === cur.id)
+        : undefined;
+      const wasClean =
+        Boolean(existingSaved) && savedSnapshotJsonRef.current === JSON.stringify(cur);
+
+      editVersionRef.current += 1;
+      latestCharacterRef.current = next;
+      setCharacter(next);
+
+      if (!wasClean || !existingSaved) return;
+
+      const nextJson = JSON.stringify(next);
+      savedSnapshotJsonRef.current = nextJson;
+      setSavedSnapshotJson(nextJson);
+
+      const optimisticRec: StoredCharacterRecord = {
+        ...existingSaved,
+        data: next,
+        updated_at: new Date().toISOString(),
+      };
+      const nextRecords = savedCharactersRef.current.map((r) =>
+        r.id === cur.id ? optimisticRec : r
+      );
+      savedCharactersRef.current = nextRecords;
+      setSavedCharacters(nextRecords);
+
+      const seq = (vitalsWriteSeqRef.current[cur.id] ?? 0) + 1;
+      vitalsWriteSeqRef.current[cur.id] = seq;
+      const saveEditVersion = editVersionRef.current;
+
+      void saveCharacter(next, currentUsername).then((res) => {
+        setStorageMode(res.backend);
+        if (vitalsWriteSeqRef.current[cur.id] !== seq) return;
+        const syncedRecords = savedCharactersRef.current.map((r) =>
+          r.id === res.record.id ? res.record : r
+        );
+        savedCharactersRef.current = syncedRecords;
+        setSavedCharacters(syncedRecords);
+        if (
+          latestCharacterRef.current?.id === res.record.id &&
+          editVersionRef.current === saveEditVersion
+        ) {
+          latestCharacterRef.current = res.record.data;
+          setCharacter(res.record.data);
+          const syncedJson = JSON.stringify(res.record.data);
+          savedSnapshotJsonRef.current = syncedJson;
+          setSavedSnapshotJson(syncedJson);
+        }
+        if (res.warning) flashStatus(res.warning, 6000);
+      });
+    },
+    [sheet, compendium, currentUsername, flashStatus]
+  );
+
   // Live HP, Temp HP, Damage, Heal, Spell Slot Pips & Short/Long Rest Handlers
   const handleSetCurrentHp = useCallback(
     (currentHp: number) => {
@@ -1469,23 +1548,17 @@ export default function App() {
         setConcentrationPrompt(null);
         flashStatus(`Dropped concentration on ${activeConc} (0 HP).`);
       }
-      updateCharacter((prev) => ({
-        ...prev,
-        currentHp: clampedHp,
-        concentratingSpell: clampedHp <= 0 ? null : prev.concentratingSpell,
-        deathSaves:
-          clampedHp > 0 ? { successes: 0, failures: 0 } : prev.deathSaves,
-      }));
+      applyActiveSheetVitals({ kind: 'setHp', currentHp: clampedHp });
     },
-    [updateCharacter, flashStatus]
+    [applyActiveSheetVitals, flashStatus]
   );
 
   const handleSetTempHp = useCallback(
     (tempHp: number) => {
       if (isReadOnlyRef.current || !Number.isFinite(tempHp)) return;
-      updateCharacter((prev) => ({ ...prev, tempHp: Math.max(0, Math.floor(tempHp)) }));
+      applyActiveSheetVitals({ kind: 'setTempHp', tempHp });
     },
-    [updateCharacter]
+    [applyActiveSheetVitals]
   );
 
   const handlePatchSubclassTrackers = useCallback(
@@ -1556,21 +1629,9 @@ export default function App() {
         }
       }
 
-      updateCharacter((prev) => {
-        const curTemp = Math.max(0, prev.tempHp || 0);
-        const curHp = prev.currentHp === null ? sheet.maxHp : prev.currentHp;
-        const tempAbsorbed = Math.min(curTemp, dmg);
-        const remainingDmg = dmg - tempAbsorbed;
-        const nextHp = Math.max(0, curHp - remainingDmg);
-        return {
-          ...prev,
-          tempHp: curTemp - tempAbsorbed,
-          currentHp: nextHp,
-          concentratingSpell: nextHp <= 0 ? null : prev.concentratingSpell,
-        };
-      });
+      applyActiveSheetVitals({ kind: 'damage', amount: dmg });
     },
-    [sheet, updateCharacter, flashStatus]
+    [sheet, applyActiveSheetVitals, flashStatus]
   );
 
   const handleApplyHeal = useCallback(
@@ -1578,43 +1639,21 @@ export default function App() {
       if (isReadOnlyRef.current || !sheet || !Number.isFinite(amount)) return;
       const heal = Math.floor(amount);
       if (heal <= 0) return;
-      updateCharacter((prev) => {
-        const curHp = prev.currentHp === null ? sheet.maxHp : prev.currentHp;
-        const nextHp = Math.min(sheet.maxHp, curHp + heal);
-        return {
-          ...prev,
-          currentHp: nextHp,
-          deathSaves:
-            nextHp > 0 ? { successes: 0, failures: 0 } : prev.deathSaves,
-        };
-      });
+      applyActiveSheetVitals({ kind: 'heal', amount: heal });
     },
-    [sheet, updateCharacter]
+    [sheet, applyActiveSheetVitals]
   );
 
   const handleToggleDeathSave = useCallback(
     (kind: 'successes' | 'failures', index: number) => {
-      updateCharacter((prev) => {
-        const cur = prev.deathSaves[kind];
-        const next = index < cur ? index : index + 1;
-        return {
-          ...prev,
-          deathSaves: {
-            ...prev.deathSaves,
-            [kind]: Math.max(0, Math.min(3, next)),
-          },
-        };
-      });
+      applyActiveSheetVitals({ kind: 'toggleDeathSave', saveKind: kind, index });
     },
-    [updateCharacter]
+    [applyActiveSheetVitals]
   );
 
   const handleResetDeathSaves = useCallback(() => {
-    updateCharacter((prev) => ({
-      ...prev,
-      deathSaves: { successes: 0, failures: 0 },
-    }));
-  }, [updateCharacter]);
+    applyActiveSheetVitals({ kind: 'resetDeathSaves' });
+  }, [applyActiveSheetVitals]);
 
   const handleAddCondition = useCallback(
     (condition: string) => {
@@ -3662,6 +3701,80 @@ export default function App() {
     [activeCampaign, currentUsername, flashStatus]
   );
 
+  const handleUpdateLinkedCharacterVitals = useCallback(
+    async (characterId: string, action: CharacterVitalsAction) => {
+      if (!compendium) return;
+      const targetRec = savedCharactersRef.current.find((r) => r.id === characterId);
+      if (!targetRec) return;
+
+      const targetCamp = targetRec.campaign_id
+        ? campaigns.find((c) => c.id === targetRec.campaign_id) ?? activeCampaign
+        : activeCampaign;
+      const allowed =
+        canEditCharacter(targetRec, targetCamp, currentUsername) ||
+        (targetCamp ? canEditCampaign(targetCamp, currentUsername) : false);
+      if (!allowed) return;
+
+      const baseState =
+        latestCharacterRef.current?.id === characterId
+          ? latestCharacterRef.current
+          : targetRec.data;
+      const maxHp = computeCharacterSheet(baseState, compendium).maxHp;
+      const nextState = applyCharacterVitalsAction(baseState, maxHp, action);
+      if (nextState === baseState) return;
+
+      const seq = (vitalsWriteSeqRef.current[characterId] ?? 0) + 1;
+      vitalsWriteSeqRef.current[characterId] = seq;
+
+      // Optimistic update to savedCharacters (single source of truth for Initiative & Roster)
+      const optimisticRec: StoredCharacterRecord = {
+        ...targetRec,
+        data: nextState,
+        updated_at: new Date().toISOString(),
+      };
+      const nextRecords = savedCharactersRef.current.map((r) =>
+        r.id === characterId ? optimisticRec : r
+      );
+      savedCharactersRef.current = nextRecords;
+      setSavedCharacters(nextRecords);
+
+      // Keep currently open character & savedSnapshotJson synchronized so no false unsaved warning fires
+      if (latestCharacterRef.current?.id === characterId) {
+        latestCharacterRef.current = nextState;
+        setCharacter(nextState);
+        const nextJson = JSON.stringify(nextState);
+        savedSnapshotJsonRef.current = nextJson;
+        setSavedSnapshotJson(nextJson);
+        if (nextState.currentHp !== null && nextState.currentHp <= 0) {
+          setConcentrationPrompt(null);
+        }
+      }
+
+      const res = await saveCharacter(nextState, currentUsername);
+      setStorageMode(res.backend);
+      if (vitalsWriteSeqRef.current[characterId] !== seq) return;
+
+      const syncedRecords = savedCharactersRef.current.map((r) =>
+        r.id === res.record.id ? res.record : r
+      );
+      savedCharactersRef.current = syncedRecords;
+      setSavedCharacters(syncedRecords);
+
+      if (latestCharacterRef.current?.id === res.record.id) {
+        latestCharacterRef.current = res.record.data;
+        setCharacter(res.record.data);
+        const syncedJson = JSON.stringify(res.record.data);
+        savedSnapshotJsonRef.current = syncedJson;
+        setSavedSnapshotJson(syncedJson);
+      }
+
+      if (res.warning) {
+        flashStatus(res.warning, 6000);
+      }
+    },
+    [compendium, campaigns, activeCampaign, currentUsername, flashStatus]
+  );
+
   const handleRefreshActiveCampaign = useCallback(async () => {
     if (!activeCampaignId) return;
     setIsBusy(true);
@@ -4129,6 +4242,7 @@ export default function App() {
             onCancelCharacterTransfer={handleCancelCharacterTransfer}
             onOpenCharacter={handleOpenCampaignCharacter}
             onUpdateInitiative={handleUpdateInitiative}
+            onUpdateLinkedCharacterVitals={handleUpdateLinkedCharacterVitals}
             onRefreshCampaign={handleRefreshActiveCampaign}
             sheetSlot={renderCharacterWorkspace(isReadOnlySheet)}
           />

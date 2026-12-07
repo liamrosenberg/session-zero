@@ -10,6 +10,7 @@ import {
   Download,
   Eye,
   Layers,
+  LayoutGrid,
   Moon,
   Pencil,
   Plus,
@@ -72,6 +73,7 @@ const SubclassCombatTrackers = lazy(() =>
 const EMPTY_SLOT_OPTIONS: SpellSlotCastOption[] = [];
 
 export type PlayModeTab =
+  | 'all'
   | 'combat'
   | 'skills'
   | 'spellcasting'
@@ -1236,6 +1238,19 @@ export function SheetPane({
     : undefined;
 
   const isPlayMode = layoutMode === 'play';
+  const isAllPlayView = isPlayMode && playTab === 'all';
+  const showCombatSection = !isPlayMode || playTab === 'combat' || isAllPlayView;
+  const showSkillsSection = isPlayMode && (playTab === 'skills' || isAllPlayView);
+  const showSpellcastingSection = !isPlayMode || playTab === 'spellcasting' || isAllPlayView;
+  const showInventorySection = isPlayMode && (playTab === 'inventory' || isAllPlayView);
+  const showNotesSection = isPlayMode && (playTab === 'notes' || isAllPlayView);
+  const showFeaturesSection = !isPlayMode || playTab === 'features' || isAllPlayView;
+
+  const hasDefenses =
+    sheet.defenses.resistances.length > 0 ||
+    sheet.defenses.immunities.length > 0 ||
+    sheet.defenses.vulnerabilities.length > 0 ||
+    sheet.defenses.conditionImmunities.length > 0;
 
   const activeSpellSlotLevels = sheet.spellcasting.spellSlots
     .map((count, idx) => ({ level: idx + 1, count }))
@@ -2209,13 +2224,8 @@ export function SheetPane({
           )}
         </div>
 
-        {/* Defenses & Senses Inline Strip (Edit Mode only — Play Mode gives these dedicated tab homes) */}
-        {!isPlayMode &&
-          (sheet.defenses.resistances.length > 0 ||
-            sheet.defenses.immunities.length > 0 ||
-            sheet.defenses.vulnerabilities.length > 0 ||
-            sheet.defenses.conditionImmunities.length > 0 ||
-            sheet.senses.length > 0) && (
+        {/* Defenses Inline Strip (Edit Mode & Play Mode — Senses also inline in Edit Mode) */}
+        {(hasDefenses || (!isPlayMode && sheet.senses.length > 0)) && (
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-3 py-2 text-[11px]">
             {sheet.defenses.resistances.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -2277,7 +2287,7 @@ export function SheetPane({
                 ))}
               </div>
             )}
-            {sheet.senses.length > 0 && (
+            {!isPlayMode && sheet.senses.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
                   Senses
@@ -2400,7 +2410,7 @@ export function SheetPane({
         </div>
       </div>
 
-      {/* Play Mode 6-Tab Navigation Bar */}
+      {/* Play Mode Tab Navigation Bar */}
       {isPlayMode && (
         <nav
           aria-label="Character sheet tabs"
@@ -2408,6 +2418,11 @@ export function SheetPane({
         >
           {(
             [
+              {
+                id: 'all' as const,
+                label: 'All',
+                icon: LayoutGrid,
+              },
               {
                 id: 'combat' as const,
                 label: 'Combat',
@@ -2484,8 +2499,19 @@ export function SheetPane({
         </nav>
       )}
 
+      {/* Play Mode "All" Section Heading: Combat */}
+      {isAllPlayView && (
+        <div className="flex items-center gap-2 pt-1">
+          <Swords className="h-3.5 w-3.5 text-zinc-500" />
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+            Combat
+          </h2>
+          <div className="h-px flex-1 bg-zinc-800/90" />
+        </div>
+      )}
+
       {/* Subclass Combat Trackers (Wild Heart, Zealot, Giant, Wild Magic, Twilight, Moon, Stars, Companions, Portent, War Magic) */}
-      {(!isPlayMode || playTab === 'combat') && hasSubclassCombatMeta && (
+      {showCombatSection && hasSubclassCombatMeta && (
         <Suspense fallback={null}>
           <SubclassCombatTrackers
             sheet={sheet}
@@ -2498,7 +2524,7 @@ export function SheetPane({
       )}
 
       {/* Class, Feat & Custom Resources Panel */}
-      {(!isPlayMode || playTab === 'combat') && (
+      {showCombatSection && (
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
         <div className="mb-2.5 flex items-center justify-between gap-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
@@ -2893,7 +2919,7 @@ export function SheetPane({
       )}
 
       {/* Attacks & Actions + Active Combat Buffs Strip */}
-      {(!isPlayMode || playTab === 'combat') && (
+      {showCombatSection && (
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
@@ -3142,7 +3168,7 @@ export function SheetPane({
       )}
 
       {/* Play Mode Combat Tab: Active Mechanics */}
-      {isPlayMode && playTab === 'combat' && sheet.activeMechanics.length > 0 && (
+      {isPlayMode && showCombatSection && sheet.activeMechanics.length > 0 && (
         <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
           <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
             Active Mechanics
@@ -3161,8 +3187,19 @@ export function SheetPane({
         </div>
       )}
 
+      {/* Play Mode "All" Section Heading: Skills & Proficiencies */}
+      {isAllPlayView && (
+        <div className="flex items-center gap-2 pt-2">
+          <Compass className="h-3.5 w-3.5 text-zinc-500" />
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+            Skills &amp; Proficiencies
+          </h2>
+          <div className="h-px flex-1 bg-zinc-800/90" />
+        </div>
+      )}
+
       {/* Play Mode Tab 2: Skills & Proficiencies */}
-      {isPlayMode && playTab === 'skills' && (
+      {showSkillsSection && (
         <div className="space-y-4">
           {/* Passive Scores Strip */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -3606,33 +3643,19 @@ export function SheetPane({
       </div>
       )}
 
-      {/* Play Mode Tab 4: Inventory */}
-      {isPlayMode && playTab === 'inventory' && (
-        <PlayModeInventoryTab
-          sheet={sheet}
-          readOnly={readOnly}
-          onUpdateCurrency={onUpdateCurrency}
-          onToggleEquip={onToggleEquip}
-          onToggleAttune={onToggleAttune}
-          onToggleQuestItem={onToggleQuestItem}
-          onUpdateItemQuantity={onUpdateItemQuantity}
-          onQuickAddQuestItem={onQuickAddQuestItem}
-        />
-      )}
-
-      {/* Play Mode Tab 5: Notes & RP */}
-      {isPlayMode && playTab === 'notes' && (
-        <PlayModeNotesTab
-          characterId={sheet.state.id}
-          rpNotes={resolvedRpNotes}
-          readOnly={readOnly}
-          autoSaveStatus={notesAutoSaveStatus}
-          onUpdateRpNotes={onUpdateRpNotes}
-        />
+      {/* Play Mode "All" Section Heading: Spellcasting */}
+      {isAllPlayView && sheet.spellcasting.enabled && (
+        <div className="flex items-center gap-2 pt-2">
+          <Sparkles className="h-3.5 w-3.5 text-zinc-500" />
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+            Spellcasting
+          </h2>
+          <div className="h-px flex-1 bg-zinc-800/90" />
+        </div>
       )}
 
       {/* Spellcasting + Clickable Slot Pips + Rituals Only Filter + Expandable Spell Drawers */}
-      {(!isPlayMode || playTab === 'spellcasting') && !sheet.spellcasting.enabled && isPlayMode && (
+      {isPlayMode && playTab === 'spellcasting' && !sheet.spellcasting.enabled && (
         <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center">
           <Sparkles className="mx-auto h-5 w-5 text-zinc-600" />
           <p className="mt-2 text-xs font-medium text-zinc-300">No Spellcasting Unlocked</p>
@@ -3644,7 +3667,7 @@ export function SheetPane({
         </div>
       )}
 
-      {(!isPlayMode || playTab === 'spellcasting') && sheet.spellcasting.enabled && (
+      {showSpellcastingSection && sheet.spellcasting.enabled && (
         <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -4384,6 +4407,64 @@ export function SheetPane({
         </div>
       )}
 
+      {/* Play Mode "All" Section Heading: Inventory */}
+      {isAllPlayView && (
+        <div className="flex items-center gap-2 pt-2">
+          <Backpack className="h-3.5 w-3.5 text-zinc-500" />
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+            Inventory
+          </h2>
+          <div className="h-px flex-1 bg-zinc-800/90" />
+        </div>
+      )}
+
+      {/* Play Mode Tab 4: Inventory */}
+      {showInventorySection && (
+        <PlayModeInventoryTab
+          sheet={sheet}
+          readOnly={readOnly}
+          onUpdateCurrency={onUpdateCurrency}
+          onToggleEquip={onToggleEquip}
+          onToggleAttune={onToggleAttune}
+          onToggleQuestItem={onToggleQuestItem}
+          onUpdateItemQuantity={onUpdateItemQuantity}
+          onQuickAddQuestItem={onQuickAddQuestItem}
+        />
+      )}
+
+      {/* Play Mode "All" Section Heading: Notes & RP */}
+      {isAllPlayView && (
+        <div className="flex items-center gap-2 pt-2">
+          <ScrollText className="h-3.5 w-3.5 text-zinc-500" />
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+            Notes &amp; RP
+          </h2>
+          <div className="h-px flex-1 bg-zinc-800/90" />
+        </div>
+      )}
+
+      {/* Play Mode Tab 5: Notes & RP */}
+      {showNotesSection && (
+        <PlayModeNotesTab
+          characterId={sheet.state.id}
+          rpNotes={resolvedRpNotes}
+          readOnly={readOnly}
+          autoSaveStatus={notesAutoSaveStatus}
+          onUpdateRpNotes={onUpdateRpNotes}
+        />
+      )}
+
+      {/* Play Mode "All" Section Heading: Features */}
+      {isAllPlayView && (
+        <div className="flex items-center gap-2 pt-2">
+          <Layers className="h-3.5 w-3.5 text-zinc-500" />
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+            Features
+          </h2>
+          <div className="h-px flex-1 bg-zinc-800/90" />
+        </div>
+      )}
+
       {/* Play Mode Tab 6: Defenses Card (Resistances / Immunities / Vulnerabilities) */}
       {isPlayMode && playTab === 'features' && (
         <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
@@ -4466,7 +4547,7 @@ export function SheetPane({
       )}
 
       {/* Species Traits Accordion */}
-      {(!isPlayMode || playTab === 'features') && sheet.species && (
+      {showFeaturesSection && sheet.species && (
         <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
@@ -4487,7 +4568,7 @@ export function SheetPane({
       )}
 
       {/* Features, Invocations & Feats Accordion */}
-      {(!isPlayMode || playTab === 'features') && (
+      {showFeaturesSection && (
         <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
           <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
             Features, Invocations &amp; Feats
