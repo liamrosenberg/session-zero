@@ -34,10 +34,13 @@ import {
   type SubclassPetTemplateId,
 } from '../rules/companions';
 import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
+import { isSourceAllowed, normalizeAllowedSources } from '../data/sources';
+import { filterAndRankBySearch } from '../utils/search';
 
 interface CharacterCompanionsPanelProps {
   sheet: CharacterSheet;
   readOnly: boolean;
+  campaignAllowedSources?: string[] | null;
   onUpdateCompanions?: (
     updater: (prev: CharacterCompanion[]) => CharacterCompanion[]
   ) => void;
@@ -46,6 +49,7 @@ interface CharacterCompanionsPanelProps {
 export function CharacterCompanionsPanel({
   sheet,
   readOnly,
+  campaignAllowedSources = null,
   onUpdateCompanions,
 }: CharacterCompanionsPanelProps) {
   const companions = sheet.state.companions ?? [];
@@ -58,6 +62,7 @@ export function CharacterCompanionsPanel({
   const [monsterLoading, setMonsterLoading] = useState(false);
   const [monsterError, setMonsterError] = useState<string | null>(null);
   const [monsterQuery, setMonsterQuery] = useState('');
+  const [showAllSources, setShowAllSources] = useState(false);
 
   // Draft fields for manual add
   const [draftName, setDraftName] = useState('');
@@ -91,26 +96,34 @@ export function CharacterCompanionsPanel({
       .finally(() => setMonsterLoading(false));
   };
 
+  const allowedSourceSet = useMemo(() => {
+    const normalized = normalizeAllowedSources(campaignAllowedSources);
+    if (!normalized) return null;
+    const set = new Set(normalized.map((s) => s.toUpperCase()));
+    if (set.has('XPHB')) set.add('XMM');
+    if (set.has('PHB')) set.add('MM');
+    return set;
+  }, [campaignAllowedSources]);
+
   const filteredMonsters = useMemo(() => {
     if (!monsterIndex) return [];
-    const raw = monsterQuery.trim().toLowerCase();
-    const crQuery = raw.startsWith('cr ') ? raw.slice(3).trim() : raw;
-    const out: MonsterIndexEntry[] = [];
-    for (const m of monsterIndex) {
-      if (raw) {
-        const match =
-          m.name.toLowerCase().includes(raw) ||
-          m.type.toLowerCase().includes(raw) ||
-          m.cr.toLowerCase() === crQuery ||
-          `cr ${m.cr.toLowerCase()}` === raw ||
-          m.source.toLowerCase() === raw;
-        if (!match) continue;
-      }
-      out.push(m);
-      if (out.length >= 25) break;
-    }
-    return out;
-  }, [monsterIndex, monsterQuery]);
+    const enforceSources = Boolean(allowedSourceSet && !showAllSources);
+    const sourcePool =
+      enforceSources && allowedSourceSet
+        ? monsterIndex.filter((m) => isSourceAllowed(m.source, allowedSourceSet))
+        : monsterIndex;
+
+    return filterAndRankBySearch(sourcePool, monsterQuery, (m) => m.name, {
+      getSecondary: (m) => `${m.type} ${m.size} ${m.source}`,
+      getDomainScore: (m, rawLower) => {
+        const crQuery = rawLower.startsWith('cr ') ? rawLower.slice(3).trim() : rawLower;
+        if (m.cr.toLowerCase() === crQuery || `cr ${m.cr.toLowerCase()}` === rawLower) return 480;
+        if (m.source.toLowerCase() === rawLower) return 380;
+        return -1;
+      },
+      limit: 25,
+    });
+  }, [monsterIndex, monsterQuery, allowedSourceSet, showAllSources]);
 
   const handleSummonTemplate = (templateId: SubclassPetTemplateId) => {
     if (readOnly || !onUpdateCompanions) return;
@@ -468,19 +481,39 @@ export function CharacterCompanionsPanel({
             <div className="space-y-2.5">
               {addMode === 'monster' && (
                 <div className="space-y-1.5">
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-                    <input
-                      type="text"
-                      value={monsterQuery}
-                      onFocus={ensureMonsterIndex}
-                      onChange={(e) => {
-                        setMonsterQuery(e.target.value);
-                        ensureMonsterIndex();
-                      }}
-                      placeholder="Search mount, summon, or creature (e.g. Warhorse, Wolf, Mastiff)..."
-                      className="w-full rounded border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                    />
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                      <input
+                        type="text"
+                        value={monsterQuery}
+                        onFocus={ensureMonsterIndex}
+                        onChange={(e) => {
+                          setMonsterQuery(e.target.value);
+                          ensureMonsterIndex();
+                        }}
+                        placeholder="Search mount, summon, or creature (e.g. Warhorse, Wolf, Mastiff)..."
+                        className="w-full rounded border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                      />
+                    </div>
+                    {allowedSourceSet && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllSources((v) => !v)}
+                        title={
+                          showAllSources
+                            ? 'Showing all bestiary sources. Click to filter to Campaign Sources.'
+                            : 'Filtered to Campaign Sources. Click to show all sources.'
+                        }
+                        className={`shrink-0 rounded border px-2 py-1.5 text-[10px] font-medium transition ${
+                          showAllSources
+                            ? 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
+                            : 'border-zinc-600 bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
+                        }`}
+                      >
+                        {showAllSources ? 'All Sources' : 'Campaign Sources'}
+                      </button>
+                    )}
                   </div>
                   <div className="max-h-36 overflow-y-auto rounded border border-zinc-800/80 bg-zinc-900/50">
                     {monsterLoading ? (

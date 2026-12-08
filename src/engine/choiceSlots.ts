@@ -25,6 +25,7 @@ import {
 } from './constants';
 import { normalizeOverlayFeatureId } from './mechanicsOverlay';
 import { getEffectiveSubclassUnlockLevel, isSubclass2024 } from './subclassMechanics';
+import { selectEntriesForRuleset } from '../data/sources';
 
 const SKILL_LOOKUP = Object.fromEntries(SKILLS.map((s) => [s.key, s]));
 
@@ -170,7 +171,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
   }
 
   // 2. Species / Subrace Skill Choice
-  const activeSkillChoice = speciesSubOption?.skillChoices ?? species?.skillChoices;
+  const activeSkillChoice = speciesSubOption?.replacesSkills
+    ? speciesSubOption.skillChoices
+    : speciesSubOption?.skillChoices ?? species?.skillChoices;
   if (species && activeSkillChoice && activeSkillChoice.choose > 0) {
     slots.push({
       id: 'species-skills',
@@ -193,13 +196,20 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     });
   }
 
+  const spellsForRuleset = selectEntriesForRuleset(compendium.spells, state.ruleset);
+  const featsForRuleset = selectEntriesForRuleset(compendium.feats, state.ruleset);
+  const optFeaturesForRuleset = selectEntriesForRuleset(
+    compendium.optionalFeatures,
+    state.ruleset
+  );
+
   // 2b. Species Bonus Feat (2024 Human "Versatile" Origin Feat OR 2014 Variant Human Bonus Feat)
   const speciesBonusFeatMode = speciesSubOption?.bonusFeat ?? species?.bonusFeat;
   if (species && speciesBonusFeatMode) {
     const featPool =
       speciesBonusFeatMode === 'origin'
-        ? compendium.feats.filter((f) => f.edition === state.ruleset && f.category === 'O')
-        : compendium.feats.filter((f) => f.edition === state.ruleset);
+        ? featsForRuleset.filter((f) => f.category === 'O')
+        : featsForRuleset;
 
     slots.push({
       id: 'species-bonus-feat',
@@ -215,6 +225,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         id: f.id,
         label: f.name,
         subtitle: f.source,
+        source: f.source,
         description: f.description,
       })),
     });
@@ -240,6 +251,56 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       })),
       meta: { allowedAbilities },
     });
+  }
+
+  // 3a. Background Skill Proficiencies Choice (e.g. Haunted One, Anthropologist, Folk Hero variants)
+  if (background?.skillChoices && background.skillChoices.choose > 0) {
+    const bgFixedSkillSet = new Set(background.skillProficiencies ?? []);
+    slots.push({
+      id: 'background-skills',
+      kind: 'skill',
+      title: `${background.name} Skill Proficiencies (Choose ${background.skillChoices.choose})`,
+      sourceLabel: `${background.name} Background`,
+      unlockLevel: 1,
+      maxSelections: background.skillChoices.choose,
+      options: background.skillChoices.from.map((skillKey) => {
+        const def = SKILL_LOOKUP[skillKey];
+        const alreadyFromBg = bgFixedSkillSet.has(skillKey);
+        return {
+          id: skillKey,
+          label: def ? def.label : skillKey,
+          subtitle: def ? def.ability.toUpperCase() : undefined,
+          disabled: alreadyFromBg,
+          disabledReason: alreadyFromBg ? 'Already granted by Background' : undefined,
+        };
+      }),
+    });
+  }
+
+  // 3a-ii. Background Category-Based Origin Feat Choice (e.g. RHW Dark Gift backgrounds)
+  if (state.ruleset === '2024' && background && !background.originFeat && background.originFeatCategory) {
+    const catUpper = background.originFeatCategory.trim().toUpperCase();
+    const categoryFeats = featsForRuleset.filter(
+      (f) => f.category?.trim().toUpperCase() === catUpper
+    );
+    if (categoryFeats.length > 0) {
+      const catLabel = catUpper === 'DG' ? 'Dark Gift' : catUpper === 'O' ? 'Origin' : catUpper;
+      slots.push({
+        id: 'background-origin-feat',
+        kind: 'origin-feat',
+        title: `${background.name} — ${catLabel} Feat`,
+        sourceLabel: `${background.name} (2024)`,
+        unlockLevel: 1,
+        maxSelections: 1,
+        options: categoryFeats.map((f) => ({
+          id: f.id,
+          label: f.name,
+          subtitle: f.source,
+          source: f.source,
+          description: f.description,
+        })),
+      });
+    }
   }
 
   // 3b. Background & Class Tool, Musical Instrument & Gaming Set Proficiency Pickers
@@ -280,7 +341,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     });
   }
 
-  const featsForEdition = compendium.feats.filter((f) => f.edition === state.ruleset);
+  const featsForEdition = featsForRuleset;
 
   // 4. Per-Class Unlocked Choice Slots
   for (const entry of resolvedClasses) {
@@ -344,40 +405,42 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
     // 4b. Fighting Styles (2014 optionalFeatures FS:* AND 2024 Fighting Style Feats category === 'FS')
     const fsCode = getFightingStyleCodeForClass(cls.name);
-    const fightingStyleFromOpt = compendium.optionalFeatures
+    const fightingStyleFromOpt = optFeaturesForRuleset
       .filter(
         (opt) =>
-          opt.edition === state.ruleset &&
-          (opt.featureTypes.includes(fsCode) ||
-            (opt.featureTypes.includes('FS:F') && cls.name.toLowerCase() === 'fighter'))
+          opt.featureTypes.includes(fsCode) ||
+          (opt.featureTypes.includes('FS:F') && cls.name.toLowerCase() === 'fighter')
       )
       .map((opt) => ({
         id: opt.id,
         label: opt.name,
         subtitle: opt.source,
+        source: opt.source,
         description: opt.description,
       }));
 
-    const fightingStyleFromFeats = compendium.feats
-      .filter(
-        (f) =>
-          f.edition === state.ruleset && (f.category === 'FS' || f.category === fsCode)
-      )
+    const fightingStyleFromFeats = featsForRuleset
+      .filter((f) => f.category === 'FS' || f.category === fsCode)
       .map((f) => ({
         id: f.id,
         label: f.name,
         subtitle: `${f.source} · FS`,
+        source: f.source,
         description: f.description,
       }));
 
-    const seenFs = new Set<string>();
-    const fightingStyleOptions = [...fightingStyleFromOpt, ...fightingStyleFromFeats].filter(
-      (o) => {
-        if (seenFs.has(o.id)) return false;
-        seenFs.add(o.id);
-        return true;
-      }
-    );
+    // In 2024 mode, prefer 2024 Fighting Style Feats when names overlap with 2014 FS:* Optional Features
+    const orderedFs =
+      state.ruleset === '2024'
+        ? [...fightingStyleFromFeats, ...fightingStyleFromOpt]
+        : [...fightingStyleFromOpt, ...fightingStyleFromFeats];
+    const seenFsNames = new Set<string>();
+    const fightingStyleOptions = orderedFs.filter((o) => {
+      const key = o.label.trim().toLowerCase();
+      if (seenFsNames.has(key)) return false;
+      seenFsNames.add(key);
+      return true;
+    });
 
     // R9: Disable Fighting Styles already chosen in another Fighting Style slot (cannot take the same style twice)
     const decorateFightingStyleOptions = (
@@ -453,10 +516,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       entry.subclass &&
       /\bmoon\b/i.test(`${entry.subclass.id} ${entry.subclass.name}`)
     ) {
-      const druidCantrips = compendium.spells
+      const druidCantrips = spellsForRuleset
         .filter(
           (sp) =>
-            sp.edition === state.ruleset &&
             sp.level === 0 &&
             sp.classes.some((c) => c.toLowerCase() === 'druid')
         )
@@ -533,10 +595,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       }
 
       if (/\bnature\b/.test(subSlug)) {
-        const druidCantrips = compendium.spells
+        const druidCantrips = spellsForRuleset
           .filter(
             (sp) =>
-              sp.edition === state.ruleset &&
               sp.level === 0 &&
               sp.classes.some((c) => c.toLowerCase() === 'druid')
           )
@@ -581,10 +642,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       }
 
       if (/\barcana\b/.test(subSlug)) {
-        const wizardCantrips = compendium.spells
+        const wizardCantrips = spellsForRuleset
           .filter(
             (sp) =>
-              sp.edition === state.ruleset &&
               sp.level === 0 &&
               sp.classes.some((c) => c.toLowerCase() === 'wizard')
           )
@@ -608,10 +668,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         }
         if (level >= 17) {
           for (const spLv of [6, 7, 8, 9] as const) {
-            const wizSp = compendium.spells
+            const wizSp = spellsForRuleset
               .filter(
                 (sp) =>
-                  sp.edition === state.ruleset &&
                   sp.level === spLv &&
                   sp.classes.some((c) => c.toLowerCase() === 'wizard')
               )
@@ -638,10 +697,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       }
 
       if (/\bdeath\b/.test(subSlug)) {
-        const necroCantrips = compendium.spells
+        const necroCantrips = spellsForRuleset
           .filter(
             (sp) =>
-              sp.edition === state.ruleset &&
               sp.level === 0 &&
               sp.school.toLowerCase() === 'necromancy'
           )
@@ -833,8 +891,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
       const invCount = getWarlockInvocationCount(level, state.ruleset);
       if (invCount > 0) {
-        const invocations = compendium.optionalFeatures.filter(
-          (opt) => opt.edition === state.ruleset && opt.featureTypes.includes('EI')
+        const invocations = optFeaturesForRuleset.filter((opt) =>
+          opt.featureTypes.includes('EI')
         );
         if (invocations.length > 0) {
           slots.push({
@@ -848,6 +906,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
               id: inv.id,
               label: inv.name,
               subtitle: inv.prerequisite ?? inv.source,
+              source: inv.source,
               description: inv.description,
             })),
           });
@@ -863,9 +922,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       ];
       for (const tier of arcanumTiers) {
         if (level < tier.classLv) continue;
-        const tierSpells = compendium.spells.filter(
+        const tierSpells = spellsForRuleset.filter(
           (sp) =>
-            sp.edition === state.ruleset &&
             sp.level === tier.spellLv &&
             (sp.classes.length === 0 || sp.classes.includes('warlock'))
         );
@@ -881,6 +939,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
               id: sp.id,
               label: sp.name,
               subtitle: `${sp.school} · ${sp.castingTime}`,
+              source: sp.source,
               description: sp.description,
             })),
             meta: { maxSpellLevel: tier.spellLv, spellListLabel: 'warlock' },
@@ -908,8 +967,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
                 ? 2
                 : 0;
       if (mmCount > 0) {
-        const mmOptions = compendium.optionalFeatures.filter(
-          (opt) => opt.edition === state.ruleset && opt.featureTypes.includes('MM')
+        const mmOptions = optFeaturesForRuleset.filter((opt) =>
+          opt.featureTypes.includes('MM')
         );
         if (mmOptions.length > 0) {
           slots.push({
@@ -923,6 +982,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
               id: mm.id,
               label: mm.name,
               subtitle: mm.costLabel ? `${mm.costLabel} · ${mm.source}` : mm.source,
+              source: mm.source,
               description: mm.description,
             })),
           });
@@ -959,9 +1019,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
       const chosenOrder = state.choices.selections['cleric-divine-order']?.[0];
       if (chosenOrder === 'thaumaturge') {
-        const clericCantrips = compendium.spells.filter(
-          (sp) =>
-            sp.edition === '2024' && sp.level === 0 && sp.classes.includes('cleric')
+        const clericCantrips = spellsForRuleset.filter(
+          (sp) => sp.level === 0 && sp.classes.includes('cleric')
         );
         slots.push({
           id: 'cleric-thaumaturge-cantrip',
@@ -1009,9 +1068,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
       const chosenPrimalOrder = state.choices.selections['druid-primal-order']?.[0];
       if (chosenPrimalOrder === 'magician') {
-        const druidCantrips = compendium.spells.filter(
-          (sp) =>
-            sp.edition === '2024' && sp.level === 0 && sp.classes.includes('druid')
+        const druidCantrips = spellsForRuleset.filter(
+          (sp) => sp.level === 0 && sp.classes.includes('druid')
         );
         slots.push({
           id: 'druid-magician-cantrip',
@@ -1089,9 +1147,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       const isLore = (entry.subclass?.shortName ?? entry.subclass?.name ?? '')
         .toLowerCase()
         .includes('lore');
-      const allLeveledEditionSpells = compendium.spells.filter(
-        (sp) =>
-          sp.edition === state.ruleset && sp.level >= 1 && sp.level <= maxClassSpellLevel
+      const allLeveledEditionSpells = spellsForRuleset.filter(
+        (sp) => sp.level >= 1 && sp.level <= maxClassSpellLevel
       );
 
       const secretSlots: Array<{ id: string; title: string; unlockLv: number; list: typeof allLeveledEditionSpells }> = [];
@@ -1152,8 +1209,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
       if (subNameLower.includes('battle master')) {
         const mvCount = level >= 15 ? 9 : level >= 10 ? 7 : level >= 7 ? 5 : 3;
-        const editionMv = compendium.optionalFeatures.filter(
-          (opt) => opt.edition === state.ruleset && opt.featureTypes.includes('MV:B')
+        const editionMv = optFeaturesForRuleset.filter((opt) =>
+          opt.featureTypes.includes('MV:B')
         );
         const mvPool =
           editionMv.length > 0
@@ -1171,6 +1228,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
               id: mv.id,
               label: mv.name,
               subtitle: mv.source,
+              source: mv.source,
               description: mv.description,
             })),
           });
@@ -1292,9 +1350,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       /(chronurgy|graviturgy)/i.test(entry.subclass?.shortName ?? entry.subclass?.name ?? '');
 
     if (cantripsLimit > 0 && spellListClass) {
-      const classCantrips = compendium.spells.filter(
+      const classCantrips = spellsForRuleset.filter(
         (sp) =>
-          sp.edition === state.ruleset &&
           sp.level === 0 &&
           (sp.classes.includes(spellListClass) ||
             (isDivineSoulSorcerer && sp.classes.includes('cleric')) ||
@@ -1335,7 +1392,18 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       const isWizard = cls.name.toLowerCase() === 'wizard';
       const expandedPatronSpellNames = new Set<string>();
       if (subclassUnlocked && entry.subclass?.additionalSpells) {
+        const isGenieWarlockSub =
+          cls.name.toLowerCase() === 'warlock' &&
+          /\bgenie\b/i.test(`${entry.subclass.id} ${entry.subclass.name}`);
+        const activeGenieKind = (state.subclassTrackers?.genieKind ?? 'efreeti').toLowerCase();
         for (const grant of entry.subclass.additionalSpells) {
+          if (
+            grant.variant &&
+            isGenieWarlockSub &&
+            grant.variant.trim().toLowerCase() !== activeGenieKind
+          ) {
+            continue;
+          }
           if (grant.mode === 'expanded' && grant.unlockLevel <= maxClassSpellLevel) {
             expandedPatronSpellNames.add(grant.spellName.toLowerCase());
           }
@@ -1345,10 +1413,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       if (isWizard) {
         const legacyPreparedIds = state.choices.selections[`spells-${cls.id}`] ?? [];
         const spellbookIds = new Set([...(state.wizardSpellbook ?? []), ...legacyPreparedIds]);
-        // R4: Enforce edition match so stale 2014 spellbook IDs never leak into 2024 Prepared Spells
-        const bookSpells = compendium.spells.filter(
+        // R4 + 2024 compat: Allow 2024 spells + 2014-only spells without a 2024 reprint, while excluding superseded 2014 reprints
+        const bookSpells = spellsForRuleset.filter(
           (sp) =>
-            sp.edition === state.ruleset &&
             spellbookIds.has(sp.id) &&
             sp.level >= 1 &&
             sp.level <= maxClassSpellLevel
@@ -1379,8 +1446,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             .toLowerCase()
             .includes('arcane trickster');
 
-        const availableSpells = compendium.spells.filter((sp) => {
-          if (sp.edition !== state.ruleset) return false;
+        const availableSpells = spellsForRuleset.filter((sp) => {
           if (sp.level < 1 || sp.level > maxClassSpellLevel) return false;
           const onClassList = sp.classes.includes(spellListClass);
           const onPatronList = expandedPatronSpellNames.has(sp.name.toLowerCase());
@@ -1519,9 +1585,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
   // 6a. Lessons of the First Ones (2024 Warlock Invocation -> Origin Feat)
   if (normalizedOptIds.has('lessons-of-the-first-ones')) {
-    const originFeats = compendium.feats.filter(
-      (f) => f.edition === state.ruleset && f.category === 'O'
-    );
+    const originFeats = featsForRuleset.filter((f) => f.category === 'O');
     slots.push({
       id: 'lessons-origin-feat',
       kind: 'origin-feat',
@@ -1533,15 +1597,15 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         id: f.id,
         label: f.name,
         subtitle: f.source,
+        source: f.source,
         description: f.description,
       })),
     });
   }
 
   // 6b. 2024 Agonizing Blast & Repelling Blast Cantrip Pickers
-  const warlockCantrips = compendium.spells.filter(
+  const warlockCantrips = spellsForRuleset.filter(
     (sp) =>
-      sp.edition === state.ruleset &&
       sp.level === 0 &&
       (sp.classes.length === 0 || sp.classes.includes('warlock'))
   );
@@ -1580,9 +1644,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
   // 6c. Blessed Warrior (Paladin Fighting Style -> 2 Cleric Cantrips, CHA)
   if (normalizedFsIds.has('blessed-warrior')) {
-    const clericCantrips = compendium.spells.filter(
-      (sp) =>
-        sp.edition === state.ruleset && sp.level === 0 && sp.classes.includes('cleric')
+    const clericCantrips = spellsForRuleset.filter(
+      (sp) => sp.level === 0 && sp.classes.includes('cleric')
     );
     slots.push({
       id: 'blessed-warrior-cantrips',
@@ -1602,9 +1665,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
   // 6d. Druidic Warrior (Ranger Fighting Style -> 2 Druid Cantrips, WIS)
   if (normalizedFsIds.has('druidic-warrior')) {
-    const druidCantrips = compendium.spells.filter(
-      (sp) =>
-        sp.edition === state.ruleset && sp.level === 0 && sp.classes.includes('druid')
+    const druidCantrips = spellsForRuleset.filter(
+      (sp) => sp.level === 0 && sp.classes.includes('druid')
     );
     slots.push({
       id: 'druidic-warrior-cantrips',
@@ -1624,9 +1686,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
   // 6e. Pact of the Tome (3 Cantrips from any list + 2 Level-1 Rituals in 2024)
   if (normalizedOptIds.has('pact-of-the-tome')) {
-    const allCantrips = compendium.spells.filter(
-      (sp) => sp.edition === state.ruleset && sp.level === 0
-    );
+    const allCantrips = spellsForRuleset.filter((sp) => sp.level === 0);
     slots.push({
       id: 'pact-of-tome-cantrips',
       kind: 'cantrips',
@@ -1638,13 +1698,14 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         id: sp.id,
         label: sp.name,
         subtitle: `${sp.school} · ${sp.castingTime}`,
+        source: sp.source,
         description: sp.description,
       })),
     });
 
     if (state.ruleset === '2024') {
-      const lv1Rituals = compendium.spells.filter(
-        (sp) => sp.edition === '2024' && sp.level === 1 && sp.ritual
+      const lv1Rituals = spellsForRuleset.filter(
+        (sp) => sp.level === 1 && sp.ritual
       );
       slots.push({
         id: 'pact-of-tome-rituals',
@@ -1657,6 +1718,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           id: sp.id,
           label: sp.name,
           subtitle: `${sp.school} · Ritual`,
+          source: sp.source,
           description: sp.description,
         })),
       });
@@ -1703,9 +1765,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       });
     }
 
-    const miCantrips = compendium.spells.filter(
-      (sp) =>
-        sp.edition === state.ruleset && sp.level === 0 && sp.classes.includes(chosenMiClass)
+    const miCantrips = spellsForRuleset.filter(
+      (sp) => sp.level === 0 && sp.classes.includes(chosenMiClass)
     );
     slots.push({
       id: 'magic-initiate-cantrips',
@@ -1718,13 +1779,13 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         id: sp.id,
         label: sp.name,
         subtitle: `${sp.school} · ${sp.castingTime}`,
+        source: sp.source,
         description: sp.description,
       })),
     });
 
-    const miLv1 = compendium.spells.filter(
-      (sp) =>
-        sp.edition === state.ruleset && sp.level === 1 && sp.classes.includes(chosenMiClass)
+    const miLv1 = spellsForRuleset.filter(
+      (sp) => sp.level === 1 && sp.classes.includes(chosenMiClass)
     );
     slots.push({
       id: 'magic-initiate-spell',
@@ -1737,6 +1798,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         id: sp.id,
         label: sp.name,
         subtitle: `${sp.school} · ${sp.castingTime}`,
+        source: sp.source,
         description: sp.description,
       })),
     });
@@ -1757,9 +1819,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       })),
     });
 
-    const feySpells = compendium.spells.filter(
+    const feySpells = spellsForRuleset.filter(
       (sp) =>
-        sp.edition === state.ruleset &&
         sp.level === 1 &&
         (sp.school === 'Divination' || sp.school === 'Enchantment')
     );
@@ -1774,6 +1835,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         id: sp.id,
         label: sp.name,
         subtitle: `${sp.school} · ${sp.castingTime}`,
+        source: sp.source,
         description: sp.description,
       })),
     });
@@ -1794,9 +1856,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       })),
     });
 
-    const shadowSpells = compendium.spells.filter(
+    const shadowSpells = spellsForRuleset.filter(
       (sp) =>
-        sp.edition === state.ruleset &&
         sp.level === 1 &&
         (sp.school === 'Illusion' || sp.school === 'Necromancy')
     );
@@ -1811,6 +1872,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         id: sp.id,
         label: sp.name,
         subtitle: `${sp.school} · ${sp.castingTime}`,
+        source: sp.source,
         description: sp.description,
       })),
     });

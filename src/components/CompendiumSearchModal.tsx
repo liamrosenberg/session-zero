@@ -15,6 +15,7 @@ import type { MonsterIndexEntry, MonsterStatBlock } from '../types/monster';
 import { STANDARD_CONDITIONS, WEAPON_MASTERY_DESCRIPTIONS } from '../engine/constants';
 import { loadMonsterIndex, loadMonsterStatBlock } from '../data/monsters';
 import { isSourceAllowed, normalizeAllowedSources } from '../data/sources';
+import { normalizeSearchText, scoreNormalizedMatch } from '../utils/search';
 import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
 
 export type QuickSearchCategory =
@@ -105,12 +106,12 @@ function buildSearchIndex(compendium: CompendiumData, ruleset: Ruleset): SearchE
       id: `cond-${cond.name.toLowerCase()}`,
       category: 'conditions',
       title: cond.name,
-      titleLower: cond.name.toLowerCase(),
+      titleLower: normalizeSearchText(cond.name),
       subtitle: `Condition · ${ruleset}`,
       badges: ['Condition', ruleset],
       metaRows: [],
       body: primaryBody,
-      bodyLower: `${primaryBody} ${altBody ?? ''}`.toLowerCase(),
+      bodyLower: normalizeSearchText(`${primaryBody} ${altBody ?? ''}`),
       extraNoteTitle: altBody
         ? ruleset === '2024'
           ? '2014 Rules Wording'
@@ -127,12 +128,12 @@ function buildSearchIndex(compendium: CompendiumData, ruleset: Ruleset): SearchE
       id: `mastery-${name.toLowerCase()}`,
       category: 'masteries',
       title: name,
-      titleLower: name.toLowerCase(),
+      titleLower: normalizeSearchText(name),
       subtitle: 'Weapon Mastery · 2024',
       badges: ['Mastery', '2024'],
       metaRows: [],
       body: desc,
-      bodyLower: desc.toLowerCase(),
+      bodyLower: normalizeSearchText(desc),
       edition: '2024',
     });
   }
@@ -163,12 +164,12 @@ function buildSearchIndex(compendium: CompendiumData, ruleset: Ruleset): SearchE
       id: `spell-${sp.id}`,
       category: 'spells',
       title: sp.name,
-      titleLower: sp.name.toLowerCase(),
+      titleLower: normalizeSearchText(sp.name),
       subtitle: `${formatSpellLevelLabel(sp.level)} ${sp.school} · ${sp.source}`,
       badges,
       metaRows,
       body: sp.description,
-      bodyLower: `${sp.description} ${sp.atHigherLevels ?? ''}`.toLowerCase(),
+      bodyLower: normalizeSearchText(`${sp.school} ${sp.source} ${sp.description} ${sp.atHigherLevels ?? ''}`),
       extraNoteTitle: sp.atHigherLevels ? 'At Higher Levels' : undefined,
       extraNoteBody: sp.atHigherLevels,
       edition: sp.edition,
@@ -193,12 +194,12 @@ function buildSearchIndex(compendium: CompendiumData, ruleset: Ruleset): SearchE
       id: `feat-${feat.id}`,
       category: 'feats',
       title: feat.name,
-      titleLower: feat.name.toLowerCase(),
+      titleLower: normalizeSearchText(feat.name),
       subtitle: `${catLabel} · ${feat.source}`,
       badges,
       metaRows,
       body: feat.description,
-      bodyLower: `${feat.prerequisite ?? ''} ${feat.description}`.toLowerCase(),
+      bodyLower: normalizeSearchText(`${catLabel} ${feat.source} ${feat.prerequisite ?? ''} ${feat.description}`),
       edition: feat.edition,
       source: feat.source,
     });
@@ -264,12 +265,12 @@ function buildSearchIndex(compendium: CompendiumData, ruleset: Ruleset): SearchE
       id: `item-${item.id}`,
       category: 'items',
       title: item.name,
-      titleLower: item.name.toLowerCase(),
+      titleLower: normalizeSearchText(item.name),
       subtitle: `${item.isMagic && item.rarity ? item.rarity : item.category} · ${item.source}`,
       badges,
       metaRows,
       body: bodyText,
-      bodyLower: `${item.rarity ?? ''} ${item.category} ${bodyText}`.toLowerCase(),
+      bodyLower: normalizeSearchText(`${item.rarity ?? ''} ${item.category} ${item.source} ${bodyText}`),
       edition: item.edition,
       source: item.source,
     });
@@ -280,17 +281,17 @@ function buildSearchIndex(compendium: CompendiumData, ruleset: Ruleset): SearchE
 
 function buildMonsterSearchEntries(monsters: MonsterIndexEntry[]): SearchEntry[] {
   return monsters.map((m) => {
-    const edition: Ruleset = SOURCES_2024_MONSTERS.has(m.source) ? '2024' : '2014';
+    const edition: Ruleset = m.edition ?? (SOURCES_2024_MONSTERS.has(m.source) ? '2024' : '2014');
     return {
       id: `monster-${m.id}`,
       category: 'monsters',
       title: m.name,
-      titleLower: m.name.toLowerCase(),
+      titleLower: normalizeSearchText(m.name),
       subtitle: `${m.size} ${m.type} · AC ${m.ac} · HP ${m.hp}`,
       badges: [`CR ${m.cr} · ${m.source}`, m.size, m.type],
       metaRows: [],
       body: `${m.size} ${m.type} · CR ${m.cr} · AC ${m.ac} · HP ${m.hp}`,
-      bodyLower: `${m.type} ${m.size} cr ${m.cr} ${m.cr} ${m.source}`.toLowerCase(),
+      bodyLower: normalizeSearchText(`${m.type} ${m.size} cr ${m.cr} ${m.cr} ${m.source}`),
       edition,
       source: m.source,
       monsterId: m.id,
@@ -299,9 +300,15 @@ function buildMonsterSearchEntries(monsters: MonsterIndexEntry[]): SearchEntry[]
   });
 }
 
-function scoreMatch(entry: SearchEntry, queryLower: string, activeRuleset: Ruleset): number {
+function scoreMatch(
+  entry: SearchEntry,
+  rawQueryLower: string,
+  normQuery: string,
+  queryTokens: string[],
+  activeRuleset: Ruleset
+): number {
   const editionBoost = entry.edition === activeRuleset ? 12 : 0;
-  if (!queryLower) {
+  if (!rawQueryLower && !normQuery) {
     // Default ordering when query is empty: Conditions & Masteries first, then active-edition items
     const catWeight =
       entry.category === 'conditions'
@@ -318,36 +325,24 @@ function scoreMatch(entry: SearchEntry, queryLower: string, activeRuleset: Rules
     return catWeight + editionBoost;
   }
 
-  const t = entry.titleLower;
-  if (t === queryLower) return 1000 + editionBoost;
-  if (t.startsWith(queryLower)) return 800 + editionBoost;
-  const wordIdx = t.indexOf(` ${queryLower}`);
-  if (wordIdx !== -1) return 650 + editionBoost;
-  if (t.includes(queryLower)) return 500 + editionBoost;
+  let baseScore = normQuery
+    ? scoreNormalizedMatch(entry.titleLower, normQuery, queryTokens, entry.bodyLower)
+    : -1;
 
   // Direct monster CR / source match (e.g. "cr 1/4", "1/4", "xmm")
   if (entry.category === 'monsters') {
-    const crQuery = queryLower.startsWith('cr ') ? queryLower.slice(3).trim() : queryLower;
-    if (entry.crLower && (entry.crLower === crQuery || `cr ${entry.crLower}` === queryLower)) {
-      return 480 + editionBoost;
+    const crQuery = rawQueryLower.startsWith('cr ')
+      ? rawQueryLower.slice(3).trim()
+      : rawQueryLower;
+    if (entry.crLower && (entry.crLower === crQuery || `cr ${entry.crLower}` === rawQueryLower)) {
+      baseScore = Math.max(baseScore, 480);
     }
-    if (entry.source && entry.source.toLowerCase() === queryLower) {
-      return 380 + editionBoost;
+    if (entry.source && entry.source.toLowerCase() === rawQueryLower) {
+      baseScore = Math.max(baseScore, 380);
     }
   }
 
-  // Multi-token AND match across title + body
-  const tokens = queryLower.split(/\s+/).filter(Boolean);
-  if (tokens.length > 1) {
-    const allInTitle = tokens.every((tok) => t.includes(tok));
-    if (allInTitle) return 420 + editionBoost;
-    const allInEither = tokens.every((tok) => t.includes(tok) || entry.bodyLower.includes(tok));
-    if (allInEither) return 220 + editionBoost;
-    return -1;
-  }
-
-  if (entry.bodyLower.includes(queryLower)) return 200 + editionBoost;
-  return -1;
+  return baseScore >= 0 ? baseScore + editionBoost : -1;
 }
 
 function getCategoryIcon(category: SearchEntry['category']) {
@@ -439,7 +434,9 @@ export function CompendiumSearchModal({
   );
 
   const filteredResults = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const rawQ = query.trim().toLowerCase();
+    const normQ = normalizeSearchText(query);
+    const queryTokens = normQ ? normQ.split(' ').filter(Boolean) : [];
     const enforceSources = Boolean(effectiveSourceSet && !showAllSources);
     const scored: Array<{ entry: SearchEntry; score: number }> = [];
     for (const entry of searchIndex) {
@@ -452,7 +449,7 @@ export function CompendiumSearchModal({
       ) {
         continue;
       }
-      const score = scoreMatch(entry, q, ruleset);
+      const score = scoreMatch(entry, rawQ, normQ, queryTokens, ruleset);
       if (score >= 0) {
         scored.push({ entry, score });
       }

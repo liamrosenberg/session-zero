@@ -17,6 +17,7 @@ import type {
   SpeciesSpeed,
   SpeciesSubOption,
 } from '../types/compendium';
+import { selectEntriesForRuleset } from '../data/sources';
 import type {
   ActiveMechanicNote,
   ArmorProficiencyFlags,
@@ -164,7 +165,7 @@ function resolveSpeciesAndSubOption(
     return { species: null, subOption: null };
   }
 
-  const editionRaces = compendium.races.filter((r) => r.edition === state.ruleset);
+  const editionRaces = selectEntriesForRuleset(compendium.races, state.ruleset);
   let species = editionRaces.find((r) => r.id === state.speciesId) ?? null;
   let subOption: SpeciesSubOption | null = null;
 
@@ -212,7 +213,7 @@ function resolveBackground(
   compendium: CompendiumData
 ): CompendiumBackground | null {
   if (!state.backgroundId) return null;
-  const editionBgs = compendium.backgrounds.filter((b) => b.edition === state.ruleset);
+  const editionBgs = selectEntriesForRuleset(compendium.backgrounds, state.ruleset);
   const exact = editionBgs.find((b) => b.id === state.backgroundId);
   if (exact) return exact;
 
@@ -575,11 +576,17 @@ export function computeCharacterSheet(
     classLevels[key] = (classLevels[key] ?? 0) + entry.level;
   }
 
-  // Merge Species + Sub-Option
-  const mergedSpeciesTraits = [...(species?.traits ?? []), ...(subOption?.traits ?? [])];
-  const mergedSpeciesLanguages = [
-    ...new Set([...(species?.languages ?? []), ...(subOption?.languages ?? [])]),
-  ];
+  // Merge Species + Sub-Option (honoring 5etools subrace overwrite metadata)
+  const replacedTraitSet = new Set(
+    (subOption?.replacesTraitNames ?? []).map((n) => n.trim().toLowerCase())
+  );
+  const baseSpeciesTraits = (species?.traits ?? []).filter(
+    (t) => !replacedTraitSet.has(t.name.trim().toLowerCase())
+  );
+  const mergedSpeciesTraits = [...baseSpeciesTraits, ...(subOption?.traits ?? [])];
+  const mergedSpeciesLanguages = subOption?.replacesLanguages
+    ? [...new Set(subOption.languages ?? [])]
+    : [...new Set([...(species?.languages ?? []), ...(subOption?.languages ?? [])])];
   const mergedSpeciesDarkvision =
     Math.max(species?.darkvision ?? 0, subOption?.darkvision ?? 0) || undefined;
   const mergedSpeciesSpeed: SpeciesSpeed = {
@@ -677,6 +684,16 @@ export function computeCharacterSheet(
         (f) => f.edition === '2024' && f.name.toLowerCase() === baseOriginFeat
       );
     if (originFeat) activeFeats.push(originFeat);
+  } else if (state.ruleset === '2024' && background?.originFeatCategory) {
+    const chosenOriginFeatId = readSelection(state.choices.selections, 'background-origin-feat')[0];
+    if (chosenOriginFeatId) {
+      const catUpper = background.originFeatCategory.trim().toUpperCase();
+      const chosenFeat =
+        compendium.feats.find(
+          (f) => f.id === chosenOriginFeatId && f.category?.toUpperCase() === catUpper
+        ) ?? compendium.feats.find((f) => f.id === chosenOriginFeatId);
+      if (chosenFeat) activeFeats.push(chosenFeat);
+    }
   }
 
   // Species Bonus Feat (2024 Human Versatile Origin Feat, 2014 Variant Human Level 1 Feat)
@@ -4730,14 +4747,25 @@ export function computeCharacterSheet(
   };
 
   // 12. Skills & Expertise
-  const backgroundSkills = new Set<SkillKey>(background?.skillProficiencies ?? []);
-  const speciesFixedSkills = new Set<SkillKey>([
-    ...(species?.skillProficiencies ?? []),
-    ...(subOption?.skillProficiencies ?? []),
-  ]);
+  const backgroundFixedSkills = new Set<SkillKey>(background?.skillProficiencies ?? []);
+  const backgroundChosenSkills = new Set<SkillKey>(
+    background?.skillChoices && background.skillChoices.choose > 0
+      ? (readSelection(state.choices.selections, 'background-skills') as SkillKey[])
+          .filter((s) => background.skillChoices!.from.includes(s) && !backgroundFixedSkills.has(s))
+          .slice(0, background.skillChoices.choose)
+      : []
+  );
+  const backgroundSkills = new Set<SkillKey>([...backgroundFixedSkills, ...backgroundChosenSkills]);
+  const speciesFixedSkills = new Set<SkillKey>(
+    subOption?.replacesSkills
+      ? subOption.skillProficiencies ?? []
+      : [...(species?.skillProficiencies ?? []), ...(subOption?.skillProficiencies ?? [])]
+  );
   const fixedSkills = new Set<SkillKey>([...backgroundSkills, ...speciesFixedSkills]);
 
-  const activeSpeciesSkillChoice = subOption?.skillChoices ?? species?.skillChoices;
+  const activeSpeciesSkillChoice = subOption?.replacesSkills
+    ? subOption.skillChoices
+    : subOption?.skillChoices ?? species?.skillChoices;
   const speciesChosenSkills = new Set<SkillKey>(
     activeSpeciesSkillChoice
       ? (readSelection(state.choices.selections, 'species-skills') as SkillKey[])
@@ -5307,7 +5335,9 @@ export function computeCharacterSheet(
 
     const spellListClass = classCastingActive
       ? entry.cls.casterProgression === 'none' && entry.subclass?.casterProgression === 'third'
-        ? 'wizard'
+        ? /mystic[\s-]?arts/i.test(`${entry.subclass.id} ${entry.subclass.name}`)
+          ? 'sorcerer'
+          : 'wizard'
         : entry.cls.name.toLowerCase()
       : null;
 
@@ -5404,8 +5434,19 @@ export function computeCharacterSheet(
           ? getSorcererBonusSwapRules(entry.subclass)
           : null;
       const bonusSwaps = swapRules ? trackers.sorcererBonusSpellSwaps ?? {} : {};
+      const isDivineSoulSub =
+        entry.cls.name.toLowerCase() === 'sorcerer' &&
+        /divine[\s-]?soul/i.test(`${entry.subclass.id} ${entry.subclass.name}`);
+      const isGenieWarlockSub =
+        entry.cls.name.toLowerCase() === 'warlock' &&
+        /\bgenie\b/i.test(`${entry.subclass.id} ${entry.subclass.name}`);
 
       for (const grant of entry.subclass.additionalSpells) {
+        if (grant.variant) {
+          const variantLower = grant.variant.trim().toLowerCase();
+          if (isDivineSoulSub && variantLower !== divineSoulAffinity.toLowerCase()) continue;
+          if (isGenieWarlockSub && variantLower !== genieKind.toLowerCase()) continue;
+        }
         if (grant.mode === 'prepared' || grant.mode === 'known') {
           if (entry.level >= grant.unlockLevel) {
             const swappedId = swapRules ? bonusSwaps[grant.spellName.toLowerCase()] : undefined;

@@ -565,11 +565,13 @@ export function doesSubOptionReplaceBaseAbilities(
     | {
         abilityBonuses?: Partial<Record<AbilityKey, number>>;
         abilityChoice?: { from: AbilityKey[]; count: number; amount: number };
+        replacesAbilities?: boolean;
       }
     | null
     | undefined
 ): boolean {
   if (!subOption) return false;
+  if (subOption.replacesAbilities) return true;
   const subBonuses = subOption.abilityBonuses;
   const hasSubBonuses = Boolean(subBonuses && Object.keys(subBonuses).length > 0);
   const hasSubChoice = Boolean(subOption.abilityChoice);

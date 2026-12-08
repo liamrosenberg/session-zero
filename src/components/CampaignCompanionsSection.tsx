@@ -26,6 +26,7 @@ import { generateCharacterId } from '../data/defaultCharacter';
 import { loadMonsterIndex, loadMonsterStatBlock } from '../data/monsters';
 import { isSourceAllowed, normalizeAllowedSources } from '../data/sources';
 import { sortCombatants } from '../persistence/campaigns';
+import { filterAndRankBySearch } from '../utils/search';
 import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
 
 interface CampaignCompanionsSectionProps {
@@ -113,25 +114,21 @@ export function CampaignCompanionsSection({
 
   const filteredMonsters = useMemo(() => {
     if (!monsterIndex) return [];
-    const raw = monsterQuery.trim().toLowerCase();
-    const crQuery = raw.startsWith('cr ') ? raw.slice(3).trim() : raw;
     const enforceSources = Boolean(allowedSourceSet && !showAllSources);
-    const results: MonsterIndexEntry[] = [];
-    for (const m of monsterIndex) {
-      if (enforceSources && allowedSourceSet && !isSourceAllowed(m.source, allowedSourceSet)) {
-        continue;
-      }
-      if (raw) {
-        const nameMatch = m.name.toLowerCase().includes(raw);
-        const typeMatch = m.type.toLowerCase().includes(raw);
-        const crMatch = m.cr.toLowerCase() === crQuery || `cr ${m.cr.toLowerCase()}` === raw;
-        const srcMatch = m.source.toLowerCase() === raw;
-        if (!nameMatch && !typeMatch && !crMatch && !srcMatch) continue;
-      }
-      results.push(m);
-      if (results.length >= 30) break;
-    }
-    return results;
+    const sourcePool = enforceSources && allowedSourceSet
+      ? monsterIndex.filter((m) => isSourceAllowed(m.source, allowedSourceSet))
+      : monsterIndex;
+
+    return filterAndRankBySearch(sourcePool, monsterQuery, (m) => m.name, {
+      getSecondary: (m) => `${m.type} ${m.size} ${m.source}`,
+      getDomainScore: (m, rawLower) => {
+        const crQuery = rawLower.startsWith('cr ') ? rawLower.slice(3).trim() : rawLower;
+        if (m.cr.toLowerCase() === crQuery || `cr ${m.cr.toLowerCase()}` === rawLower) return 480;
+        if (m.source.toLowerCase() === rawLower) return 380;
+        return -1;
+      },
+      limit: 30,
+    });
   }, [monsterIndex, monsterQuery, allowedSourceSet, showAllSources]);
 
   const persistCompanions = async (nextCompanions: CampaignCompanion[]) => {

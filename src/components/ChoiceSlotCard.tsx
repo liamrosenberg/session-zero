@@ -10,6 +10,7 @@ import type {
 } from '../types/character';
 import { ABILITY_LABELS, ABILITY_ORDER, ABILITY_SHORT } from '../engine/constants';
 import { isSourceAllowed } from '../data/sources';
+import { filterAndRankBySearch } from '../utils/search';
 
 interface ChoiceSlotCardProps {
   slot: ChoiceSlot;
@@ -240,11 +241,22 @@ export function ChoiceSlotCard({
       (o) => o.id === asiVal.featId || isOptionInFilter(o.id, o.source)
     );
     const filteredFeats = search.trim()
-      ? sourceFilteredFeats.filter(
-          (o) =>
-            o.id === asiVal.featId ||
-            o.label.toLowerCase().includes(search.trim().toLowerCase())
-        )
+      ? (() => {
+          const ranked = filterAndRankBySearch(
+            sourceFilteredFeats,
+            search,
+            (o) => o.label,
+            { getSecondary: (o) => o.subtitle }
+          );
+          if (
+            asiVal.featId &&
+            !ranked.some((o) => o.id === asiVal.featId)
+          ) {
+            const pinned = sourceFilteredFeats.find((o) => o.id === asiVal.featId);
+            if (pinned) return [pinned, ...ranked];
+          }
+          return ranked;
+        })()
       : sourceFilteredFeats;
     const selectedFeatOutsideFilter = Boolean(
       selectedFeat && effectiveSources && !isSourceAllowed(selectedFeat.source, effectiveSources)
@@ -487,11 +499,9 @@ export function ChoiceSlotCard({
       (o) => selectedIds.includes(o.id) || isOptionInFilter(o.id, o.source)
     );
     const visibleOptions = search.trim()
-      ? sourceFilteredOptions.filter(
-          (o) =>
-            o.label.toLowerCase().includes(search.trim().toLowerCase()) ||
-            (o.subtitle && o.subtitle.toLowerCase().includes(search.trim().toLowerCase()))
-        )
+      ? filterAndRankBySearch(sourceFilteredOptions, search, (o) => o.label, {
+          getSecondary: (o) => o.subtitle,
+        })
       : sourceFilteredOptions;
 
     return (

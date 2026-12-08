@@ -4473,6 +4473,7 @@ export default function App() {
             concentrationPrompt={null}
             layoutMode="play"
             readOnly
+            campaignAllowedSources={activeCharacterCampaign?.allowed_sources ?? null}
             onExportCharacter={() => handleExportCharacter(character)}
             onToggleHeroicInspiration={NOOP}
             onToggleBuff={NOOP}
@@ -4519,6 +4520,7 @@ export default function App() {
             isSharedEditor={isActiveSheetShared}
             suggestedEditorPlayers={activeCampaignRosterPlayers}
             isShareBusy={isBusy}
+            campaignAllowedSources={activeCharacterCampaign?.allowed_sources ?? null}
             notesAutoSaveStatus={
               autoSaveEnabled
                 ? autoSaveStatus === 'saving'
@@ -4643,6 +4645,7 @@ export default function App() {
               isSharedEditor={isActiveSheetShared}
               suggestedEditorPlayers={activeCampaignRosterPlayers}
               isShareBusy={isBusy}
+              campaignAllowedSources={activeCharacterCampaign?.allowed_sources ?? null}
               onUpdateCharacterEditors={(nextEditors) =>
                 handleUpdateCharacterEditors(character.id, nextEditors)
               }

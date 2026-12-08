@@ -93,6 +93,7 @@ interface SheetPaneProps {
   isSharedEditor?: boolean;
   suggestedEditorPlayers?: string[];
   isShareBusy?: boolean;
+  campaignAllowedSources?: string[] | null;
   notesAutoSaveStatus?: 'idle' | 'saving' | 'saved';
   onUpdateCharacterEditors?: (editorUsernames: string[]) => Promise<boolean>;
   onRequestCharacterTransfer?: (toUsername: string) => Promise<boolean>;
@@ -1006,6 +1007,7 @@ export function SheetPane({
   isSharedEditor = false,
   suggestedEditorPlayers = [],
   isShareBusy = false,
+  campaignAllowedSources = null,
   notesAutoSaveStatus = 'idle',
   onUpdateCharacterEditors,
   onRequestCharacterTransfer,
@@ -3198,6 +3200,7 @@ export function SheetPane({
         <CharacterCompanionsPanel
           sheet={sheet}
           readOnly={readOnly}
+          campaignAllowedSources={campaignAllowedSources}
           onUpdateCompanions={onUpdateCompanions}
         />
       )}

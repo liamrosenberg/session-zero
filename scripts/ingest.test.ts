@@ -8,6 +8,8 @@ import {
   ingestFiveToolsData,
   resolveCopyInheritance,
   stripFiveToolsTags,
+  transformItems,
+  transformMagicItems,
   transformMonsters,
 } from './ingest.ts';
 
@@ -354,6 +356,7 @@ describe('scripts/ingest.ts', () => {
       id: 'Goblin|MM',
       name: 'Goblin',
       source: 'MM',
+      edition: '2014',
       cr: '1/4',
       type: 'Humanoid (Goblinoid)',
       size: 'Small',
@@ -374,5 +377,165 @@ describe('scripts/ingest.ts', () => {
     expect(bossBlock.traits[0].text).toBe(
       'Dexterity Saving Throw: DC 12. Failure: Target is prone.'
     );
+  });
+
+  it('prevents magic _copy item leaks, blocks bogus armor magic variants, and expands both DMG & XDMG + generic variants', () => {
+    const rawBase = [
+      { name: 'Longsword', source: 'XPHB', edition: 'one', type: 'M', weaponCategory: 'martial', dmg1: '1d8', dmgType: 'S', weapon: true, sword: true },
+      { name: 'Plate Armor', source: 'XPHB', edition: 'one', type: 'HA', ac: 18, armor: true },
+      { name: 'Longsword', source: 'PHB', edition: 'classic', type: 'M', weaponCategory: 'martial', dmg1: '1d8', dmgType: 'S', weapon: true, sword: true },
+      { name: 'Plate Armor', source: 'PHB', edition: 'classic', type: 'HA', ac: 18, armor: true },
+    ];
+    const rawItems = [
+      { name: 'Book of Vile Darkness', source: 'DMG', rarity: 'artifact', type: 'G', entries: ['Evil tome.'] },
+      // Magic _copy item omitting rarity — must inherit 'artifact' and NOT leak into non-magic items.json
+      { name: 'Book of Vile Darkness (Variant)', source: 'BMT', _copy: { name: 'Book of Vile Darkness', source: 'DMG' } },
+      { name: 'Rope, Hempen', source: 'PHB', rarity: 'none', type: 'G', entries: ['50 feet of rope.'] },
+    ];
+    const rawVariants = [
+      {
+        name: 'Vicious Weapon',
+        source: 'XDMG',
+        requires: [{ weaponCategory: 'simple' }, { weaponCategory: 'martial' }],
+        inherits: { source: 'XDMG', rarity: 'rare', namePrefix: 'Vicious ', entries: ['Deals extra damage.'] },
+      },
+      {
+        name: '+1 Weapon',
+        source: 'DMG',
+        requires: [{ weapon: true }],
+        inherits: { source: 'DMG', rarity: 'uncommon', bonusWeapon: '+1', namePrefix: '+1 ', entries: ['+1 magic weapon.'] },
+      },
+      {
+        name: '+1 Weapon',
+        source: 'XDMG',
+        requires: [{ weapon: true }],
+        inherits: { source: 'XDMG', rarity: 'uncommon', bonusWeapon: '+1', namePrefix: '+1 ', entries: ['+1 magic weapon.'] },
+      },
+      {
+        name: 'Holy Avenger',
+        source: 'XDMG',
+        requires: [{ weaponCategory: 'simple' }, { weaponCategory: 'martial' }],
+        inherits: { source: 'XDMG', rarity: 'legendary', bonusWeapon: '+3', reqAttune: 'by a paladin', entries: ['Radiant aura.'] },
+      },
+      {
+        name: 'Frost Brand',
+        source: 'XDMG',
+        requires: [{ name: 'Longsword', source: 'XPHB' }],
+        inherits: { source: 'XDMG', rarity: 'very rare', reqAttune: true, entries: ['Cold damage.'] },
+      },
+    ];
+
+    const stdItems = transformItems(rawBase, rawItems);
+    expect(stdItems.some((i) => i.name.includes('Book of Vile Darkness'))).toBe(false);
+    expect(stdItems.some((i) => i.name === 'Rope, Hempen')).toBe(true);
+
+    const magicItems = transformMagicItems(rawBase, rawItems, [], rawVariants);
+    expect(magicItems.some((i) => i.name === 'Book of Vile Darkness (Variant)')).toBe(true);
+    // Vicious Weapon must expand onto Longsword, NEVER onto Plate Armor
+    expect(magicItems.some((i) => i.name === 'Vicious Longsword')).toBe(true);
+    expect(magicItems.some((i) => i.name === 'Vicious Plate Armor')).toBe(false);
+    // Both DMG (2014) and XDMG (2024) expanded core variants exist
+    expect(magicItems.filter((i) => i.name === '+1 Longsword').map((i) => i.source).sort()).toEqual([
+      'DMG',
+      'XDMG',
+    ]);
+    // Non-core magic variants emit clean generic entries with accurate categories
+    const holy = magicItems.find((i) => i.name === 'Holy Avenger');
+    expect(holy?.category).toBe('weapon');
+    expect(holy?.magicBonus).toBe(3);
+    const frost = magicItems.find((i) => i.name === 'Frost Brand');
+    expect(frost?.category).toBe('weapon');
+  });
+
+  it('supports Phase 2/3 edition detection, _mod._ monster mutations, mythic/lair actions, and refFeat flattening', () => {
+    // 2024 sources & otherSources edition tagging
+    expect(detectEdition({}, 'RHW')).toBe('2024');
+    expect(detectEdition({}, 'AU')).toBe('2024');
+    expect(detectEdition({}, 'PL')).toBe('2024');
+    expect(detectEdition({ otherSources: [{ source: 'ABH' }] }, 'VRGR')).toBe('2024');
+
+    // refFeat flattening (2024 Paladin Blessed Warrior / Ranger Druidic Warrior)
+    expect(flattenEntries([{ type: 'refFeat', feat: 'Blessed Warrior|XPHB' }])).toBe(
+      'Blessed Warrior'
+    );
+
+    // Monster _copy._mod._ (replaceSpells, addSkills, setProp), mythicActions, and legendaryGroup lairActions (with _copy)
+    const { index, bySource } = transformMonsters(
+      [
+        {
+          name: 'Archmage',
+          source: 'MM',
+          size: ['M'],
+          type: 'humanoid',
+          ac: [12],
+          hp: { average: 99, formula: '18d8 + 18' },
+          cr: '12',
+          int: 20,
+          skill: { arcana: '+13', history: '+13' },
+          spellcasting: [
+            {
+              name: 'Spellcasting',
+              spells: {
+                '0': { spells: ['{@spell fire bolt}', '{@spell light}'] },
+                '1': { slots: 4, spells: ['{@spell detect magic}', '{@spell magic missile}'] },
+              },
+            },
+          ],
+        },
+        {
+          name: 'Sylvira Savikas',
+          source: 'BGDIA',
+          _copy: {
+            name: 'Archmage',
+            source: 'MM',
+            _mod: {
+              _: [
+                { mode: 'addSkills', skills: { religion: 2 } },
+                {
+                  mode: 'replaceSpells',
+                  spells: {
+                    '1': [{ replace: '{@spell detect magic}', with: '{@spell shield}' }],
+                  },
+                },
+                { mode: 'setProp', prop: 'cr', value: '13' },
+              ],
+            },
+          },
+          mythicHeader: ['If Sylvira is reduced to 0 HP, she awakens.'],
+          mythic: [{ name: 'Arcane Surge', entries: ['Regains a spell slot.'] }],
+          legendaryGroup: { name: 'Archdevil', source: 'CoA' },
+        },
+      ],
+      [
+        {
+          name: 'Fiend Lord',
+          source: 'CoA',
+          lairActions: [
+            'On initiative count 20, the fiend takes a lair action:',
+            {
+              type: 'list',
+              items: ['Hellfire erupts in a 20-foot radius.', 'Chains bind a creature within 60 feet.'],
+            },
+          ],
+        },
+        {
+          name: 'Archdevil',
+          source: 'CoA',
+          _copy: { name: 'Fiend Lord', source: 'CoA' },
+        },
+      ]
+    );
+
+    expect(index.find((m) => m.id === 'Sylvira Savikas|BGDIA')?.cr).toBe('13');
+    const sylvira = bySource['BGDIA']?.['Sylvira Savikas|BGDIA'];
+    expect(sylvira?.skills.Religion).toBe('+13');
+    expect(sylvira?.spellcasting[0].slots?.find((s) => s.level === 1)?.spells).toContain('shield');
+    expect(sylvira?.spellcasting[0].slots?.find((s) => s.level === 1)?.spells).not.toContain(
+      'detect magic'
+    );
+    expect(sylvira?.mythicHeader).toContain('0 HP');
+    expect(sylvira?.mythicActions?.[0].name).toBe('Arcane Surge');
+    expect(sylvira?.lairActionsHeader).toContain('initiative count 20');
+    expect(sylvira?.lairActions).toHaveLength(2);
   });
 });

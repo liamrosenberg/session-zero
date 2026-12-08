@@ -14,6 +14,8 @@ import {
   createCompanionFromTemplate,
   detectSuggestedCompanions,
 } from '../rules/companions';
+import { selectEntriesForRuleset } from '../data/sources';
+import { filterAndRankBySearch, normalizeSearchText } from '../utils/search';
 import {
   computeCantripScaling,
   computeSpellUpcastSummary,
@@ -4659,5 +4661,163 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(hound.monsterId).toBe('Dire Wolf|MM');
     expect(houndStats.maxHp).toBe(37);
     expect(houndStats.recommendedTempHp).toBe(3);
+  });
+
+  it('normalizes punctuation & ranks search results before slicing and enables 2024 backward-compatible 2014 options', () => {
+    // 1. Shared search normalization & ranking
+    expect(normalizeSearchText("Tasha's Hideous Laughter")).toBe('tashas hideous laughter');
+    expect(normalizeSearchText("Will-o'-Wisp")).toBe('will o wisp');
+    expect(normalizeSearchText('Yuan-ti Pureblood')).toBe('yuan ti pureblood');
+
+    const sample = [
+      { name: 'Adult Red Dragon' },
+      { name: 'Yuan-ti Pureblood' },
+      { name: "Tasha's Hideous Laughter" },
+      { name: "Will-o'-Wisp" },
+      { name: "Thieves' Tools" },
+      { name: 'Dragon' },
+      { name: 'Young Red Dragon' },
+    ];
+    expect(filterAndRankBySearch(sample, 'yuan ti', (x) => x.name)[0]?.name).toBe('Yuan-ti Pureblood');
+    expect(filterAndRankBySearch(sample, 'yuanti', (x) => x.name)[0]?.name).toBe('Yuan-ti Pureblood');
+    expect(filterAndRankBySearch(sample, 'tashas', (x) => x.name)[0]?.name).toBe("Tasha's Hideous Laughter");
+    expect(filterAndRankBySearch(sample, 'will o wisp', (x) => x.name)[0]?.name).toBe("Will-o'-Wisp");
+    expect(filterAndRankBySearch(sample, 'thieves tools', (x) => x.name)[0]?.name).toBe("Thieves' Tools");
+    // Exact match ranks above word-boundary / prefix matches even before slicing
+    expect(filterAndRankBySearch(sample, 'dragon', (x) => x.name, { limit: 1 })[0]?.name).toBe('Dragon');
+
+    // 2. 2024 backward-compatibility: includes 2014-only species & spells without 2024 reprints,
+    //    while preferring 2024 reprints when both exist
+    const races2024 = selectEntriesForRuleset(compendium.races, '2024');
+    expect(races2024.some((r) => r.id === 'yuan-ti-mpmm')).toBe(true);
+    expect(races2024.filter((r) => r.name.toLowerCase() === 'elf').every((r) => r.edition === '2024')).toBe(true);
+
+    const spells2024 = selectEntriesForRuleset(compendium.spells, '2024');
+    expect(spells2024.some((s) => s.name === 'Absorb Elements')).toBe(true);
+    expect(spells2024.some((s) => s.name === 'Silvery Barbs')).toBe(true);
+    expect(spells2024.filter((s) => s.name === 'Fireball').map((s) => s.source)).toEqual(['XPHB']);
+
+    // 2024 character can actually select a 2014-only MPMM species and compute cleanly
+    const yuanTi2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'yuan-ti-mpmm',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 3 }],
+      }),
+      compendium
+    );
+    expect(yuanTi2024.species?.id).toBe('yuan-ti-mpmm');
+    expect(yuanTi2024.species?.name).toBe('Yuan-Ti');
+    // 2024 Wizard cantrips slot includes 2014-only Booming Blade while preferring 2024 Fire Bolt
+    const cantripSlot = yuanTi2024.choiceSlots.find((s) => s.id === 'cantrips-wizard-xphb')!;
+    expect(cantripSlot.options.some((o) => o.label === 'Booming Blade')).toBe(true);
+    expect(
+      cantripSlot.options.filter((o) => o.label === 'Fire Bolt').map((o) => o.source)
+    ).toEqual(['XPHB']);
+  });
+
+  it('enforces Phase 2 & Phase 3 rules: excluded noise, VRGR lineages, subrace overwrites, background choices, Mystic Arts sorcerer list, and Divine Soul / Genie variant filtering', () => {
+    // 1. WoW homebrew, UATheMysticClass, and DMG NPC Race templates excluded; RHW/AU tagged 2024
+    expect(compendium.classes.some((c) => c.source === 'WoW' || c.source === 'UATheMysticClass')).toBe(false);
+    expect(compendium.races.some((r) => r.source === 'DMG' && r.name !== 'Aasimar')).toBe(false);
+    expect(compendium.races.find((r) => r.name === 'Dhampir' && r.source === 'RHW')?.edition).toBe('2024');
+    expect(compendium.manifest?.monsterSources).toContain('MPP');
+    expect(compendium.manifest?.sourceLabels?.MPP).toBe("Morte's Planar Parade");
+
+    // 2. VRGR-lineage species expose flexible ASI & Common + Any 1 language
+    const yuanTi = compendium.races.find((r) => r.id === 'yuan-ti-mpmm')!;
+    expect(yuanTi.abilityChoice).toEqual({
+      from: ['str', 'dex', 'con', 'int', 'wis', 'cha'],
+      count: 3,
+      amount: 1,
+    });
+    expect(yuanTi.languages).toEqual(['Common', 'Any 1 language']);
+
+    // 3. Subrace overwrite metadata suppresses replaced base traits (MTF Tiefling replaces Infernal Legacy)
+    const dispaterTiefling = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'tiefling-phb',
+        speciesSubOptionId: 'tiefling-phb-dispater',
+        classes: [{ classId: 'warlock-phb', subclassId: null, level: 3 }],
+      }),
+      compendium
+    );
+    expect(dispaterTiefling.species?.traits.some((t) => t.name === 'Infernal Legacy')).toBe(false);
+    expect(dispaterTiefling.species?.traits.some((t) => t.name === 'Legacy of Dis')).toBe(true);
+
+    // 4. RHW Dark Gift background offers category-filtered Origin Feat choice slot
+    const mistWanderer = compendium.backgrounds.find((b) => b.name === 'Mist Wanderer' && b.source === 'RHW')!;
+    expect(mistWanderer.originFeatCategory).toBe('DG');
+    const rhwSheet = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        backgroundId: mistWanderer.id,
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 1 }],
+      }),
+      compendium
+    );
+    const dgSlot = rhwSheet.choiceSlots.find((s) => s.id === 'background-origin-feat');
+    expect(dgSlot).toBeDefined();
+    expect(dgSlot!.options.length).toBeGreaterThan(0);
+
+    // 5. Monk: Warrior of the Mystic Arts [AU] uses Sorcerer spell list (not Wizard)
+    const monk2024 = compendium.classes.find((c) => c.id === 'monk-xphb')!;
+    const mysticArts = monk2024.subclasses.find((s) => /mystic[\s-]?arts/i.test(s.name));
+    if (mysticArts) {
+      const mysticSheet = computeCharacterSheet(
+        makeBaseState({
+          ruleset: '2024',
+          classes: [{ classId: monk2024.id, subclassId: mysticArts.id, level: 3 }],
+        }),
+        compendium
+      );
+      const mysticSpellSlot = mysticSheet.choiceSlots.find((s) => s.id === `spells-${monk2024.id}`);
+      expect(mysticSpellSlot?.meta?.spellListLabel).toBe('sorcerer');
+    }
+
+    // 6. Divine Soul Sorcerer filters bonus spell strictly by divineSoulAffinity
+    const goodSorc = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'sorcerer-phb', subclassId: 'sorcerer-divine-soul-xge', level: 1 }],
+        subclassTrackers: { divineSoulAffinity: 'good' },
+      }),
+      compendium
+    );
+    expect(goodSorc.spellcasting.subclassSpells.map((s) => s.name)).toEqual(['Cure Wounds']);
+
+    const evilSorc = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'sorcerer-phb', subclassId: 'sorcerer-divine-soul-xge', level: 1 }],
+        subclassTrackers: { divineSoulAffinity: 'evil' },
+      }),
+      compendium
+    );
+    expect(evilSorc.spellcasting.subclassSpells.map((s) => s.name)).toEqual(['Inflict Wounds']);
+
+    // 7. Genie Warlock filters expanded patron spells strictly by genieKind (no 4x duplication)
+    const daoWarlock = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'warlock-phb', subclassId: 'warlock-genie-tce', level: 3 }],
+        subclassTrackers: { genieKind: 'dao' },
+      }),
+      compendium
+    );
+    const daoExpandedNames = daoWarlock.spellcasting.expandedPatronSpells.map((s) => s.name);
+    expect(daoExpandedNames).toContain('Sanctuary');
+    expect(daoExpandedNames).toContain('Spike Growth');
+    expect(daoExpandedNames).not.toContain('Burning Hands');
+    expect(daoExpandedNames).not.toContain('Fog Cloud');
+    expect(new Set(daoExpandedNames).size).toBe(daoExpandedNames.length);
+
+    // 8. EGW Dunamancy spells carry wizard class & cantrips emit scalingLevelDice
+    const egwSpells = compendium.spells.filter((s) => s.source === 'EGW');
+    expect(egwSpells.length).toBe(15);
+    expect(egwSpells.every((s) => s.classes.includes('wizard'))).toBe(true);
+    const fireBolt = compendium.spells.find((s) => s.name === 'Fire Bolt' && s.edition === '2024');
+    expect(fireBolt?.scalingLevelDice).toBeDefined();
   });
 });

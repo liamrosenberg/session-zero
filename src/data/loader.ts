@@ -9,6 +9,7 @@ import type {
   CompendiumRace,
   CompendiumSpell,
 } from '../types/compendium';
+import { registerManifestSourceLabels } from './sources';
 
 let cachedCompendium: CompendiumData | null = null;
 let inFlightLoad: Promise<CompendiumData> | null = null;
@@ -67,6 +68,7 @@ export async function loadCompendiumData(): Promise<CompendiumData> {
       items,
       magicItems,
     ]) => {
+      registerManifestSourceLabels(manifest.sourceLabels);
       const data: CompendiumData = {
         manifest,
         classes,

@@ -31,9 +31,34 @@ export const SOURCE_BOOK_LABELS: Record<string, string> = {
   FRAiF: 'Forgotten Realms: Adventures in Faerun',
   FRHoF: 'Forgotten Realms: Heroes of Faerun',
   EFA: 'Eberron: Forge of the Artificer',
+  RHW: "Ravenloft: The Horrors Within",
+  AU: 'Arcana Unearthed',
+  PL: 'Psion & Psionics Playtest',
+  ABH: "Astarion's Book of Hungers",
+  LFL: 'Lorwyn: First Light',
+  DSotDQ: 'Dragonlance: Shadow of the Dragon Queen',
+  BAM: "Boo's Astral Menagerie",
+  MPP: "Morte's Planar Parade",
+  EEPC: "Elemental Evil Player's Companion",
+  WBtW: 'The Wild Beyond the Witchlight',
   SRD: 'System Reference Document (2014)',
   SRD52: 'System Reference Document (2024)',
 };
+
+const dynamicSourceLabels: Record<string, string> = {};
+const dynamicSourceLabelsUpper: Record<string, string> = {};
+
+/** Register source labels emitted by the ingestion pipeline in manifest.json */
+export function registerManifestSourceLabels(labels?: Record<string, string> | null): void {
+  if (!labels) return;
+  for (const [code, label] of Object.entries(labels)) {
+    const trimmedCode = code.trim();
+    const trimmedLabel = label.trim();
+    if (!trimmedCode || !trimmedLabel) continue;
+    dynamicSourceLabels[trimmedCode] = trimmedLabel;
+    dynamicSourceLabelsUpper[trimmedCode.toUpperCase()] = trimmedLabel;
+  }
+}
 
 const SOURCE_PRIORITY = [
   'XPHB',
@@ -62,11 +87,57 @@ const SOURCE_PRIORITY = [
 ];
 
 export function getSourceLabel(code: string): string {
-  return SOURCE_BOOK_LABELS[code] ?? SOURCE_BOOK_LABELS[code.toUpperCase()] ?? code;
+  const upper = code.toUpperCase();
+  return (
+    SOURCE_BOOK_LABELS[code] ??
+    SOURCE_BOOK_LABELS[upper] ??
+    dynamicSourceLabels[code] ??
+    dynamicSourceLabelsUpper[upper] ??
+    code
+  );
 }
 
 export function getCoreSourcesForRuleset(ruleset: Ruleset): string[] {
   return ruleset === '2024' ? ['XPHB', 'XDMG', 'XMM'] : ['PHB', 'DMG', 'MM'];
+}
+
+/**
+ * Filter a compendium list for the active ruleset:
+ * - In `2014` mode: returns `edition === '2014'` entries.
+ * - In `2024` mode: returns all `edition === '2024'` entries PLUS any `edition === '2014'`
+ *   entries whose case-insensitive name does NOT already have a `2024` reprint (so the 2024
+ *   version always wins when both exist, matching Subclasses and Magic Items).
+ */
+export function selectEntriesForRuleset<
+  T extends { name: string; edition: Ruleset; source: string }
+>(
+  entries: T[],
+  ruleset: Ruleset,
+  allowedSourceSet?: Set<string> | null
+): T[] {
+  if (ruleset !== '2024') {
+    return entries.filter(
+      (e) =>
+        e.edition === ruleset &&
+        (!allowedSourceSet || isSourceAllowed(e.source, allowedSourceSet))
+    );
+  }
+  const has2024ByName = new Set<string>();
+  const out2024: T[] = [];
+  for (const e of entries) {
+    if (e.edition !== '2024') continue;
+    if (allowedSourceSet && !isSourceAllowed(e.source, allowedSourceSet)) continue;
+    has2024ByName.add(e.name.trim().toLowerCase());
+    out2024.push(e);
+  }
+  const outLegacy: T[] = [];
+  for (const e of entries) {
+    if (e.edition !== '2014') continue;
+    if (allowedSourceSet && !isSourceAllowed(e.source, allowedSourceSet)) continue;
+    if (has2024ByName.has(e.name.trim().toLowerCase())) continue;
+    outLegacy.push(e);
+  }
+  return [...out2024, ...outLegacy];
 }
 
 /** Normalize an optional allowed_sources array (null/undefined = all sources allowed) */
@@ -111,9 +182,12 @@ export function collectAvailableSources(compendium: CompendiumData): string[] {
   for (const sp of compendium.spells) add(sp.source);
   for (const opt of compendium.optionalFeatures ?? []) add(opt.source);
   for (const it of compendium.items) add(it.source);
-  // Always expose core Monster Manuals in the Campaign Sources selector (loaded lazily on demand)
+  // Always expose core Monster Manuals & monster-only sourcebooks in Campaign Sources (loaded lazily on demand)
   add('XMM');
   add('MM');
+  for (const src of compendium.manifest?.monsterSources ?? []) {
+    add(src);
+  }
 
   const priorityIndex = new Map(SOURCE_PRIORITY.map((code, idx) => [code.toUpperCase(), idx]));
   return [...byUpper.values()].sort((a, b) => {

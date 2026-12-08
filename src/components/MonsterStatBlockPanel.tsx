@@ -339,7 +339,7 @@ export function MonsterStatBlockPanel({
             </div>
           )}
 
-          {/* Actions, Bonus Actions, Reactions, Legendary Actions */}
+          {/* Actions, Bonus Actions, Reactions, Legendary, Mythic & Lair Actions */}
           <StatBlockSection title="Actions" entries={statBlock.actions} />
           <StatBlockSection title="Bonus Actions" entries={statBlock.bonusActions} />
           <StatBlockSection title="Reactions" entries={statBlock.reactions} />
@@ -348,6 +348,32 @@ export function MonsterStatBlockPanel({
             headerNote={statBlock.legendaryHeader}
             entries={statBlock.legendaryActions}
           />
+          {statBlock.mythicActions && statBlock.mythicActions.length > 0 && (
+            <StatBlockSection
+              title="Mythic Actions"
+              headerNote={statBlock.mythicHeader}
+              entries={statBlock.mythicActions}
+            />
+          )}
+          {statBlock.lairActions && statBlock.lairActions.length > 0 && (
+            <div className="space-y-2 border-t border-zinc-800/80 pt-3">
+              <h4 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                Lair Actions
+              </h4>
+              {statBlock.lairActionsHeader && (
+                <p className="whitespace-pre-line text-[11px] leading-relaxed text-zinc-400">
+                  {statBlock.lairActionsHeader}
+                </p>
+              )}
+              <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-zinc-300">
+                {statBlock.lairActions.map((action, idx) => (
+                  <li key={`lair-${idx}`} className="whitespace-pre-line">
+                    {action}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
     </aside>

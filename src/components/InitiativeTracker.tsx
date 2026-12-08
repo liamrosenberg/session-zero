@@ -45,6 +45,7 @@ import { isSourceAllowed, normalizeAllowedSources } from '../data/sources';
 import { sortCombatants } from '../persistence/campaigns';
 import { STANDARD_CONDITIONS, formatSigned } from '../engine/constants';
 import type { CharacterVitalsAction } from '../engine/vitals';
+import { filterAndRankBySearch } from '../utils/search';
 import { DmPartyOverviewStrip } from './DmPartyOverviewStrip';
 import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
 
@@ -390,24 +391,21 @@ export function InitiativeTracker({
 
   const filteredMonsters = useMemo(() => {
     if (!monsterIndex) return [];
-    const raw = monsterQuery.trim().toLowerCase();
-    const crQuery = raw.startsWith('cr ') ? raw.slice(3).trim() : raw;
     const enforceSources = Boolean(allowedSourceSet && !showAllMonsterSources);
+    const sourcePool = enforceSources && allowedSourceSet
+      ? monsterIndex.filter((m) => isSourceAllowed(m.source, allowedSourceSet))
+      : monsterIndex;
 
-    const results: MonsterIndexEntry[] = [];
-    for (const m of monsterIndex) {
-      if (enforceSources && allowedSourceSet && !isSourceAllowed(m.source, allowedSourceSet)) continue;
-      if (raw) {
-        const nameMatch = m.name.toLowerCase().includes(raw);
-        const typeMatch = m.type.toLowerCase().includes(raw);
-        const crMatch = m.cr.toLowerCase() === crQuery || `cr ${m.cr.toLowerCase()}` === raw;
-        const srcMatch = m.source.toLowerCase() === raw;
-        if (!nameMatch && !typeMatch && !crMatch && !srcMatch) continue;
-      }
-      results.push(m);
-      if (results.length >= 40) break;
-    }
-    return results;
+    return filterAndRankBySearch(sourcePool, monsterQuery, (m) => m.name, {
+      getSecondary: (m) => `${m.type} ${m.size} ${m.source}`,
+      getDomainScore: (m, rawLower) => {
+        const crQuery = rawLower.startsWith('cr ') ? rawLower.slice(3).trim() : rawLower;
+        if (m.cr.toLowerCase() === crQuery || `cr ${m.cr.toLowerCase()}` === rawLower) return 480;
+        if (m.source.toLowerCase() === rawLower) return 380;
+        return -1;
+      },
+      limit: 40,
+    });
   }, [monsterIndex, monsterQuery, allowedSourceSet, showAllMonsterSources]);
 
   const openMonsterStatBlockPanel = (

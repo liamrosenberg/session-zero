@@ -17,7 +17,9 @@ import {
   getSourceLabel,
   isSourceAllowed,
   resolveEffectiveSourceSet,
+  selectEntriesForRuleset,
 } from '../data/sources';
+import { filterAndRankBySearch } from '../utils/search';
 import { ChoiceSlotCard } from './ChoiceSlotCard';
 import { InventoryPanel } from './InventoryPanel';
 import {
@@ -317,15 +319,24 @@ export function BuilderPane({
     [compendium.classes, state.ruleset]
   );
   const editionRaces = useMemo(
-    () => compendium.races.filter((r) => r.edition === state.ruleset),
+    () =>
+      selectEntriesForRuleset(compendium.races, state.ruleset).sort(
+        (a, b) => a.name.localeCompare(b.name) || a.source.localeCompare(b.source)
+      ),
     [compendium.races, state.ruleset]
   );
   const editionBackgrounds = useMemo(
-    () => compendium.backgrounds.filter((b) => b.edition === state.ruleset),
+    () =>
+      selectEntriesForRuleset(compendium.backgrounds, state.ruleset).sort(
+        (a, b) => a.name.localeCompare(b.name) || a.source.localeCompare(b.source)
+      ),
     [compendium.backgrounds, state.ruleset]
   );
   const editionFeats = useMemo(
-    () => compendium.feats.filter((f) => f.edition === state.ruleset),
+    () =>
+      selectEntriesForRuleset(compendium.feats, state.ruleset).sort(
+        (a, b) => a.name.localeCompare(b.name) || a.source.localeCompare(b.source)
+      ),
     [compendium.feats, state.ruleset]
   );
 
@@ -401,9 +412,8 @@ export function BuilderPane({
       const allowedSchools = new Set(rules.schools.map((s) => s.toLowerCase()));
       const allowedClasses = new Set(rules.classes.map((c) => c.toLowerCase()));
 
-      const editionSpells = compendium.spells.filter(
+      const editionSpells = selectEntriesForRuleset(compendium.spells, state.ruleset).filter(
         (sp) =>
-          sp.edition === state.ruleset &&
           sp.level >= 1 &&
           allowedSchools.has(sp.school.toLowerCase()) &&
           sp.classes.some((c) => allowedClasses.has(c.toLowerCase()))
@@ -426,20 +436,22 @@ export function BuilderPane({
 
   const wizardSpellCatalog = useMemo(() => {
     if (!sheet.spellcasting.wizardClassId) return [];
-    const q = spellbookSearch.trim().toLowerCase();
     const inBook = new Set(sheet.spellcasting.wizardSpellbook.map((s) => s.id));
-    return compendium.spells.filter((sp) => {
-      if (sp.edition !== state.ruleset) return false;
-      if (!isSourceAllowed(sp.source, effectiveSourceSet)) return false;
-      if (sp.level < 1) return false;
-      if (!showHigherWizardSpells && sp.level > wizardMaxSpellLevel) return false;
-      if (effectiveSpellbookLevelFilter !== 'all' && sp.level !== effectiveSpellbookLevelFilter) {
-        return false;
+    const eligible = selectEntriesForRuleset(compendium.spells, state.ruleset, effectiveSourceSet).filter(
+      (sp) => {
+        if (sp.level < 1) return false;
+        if (!showHigherWizardSpells && sp.level > wizardMaxSpellLevel) return false;
+        if (effectiveSpellbookLevelFilter !== 'all' && sp.level !== effectiveSpellbookLevelFilter) {
+          return false;
+        }
+        if (sp.classes.length > 0 && !sp.classes.includes('wizard')) return false;
+        if (inBook.has(sp.id)) return false;
+        return true;
       }
-      if (sp.classes.length > 0 && !sp.classes.includes('wizard')) return false;
-      if (inBook.has(sp.id)) return false;
-      if (q && !sp.name.toLowerCase().includes(q)) return false;
-      return true;
+    );
+    return filterAndRankBySearch(eligible, spellbookSearch, (sp) => sp.name, {
+      getSecondary: (sp) => `${sp.school} ${sp.source}`,
+      getBoost: (sp) => (sp.edition === state.ruleset ? 10 : 0),
     });
   }, [
     compendium.spells,

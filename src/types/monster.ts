@@ -3,6 +3,7 @@ export interface MonsterIndexEntry {
   id: string;
   name: string;
   source: string;
+  edition?: '2014' | '2024';
   cr: string;
   type: string;
   size: string;
@@ -54,5 +55,9 @@ export interface MonsterStatBlock extends MonsterIndexEntry {
   reactions: MonsterEntryBlock[];
   legendaryHeader?: string;
   legendaryActions: MonsterEntryBlock[];
+  mythicHeader?: string;
+  mythicActions?: MonsterEntryBlock[];
+  lairActionsHeader?: string;
+  lairActions?: string[];
   spellcasting: MonsterSpellcastingBlock[];
 }

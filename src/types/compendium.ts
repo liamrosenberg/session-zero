@@ -49,6 +49,8 @@ export interface SubclassSpellGrant {
   unlockLevel: number;
   mode: 'prepared' | 'known' | 'expanded' | 'innate';
   usage?: string;
+  /** Optional variant/patron/affinity block name (e.g., "Good", "Dao", "Djinni") */
+  variant?: string;
 }
 
 export interface CompendiumSubclass {
@@ -157,6 +159,11 @@ export interface SpeciesSubOption {
   bonusFeat?: 'origin' | 'any';
   traits: SpeciesTrait[];
   innateSpells?: InnateSpellGrant[];
+  /** Subrace overwrite metadata from 5etools (`overwrite` / `entries[].data.overwrite`) */
+  replacesAbilities?: boolean;
+  replacesLanguages?: boolean;
+  replacesSkills?: boolean;
+  replacesTraitNames?: string[];
 }
 
 export interface CompendiumRace {
@@ -197,9 +204,15 @@ export interface CompendiumBackground {
   source: string;
   edition: Ruleset;
   skillProficiencies: SkillKey[];
+  skillChoices?: {
+    choose: number;
+    from: SkillKey[];
+  };
   toolProficiencies: string[];
   abilityOptions?: AbilityKey[];
   originFeat?: string;
+  /** Optional feat category choice (e.g. "DG" for Ravenloft Dark Gift backgrounds) */
+  originFeatCategory?: string;
   featureName?: string;
   startingEquipment?: StartingEquipmentPackage[];
   description: string;
@@ -314,6 +327,10 @@ export interface CompendiumManifest {
     monsters?: number;
   };
   files: Record<string, { bytes: number }>;
+  /** Distinct bestiary source codes (keeps monsters-index.json lazy-loaded while exposing monster-only sources in Campaign Settings) */
+  monsterSources?: string[];
+  /** Complete human-readable sourcebook titles generated from 5etools books.json & adventures.json */
+  sourceLabels?: Record<string, string>;
 }
 
 export interface CompendiumData {

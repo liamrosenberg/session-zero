@@ -11,6 +11,7 @@ import type {
   CustomItemDefinition,
 } from '../types/character';
 import { CustomItemModal } from './CustomItemModal';
+import { filterAndRankBySearch } from '../utils/search';
 
 interface InventoryPanelProps {
   sheet: CharacterSheet;
@@ -159,32 +160,34 @@ export function InventoryPanel({
   };
 
   const filteredCatalog = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return items
-      .filter((item) => {
-        const isMagic = Boolean(item.isMagic);
-        if (itemSourceFilter === 'standard' && isMagic) return false;
-        if (itemSourceFilter === 'magic' && !isMagic) return false;
-        if (
-          isMagic &&
-          sheet.state.ruleset === '2024' &&
-          !includeLegacyMagic &&
-          item.edition !== '2024'
-        ) {
-          return false;
-        }
-        if (rarityFilter !== 'all' && (item.rarity ?? '').toLowerCase() !== rarityFilter) {
-          return false;
-        }
-        if (category !== 'all' && item.category !== category) return false;
-        if (proficientOnly) {
-          const prof = isItemProficient(item);
-          if (prof === false) return false;
-        }
-        if (q && !item.name.toLowerCase().includes(q)) return false;
-        return true;
-      })
-      .slice(0, 50);
+    const eligible = items.filter((item) => {
+      const isMagic = Boolean(item.isMagic);
+      if (itemSourceFilter === 'standard' && isMagic) return false;
+      if (itemSourceFilter === 'magic' && !isMagic) return false;
+      if (
+        isMagic &&
+        sheet.state.ruleset === '2024' &&
+        !includeLegacyMagic &&
+        item.edition !== '2024'
+      ) {
+        return false;
+      }
+      if (rarityFilter !== 'all' && (item.rarity ?? '').toLowerCase() !== rarityFilter) {
+        return false;
+      }
+      if (category !== 'all' && item.category !== category) return false;
+      if (proficientOnly) {
+        const prof = isItemProficient(item);
+        if (prof === false) return false;
+      }
+      return true;
+    });
+
+    return filterAndRankBySearch(eligible, search, (item) => item.name, {
+      getSecondary: (item) => `${item.rarity ?? ''} ${item.category} ${item.source}`,
+      getBoost: (item) => (item.edition === sheet.state.ruleset ? 10 : 0),
+      limit: 50,
+    });
   }, [
     items,
     itemSourceFilter,
