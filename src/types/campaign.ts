@@ -12,7 +12,9 @@ export interface InitiativeCombatant {
   initiative: number;
   /** Optional modifier used for rolling and tie-breaking */
   initModifier?: number;
-  type: 'pc' | 'monster';
+  type: 'pc' | 'companion' | 'monster';
+  /** Explicit PC flag (`true` for PCs, `false` for companions & monsters) */
+  isPc?: boolean;
   characterId?: string;
   /** Optional link to CampaignCompanion.id in campaigns.shared_data.companions for live vitals sync */
   companionId?: string;

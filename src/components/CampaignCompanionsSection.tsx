@@ -359,8 +359,9 @@ export function CampaignCompanionsSection({
       name: comp.name,
       initiative: roll,
       initModifier: cachedDexMod,
-      // Allied party companions use 'pc' so "Clear Monsters" preserves them, while retaining companionId & monsterId
-      type: 'pc',
+      // Explicitly tag as allied companion (never PC) so badge never flickers and "Clear Monsters" preserves it
+      type: 'companion',
+      isPc: false,
       companionId: comp.id,
       ...(comp.monsterId ? { monsterId: comp.monsterId } : {}),
       maxHp: comp.maxHp,

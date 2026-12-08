@@ -161,12 +161,15 @@ export function InitiativeTracker({
   const resolveLinkedRoster = (
     combatant: InitiativeCombatant
   ): { record: StoredCharacterRecord; sheet: CharacterSheet } | undefined => {
+    if (combatant.companionId || combatant.type === 'companion' || combatant.isPc === false) {
+      return undefined;
+    }
     if (combatant.characterId) {
       const byId = rosterByCharId.get(combatant.characterId);
       if (byId) return byId;
     }
-    // Fallback: match pre-existing PC combatants (never monsters) by exact case-insensitive name
-    if (combatant.type === 'pc' && !combatant.companionId) {
+    // Fallback: match pre-existing PC combatants (never companions or monsters) by exact case-insensitive name
+    if (combatant.type === 'pc') {
       return rosterByNameLower.get(combatant.name.trim().toLowerCase());
     }
     return undefined;
@@ -187,19 +190,45 @@ export function InitiativeTracker({
     return undefined;
   };
 
+  /** Canonical combatant role evaluated in strict priority order: Companion -> PC -> Monster/NPC */
+  const resolveCombatantRole = (
+    combatant: InitiativeCombatant,
+    linkedRoster?: { record: StoredCharacterRecord; sheet: CharacterSheet },
+    linkedCompanion?: CampaignCompanion
+  ): 'companion' | 'pc' | 'monster' => {
+    if (combatant.companionId || combatant.type === 'companion' || linkedCompanion) {
+      return 'companion';
+    }
+    if (
+      combatant.isPc === true ||
+      Boolean(combatant.characterId) ||
+      Boolean(linkedRoster) ||
+      (combatant.type === 'pc' && combatant.isPc !== false)
+    ) {
+      return 'pc';
+    }
+    return 'monster';
+  };
+
   const backfillCharacterIds = (list: InitiativeCombatant[]): InitiativeCombatant[] => {
     let changed = false;
     const mapped = list.map((c) => {
-      if (c.type === 'pc' && !c.characterId && !c.companionId) {
-        const matchedPc = rosterByNameLower.get(c.name.trim().toLowerCase());
-        if (matchedPc) {
-          changed = true;
-          return { ...c, characterId: matchedPc.record.id };
-        }
+      if (c.companionId && (c.type !== 'companion' || c.isPc !== false)) {
+        changed = true;
+        return { ...c, type: 'companion' as const, isPc: false };
+      }
+      if (c.type !== 'monster' && !c.characterId && !c.companionId) {
         const matchedComp = companionByNameLower.get(c.name.trim().toLowerCase());
         if (matchedComp) {
           changed = true;
-          return { ...c, companionId: matchedComp.id };
+          return { ...c, type: 'companion' as const, isPc: false, companionId: matchedComp.id };
+        }
+        if (c.type === 'pc' && c.isPc !== false) {
+          const matchedPc = rosterByNameLower.get(c.name.trim().toLowerCase());
+          if (matchedPc) {
+            changed = true;
+            return { ...c, isPc: true, characterId: matchedPc.record.id };
+          }
         }
       }
       return c;
@@ -851,6 +880,7 @@ export function InitiativeTracker({
         initiative: sheet.initiative,
         initModifier: sheet.initiative,
         type: 'pc',
+        isPc: true,
         characterId: record.id,
         maxHp: sheet.maxHp,
         currentHp: sheet.currentHp,
@@ -916,8 +946,9 @@ export function InitiativeTracker({
         name: comp.name,
         initiative: roll,
         initModifier: dexMod,
-        // Allied party companions use 'pc' so "Clear Monsters" preserves them
-        type: 'pc',
+        // Explicitly tag as allied companion (never PC) so badge never flickers and "Clear Monsters" preserves it
+        type: 'companion',
+        isPc: false,
         companionId: comp.id,
         ...(comp.monsterId ? { monsterId: comp.monsterId } : {}),
         maxHp: comp.maxHp,
@@ -936,7 +967,9 @@ export function InitiativeTracker({
   const handleRollAllPcs = () => {
     if (!canEdit) return;
     const updated = combatants.map((c) => {
-      if (c.type !== 'pc') return c;
+      if (resolveCombatantRole(c, resolveLinkedRoster(c), resolveLinkedCompanion(c)) !== 'pc') {
+        return c;
+      }
       const linked = resolveLinkedRoster(c);
       const mod = linked ? linked.sheet.initiative : (c.initModifier ?? 0);
       const roll = Math.floor(Math.random() * 20) + 1;
@@ -1037,8 +1070,8 @@ export function InitiativeTracker({
     combatant: InitiativeCombatant,
     companionId: string
   ) => {
-    if (canEdit && !combatant.companionId) {
-      handleUpdateCombatant(combatant.id, { companionId });
+    if (canEdit && (!combatant.companionId || combatant.type !== 'companion' || combatant.isPc !== false)) {
+      handleUpdateCombatant(combatant.id, { companionId, type: 'companion', isPc: false });
     }
   };
 
@@ -1235,7 +1268,9 @@ export function InitiativeTracker({
   const handleClearMonsters = () => {
     if (!canEdit) return;
     setActiveStatBlockTarget(null);
-    const remaining = combatants.filter((c) => c.type === 'pc');
+    const remaining = combatants.filter(
+      (c) => resolveCombatantRole(c, resolveLinkedRoster(c), resolveLinkedCompanion(c)) !== 'monster'
+    );
     commitWithSort(remaining, activeCombatantId, round);
   };
 
@@ -1248,8 +1283,12 @@ export function InitiativeTracker({
     onUpdateInitiative({ round: 1, activeIndex: 0, combatants: [], ...visibilityField });
   };
 
-  const hasPcsInTracker = combatants.some((c) => c.type === 'pc');
-  const hasMonstersInTracker = combatants.some((c) => c.type === 'monster');
+  const hasPcsInTracker = combatants.some(
+    (c) => resolveCombatantRole(c, resolveLinkedRoster(c), resolveLinkedCompanion(c)) === 'pc'
+  );
+  const hasMonstersInTracker = combatants.some(
+    (c) => resolveCombatantRole(c, resolveLinkedRoster(c), resolveLinkedCompanion(c)) === 'monster'
+  );
 
   if (!canEdit && !isVisibleToPlayers) {
     return (
@@ -2167,6 +2206,7 @@ export function InitiativeTracker({
               const isActive = idx === activeIndex;
               const linkedRoster = resolveLinkedRoster(c);
               const linkedCompanion = linkedRoster ? undefined : resolveLinkedCompanion(c);
+              const combatantRole = resolveCombatantRole(c, linkedRoster, linkedCompanion);
               // Single source of truth: read live vitals from linked PC sheet or linked CampaignCompanion
               // Never expose enemy monster HP/AC/stat blocks to non-DM players even when initiative is visible
               const hasHp =
@@ -2323,14 +2363,18 @@ export function InitiativeTracker({
                           )}
                           <span
                             className={`rounded border px-1 font-mono text-[9px] uppercase ${
-                              linkedCompanion
+                              combatantRole === 'companion'
                                 ? 'border-zinc-700 bg-zinc-900 text-zinc-300'
-                                : c.type === 'pc'
+                                : combatantRole === 'pc'
                                   ? 'border-zinc-600 bg-zinc-800 text-zinc-200'
                                   : 'border-zinc-800 bg-zinc-950 text-zinc-500'
                             }`}
                           >
-                            {linkedCompanion ? 'Companion' : c.type === 'pc' ? 'PC' : 'NPC'}
+                            {combatantRole === 'companion'
+                              ? 'Companion'
+                              : combatantRole === 'pc'
+                                ? 'PC'
+                                : 'NPC'}
                           </span>
                           {displayAc !== undefined && (
                             <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 font-mono text-[10px] text-zinc-400">

@@ -113,8 +113,16 @@ export function sanitizeCampaignForUser(
             if (c.type !== 'monster') {
               let next = c;
               if (next.companionId && !visibleCompanionIds.has(next.companionId)) {
-                const { companionId: _cid, monsterId: _mid, ...safeHiddenAlly } = next;
-                return safeHiddenAlly;
+                const {
+                  companionId: _cid,
+                  monsterId: _mid,
+                  maxHp: _mhp,
+                  currentHp: _chp,
+                  tempHp: _thp,
+                  ac: _ac,
+                  ...safeHiddenAlly
+                } = next;
+                return { ...safeHiddenAlly, type: 'companion' as const, isPc: false };
               }
               if (next.monsterId && !sharedCompanionMonsterIds.has(next.monsterId)) {
                 const { monsterId: _mid, ...safeAlly } = next;
@@ -368,7 +376,27 @@ export function normalizeInitiativeState(raw: unknown): InitiativeState {
   const rawCombatants = Array.isArray(rec.combatants) ? rec.combatants : [];
   const combatants: InitiativeCombatant[] = rawCombatants
     .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
-    .map((c) => ({
+    .map((c) => {
+      const cleanCompanionId =
+        typeof c.companionId === 'string' && c.companionId.trim()
+          ? c.companionId.trim()
+          : undefined;
+      const cleanCharacterId =
+        typeof c.characterId === 'string' && c.characterId ? c.characterId : undefined;
+      const normalizedType: InitiativeCombatant['type'] =
+        c.type === 'companion' || (cleanCompanionId && !cleanCharacterId)
+          ? 'companion'
+          : c.type === 'pc' && c.isPc !== false
+            ? 'pc'
+            : 'monster';
+      const normalizedIsPc =
+        normalizedType === 'companion'
+          ? false
+          : normalizedType === 'pc'
+            ? true
+            : false;
+
+      return {
       id: typeof c.id === 'string' && c.id ? c.id : generateCharacterId(),
       name: typeof c.name === 'string' && c.name.trim() ? c.name.trim() : 'Combatant',
       initiative: Number.isFinite(Number(c.initiative)) ? Number(c.initiative) : 0,
@@ -376,11 +404,10 @@ export function normalizeInitiativeState(raw: unknown): InitiativeState {
         typeof c.initModifier === 'number' && !Number.isNaN(c.initModifier)
           ? c.initModifier
           : undefined,
-      type: c.type === 'pc' ? 'pc' : 'monster',
-      characterId: typeof c.characterId === 'string' && c.characterId ? c.characterId : undefined,
-      ...(typeof c.companionId === 'string' && c.companionId.trim()
-        ? { companionId: c.companionId.trim() }
-        : {}),
+      type: normalizedType,
+      isPc: normalizedIsPc,
+      characterId: cleanCharacterId,
+      ...(cleanCompanionId ? { companionId: cleanCompanionId } : {}),
       ...(typeof c.monsterId === 'string' && c.monsterId.trim()
         ? { monsterId: c.monsterId.trim() }
         : {}),
@@ -424,7 +451,8 @@ export function normalizeInitiativeState(raw: unknown): InitiativeState {
           }
         : {}),
       notes: typeof c.notes === 'string' ? c.notes : undefined,
-    }));
+      };
+    });
 
   const round = Math.max(1, Math.floor(Number(rec.round) || 1));
   const rawIdx = Math.floor(Number(rec.activeIndex) || 0);
