@@ -48,6 +48,16 @@ export const SKILLS: readonly SkillDefinition[] = [
   { key: 'survival', label: 'Survival', ability: 'wis' },
 ];
 
+/** 2024 (XPHB) Wizard Level 2 Scholar eligible skills for Expertise */
+export const WIZARD_SCHOLAR_SKILLS: readonly SkillKey[] = [
+  'arcana',
+  'history',
+  'investigation',
+  'medicine',
+  'nature',
+  'religion',
+];
+
 export interface ArmorPreset {
   id: ArmorPresetId;
   name: string;

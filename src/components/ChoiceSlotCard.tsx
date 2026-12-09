@@ -881,9 +881,10 @@ export function ChoiceSlotCard({
 
       {slot.options.length === 0 ? (
         <p className="text-[11px] text-zinc-500">
-          {slot.kind === 'expertise'
-            ? 'Select skill proficiencies first to unlock Expertise.'
-            : 'No options available for this ruleset.'}
+          {slot.meta?.reminderNote ??
+            (slot.kind === 'expertise'
+              ? 'Select skill proficiencies first to unlock Expertise.'
+              : 'No options available for this ruleset.')}
         </p>
       ) : (
         <div className="flex flex-wrap gap-1.5">

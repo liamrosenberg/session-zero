@@ -4940,4 +4940,111 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
       'Sylvan',
     ]);
   });
+
+  it('wires 2024 Wizard Lv 2 Scholar Expertise slot, applies 2x PB, filters existing Expertise, and revokes cleanly', () => {
+    // 1. Not unlocked at Wizard Lv 1 or in 2014 Wizard Lv 2
+    const wizLv1 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 1 }],
+        choices: { selections: { 'class-skills': ['arcana', 'history'] }, asiChoices: {} },
+      }),
+      compendium
+    );
+    expect(wizLv1.choiceSlots.some((s) => s.id === 'expertise-wizard-scholar-wizard-xphb')).toBe(false);
+
+    const wiz2014Lv2 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'wizard-phb', subclassId: null, level: 2 }],
+        choices: { selections: { 'class-skills': ['arcana', 'history'] }, asiChoices: {} },
+      }),
+      compendium
+    );
+    expect(wiz2014Lv2.choiceSlots.some((s) => s.id.startsWith('expertise-wizard-scholar-'))).toBe(false);
+
+    // 2. Empty state when not proficient in any of the 6 Scholar skills -> shows helper note
+    const wizNoScholarSkills = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 2 }],
+        choices: { selections: { 'class-skills': ['insight'] }, asiChoices: {} },
+      }),
+      compendium
+    );
+    const emptySlot = wizNoScholarSkills.choiceSlots.find(
+      (s) => s.id === 'expertise-wizard-scholar-wizard-xphb'
+    )!;
+    expect(emptySlot).toBeDefined();
+    expect(emptySlot.options).toEqual([]);
+    expect(emptySlot.meta?.reminderNote).toContain('Arcana');
+
+    // 3. Proficient in Arcana + History, Rogue Lv 1 already has Expertise in Arcana ->
+    //    Scholar offers only History (excludes Arcana already having Expertise & Insight not in Scholar list),
+    //    and selecting History applies 2x PB (+4 PB + INT mod).
+    const wizRogue = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        baseAbilities: { str: 8, dex: 14, con: 12, int: 16, wis: 10, cha: 10 }, // INT +3
+        classes: [
+          { classId: 'wizard-xphb', subclassId: null, level: 2 },
+          { classId: 'rogue-xphb', subclassId: null, level: 1 },
+        ],
+        choices: {
+          selections: {
+            'class-skills': ['arcana', 'history'],
+            'expertise-rogue-xphb-lv-1': ['arcana'],
+            'expertise-wizard-scholar-wizard-xphb': ['history'],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    const scholarSlot = wizRogue.choiceSlots.find(
+      (s) => s.id === 'expertise-wizard-scholar-wizard-xphb'
+    )!;
+    expect(scholarSlot.options.map((o) => o.id)).toEqual(['history']);
+    const historySkill = wizRogue.skills.find((s) => s.key === 'history')!;
+    expect(historySkill.proficiency).toBe('expertise');
+    expect(historySkill.bonus).toBe(7); // INT +3 + 2 * PB(2)
+    expect(historySkill.sources).toContain('Scholar (Expertise)');
+
+    // 4. Revocation: losing proficiency in History OR dropping Wizard level below 2 revokes Expertise
+    const lostProf = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        baseAbilities: { str: 8, dex: 14, con: 12, int: 16, wis: 10, cha: 10 },
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 2 }],
+        choices: {
+          selections: {
+            'class-skills': ['arcana', 'insight'], // History removed
+            'expertise-wizard-scholar-wizard-xphb': ['history'],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(lostProf.skills.find((s) => s.key === 'history')?.proficiency).toBe('none');
+    expect(lostProf.skills.find((s) => s.key === 'history')?.bonus).toBe(3);
+
+    const droppedLevel = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        baseAbilities: { str: 8, dex: 14, con: 12, int: 16, wis: 10, cha: 10 },
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 1 }],
+        choices: {
+          selections: {
+            'class-skills': ['history'],
+            'expertise-wizard-scholar-wizard-xphb': ['history'],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(droppedLevel.skills.find((s) => s.key === 'history')?.proficiency).toBe('proficient');
+    expect(droppedLevel.skills.find((s) => s.key === 'history')?.bonus).toBe(5); // INT +3 + 1 * PB(2)
+  });
 });

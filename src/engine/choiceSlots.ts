@@ -15,6 +15,7 @@ import {
   ABILITY_ORDER,
   ALL_TOOL_OPTIONS,
   SKILLS,
+  WIZARD_SCHOLAR_SKILLS,
   doesSubOptionReplaceBaseAbilities,
   formatToolProficiencyLabel,
   getBackgroundToolChoiceSpecs,
@@ -81,6 +82,8 @@ export interface ChoiceSlotBuildInput {
   activeOptionalFeatureIds: string[];
   fixedSkills: Set<SkillKey>;
   allProficientSkills: Set<SkillKey>;
+  /** Skills that already have Expertise from a non-Scholar source */
+  nonScholarExpertiseSkills?: Set<SkillKey>;
   fixedToolProficiencies?: Set<string>;
   weaponProficiencies?: string[];
   languageSlots?: ChoiceSlot[];
@@ -141,6 +144,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     activeOptionalFeatureIds,
     fixedSkills,
     allProficientSkills,
+    nonScholarExpertiseSkills,
     fixedToolProficiencies,
     weaponProficiencies,
     languageSlots = [],
@@ -870,6 +874,41 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           options: proficientOptions,
         });
       }
+    }
+
+    // 4c-ii. 2024 Wizard Lv 2 — Scholar (Expertise in 1 proficient skill among Arcana, History, Investigation, Medicine, Nature, Religion)
+    if (
+      (state.ruleset === '2024' || cls.edition === '2024') &&
+      cls.name.toLowerCase() === 'wizard' &&
+      level >= 2
+    ) {
+      const scholarOptions = WIZARD_SCHOLAR_SKILLS.filter(
+        (sk) => allProficientSkills.has(sk) && !nonScholarExpertiseSkills?.has(sk)
+      ).map((sk) => {
+        const def = SKILL_LOOKUP[sk];
+        return {
+          id: sk,
+          label: def ? def.label : sk,
+          subtitle: def ? def.ability.toUpperCase() : undefined,
+        };
+      });
+
+      slots.push({
+        id: `expertise-wizard-scholar-${cls.id}`,
+        kind: 'expertise',
+        title: 'Scholar (Wizard Lv 2) — Expertise (Choose 1)',
+        sourceLabel: `${cls.name} Lv 2`,
+        unlockLevel: 2,
+        maxSelections: 1,
+        options: scholarOptions,
+        meta:
+          scholarOptions.length === 0
+            ? {
+                reminderNote:
+                  'Requires proficiency in Arcana, History, Investigation, Medicine, Nature, or Religion.',
+              }
+            : undefined,
+      });
     }
 
     // 4d. Warlock Eldritch Invocations (+ 2014 Pact Boon at Level 3)

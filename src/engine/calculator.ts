@@ -49,6 +49,7 @@ import {
   ABILITY_ORDER,
   ARMOR_PRESET_MAP,
   SKILLS,
+  WIZARD_SCHOLAR_SKILLS,
   WEAPON_MASTERY_DESCRIPTIONS,
   checkMulticlassPrerequisite,
   computeMulticlassSpellSlots,
@@ -4880,12 +4881,12 @@ export function computeCharacterSheet(
     ...featSkillSources.keys(),
   ]);
 
-  const expertiseSkills = new Set<SkillKey>(subclassExpertiseSkills);
+  const nonScholarExpertiseSkills = new Set<SkillKey>(subclassExpertiseSkills);
   if (activeFeatNormSet.has('skill-expert')) {
     const picked = readSelection(state.choices.selections, 'feat-skill-expert-expertise').slice(0, 1);
     for (const sk of picked) {
       if (validSkillKeySet.has(sk) && allProficientSkills.has(sk as SkillKey)) {
-        expertiseSkills.add(sk as SkillKey);
+        nonScholarExpertiseSkills.add(sk as SkillKey);
       }
     }
   }
@@ -4893,7 +4894,7 @@ export function computeCharacterSheet(
     const picked = readSelection(state.choices.selections, 'feat-prodigy-expertise').slice(0, 1);
     for (const sk of picked) {
       if (validSkillKeySet.has(sk) && allProficientSkills.has(sk as SkillKey)) {
-        expertiseSkills.add(sk as SkillKey);
+        nonScholarExpertiseSkills.add(sk as SkillKey);
       }
     }
   }
@@ -4906,7 +4907,33 @@ export function computeCharacterSheet(
         entry.isStarting ? `expertise-lv-${exp.level}` : undefined
       ) as SkillKey[];
       for (const sk of chosen.slice(0, exp.count)) {
-        if (allProficientSkills.has(sk)) expertiseSkills.add(sk);
+        if (allProficientSkills.has(sk)) nonScholarExpertiseSkills.add(sk);
+      }
+    }
+  }
+
+  const expertiseSkills = new Set<SkillKey>(nonScholarExpertiseSkills);
+  const wizardScholarSkillSet = new Set<SkillKey>(WIZARD_SCHOLAR_SKILLS);
+  const scholarExpertiseSkills = new Set<SkillKey>();
+  for (const entry of resolvedClasses) {
+    if (
+      (state.ruleset === '2024' || entry.cls.edition === '2024') &&
+      entry.cls.name.toLowerCase() === 'wizard' &&
+      entry.level >= 2
+    ) {
+      const chosen = readSelection(
+        state.choices.selections,
+        `expertise-wizard-scholar-${entry.cls.id}`
+      ) as SkillKey[];
+      for (const sk of chosen.slice(0, 1)) {
+        if (
+          wizardScholarSkillSet.has(sk) &&
+          allProficientSkills.has(sk) &&
+          !nonScholarExpertiseSkills.has(sk)
+        ) {
+          expertiseSkills.add(sk);
+          scholarExpertiseSkills.add(sk);
+        }
       }
     }
   }
@@ -4920,7 +4947,7 @@ export function computeCharacterSheet(
     if (expertiseSkills.has(def.key)) {
       proficiency = 'expertise';
       bonus += proficiencyBonus * 2;
-      sources.push('Expertise');
+      sources.push(scholarExpertiseSkills.has(def.key) ? 'Scholar (Expertise)' : 'Expertise');
     } else if (allProficientSkills.has(def.key)) {
       proficiency = 'proficient';
       bonus += proficiencyBonus;
@@ -6138,6 +6165,7 @@ export function computeCharacterSheet(
     activeOptionalFeatureIds: activeOptionalFeatures.map((o) => o.id),
     fixedSkills,
     allProficientSkills,
+    nonScholarExpertiseSkills,
     fixedToolProficiencies,
     weaponProficiencies: rawWeaponProfs,
     languageSlots,
