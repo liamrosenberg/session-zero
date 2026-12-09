@@ -2435,7 +2435,7 @@ export function SheetPane({
                 id: 'combat' as const,
                 label: 'Combat',
                 icon: Swords,
-                count: sheet.attacks.length,
+                count: sheet.attacks.length + sheet.speciesActions.length,
               },
               {
                 id: 'skills' as const,
@@ -3026,7 +3026,7 @@ export function SheetPane({
           </p>
         )}
 
-        {sheet.attacks.length === 0 ? (
+        {sheet.attacks.length === 0 && sheet.speciesActions.length === 0 ? (
           <p className="text-xs text-zinc-500">
             Equip a weapon in Inventory to display attack bonuses and damage here.
           </p>
@@ -3167,6 +3167,110 @@ export function SheetPane({
                       {atk.masteryDescription}
                     </p>
                   )}
+                </div>
+              );
+            })}
+
+            {sheet.speciesActions.map((sa) => {
+              const linkedRes = sa.resourceId
+                ? sheet.resources.find((r) => r.id === sa.resourceId) ?? null
+                : null;
+              return (
+                <div key={sa.id} className="py-2 first:pt-0 last:pb-0 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-zinc-100">{sa.name}</span>
+                        <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-300">
+                          Species
+                        </span>
+                        <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-400">
+                          {sa.actionType}
+                        </span>
+                        {sa.abilityUsed && (
+                          <span className="font-mono text-[10px] uppercase text-zinc-500">
+                            {ABILITY_SHORT[sa.abilityUsed]}
+                          </span>
+                        )}
+                        {sa.rangeOrArea && (
+                          <span className="text-[10px] text-zinc-500">· {sa.rangeOrArea}</span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11px] leading-snug text-zinc-400">{sa.summary}</p>
+                      {linkedRes && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-[9px] uppercase text-zinc-500">
+                            Uses ({linkedRes.remaining}/{linkedRes.max}
+                            {sa.usesLabel ? ` · ${sa.usesLabel.split('/')[1] ?? ''}` : ''})
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {Array.from({ length: linkedRes.max }).map((_, idx) => {
+                              const isUsed = idx < linkedRes.expended;
+                              return (
+                                <button
+                                  key={`${sa.id}-pip-${idx}`}
+                                  type="button"
+                                  disabled={readOnly}
+                                  onClick={() => {
+                                    if (readOnly) return;
+                                    const nextExpended = isUsed ? idx : idx + 1;
+                                    onSetResourceExpended(linkedRes.id, nextExpended);
+                                  }}
+                                  title={
+                                    readOnly
+                                      ? `${linkedRes.remaining}/${linkedRes.max} remaining`
+                                      : isUsed
+                                        ? 'Restore use'
+                                        : 'Expend use'
+                                  }
+                                  aria-label={`${sa.name} use ${idx + 1} (${isUsed ? 'expended' : 'available'})`}
+                                  className={`h-3 w-3 rounded-sm border transition ${
+                                    isUsed
+                                      ? 'border-zinc-700 bg-zinc-950'
+                                      : 'border-zinc-300 bg-zinc-200'
+                                  } ${readOnly ? 'cursor-default opacity-70' : 'hover:border-zinc-100'}`}
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-4 font-mono tabular-nums">
+                      {sa.attackBonus !== undefined && (
+                        <div className="text-right">
+                          <div className="text-[9px] uppercase text-zinc-500">To Hit</div>
+                          <div className="font-semibold text-zinc-100">
+                            {formatSigned(sa.attackBonus)}
+                          </div>
+                        </div>
+                      )}
+                      {sa.saveDc !== undefined && (
+                        <div className="text-right">
+                          <div className="text-[9px] uppercase text-zinc-500">Save DC</div>
+                          <div className="font-semibold text-zinc-100">
+                            DC {sa.saveDc}
+                            {sa.saveAbility && (
+                              <span className="ml-1 text-[10px] font-normal text-zinc-400">
+                                {sa.saveAbility}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                      {sa.damageOrEffect && (
+                        <div className="text-right">
+                          <div className="text-[9px] uppercase text-zinc-500">
+                            {sa.attackBonus !== undefined || sa.saveDc !== undefined
+                              ? 'Damage / Effect'
+                              : 'Effect'}
+                          </div>
+                          <div className="text-zinc-200">{sa.damageOrEffect}</div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               );
             })}

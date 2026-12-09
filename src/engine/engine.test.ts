@@ -5047,4 +5047,192 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(droppedLevel.skills.find((s) => s.key === 'history')?.proficiency).toBe('proficient');
     expect(droppedLevel.skills.find((s) => s.key === 'history')?.bonus).toBe(5); // INT +3 + 1 * PB(2)
   });
+
+  it('enforces Eldritch Invocation prerequisites (Warlock level, Pact Boon, required Invocations, Spells & Damage Cantrips)', () => {
+    // 1. Multiclass Fighter 4 / Warlock 1 (total Lv 5, Warlock Lv 1):
+    //    Level-2+ & Level-5+ invocations MUST stay locked based on Warlock class level (not total level)
+    const multi2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'fighter-xphb', subclassId: null, level: 4 },
+          { classId: 'warlock-xphb', subclassId: null, level: 1 },
+        ],
+      }),
+      compendium
+    );
+    const multiSlot = multi2024.choiceSlots.find((s) => s.id === 'eldritch-invocations-warlock-xphb')!;
+    const thirstingMulti = multiSlot.options.find((o) => o.id === 'thirsting-blade-xphb')!;
+    expect(thirstingMulti.disabled).toBe(true);
+    expect(thirstingMulti.disabledReason).toContain('Requires Warlock 5');
+    expect(thirstingMulti.disabledReason).toContain('Requires Pact of the Blade');
+
+    // 2. 2024 Warlock Lv 5 without damage cantrip or Pact of the Blade:
+    //    Agonizing Blast, Repelling Blast, and Thirsting Blade are all locked
+    const warlock5NoPrereqs = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: null, level: 5 }],
+        choices: {
+          selections: {
+            'cantrips-warlock-xphb': ['mage-hand-xphb'], // non-damage cantrip
+            'eldritch-invocations-warlock-xphb': ['thirsting-blade-xphb'], // already selected without Pact of the Blade
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    const w5Slot = warlock5NoPrereqs.choiceSlots.find((s) => s.id === 'eldritch-invocations-warlock-xphb')!;
+    expect(w5Slot.options.find((o) => o.id === 'agonizing-blast-xphb')?.disabled).toBe(true);
+    expect(w5Slot.options.find((o) => o.id === 'repelling-blast-xphb')?.disabled).toBe(true);
+    // Already-selected Thirsting Blade is still flagged as disabled with unmet reason so UI highlights it for removal
+    const unmetSelected = w5Slot.options.find((o) => o.id === 'thirsting-blade-xphb')!;
+    expect(unmetSelected.disabled).toBe(true);
+    expect(unmetSelected.disabledReason).toContain('Requires Pact of the Blade');
+
+    // 3. 2024 Warlock Lv 5 WITH Eldritch Blast + Pact of the Blade selected:
+    //    Agonizing Blast, Repelling Blast, and Thirsting Blade all unlock cleanly!
+    const warlock5Met = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: null, level: 5 }],
+        choices: {
+          selections: {
+            'cantrips-warlock-xphb': ['eldritch-blast-xphb'],
+            'eldritch-invocations-warlock-xphb': ['pact-of-the-blade-xphb'],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    const w5MetSlot = warlock5Met.choiceSlots.find((s) => s.id === 'eldritch-invocations-warlock-xphb')!;
+    expect(w5MetSlot.options.find((o) => o.id === 'agonizing-blast-xphb')?.disabled).toBe(false);
+    expect(w5MetSlot.options.find((o) => o.id === 'repelling-blast-xphb')?.disabled).toBe(false);
+    expect(w5MetSlot.options.find((o) => o.id === 'thirsting-blade-xphb')?.disabled).toBe(false);
+    expect(w5MetSlot.options.find((o) => o.id === 'devouring-blade-xphb')?.disabled).toBe(true);
+
+    // 4. 2014 Warlock Lv 5: Pact Boon (Pact of the Blade) & Eldritch Blast unlock 2014 invocations
+    const warlock2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'warlock-phb', subclassId: null, level: 5 }],
+        choices: {
+          selections: {
+            'pact-boon-warlock-phb': ['pact-of-the-blade-phb'],
+            'cantrips-warlock-phb': ['eldritch-blast-phb'],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    const w14Slot = warlock2014.choiceSlots.find((s) => s.id === 'eldritch-invocations-warlock-phb')!;
+    expect(w14Slot.options.find((o) => o.id === 'agonizing-blast-phb')?.disabled).toBe(false);
+    expect(w14Slot.options.find((o) => o.id === 'thirsting-blade-phb')?.disabled).toBe(false);
+    expect(w14Slot.options.find((o) => o.id === 'improved-pact-weapon-xge')?.disabled).toBe(false);
+    expect(w14Slot.options.find((o) => o.id === 'book-of-ancient-secrets-phb')?.disabled).toBe(true);
+    expect(w14Slot.options.find((o) => o.id === 'book-of-ancient-secrets-phb')?.disabledReason).toContain(
+      'Requires Pact of the Tome'
+    );
+  });
+
+  it('computes structured Species Attacks & Actions and rest-tracked resources across 2014 and 2024 species', () => {
+    // 1. 2024 Dragonborn Lv 5 (Red -> Fire): Breath Weapon DC = 8 + PB(3) + CON(+2) = 13, 2d10 Fire, 3/LR resource
+    const dragonborn = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'dragonborn-xphb',
+        speciesSubOptionId: 'dragonborn-xphb-red',
+        baseAbilities: { str: 16, dex: 10, con: 14, int: 10, wis: 10, cha: 12 },
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 5 }],
+      }),
+      compendium
+    );
+    const breath = dragonborn.speciesActions.find((a) => a.name.startsWith('Breath Weapon'))!;
+    expect(breath).toBeDefined();
+    expect(breath.saveDc).toBe(13);
+    expect(breath.saveAbility).toBe('DEX');
+    expect(breath.damageOrEffect).toBe('2d10 Fire');
+    expect(dragonborn.resources.find((r) => r.id === breath.resourceId)?.max).toBe(3);
+    expect(dragonborn.speciesActions.some((a) => a.name === 'Draconic Flight')).toBe(true);
+
+    // 2. 2024 Aasimar Lv 5: Healing Hands (3d4 HP, 1/LR) + Celestial Revelation (CHA DC = 8 + 3 + 3 = 14)
+    const aasimar = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'aasimar-xphb',
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 10, wis: 10, cha: 16 },
+        classes: [{ classId: 'paladin-xphb', subclassId: null, level: 5 }],
+      }),
+      compendium
+    );
+    expect(aasimar.speciesActions.find((a) => a.name === 'Healing Hands')?.damageOrEffect).toBe('Heal 3d4 HP');
+    const rev = aasimar.speciesActions.find((a) => a.name === 'Celestial Revelation')!;
+    expect(rev.saveDc).toBe(14);
+    expect(rev.saveAbility).toBe('CHA');
+
+    // 3. Dhampir (CON-based Vampiric Bite): PB(2) + CON(+3) = +5 to hit, 1d4 + 3 Piercing
+    const dhampir = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'dhampir-rhw',
+        baseAbilities: { str: 8, dex: 12, con: 16, int: 10, wis: 10, cha: 12 },
+        classes: [{ classId: 'rogue-xphb', subclassId: null, level: 3 }],
+      }),
+      compendium
+    );
+    const bite = dhampir.speciesActions.find((a) => a.name === 'Vampiric Bite')!;
+    expect(bite.attackBonus).toBe(5);
+    expect(bite.abilityUsed).toBe('con');
+    expect(bite.damageOrEffect).toBe('1d4 + 3 Piercing');
+
+    // 4. 2024 Goliath (Fire Giant): Fire's Burn (+1d10 Fire, PB/LR)
+    const goliath = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'goliath-xphb',
+        speciesSubOptionId: 'goliath-xphb-fires-burn-fire-giant',
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 3 }],
+      }),
+      compendium
+    );
+    expect(goliath.speciesActions.some((a) => a.name === "Fire's Burn")).toBe(true);
+
+    // 5. 2014 Lizardfolk (Bite + Hungry Jaws) & 2024 Orc (Adrenaline Rush) & Leonin (Claws + Daunting Roar)
+    const lizardfolk = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'lizardfolk-mpmm',
+        baseAbilities: { str: 16, dex: 12, con: 14, int: 10, wis: 12, cha: 8 },
+        classes: [{ classId: 'fighter-phb', subclassId: null, level: 3 }],
+      }),
+      compendium
+    );
+    expect(lizardfolk.speciesActions.find((a) => a.name === 'Bite')?.attackBonus).toBe(5);
+    expect(lizardfolk.speciesActions.some((a) => a.name === 'Hungry Jaws')).toBe(true);
+
+    const leonin = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'leonin-mot',
+        baseAbilities: { str: 16, dex: 12, con: 16, int: 10, wis: 10, cha: 10 },
+        classes: [{ classId: 'fighter-phb', subclassId: null, level: 3 }],
+      }),
+      compendium
+    );
+    expect(leonin.speciesActions.find((a) => a.name === 'Claws')?.attackBonus).toBe(5);
+    expect(leonin.speciesActions.find((a) => a.name === 'Daunting Roar')?.saveDc).toBe(14); // 8 + 2 PB + 4 CON (16 + 2 Leonin ASI)
+
+    const orc = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'orc-xphb',
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 3 }],
+      }),
+      compendium
+    );
+    expect(orc.speciesActions.find((a) => a.name === 'Adrenaline Rush')?.actionType).toBe('Bonus Action');
+  });
 });

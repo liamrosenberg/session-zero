@@ -17,6 +17,7 @@ import type {
   CompendiumSubclass,
   DefenseProfile,
   InnateSpellGrant,
+  InvocationPrerequisiteData,
   ItemCategory,
   LanguageChoiceSpec,
   MulticlassProficiencies,
@@ -2255,6 +2256,92 @@ export function transformFeats(rawFeats: RawRecord[]): CompendiumFeat[] {
     .sort((a, b) => a.name.localeCompare(b.name) || a.edition.localeCompare(b.edition));
 }
 
+function parseInvocationPrerequisiteData(rawPrereq: unknown): InvocationPrerequisiteData | undefined {
+  if (!Array.isArray(rawPrereq) || rawPrereq.length === 0) return undefined;
+  let warlockLevel: number | undefined;
+  let pactBoon: string | undefined;
+  const requiredInvocations = new Set<string>();
+  const requiredSpells = new Set<string>();
+  let damageCantrip = false;
+  let damageCantripAttackRoll = false;
+
+  const titleCaseName = (raw: string) =>
+    raw
+      .split(/\s+/)
+      .map((w) => {
+        const lower = w.toLowerCase();
+        if (['of', 'the', 'and', 'with', 'in', 'a', 'an'].includes(lower)) return lower;
+        return lower.charAt(0).toUpperCase() + lower.slice(1);
+      })
+      .join(' ')
+      .replace(/^[a-z]/, (ch) => ch.toUpperCase());
+
+  for (const p of rawPrereq) {
+    if (!p || typeof p !== 'object') continue;
+    const rec = p as RawRecord;
+
+    if (rec.level) {
+      const lv =
+        typeof rec.level === 'number'
+          ? rec.level
+          : typeof rec.level === 'object' && typeof (rec.level as RawRecord).level === 'number'
+            ? Number((rec.level as RawRecord).level)
+            : undefined;
+      if (lv !== undefined && lv > 0) {
+        warlockLevel = warlockLevel !== undefined ? Math.max(warlockLevel, lv) : lv;
+      }
+    }
+
+    if (typeof rec.pact === 'string' && rec.pact.trim()) {
+      pactBoon = rec.pact.trim();
+    }
+
+    if (Array.isArray(rec.optionalfeature)) {
+      for (const item of rec.optionalfeature) {
+        if (typeof item !== 'string') continue;
+        const base = stripFiveToolsTags(item).split('|')[0].trim();
+        if (base) requiredInvocations.add(titleCaseName(base));
+      }
+    }
+
+    if (Array.isArray(rec.spell)) {
+      for (const sp of rec.spell) {
+        if (typeof sp === 'string') {
+          const base = stripFiveToolsTags(sp).split('#')[0].split('|')[0].trim();
+          if (!base) continue;
+          if (/^hex\/curse$/i.test(base)) {
+            requiredSpells.add('Hex');
+          } else {
+            requiredSpells.add(titleCaseName(base));
+          }
+        } else if (sp && typeof sp === 'object') {
+          const spRec = sp as RawRecord;
+          const chooseStr = String(spRec.choose ?? '');
+          const entryStr = String(spRec.entrySummary ?? spRec.entry ?? '');
+          if (/level=0/i.test(chooseStr) && /damage/i.test(entryStr)) {
+            damageCantrip = true;
+            if (/spell attack/i.test(chooseStr) || /attack roll/i.test(entryStr)) {
+              damageCantripAttackRoll = true;
+            }
+          } else if (entryStr) {
+            requiredSpells.add(stripFiveToolsTags(entryStr));
+          }
+        }
+      }
+    }
+  }
+
+  const out: InvocationPrerequisiteData = {};
+  if (warlockLevel !== undefined) out.warlockLevel = warlockLevel;
+  if (pactBoon) out.pactBoon = pactBoon;
+  if (requiredInvocations.size > 0) out.requiredInvocations = [...requiredInvocations];
+  if (requiredSpells.size > 0) out.requiredSpells = [...requiredSpells];
+  if (damageCantrip) out.damageCantrip = true;
+  if (damageCantripAttackRoll) out.damageCantripAttackRoll = true;
+
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function transformOptionalFeatures(
   rawFeatures: RawRecord[]
 ): CompendiumOptionalFeature[] {
@@ -2303,17 +2390,23 @@ export function transformOptionalFeatures(
         }
       }
 
+      const featureTypes = Array.isArray(opt.featureType)
+        ? opt.featureType.map(String)
+        : opt.featureType
+          ? [String(opt.featureType)]
+          : [];
+      const prerequisiteData = featureTypes.includes('EI')
+        ? parseInvocationPrerequisiteData(opt.prerequisite)
+        : undefined;
+
       return {
         id: `${slugify(name)}-${slugify(source)}`,
         name,
         source,
         edition,
-        featureTypes: Array.isArray(opt.featureType)
-          ? opt.featureType.map(String)
-          : opt.featureType
-            ? [String(opt.featureType)]
-            : [],
+        featureTypes,
         prerequisite: formatPrerequisite(opt.prerequisite),
+        ...(prerequisiteData ? { prerequisiteData } : {}),
         costLabel,
         innateSpells: innateSpells.length > 0 ? innateSpells : undefined,
         description,

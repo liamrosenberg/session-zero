@@ -76,6 +76,7 @@ import {
   normalizeLanguageName,
   sortAndDedupeLanguages,
 } from '../rules/languages';
+import { computeSpeciesActionsAndResources } from '../rules/speciesActions';
 import {
   BARBARIAN_WILD_MAGIC_TABLE,
   DIVINE_SOUL_AFFINITIES,
@@ -6151,6 +6152,24 @@ export function computeCharacterSheet(
     state.choices.selections
   );
 
+  // Collect all known/prepared spell names & cantrips for Eldritch Invocation prerequisite checks
+  const knownSpellNames = new Set<string>();
+  const knownCantripIds = new Set<string>();
+  for (const sp of [
+    ...spellcasting.selectedCantrips,
+    ...spellcasting.selectedSpells,
+    ...spellcasting.subclassSpells,
+    ...spellcasting.innateSpells,
+    ...spellcasting.mysticArcanum,
+    ...spellcasting.wizardSpellbook,
+  ]) {
+    knownSpellNames.add(sp.name.trim().toLowerCase());
+    if (sp.level === 0) knownCantripIds.add(sp.id);
+  }
+  const knownCantrips = compendium.spells.filter(
+    (sp) => sp.level === 0 && (knownCantripIds.has(sp.id) || knownSpellNames.has(sp.name.trim().toLowerCase()))
+  );
+
   // 15. Choice Slots
   const choiceSlots = buildChoiceSlots({
     state,
@@ -6169,10 +6188,12 @@ export function computeCharacterSheet(
     fixedToolProficiencies,
     weaponProficiencies: rawWeaponProfs,
     languageSlots,
+    knownSpellNames,
+    knownCantrips,
   });
 
-  // 16. Class, Feat & Magic Item Charge Resource Pools & Mixed Hit Dice Pools
-  const resources = computeClassResources(
+  // 16. Class, Feat, Species & Magic Item Charge Resource Pools & Mixed Hit Dice Pools
+  const baseResources = computeClassResources(
     resolvedClasses,
     abilities,
     state.ruleset,
@@ -6181,6 +6202,24 @@ export function computeCharacterSheet(
     proficiencyBonus,
     magicChargeResources
   );
+  const monkLevelForSpecies = classLevels.monk ?? 0;
+  const { speciesActions, speciesResources } = computeSpeciesActionsAndResources({
+    species,
+    subOption,
+    mergedTraits: mergedSpeciesTraits,
+    ruleset: state.ruleset,
+    totalLevel,
+    proficiencyBonus,
+    abilities,
+    expendedResources: state.expendedResources ?? {},
+    isMonk: monkLevelForSpecies > 0,
+    monkDie: monkLevelForSpecies > 0 ? getMonkMartialArtsDie(monkLevelForSpecies, state.ruleset) : null,
+  });
+  const existingResourceIds = new Set(baseResources.map((r) => r.id));
+  const resources = [
+    ...baseResources,
+    ...speciesResources.filter((r) => !existingResourceIds.has(r.id)),
+  ];
 
   // 16b. Defenses & Senses aggregation
   const mergeUnique = (...lists: Array<string[] | undefined>): string[] => {
@@ -7263,6 +7302,7 @@ export function computeCharacterSheet(
     availableBuffs,
     concentrationMeta,
     attacks,
+    speciesActions,
     inventory,
     totalWeight: Math.round(totalWeight * 100) / 100,
     spellcasting,

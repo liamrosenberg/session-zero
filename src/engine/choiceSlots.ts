@@ -4,7 +4,9 @@ import type {
   CompendiumClass,
   CompendiumData,
   CompendiumFeat,
+  CompendiumOptionalFeature,
   CompendiumRace,
+  CompendiumSpell,
   CompendiumSubclass,
   SkillKey,
   SpeciesSubOption,
@@ -87,6 +89,10 @@ export interface ChoiceSlotBuildInput {
   fixedToolProficiencies?: Set<string>;
   weaponProficiencies?: string[];
   languageSlots?: ChoiceSlot[];
+  /** Lowercase names of all spells & cantrips currently known/prepared by the character */
+  knownSpellNames?: Set<string>;
+  /** Full CompendiumSpell objects for cantrips currently known by the character */
+  knownCantrips?: CompendiumSpell[];
 }
 
 export function getWeaponMasteryCount(
@@ -148,6 +154,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     fixedToolProficiencies,
     weaponProficiencies,
     languageSlots = [],
+    knownSpellNames,
+    knownCantrips = [],
   } = input;
 
   const slots: ChoiceSlot[] = [];
@@ -941,20 +949,131 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           opt.featureTypes.includes('EI')
         );
         if (invocations.length > 0) {
+          const invSlotId = `eldritch-invocations-${cls.id}`;
+          const selectedInvIds = state.choices.selections[invSlotId] ?? [];
+          const selectedPactIds = state.choices.selections[`pact-boon-${cls.id}`] ?? [];
+
+          const optById = new Map<string, CompendiumOptionalFeature>(
+            compendium.optionalFeatures.map((o) => [o.id, o])
+          );
+          const selectedPactNamesLower = new Set<string>();
+          for (const pid of selectedPactIds) {
+            const pObj = optById.get(pid);
+            if (pObj) selectedPactNamesLower.add(pObj.name.trim().toLowerCase());
+          }
+
+          // Map each selected invocation ID to its normalized name (so an invocation checks OTHER selected invocations)
+          const selectedInvNameById = new Map<string, string>();
+          for (const sid of selectedInvIds) {
+            const sObj = optById.get(sid);
+            if (sObj) selectedInvNameById.set(sid, sObj.name.trim().toLowerCase());
+          }
+
+          const hasHexOrCurseFeature =
+            Boolean(knownSpellNames?.has('hex')) ||
+            Boolean(
+              subclassUnlocked &&
+                entry.subclass &&
+                /hexblade/i.test(`${entry.subclass.id} ${entry.subclass.name}`)
+            ) ||
+            [...selectedInvNameById.values()].some((n) => n === 'sign of ill omen');
+
+          // Warlock cantrips known by this character (for 2024 Agonizing/Repelling Blast & Eldritch Spear)
+          const warlockCantripIds = new Set(
+            state.choices.selections[`cantrips-${cls.id}`] ??
+              (isStarting ? state.choices.selections['cantrips'] ?? [] : [])
+          );
+          const warlockCantrips = knownCantrips.filter(
+            (sp) =>
+              sp.level === 0 &&
+              (warlockCantripIds.has(sp.id) || sp.classes.includes('warlock'))
+          );
+          const hasDamageCantrip = warlockCantrips.some((sp) =>
+            /\bdamage\b/i.test(sp.description ?? '')
+          );
+          const hasAttackRollDamageCantrip = warlockCantrips.some(
+            (sp) =>
+              /\bdamage\b/i.test(sp.description ?? '') &&
+              /\b(?:spell attack|attack roll|melee attack|ranged attack)\b/i.test(
+                sp.description ?? ''
+              )
+          );
+
+          const evaluateInvocationUnmetReasons = (inv: CompendiumOptionalFeature): string[] => {
+            const pd = inv.prerequisiteData;
+            if (!pd) return [];
+            const reasons: string[] = [];
+
+            if (pd.warlockLevel && level < pd.warlockLevel) {
+              reasons.push(`Requires Warlock ${pd.warlockLevel}`);
+            }
+
+            // Other selected invocations (excluding self) + selected 2014 Pact Boons
+            const otherActiveFeatureNames = new Set<string>(selectedPactNamesLower);
+            for (const [sid, sName] of selectedInvNameById.entries()) {
+              if (sid !== inv.id) otherActiveFeatureNames.add(sName);
+            }
+
+            if (pd.pactBoon) {
+              const pactPhrase = `pact of the ${pd.pactBoon.toLowerCase()}`;
+              if (!otherActiveFeatureNames.has(pactPhrase)) {
+                reasons.push(`Requires Pact of the ${pd.pactBoon}`);
+              }
+            }
+
+            if (pd.requiredInvocations && pd.requiredInvocations.length > 0) {
+              for (const reqInv of pd.requiredInvocations) {
+                if (!otherActiveFeatureNames.has(reqInv.trim().toLowerCase())) {
+                  reasons.push(`Requires ${reqInv}`);
+                }
+              }
+            }
+
+            if (pd.requiredSpells && pd.requiredSpells.length > 0) {
+              for (const reqSpell of pd.requiredSpells) {
+                const lower = reqSpell.trim().toLowerCase();
+                const met =
+                  lower === 'hex'
+                    ? hasHexOrCurseFeature
+                    : Boolean(knownSpellNames?.has(lower));
+                if (!met) {
+                  reasons.push(`Requires ${reqSpell}`);
+                }
+              }
+            }
+
+            if (pd.damageCantripAttackRoll) {
+              if (!hasAttackRollDamageCantrip) {
+                reasons.push('Requires Warlock attack-roll damage cantrip');
+              }
+            } else if (pd.damageCantrip) {
+              if (!hasDamageCantrip) {
+                reasons.push('Requires Warlock damage cantrip');
+              }
+            }
+
+            return reasons;
+          };
+
           slots.push({
-            id: `eldritch-invocations-${cls.id}`,
+            id: invSlotId,
             kind: 'optional-feature',
             title: `Eldritch Invocations (Choose ${invCount})`,
             sourceLabel: `Warlock Lv ${level}`,
             unlockLevel: state.ruleset === '2024' ? 1 : 2,
             maxSelections: invCount,
-            options: invocations.map((inv) => ({
-              id: inv.id,
-              label: inv.name,
-              subtitle: inv.prerequisite ?? inv.source,
-              source: inv.source,
-              description: inv.description,
-            })),
+            options: invocations.map((inv) => {
+              const unmet = evaluateInvocationUnmetReasons(inv);
+              return {
+                id: inv.id,
+                label: inv.name,
+                subtitle: inv.prerequisite ?? inv.source,
+                source: inv.source,
+                description: inv.description,
+                disabled: unmet.length > 0,
+                disabledReason: unmet.length > 0 ? unmet.join(' · ') : undefined,
+              };
+            }),
           });
         }
       }

@@ -481,7 +481,9 @@ export function ChoiceSlotCard({
 
   const selectedIds = state.choices.selections[slot.id] ?? [];
   const validSelectedCount = selectedIds.filter((id) =>
-    slot.options.some((o) => o.id === id && !o.disabled)
+    slot.kind === 'optional-feature'
+      ? slot.options.some((o) => o.id === id)
+      : slot.options.some((o) => o.id === id && !o.disabled)
   ).length;
   const isComplete = validSelectedCount >= slot.maxSelections;
 
@@ -546,13 +548,23 @@ export function ChoiceSlotCard({
           <div className="mt-2 flex flex-wrap gap-1.5">
             {selectedOptions.map((opt) => {
               const offFilter = !isOptionInFilter(opt.id, opt.source);
+              const unmetPrereq = Boolean(opt.disabled && opt.disabledReason);
               return (
                 <span
                   key={opt.id}
-                  title={opt.description}
-                  className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-200"
+                  title={unmetPrereq ? `Prerequisite not met: ${opt.disabledReason}` : opt.description}
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
+                    unmetPrereq
+                      ? 'border-zinc-500 bg-zinc-900/90 text-zinc-200'
+                      : 'border-zinc-700 bg-zinc-900 text-zinc-200'
+                  }`}
                 >
                   <span>{opt.label}</span>
+                  {unmetPrereq && (
+                    <span className="rounded border border-zinc-500 bg-zinc-950 px-1 font-mono text-[8px] text-zinc-200">
+                      Unmet: {opt.disabledReason}
+                    </span>
+                  )}
                   {offFilter && (
                     <span
                       title="Outside active sourcebook filter"
@@ -672,8 +684,14 @@ export function ChoiceSlotCard({
                             </span>
                           )}
                           {opt.disabled && opt.disabledReason && (
-                            <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[8px] text-zinc-500">
-                              {opt.disabledReason}
+                            <span
+                              className={`rounded border px-1 font-mono text-[8px] ${
+                                selected
+                                  ? 'border-zinc-500 bg-zinc-900 text-zinc-200'
+                                  : 'border-zinc-800 bg-zinc-950 text-zinc-500'
+                              }`}
+                            >
+                              {selected ? `Unmet: ${opt.disabledReason}` : opt.disabledReason}
                             </span>
                           )}
                           {offFilter && (

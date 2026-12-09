@@ -266,6 +266,17 @@ export interface CompendiumSpell {
   };
 }
 
+export interface InvocationPrerequisiteData {
+  warlockLevel?: number;
+  pactBoon?: 'Blade' | 'Chain' | 'Tome' | 'Talisman' | string;
+  requiredInvocations?: string[];
+  requiredSpells?: string[];
+  /** 2024 Agonizing Blast / Eldritch Spear / Repelling Blast: requires a Warlock cantrip that deals damage */
+  damageCantrip?: boolean;
+  /** 2024 Repelling Blast: requires a Warlock cantrip that deals damage via an attack roll */
+  damageCantripAttackRoll?: boolean;
+}
+
 export interface CompendiumOptionalFeature {
   id: string;
   name: string;
@@ -273,6 +284,7 @@ export interface CompendiumOptionalFeature {
   edition: Ruleset;
   featureTypes: string[];
   prerequisite?: string;
+  prerequisiteData?: InvocationPrerequisiteData;
   costLabel?: string;
   innateSpells?: InnateSpellGrant[];
   description: string;

@@ -513,6 +513,22 @@ export interface ComputedAttack {
   notes?: string[];
 }
 
+export interface ComputedSpeciesAction {
+  id: string;
+  name: string;
+  sourceLabel: string;
+  actionType: 'Action' | 'Bonus Action' | 'Reaction' | 'Attack' | 'Special';
+  attackBonus?: number;
+  abilityUsed?: AbilityKey;
+  saveDc?: number;
+  saveAbility?: string;
+  damageOrEffect?: string;
+  rangeOrArea?: string;
+  resourceId?: string;
+  usesLabel?: string;
+  summary: string;
+}
+
 export interface AvailableCombatBuff {
   id: string;
   label: string;
@@ -1081,6 +1097,7 @@ export interface CharacterSheet {
   passiveInsight: number;
   passiveInvestigation: number;
   attacks: ComputedAttack[];
+  speciesActions: ComputedSpeciesAction[];
   inventory: ComputedInventoryItem[];
   totalWeight: number;
   spellcasting: ComputedSpellcasting;

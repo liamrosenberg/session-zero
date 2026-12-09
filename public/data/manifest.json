@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T04:29:00.719Z",
+  "generatedAt": "2026-12-09T05:07:15.671Z",
   "sourceType": "5etools-src",
   "counts": {
     "classes": 26,
@@ -30,7 +30,7 @@
       "bytes": 1044825
     },
     "optionalfeatures.json": {
-      "bytes": 105305
+      "bytes": 108455
     },
     "items.json": {
       "bytes": 247811
