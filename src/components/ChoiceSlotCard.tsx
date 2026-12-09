@@ -39,6 +39,7 @@ export function ChoiceSlotCard({
 }: ChoiceSlotCardProps) {
   const [search, setSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [showSecondaryLanguages, setShowSecondaryLanguages] = useState(false);
   const [expandedOptions, setExpandedOptions] = useState<Record<string, boolean>>({});
 
   const toggleOptionExpanded = (optId: string) => {
@@ -746,6 +747,115 @@ export function ChoiceSlotCard({
             </div>
           </div>
         )}
+      </div>
+    );
+  }
+
+  // 3b. Grouped Language Picker (Standard vs Rare / Exotic with optional collapsible Rare group)
+  if (slot.kind === 'language') {
+    const standardOptions = slot.options.filter((o) => o.group === 'Standard');
+    const secondaryOptions = slot.options.filter((o) => o.group !== 'Standard');
+    const secondaryLabel =
+      slot.meta?.secondaryGroupLabel ??
+      secondaryOptions[0]?.group ??
+      (state.ruleset === '2024' ? 'Rare' : 'Exotic');
+    const hasSelectedSecondary = secondaryOptions.some((o) => selectedIds.includes(o.id));
+    const secondaryVisible =
+      !slot.meta?.secondaryGroupCollapsible || showSecondaryLanguages || hasSelectedSecondary;
+
+    const renderChip = (opt: (typeof slot.options)[number]) => {
+      const selected = selectedIds.includes(opt.id);
+      const maxedOut = !selected && validSelectedCount >= slot.maxSelections;
+      const disabled = !selected && Boolean(opt.disabled || maxedOut);
+
+      return (
+        <button
+          key={opt.id}
+          type="button"
+          disabled={disabled}
+          title={opt.disabledReason}
+          onClick={() => onToggleSelection(slot.id, opt.id, slot.maxSelections)}
+          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition ${
+            selected
+              ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+              : opt.disabled
+                ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-600 line-through'
+                : maxedOut
+                  ? 'cursor-not-allowed border-zinc-800/70 bg-zinc-950 text-zinc-600'
+                  : 'border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+          }`}
+        >
+          {selected && <Check className="h-3 w-3" />}
+          <span>{opt.label}</span>
+        </button>
+      );
+    };
+
+    return (
+      <div className="rounded-lg border border-zinc-800/90 bg-zinc-950/60 p-3.5">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div>
+            <h4 className="text-xs font-semibold text-zinc-100">{slot.title}</h4>
+            <p className="text-[11px] text-zinc-500">{slot.sourceLabel}</p>
+          </div>
+          <span
+            className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${
+              isComplete
+                ? 'border-zinc-800 bg-zinc-900 text-zinc-400'
+                : 'border-zinc-700 bg-zinc-950 text-zinc-100'
+            }`}
+          >
+            {validSelectedCount}/{slot.maxSelections}
+          </span>
+        </div>
+
+        {slot.meta?.reminderNote && (
+          <p className="mb-2.5 rounded border border-zinc-800/80 bg-zinc-900/50 px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-400">
+            {slot.meta.reminderNote}
+          </p>
+        )}
+
+        <div className="space-y-2.5">
+          {standardOptions.length > 0 && (
+            <div>
+              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                Standard
+              </div>
+              <div className="flex flex-wrap gap-1.5">{standardOptions.map(renderChip)}</div>
+            </div>
+          )}
+
+          {secondaryOptions.length > 0 && (
+            <div className={standardOptions.length > 0 ? 'border-t border-zinc-800/70 pt-2' : ''}>
+              {slot.meta?.secondaryGroupCollapsible && !hasSelectedSecondary ? (
+                <button
+                  type="button"
+                  onClick={() => setShowSecondaryLanguages((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500 transition hover:text-zinc-300"
+                >
+                  {secondaryVisible ? (
+                    <ChevronDown className="h-3 w-3" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3" />
+                  )}
+                  <span>
+                    {secondaryLabel} Languages (DM Permission)
+                  </span>
+                </button>
+              ) : (
+                <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                  {secondaryLabel}
+                </div>
+              )}
+
+              {secondaryVisible && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {secondaryOptions.map(renderChip)}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     );
   }

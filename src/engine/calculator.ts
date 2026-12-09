@@ -69,6 +69,13 @@ import {
 import { computeClassResources, type MagicItemChargeResource } from './resources';
 import { buildChoiceSlots, getWeaponMasteryCount, type ResolvedClassSlotMeta } from './choiceSlots';
 import {
+  buildLanguageChoiceSlots,
+  collectLanguageGrants,
+  isPlaceholderLanguageString,
+  normalizeLanguageName,
+  sortAndDedupeLanguages,
+} from '../rules/languages';
+import {
   BARBARIAN_WILD_MAGIC_TABLE,
   DIVINE_SOUL_AFFINITIES,
   GENIE_KINDS,
@@ -584,9 +591,6 @@ export function computeCharacterSheet(
     (t) => !replacedTraitSet.has(t.name.trim().toLowerCase())
   );
   const mergedSpeciesTraits = [...baseSpeciesTraits, ...(subOption?.traits ?? [])];
-  const mergedSpeciesLanguages = subOption?.replacesLanguages
-    ? [...new Set(subOption.languages ?? [])]
-    : [...new Set([...(species?.languages ?? []), ...(subOption?.languages ?? [])])];
   const mergedSpeciesDarkvision =
     Math.max(species?.darkvision ?? 0, subOption?.darkvision ?? 0) || undefined;
   const mergedSpeciesSpeed: SpeciesSpeed = {
@@ -6078,6 +6082,48 @@ export function computeCharacterSheet(
     wizardPreparedLimit,
   };
 
+  // 14b. Edition-Aware Language Grants (2024 vs 2014) + Custom Languages
+  const languageGrantSummary = collectLanguageGrants({
+    ruleset: state.ruleset,
+    species,
+    subOption,
+    background,
+    resolvedClasses: resolvedClasses.map((e) => ({
+      cls: e.cls,
+      subclass: e.subclass,
+      level: e.level,
+      subclassUnlocked: Boolean(
+        e.subclass && e.level >= getEffectiveSubclassUnlockLevel(e.cls, state.ruleset)
+      ),
+    })),
+    activeFeats,
+  });
+
+  const chosenLanguages: string[] = [];
+  for (const spec of languageGrantSummary.choiceSpecs) {
+    const picked = readSelection(state.choices.selections, spec.id)
+      .map(normalizeLanguageName)
+      .filter((l) => l && !isPlaceholderLanguageString(l))
+      .slice(0, spec.maxSelections);
+    chosenLanguages.push(...picked);
+  }
+  const customLanguages = (state.customLanguages ?? [])
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const finalLanguages = sortAndDedupeLanguages([
+    ...languageGrantSummary.fixedLanguages,
+    ...chosenLanguages,
+    ...customLanguages,
+  ]);
+
+  const languageSlots = buildLanguageChoiceSlots(
+    languageGrantSummary.choiceSpecs,
+    state.ruleset,
+    languageGrantSummary.fixedLanguages,
+    customLanguages,
+    state.choices.selections
+  );
+
   // 15. Choice Slots
   const choiceSlots = buildChoiceSlots({
     state,
@@ -6094,6 +6140,7 @@ export function computeCharacterSheet(
     allProficientSkills,
     fixedToolProficiencies,
     weaponProficiencies: rawWeaponProfs,
+    languageSlots,
   });
 
   // 16. Class, Feat & Magic Item Charge Resource Pools & Mixed Hit Dice Pools
@@ -7122,13 +7169,7 @@ export function computeCharacterSheet(
         size: species.size,
         speed: mergedSpeciesSpeed,
         darkvision: mergedSpeciesDarkvision,
-        languages: mergeUnique(
-          mergedSpeciesLanguages.length > 0 ? mergedSpeciesLanguages : ['Common'],
-          moonBardEntry ? ['Druidic'] : [],
-          knowledgeClericEntry ? ['+2 Chosen Languages (Knowledge)'] : [],
-          mastermindEntry ? ['+2 Chosen Languages (Mastermind)'] : [],
-          gooWarlockEntry ? ['Telepathy 30 ft (Awakened Mind)'] : []
-        ),
+        languages: finalLanguages,
         traits: mergedSpeciesTraits,
       }
     : null;
@@ -7215,13 +7256,7 @@ export function computeCharacterSheet(
       armor: formattedArmorProfLabels,
       weapons: [...new Set(rawWeaponProfs)],
       tools: mergeUnique(rawToolProfs.map(formatToolProficiencyLabel)),
-      languages: mergeUnique(
-        mergedSpeciesLanguages.length > 0 ? mergedSpeciesLanguages : ['Common'],
-        moonBardEntry ? ['Druidic'] : [],
-        knowledgeClericEntry ? ['+2 Chosen Languages (Knowledge)'] : [],
-        mastermindEntry ? ['+2 Chosen Languages (Mastermind)'] : [],
-        gooWarlockEntry ? ['Telepathy 30 ft (Awakened Mind)'] : []
-      ),
+      languages: finalLanguages,
     },
   };
 }

@@ -4724,14 +4724,15 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(compendium.manifest?.monsterSources).toContain('MPP');
     expect(compendium.manifest?.sourceLabels?.MPP).toBe("Morte's Planar Parade");
 
-    // 2. VRGR-lineage species expose flexible ASI & Common + Any 1 language
+    // 2. VRGR-lineage species expose flexible ASI & Common + 1 language choice
     const yuanTi = compendium.races.find((r) => r.id === 'yuan-ti-mpmm')!;
     expect(yuanTi.abilityChoice).toEqual({
       from: ['str', 'dex', 'con', 'int', 'wis', 'cha'],
       count: 3,
       amount: 1,
     });
-    expect(yuanTi.languages).toEqual(['Common', 'Any 1 language']);
+    expect(yuanTi.languages).toEqual(['Common']);
+    expect(yuanTi.languageChoices).toEqual([{ choose: 1, pool: 'any' }]);
 
     // 3. Subrace overwrite metadata suppresses replaced base traits (MTF Tiefling replaces Infernal Legacy)
     const dispaterTiefling = computeCharacterSheet(
@@ -4819,5 +4820,124 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(egwSpells.every((s) => s.classes.includes('wizard'))).toBe(true);
     const fireBolt = compendium.spells.find((s) => s.name === 'Fire Bolt' && s.edition === '2024');
     expect(fireBolt?.scalingLevelDice).toBeDefined();
+  });
+
+  it('enforces edition-accurate 2024 (5.5e) and 2014 (5e) language rules, cross-slot deduping, and custom languages', () => {
+    // 1. 2024 (5.5e): Ignores species/background languages (even legacy 2014 Elf + Acolyte),
+    //    auto-grants Common, generates Starting Languages (2) with Standard + collapsible Rare,
+    //    plus Druid (Druidic), Rogue (Thieves' Cant + 1 choice), and Ranger Lv 2 (Deft Explorer +2 choices).
+    const hero2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'elf-phb', // 2014 Elf grants Elvish -> MUST be ignored in 2024
+        backgroundId: 'acolyte-phb', // 2014 Acolyte grants +2 languages -> MUST be ignored in 2024
+        classes: [
+          { classId: 'druid-xphb', subclassId: null, level: 1 },
+          { classId: 'rogue-xphb', subclassId: null, level: 1 },
+          { classId: 'ranger-xphb', subclassId: null, level: 2 },
+        ],
+        customLanguages: ['Quori'],
+        choices: {
+          selections: {
+            'languages-starting-2024': ['Dwarvish', 'Draconic'],
+            'languages-rogue-thieves-cant-rogue-xphb': ['Sylvan'],
+            'languages-ranger-deft-explorer-ranger-xphb': ['Celestial', 'Undercommon'],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+
+    // Must NOT include legacy Elvish or background slot
+    expect(hero2024.proficiencies.languages).not.toContain('Elvish');
+    expect(hero2024.choiceSlots.some((s) => s.id.startsWith('languages-species'))).toBe(false);
+    expect(hero2024.choiceSlots.some((s) => s.id.startsWith('languages-background'))).toBe(false);
+
+    // Starting Languages slot: max 2, Common excluded, Standard + collapsible Rare group
+    const startSlot = hero2024.choiceSlots.find((s) => s.id === 'languages-starting-2024')!;
+    expect(startSlot).toBeDefined();
+    expect(startSlot.kind).toBe('language');
+    expect(startSlot.maxSelections).toBe(2);
+    expect(startSlot.options.some((o) => o.id === 'Common')).toBe(false);
+    expect(startSlot.options.some((o) => o.id === 'Common Sign Language' && o.group === 'Standard')).toBe(true);
+    expect(startSlot.options.some((o) => o.id === 'Draconic' && o.group === 'Standard')).toBe(true);
+    expect(startSlot.options.some((o) => o.id === 'Sylvan' && o.group === 'Rare')).toBe(true);
+    expect(startSlot.meta?.secondaryGroupCollapsible).toBe(true);
+    // Druidic & Thieves' Cant already known -> disabled; Sylvan selected in Rogue slot -> disabled in Starting slot
+    expect(startSlot.options.find((o) => o.id === 'Druidic')?.disabled).toBe(true);
+    expect(startSlot.options.find((o) => o.id === "Thieves' Cant")?.disabled).toBe(true);
+    expect(startSlot.options.find((o) => o.id === 'Sylvan')?.disabled).toBe(true);
+
+    // Rogue & Ranger bonus slots present and disable Dwarvish/Draconic already picked in Starting slot
+    const rogueLangSlot = hero2024.choiceSlots.find((s) => s.id === 'languages-rogue-thieves-cant-rogue-xphb')!;
+    expect(rogueLangSlot?.maxSelections).toBe(1);
+    expect(rogueLangSlot.options.find((o) => o.id === 'Dwarvish')?.disabled).toBe(true);
+    const rangerLangSlot = hero2024.choiceSlots.find((s) => s.id === 'languages-ranger-deft-explorer-ranger-xphb')!;
+    expect(rangerLangSlot?.maxSelections).toBe(2);
+
+    // Deduplicated & alphabetically sorted final list including custom language Quori
+    expect(hero2024.proficiencies.languages).toEqual([
+      'Celestial',
+      'Common',
+      'Draconic',
+      'Druidic',
+      'Dwarvish',
+      'Quori',
+      'Sylvan',
+      "Thieves' Cant",
+      'Undercommon',
+    ]);
+
+    // 2. 2014 (5e): Uses Species (fixed + choice), Background (fixed + choice), Class, Subclass & Feat (Linguist)
+    const linguistFeat = compendium.feats.find((f) => f.id === 'linguist-phb')!;
+    const hero2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'half-elf-phb', // Common, Elvish + 1 Standard choice
+        backgroundId: 'acolyte-phb', // +2 Standard choices
+        classes: [
+          { classId: 'cleric-phb', subclassId: 'cleric-knowledge-phb', level: 4 }, // Knowledge +2 choices
+        ],
+        choices: {
+          selections: {
+            'languages-species': ['Gnomish'],
+            'languages-background': ['Dwarvish', 'Giant'],
+            'languages-knowledge-cleric-cleric-phb': ['Celestial', 'Infernal'],
+            [`languages-feat-${linguistFeat.id}`]: ['Draconic', 'Primordial', 'Sylvan'],
+          },
+          asiChoices: {
+            'asi-cleric-phb-lv-4': { mode: 'feat', featId: linguistFeat.id },
+          },
+        },
+      }),
+      compendium
+    );
+
+    // No 2024 starting languages slot in 2014 mode
+    expect(hero2014.choiceSlots.some((s) => s.id === 'languages-starting-2024')).toBe(false);
+    // In 2014 tables, Draconic is Exotic (not Standard)
+    const speciesLangSlot = hero2014.choiceSlots.find((s) => s.id === 'languages-species')!;
+    expect(speciesLangSlot.maxSelections).toBe(1);
+    expect(speciesLangSlot.options.find((o) => o.id === 'Draconic')?.group).toBe('Exotic');
+    expect(speciesLangSlot.options.find((o) => o.id === 'Elvish')?.disabled).toBe(true);
+    expect(speciesLangSlot.options.find((o) => o.id === 'Common')?.disabled).toBe(true);
+
+    const bgLangSlot = hero2014.choiceSlots.find((s) => s.id === 'languages-background')!;
+    expect(bgLangSlot.maxSelections).toBe(2);
+    expect(bgLangSlot.options.find((o) => o.id === 'Gnomish')?.disabled).toBe(true);
+
+    expect(hero2014.proficiencies.languages).toEqual([
+      'Celestial',
+      'Common',
+      'Draconic',
+      'Dwarvish',
+      'Elvish',
+      'Giant',
+      'Gnomish',
+      'Infernal',
+      'Primordial',
+      'Sylvan',
+    ]);
   });
 });

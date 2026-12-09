@@ -3373,8 +3373,19 @@ export function SheetPane({
                 </div>
                 <div>
                   <dt className="text-[11px] font-medium text-zinc-500">Languages</dt>
-                  <dd className="mt-0.5 text-zinc-200">
-                    {sheet.proficiencies.languages.join(', ')}
+                  <dd className="mt-1 flex flex-wrap gap-1.5">
+                    {sheet.proficiencies.languages.length > 0 ? (
+                      sheet.proficiencies.languages.map((lang) => (
+                        <span
+                          key={`plang-${lang}`}
+                          className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-200"
+                        >
+                          {lang}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-zinc-400">Common</span>
+                    )}
                   </dd>
                 </div>
               </dl>

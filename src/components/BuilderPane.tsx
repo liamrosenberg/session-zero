@@ -254,6 +254,7 @@ export function BuilderPane({
   };
 
   const [nameDraft, setNameDraft] = useState(state.name);
+  const [customLanguageDraft, setCustomLanguageDraft] = useState('');
   const nameDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingNameRef = useRef<string | null>(null);
   const prevCharIdForNameRef = useRef(state.id);
@@ -1675,6 +1676,87 @@ export function BuilderPane({
               onUpdateBonusFeatAbility={onUpdateBonusFeatAbility}
             />
           ))}
+
+          {/* Custom / Setting-Specific Languages */}
+          <div className="rounded-lg border border-zinc-800/90 bg-zinc-950/60 p-3.5">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-semibold text-zinc-100">Custom Languages</h4>
+                <p className="text-[11px] text-zinc-500">
+                  Add setting-specific or DM-granted tongues (preserved across rulesets)
+                </p>
+              </div>
+              <span className="font-mono text-[10px] text-zinc-500">
+                {sheet.proficiencies.languages.length} known
+              </span>
+            </div>
+
+            {(state.customLanguages ?? []).length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {(state.customLanguages ?? []).map((lang) => (
+                  <span
+                    key={`custom-lang-${lang}`}
+                    className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-200"
+                  >
+                    <span>{lang}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onPatchState({
+                          customLanguages: (state.customLanguages ?? []).filter(
+                            (l) => l.toLowerCase() !== lang.toLowerCase()
+                          ),
+                        })
+                      }
+                      aria-label={`Remove ${lang}`}
+                      className="text-zinc-500 hover:text-zinc-100"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={customLanguageDraft}
+                onChange={(e) => setCustomLanguageDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const cleaned = customLanguageDraft.trim();
+                    if (!cleaned) return;
+                    const existing = state.customLanguages ?? [];
+                    if (!existing.some((l) => l.toLowerCase() === cleaned.toLowerCase())) {
+                      onPatchState({ customLanguages: [...existing, cleaned] });
+                    }
+                    setCustomLanguageDraft('');
+                  }
+                }}
+                placeholder="e.g. Quori, Thayan, Qualith..."
+                className="min-w-0 flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-500"
+              />
+              <button
+                type="button"
+                disabled={!customLanguageDraft.trim()}
+                onClick={() => {
+                  const cleaned = customLanguageDraft.trim();
+                  if (!cleaned) return;
+                  const existing = state.customLanguages ?? [];
+                  if (!existing.some((l) => l.toLowerCase() === cleaned.toLowerCase())) {
+                    onPatchState({ customLanguages: [...existing, cleaned] });
+                  }
+                  setCustomLanguageDraft('');
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Plus className="h-3 w-3" />
+                Add
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </section>

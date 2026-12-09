@@ -306,6 +306,8 @@ export interface CharacterState {
   rpNotes?: CharacterRpNotes;
   /** Character familiars, subclass pets, mounts, and custom companions */
   companions?: CharacterCompanion[];
+  /** Manually added custom / setting-specific languages (preserved across editions) */
+  customLanguages?: string[];
   /** Subclass-specific live play trackers & configuration */
   subclassTrackers?: SubclassTrackerState;
   choices: CharacterChoices;
@@ -323,13 +325,15 @@ export type ChoiceSlotKind =
   | 'origin-feat'
   | 'optional-feature'
   | 'weapon-mastery'
-  | 'tool-proficiency';
+  | 'tool-proficiency'
+  | 'language';
 
 export interface ChoiceOption {
   id: string;
   label: string;
   subtitle?: string;
   source?: string;
+  group?: string;
   description?: string;
   disabled?: boolean;
   disabledReason?: string;
@@ -348,6 +352,8 @@ export interface ChoiceSlot {
     maxSpellLevel?: number;
     spellListLabel?: string;
     reminderNote?: string;
+    secondaryGroupCollapsible?: boolean;
+    secondaryGroupLabel?: string;
   };
 }
 

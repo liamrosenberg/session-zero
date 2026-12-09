@@ -18,6 +18,7 @@ import type {
   DefenseProfile,
   InnateSpellGrant,
   ItemCategory,
+  LanguageChoiceSpec,
   MulticlassProficiencies,
   Ruleset,
   SkillKey,
@@ -2170,6 +2171,8 @@ export function transformBackgrounds(rawBackgrounds: RawRecord[]): CompendiumBac
       }
 
       const startingEquipment = parseStartingEquipmentPackages(bg.startingEquipment);
+      const { languages: bgLanguages, languageChoices: bgLanguageChoices } =
+        parseLanguageProficiencies(bg.languageProficiencies);
 
       return {
         id: `${slugify(name)}-${slugify(source)}`,
@@ -2179,6 +2182,8 @@ export function transformBackgrounds(rawBackgrounds: RawRecord[]): CompendiumBac
         skillProficiencies: skills,
         ...(skillChoices ? { skillChoices } : {}),
         toolProficiencies: tools,
+        ...(bgLanguages.length > 0 ? { languages: bgLanguages } : {}),
+        ...(bgLanguageChoices.length > 0 ? { languageChoices: bgLanguageChoices } : {}),
         abilityOptions: abilityOptionsSet.size > 0 ? [...abilityOptionsSet] : undefined,
         originFeat,
         ...(originFeatCategory ? { originFeatCategory } : {}),
@@ -2231,6 +2236,9 @@ export function transformFeats(rawFeats: RawRecord[]): CompendiumFeat[] {
         }
       }
 
+      const { languages: featLanguages, languageChoices: featLanguageChoices } =
+        parseLanguageProficiencies(feat.languageProficiencies);
+
       return {
         id: `${slugify(name)}-${slugify(source)}`,
         name,
@@ -2239,6 +2247,8 @@ export function transformFeats(rawFeats: RawRecord[]): CompendiumFeat[] {
         category: typeof feat.category === 'string' ? feat.category : undefined,
         prerequisite: formatPrerequisite(feat.prerequisite),
         abilityBonuses: abilityBonuses.length > 0 ? abilityBonuses : undefined,
+        ...(featLanguages.length > 0 ? { languages: featLanguages } : {}),
+        ...(featLanguageChoices.length > 0 ? { languageChoices: featLanguageChoices } : {}),
         description: flattenEntries(feat.entries),
       };
     })
@@ -2478,23 +2488,55 @@ function parseRaceSpeed(rawSpeed: unknown): SpeciesSpeed {
   return { walk: 30 };
 }
 
-function parseRaceLanguages(rawLangs: unknown): string[] {
-  if (!Array.isArray(rawLangs)) return [];
+function formatLanguageKey(rawKey: string): string {
+  const cleaned = stripFiveToolsTags(rawKey).split('|')[0].trim().replace(/\u2019/g, "'");
+  if (!cleaned) return '';
+  if (cleaned.toLowerCase() === "thieves' cant" || cleaned.toLowerCase() === 'thieves cant') {
+    return "Thieves' Cant";
+  }
+  return cleaned.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+}
+
+function parseLanguageProficiencies(rawLangs: unknown): {
+  languages: string[];
+  languageChoices: LanguageChoiceSpec[];
+} {
+  if (!Array.isArray(rawLangs) || rawLangs.length === 0) {
+    return { languages: [], languageChoices: [] };
+  }
+  const primary = rawLangs.find((obj) => obj && typeof obj === 'object') as RawRecord | undefined;
+  if (!primary) return { languages: [], languageChoices: [] };
+
   const langs = new Set<string>();
-  for (const obj of rawLangs) {
-    if (!obj || typeof obj !== 'object') continue;
-    for (const [k, v] of Object.entries(obj as RawRecord)) {
-      if (k === 'anyStandard' && typeof v === 'number') {
-        langs.add(`Any ${v} language${v > 1 ? 's' : ''}`);
-      } else if (k === 'choose' && v && typeof v === 'object') {
-        const count = Number((v as RawRecord).count ?? 1);
-        langs.add(`Choose ${count}`);
-      } else if (v === true) {
-        langs.add(k.replace(/\b\w/g, (ch) => ch.toUpperCase()));
+  const languageChoices: LanguageChoiceSpec[] = [];
+
+  for (const [k, v] of Object.entries(primary)) {
+    if (k === 'other') continue;
+    if (k === 'anyStandard' && typeof v === 'number' && v > 0) {
+      languageChoices.push({ choose: Math.floor(v), pool: 'standard' });
+    } else if (k === 'any' && typeof v === 'number' && v > 0) {
+      languageChoices.push({ choose: Math.floor(v), pool: 'any' });
+    } else if (k === 'choose' && v && typeof v === 'object') {
+      const rec = v as RawRecord;
+      const count = Math.max(1, Math.floor(Number(rec.count ?? 1)));
+      const from = Array.isArray(rec.from)
+        ? (rec.from as string[])
+            .filter((item) => String(item).trim().toLowerCase() !== 'other')
+            .map((item) => formatLanguageKey(String(item)))
+            .filter(Boolean)
+        : [];
+      if (from.length > 0) {
+        languageChoices.push({ choose: count, from });
+      } else {
+        languageChoices.push({ choose: count, pool: 'any' });
       }
+    } else if (v === true) {
+      const formatted = formatLanguageKey(k);
+      if (formatted) langs.add(formatted);
     }
   }
-  return [...langs];
+
+  return { languages: [...langs], languageChoices };
 }
 
 function parseRaceAbilities(rawAbility: unknown): {
@@ -2933,7 +2975,9 @@ export function transformRaces(
 
     let { abilityBonuses, abilityChoice } = parseRaceAbilities(effectiveBase.ability);
     const { skillProficiencies, skillChoices } = parseRaceSkills(effectiveBase.skillProficiencies);
-    let languages = parseRaceLanguages(effectiveBase.languageProficiencies);
+    const parsedBaseLangs = parseLanguageProficiencies(effectiveBase.languageProficiencies);
+    let languages = parsedBaseLangs.languages;
+    const languageChoices: LanguageChoiceSpec[] = [...parsedBaseLangs.languageChoices];
 
     // 5etools `lineage: "VRGR"` (MPMM, AAG, VRGR, FTD, WBtW, DSotDQ, SCC) encodes flexible ASI (+2/+1 or +1/+1/+1)
     // and Common + 1 extra language
@@ -2942,8 +2986,9 @@ export function transformRaces(
       if (!abilityBonuses && !abilityChoice && edition === '2014') {
         abilityChoice = { from: [...ABILITY_KEYS], count: 3, amount: 1 };
       }
-      if (languages.length === 0) {
-        languages = ['Common', 'Any 1 language'];
+      if (languages.length === 0 && languageChoices.length === 0) {
+        languages = ['Common'];
+        languageChoices.push({ choose: 1, pool: 'any' });
       }
     }
 
@@ -2969,7 +3014,7 @@ export function transformRaces(
 
           const subAb = parseRaceAbilities(sub.ability);
           const subSk = parseRaceSkills(sub.skillProficiencies);
-          const subLangs = parseRaceLanguages(sub.languageProficiencies);
+          const subLangMeta = parseLanguageProficiencies(sub.languageProficiencies);
           const subSpells = parseAdditionalSpellsArray(sub.additionalSpells);
 
           const ow = sub.overwrite && typeof sub.overwrite === 'object' ? (sub.overwrite as RawRecord) : null;
@@ -2989,7 +3034,10 @@ export function transformRaces(
             kind: 'subrace',
             speed: sub.speed !== undefined ? parseRaceSpeed(sub.speed) : undefined,
             darkvision: typeof sub.darkvision === 'number' ? sub.darkvision : undefined,
-            languages: subLangs.length > 0 ? subLangs : undefined,
+            languages: subLangMeta.languages.length > 0 ? subLangMeta.languages : undefined,
+            ...(subLangMeta.languageChoices.length > 0
+              ? { languageChoices: subLangMeta.languageChoices }
+              : {}),
             abilityBonuses: subAb.abilityBonuses,
             abilityChoice: subAb.abilityChoice,
             skillProficiencies: subSk.skillProficiencies.length > 0 ? subSk.skillProficiencies : undefined,
@@ -3044,6 +3092,7 @@ export function transformRaces(
       speed: parseRaceSpeed(effectiveBase.speed),
       darkvision: typeof effectiveBase.darkvision === 'number' ? effectiveBase.darkvision : undefined,
       languages: languages.length > 0 ? languages : ['Common'],
+      ...(languageChoices.length > 0 ? { languageChoices } : {}),
       abilityBonuses,
       abilityChoice,
       skillProficiencies,

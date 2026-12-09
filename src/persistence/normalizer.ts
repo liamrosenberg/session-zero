@@ -904,6 +904,16 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
         ? rawChoices.bonusFeatAbility
         : undefined,
     },
+    customLanguages: Array.isArray(raw.customLanguages)
+      ? [
+          ...new Set(
+            raw.customLanguages
+              .filter((x: unknown): x is string => typeof x === 'string')
+              .map((s: string) => s.trim())
+              .filter((s: string) => s.length > 0 && s.length <= 60)
+          ),
+        ]
+      : [],
     companions: sanitizeCharacterCompanions(raw.companions),
   };
 }

@@ -83,6 +83,7 @@ export interface ChoiceSlotBuildInput {
   allProficientSkills: Set<SkillKey>;
   fixedToolProficiencies?: Set<string>;
   weaponProficiencies?: string[];
+  languageSlots?: ChoiceSlot[];
 }
 
 export function getWeaponMasteryCount(
@@ -142,6 +143,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     allProficientSkills,
     fixedToolProficiencies,
     weaponProficiencies,
+    languageSlots = [],
   } = input;
 
   const slots: ChoiceSlot[] = [];
@@ -339,6 +341,11 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         description: o.description,
       })),
     });
+  }
+
+  // 3c. Edition-Aware Language Choice Slots (2024 Starting/Class/Feat, 2014 Species/Background/Class/Feat)
+  for (const langSlot of languageSlots) {
+    slots.push(langSlot);
   }
 
   const featsForEdition = featsForRuleset;

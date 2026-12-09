@@ -82,6 +82,7 @@ export function createDefaultCharacter(
       asiChoices: {},
       backgroundAbilityBonus: undefined,
     },
+    customLanguages: [],
     companions: [],
   };
 }

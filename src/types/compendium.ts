@@ -133,6 +133,12 @@ export interface SpeciesTrait {
   description: string;
 }
 
+export interface LanguageChoiceSpec {
+  choose: number;
+  pool?: 'standard' | 'any';
+  from?: string[];
+}
+
 export interface SpeciesSubOption {
   id: string;
   name: string;
@@ -142,6 +148,7 @@ export interface SpeciesSubOption {
   speed?: Partial<SpeciesSpeed>;
   darkvision?: number;
   languages?: string[];
+  languageChoices?: LanguageChoiceSpec[];
   abilityBonuses?: Partial<Record<AbilityKey, number>>;
   abilityChoice?: {
     from: AbilityKey[];
@@ -176,6 +183,7 @@ export interface CompendiumRace {
   speed: SpeciesSpeed;
   darkvision?: number;
   languages: string[];
+  languageChoices?: LanguageChoiceSpec[];
   abilityBonuses?: Partial<Record<AbilityKey, number>>;
   abilityChoice?: {
     from: AbilityKey[];
@@ -209,6 +217,8 @@ export interface CompendiumBackground {
     from: SkillKey[];
   };
   toolProficiencies: string[];
+  languages?: string[];
+  languageChoices?: LanguageChoiceSpec[];
   abilityOptions?: AbilityKey[];
   originFeat?: string;
   /** Optional feat category choice (e.g. "DG" for Ravenloft Dark Gift backgrounds) */
@@ -229,6 +239,8 @@ export interface CompendiumFeat {
     choose?: { from: AbilityKey[]; count: number; amount: number };
     fixed?: Partial<Record<AbilityKey, number>>;
   }>;
+  languages?: string[];
+  languageChoices?: LanguageChoiceSpec[];
   description: string;
 }
 
