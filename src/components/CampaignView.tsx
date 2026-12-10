@@ -32,6 +32,7 @@ import type { CharacterSheet, CharacterState } from '../types/character';
 import {
   collectAvailableSources,
   getCoreSourcesForRuleset,
+  getEditionSources,
   getSourceLabel,
 } from '../data/sources';
 import {
@@ -187,6 +188,15 @@ export function CampaignView({
     return b.every((s) => setA.has(s.toUpperCase()));
   };
 
+  const all2024Sources = useMemo(
+    () => getEditionSources(availableSources, '2024', compendium.manifest?.sources2024),
+    [availableSources, compendium.manifest?.sources2024]
+  );
+  const all2014Sources = useMemo(
+    () => getEditionSources(availableSources, '2014', compendium.manifest?.sources2024),
+    [availableSources, compendium.manifest?.sources2024]
+  );
+
   const is2024CoreActive = useMemo(
     () => sourcesEqual(allowedSources, getCoreSourcesForRuleset('2024')),
     [allowedSources]
@@ -194,6 +204,14 @@ export function CampaignView({
   const is2014CoreActive = useMemo(
     () => sourcesEqual(allowedSources, getCoreSourcesForRuleset('2014')),
     [allowedSources]
+  );
+  const isAll2024Active = useMemo(
+    () => all2024Sources.length > 0 && sourcesEqual(allowedSources, all2024Sources),
+    [allowedSources, all2024Sources]
+  );
+  const isAll2014Active = useMemo(
+    () => all2014Sources.length > 0 && sourcesEqual(allowedSources, all2014Sources),
+    [allowedSources, all2014Sources]
   );
 
   // Reset transient sourcebook status when switching campaigns
@@ -644,6 +662,28 @@ export function CampaignView({
                     }`}
                   >
                     2014 Core
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void commitAllowedSources(all2024Sources)}
+                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                      isAll2024Active
+                        ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                    }`}
+                  >
+                    All 2024
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void commitAllowedSources(all2014Sources)}
+                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                      isAll2014Active
+                        ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                    }`}
+                  >
+                    All 2014
                   </button>
                 </div>
               </div>

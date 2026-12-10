@@ -58,6 +58,16 @@ export const WIZARD_SCHOLAR_SKILLS: readonly SkillKey[] = [
   'religion',
 ];
 
+/** 2024 (XPHB) Barbarian Level 3 Primal Knowledge eligible skills */
+export const BARBARIAN_PRIMAL_KNOWLEDGE_SKILLS: readonly SkillKey[] = [
+  'animal_handling',
+  'athletics',
+  'intimidation',
+  'nature',
+  'perception',
+  'survival',
+];
+
 export interface ArmorPreset {
   id: ArmorPresetId;
   name: string;
@@ -629,19 +639,21 @@ export function getEffectiveAsiLevels(
 
 /**
  * Returns the effective Expertise unlock levels for a class.
- * In 2024 rules, Ranger gains 1 Expertise at Level 1 via Deft Explorer (in addition to Lv 9).
+ * In 2024 rules, Ranger gains 1 Expertise at Level 2 (Deft Explorer) and 2 at Level 9 (Expertise) = 3 total.
  */
 export function getEffectiveExpertiseLevels(
   cls: { name: string; expertiseLevels: Array<{ level: number; count: number }>; edition?: Ruleset },
   ruleset: Ruleset
 ): Array<{ level: number; count: number }> {
-  const levels = [...cls.expertiseLevels];
   const is2024Ranger =
     cls.name.toLowerCase() === 'ranger' && (cls.edition ?? ruleset) === '2024';
-  if (is2024Ranger && !levels.some((e) => e.level === 1)) {
-    levels.push({ level: 1, count: 1 });
+  if (is2024Ranger) {
+    return [
+      { level: 2, count: 1 },
+      { level: 9, count: 2 },
+    ];
   }
-  return levels.sort((a, b) => a.level - b.level);
+  return [...cls.expertiseLevels].sort((a, b) => a.level - b.level);
 }
 
 // ============================================================================

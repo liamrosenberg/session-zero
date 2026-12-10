@@ -97,8 +97,47 @@ export function getSourceLabel(code: string): string {
   );
 }
 
+/** Official 2024-edition sourcebook codes (kept in sync with scripts/ingest.ts SOURCES_2024) */
+export const SOURCES_2024_CODES = [
+  'XPHB',
+  'XDMG',
+  'XMM',
+  'XScreen',
+  'FreeRules2024',
+  'FRAiF',
+  'FRHoF',
+  'EFA',
+  'LFL',
+  'ABH',
+  'RHW',
+  'AU',
+  'PL',
+] as const;
+
+const SOURCES_2024_UPPER_SET = new Set(SOURCES_2024_CODES.map((s) => s.toUpperCase()));
+
 export function getCoreSourcesForRuleset(ruleset: Ruleset): string[] {
   return ruleset === '2024' ? ['XPHB', 'XDMG', 'XMM'] : ['PHB', 'DMG', 'MM'];
+}
+
+/**
+ * Returns every sourcebook code from `availableSources` belonging to the requested edition:
+ * - `2024`: all 2024-edition sourcebooks (matching `manifest.sources2024` / `SOURCES_2024_CODES`)
+ * - `2014`: all 2014-edition sourcebooks (excluding 2024-only sources)
+ */
+export function getEditionSources(
+  availableSources: string[],
+  edition: Ruleset,
+  manifestSources2024?: string[] | null
+): string[] {
+  const set2024 =
+    manifestSources2024 && manifestSources2024.length > 0
+      ? new Set(manifestSources2024.map((s) => s.trim().toUpperCase()))
+      : SOURCES_2024_UPPER_SET;
+  return availableSources.filter((code) => {
+    const is2024 = set2024.has(code.trim().toUpperCase());
+    return edition === '2024' ? is2024 : !is2024;
+  });
 }
 
 /**

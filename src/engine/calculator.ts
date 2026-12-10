@@ -48,6 +48,7 @@ import {
   ABILITY_LABELS,
   ABILITY_ORDER,
   ARMOR_PRESET_MAP,
+  BARBARIAN_PRIMAL_KNOWLEDGE_SKILLS,
   SKILLS,
   WIZARD_SCHOLAR_SKILLS,
   WEAPON_MASTERY_DESCRIPTIONS,
@@ -4673,6 +4674,25 @@ export function computeCharacterSheet(
     if (adjustDensityActive && adjustDensityMode === 'double' && key === 'str') {
       saveAdvReasons.push('Adjust Density (Double)');
     }
+    // #11: 2024 Barbarian Lv 2 Danger Sense — Advantage on DEX saving throws unless Incapacitated
+    const hasBarbDangerSense2024 = resolvedClasses.some(
+      (e) =>
+        e.cls.name.toLowerCase() === 'barbarian' &&
+        (state.ruleset === '2024' || e.cls.edition === '2024') &&
+        e.level >= 2
+    );
+    if (hasBarbDangerSense2024 && key === 'dex' && !condIncapacitated) {
+      saveAdvReasons.push('Danger Sense — unless Incapacitated');
+    }
+    // #10: 2024 Gnome Gnomish Cunning — Advantage on all INT, WIS, and CHA saving throws
+    const is2024Gnome = Boolean(
+      species &&
+        species.name.trim().toLowerCase() === 'gnome' &&
+        (species.edition === '2024' || species.source.toUpperCase() === 'XPHB')
+    );
+    if (is2024Gnome && (key === 'int' || key === 'wis' || key === 'cha')) {
+      saveAdvReasons.push('Gnomish Cunning');
+    }
     const saveDisadvReasons: string[] = [];
     if (exhaustion2014AttackSaveDisadv) {
       saveDisadvReasons.push(`Exhaustion Lv ${exhaustionLevel}`);
@@ -4872,6 +4892,24 @@ export function computeCharacterSheet(
     }
   }
 
+  const primalKnowledgeSkills = new Set<SkillKey>();
+  const primalKnowledgeAllowed = new Set<SkillKey>(BARBARIAN_PRIMAL_KNOWLEDGE_SKILLS);
+  for (const entry of resolvedClasses) {
+    if (
+      (state.ruleset === '2024' || entry.cls.edition === '2024') &&
+      entry.cls.name.toLowerCase() === 'barbarian' &&
+      entry.level >= 3
+    ) {
+      const chosenPk = readSelection(
+        state.choices.selections,
+        `skill-primal-knowledge-${entry.cls.id}`
+      ) as SkillKey[];
+      for (const sk of chosenPk.slice(0, 1)) {
+        if (primalKnowledgeAllowed.has(sk)) primalKnowledgeSkills.add(sk);
+      }
+    }
+  }
+
   const allProficientSkills = new Set<SkillKey>([
     ...backgroundSkills,
     ...speciesFixedSkills,
@@ -4879,6 +4917,7 @@ export function computeCharacterSheet(
     ...startingClassSkills,
     ...multiclassChosenSkills.keys(),
     ...subclassBonusSkills,
+    ...primalKnowledgeSkills,
     ...featSkillSources.keys(),
   ]);
 
@@ -4959,6 +4998,7 @@ export function computeCharacterSheet(
       if (startingClassSkills.has(def.key)) sources.push(startingClass.cls.name);
       const mcSource = multiclassChosenSkills.get(def.key);
       if (mcSource) sources.push(`${mcSource} (Multiclass)`);
+      if (primalKnowledgeSkills.has(def.key)) sources.push('Primal Knowledge');
       const fSources = featSkillSources.get(def.key);
       if (fSources) sources.push(...fSources);
     } else {
@@ -5109,7 +5149,14 @@ export function computeCharacterSheet(
     subclassInitiativeBonuses.push({ bonus: abilities.int.modifier, label: 'Tactical Wit' });
   }
 
+  const hasBarbFeralInstinct2024 = resolvedClasses.some(
+    (e) =>
+      e.cls.name.toLowerCase() === 'barbarian' &&
+      (state.ruleset === '2024' || e.cls.edition === '2024') &&
+      e.level >= 7
+  );
   const initiativeAdvantageSources: string[] = [];
+  if (hasBarbFeralInstinct2024) initiativeAdvantageSources.push('Feral Instinct');
   if (twilightClericEntry) initiativeAdvantageSources.push('Vigilant Blessing');
   if (championEntry && championIs2024) initiativeAdvantageSources.push('Remarkable Athlete');
   if (assassinEntry && assassinIs2024) initiativeAdvantageSources.push('Assassinate');
@@ -5152,6 +5199,20 @@ export function computeCharacterSheet(
     ...(exhaustionD20Penalty2024 > 0 ? [`Exhaustion −${exhaustionD20Penalty2024}`] : []),
   ];
 
+  // #30: 2024 Ranger Lv 6 Roving (+10 ft Speed + Climb & Swim Speed equal to Speed when not wearing Heavy Armor)
+  const isWearingHeavyArmorNow =
+    equippedArmorItem?.armorCategory === 'heavy' ||
+    (!equippedArmorItem && useLegacyArmor && legacyPreset.category === 'heavy');
+  const hasRangerRoving2024 =
+    !isWearingHeavyArmorNow &&
+    resolvedClasses.some(
+      (e) =>
+        e.cls.name.toLowerCase() === 'ranger' &&
+        (state.ruleset === '2024' || e.cls.edition === '2024') &&
+        e.level >= 6
+    );
+  const rovingSpeedBonus = hasRangerRoving2024 ? 10 : 0;
+
   const speedOverlayTotal = overlays.speedBonuses.reduce((sum, b) => sum + b.bonus, 0);
   const auraAlacrityBonus = gloryPaladinEntry && gloryPaladinEntry.level >= 7 ? 10 : 0;
   const infiltratorSpeedBonus = armorerEntry && armorerModel === 'infiltrator' ? 5 : 0;
@@ -5166,6 +5227,7 @@ export function computeCharacterSheet(
     0,
     mergedSpeciesSpeed.walk +
       speedOverlayTotal +
+      rovingSpeedBonus +
       (bladesongEffective ? 10 : 0) +
       auraAlacrityBonus +
       infiltratorSpeedBonus +
@@ -5175,6 +5237,7 @@ export function computeCharacterSheet(
   const speedBreakdown = [
     `${species ? species.name : 'Base'} ${mergedSpeciesSpeed.walk} ft`,
     ...overlays.speedBonuses.map((b) => `${b.label} +${b.bonus} ft`),
+    ...(rovingSpeedBonus > 0 ? ['Roving +10 ft'] : []),
     ...(bladesongEffective ? ['Bladesong +10 ft'] : []),
     ...(auraAlacrityBonus > 0 ? ['Aura of Alacrity +10 ft'] : []),
     ...(infiltratorSpeedBonus > 0 ? ['Infiltrator Armor +5 ft'] : []),
@@ -5194,13 +5257,17 @@ export function computeCharacterSheet(
       : mergedSpeciesSpeed.fly;
   const maxSwimCandidate = Math.max(
     mergedSpeciesSpeed.swim ?? 0,
+    hasRangerRoving2024 ? walkSpeed : 0,
     seaDruidEntry && seaDruidEntry.level >= 6 ? walkSpeed : 0,
     fathomlessWarlockEntry ? 40 : 0
   );
   let swimSpeed = maxSwimCandidate > 0 ? maxSwimCandidate : undefined;
-  let climbSpeed = thiefEntry
-    ? Math.max(mergedSpeciesSpeed.climb ?? 0, walkSpeed)
-    : mergedSpeciesSpeed.climb;
+  const maxClimbCandidate = Math.max(
+    mergedSpeciesSpeed.climb ?? 0,
+    hasRangerRoving2024 ? walkSpeed : 0,
+    thiefEntry ? walkSpeed : 0
+  );
+  let climbSpeed = maxClimbCandidate > 0 ? maxClimbCandidate : undefined;
 
   const applyFlatSpeedReduction = (loss: number) => {
     walkSpeed = Math.max(0, walkSpeed - loss);
@@ -5804,6 +5871,62 @@ export function computeCharacterSheet(
       sourceLabel: `Dread Allegiance (${scionSpec.label})`,
     });
   }
+  // #28, #3, #4: 2024 Always-Prepared Class Spells (Ranger Favored Enemy Hunter's Mark, Paladin's Smite Divine Smite, Paladin Faithful Steed Find Steed)
+  for (const entry of resolvedClasses) {
+    const clsLower = entry.cls.name.toLowerCase();
+    const clsIs2024 = state.ruleset === '2024' || entry.cls.edition === '2024';
+
+    if (clsLower === 'ranger' && clsIs2024 && entry.level >= 1) {
+      const hmUses =
+        entry.level >= 17 ? 6 : entry.level >= 13 ? 5 : entry.level >= 9 ? 4 : entry.level >= 5 ? 3 : 2;
+      const hmSpell =
+        compendium.spells.find((s) => s.id === 'hunters-mark-xphb') ??
+        lookupSpellByName("Hunter's Mark");
+      if (!uniqueSubclassSpells.some((s) => s.name.toLowerCase() === "hunter's mark")) {
+        uniqueSubclassSpells.push({
+          ...(hmSpell
+            ? toSpellEntry(hmSpell)
+            : { id: 'hunters-mark-xphb', name: "Hunter's Mark", level: 1 }),
+          subclassName: 'Favored Enemy',
+          className: entry.cls.name,
+          freeCastBadge: `${hmUses} Free/LR`,
+        });
+      }
+    }
+
+    if (clsLower === 'paladin' && clsIs2024 && entry.level >= 2) {
+      const smiteSpell =
+        compendium.spells.find((s) => s.id === 'divine-smite-xphb') ??
+        lookupSpellByName('Divine Smite');
+      if (!uniqueSubclassSpells.some((s) => s.name.toLowerCase() === 'divine smite')) {
+        uniqueSubclassSpells.push({
+          ...(smiteSpell
+            ? toSpellEntry(smiteSpell)
+            : { id: 'divine-smite-xphb', name: 'Divine Smite', level: 1 }),
+          subclassName: "Paladin's Smite",
+          className: entry.cls.name,
+          freeCastBadge: '1 Free/LR',
+        });
+      }
+    }
+
+    if (clsLower === 'paladin' && clsIs2024 && entry.level >= 5) {
+      const steedSpell =
+        compendium.spells.find((s) => s.id === 'find-steed-xphb') ??
+        lookupSpellByName('Find Steed');
+      if (!uniqueSubclassSpells.some((s) => s.name.toLowerCase() === 'find steed')) {
+        uniqueSubclassSpells.push({
+          ...(steedSpell
+            ? toSpellEntry(steedSpell)
+            : { id: 'find-steed-xphb', name: 'Find Steed', level: 2 }),
+          subclassName: 'Faithful Steed',
+          className: entry.cls.name,
+          freeCastBadge: '1 Free/LR',
+        });
+      }
+    }
+  }
+
   if (divineSoulEntry) {
     const affSpell = lookupSpellByName(divineSoulSpec.spellName);
     if (!uniqueSubclassSpells.some((s) => s.name.toLowerCase() === divineSoulSpec.spellName.toLowerCase())) {
@@ -6366,8 +6489,37 @@ export function computeCharacterSheet(
     effectiveDarkvisionFt = Math.max(effectiveDarkvisionFt, 300);
   }
 
+  const hasRangerFeralSense2024 = resolvedClasses.some(
+    (e) =>
+      e.cls.name.toLowerCase() === 'ranger' &&
+      (state.ruleset === '2024' || e.cls.edition === '2024') &&
+      e.level >= 18
+  );
+  if (hasRangerFeralSense2024) {
+    customMechanicNotes.push({
+      featureId: 'class-ranger-feral-sense-2024',
+      label: 'Feral Sense (Ranger Lv 18)',
+      effect: 'Blindsight 30 ft',
+    });
+  }
+  if (hasRangerRoving2024) {
+    customMechanicNotes.push({
+      featureId: 'class-ranger-roving-2024',
+      label: 'Roving (Ranger Lv 6)',
+      effect: `+10 ft Speed · Climb Speed ${climbSpeed ?? walkSpeed} ft & Swim Speed ${swimSpeed ?? walkSpeed} ft (no Heavy armor)`,
+    });
+  }
+  if (hasBarbFeralInstinct2024) {
+    customMechanicNotes.push({
+      featureId: 'class-barb-feral-instinct-2024',
+      label: 'Feral Instinct (Barbarian Lv 7)',
+      effect: 'Advantage on Initiative rolls',
+    });
+  }
+
   const senses = mergeUnique(
     effectiveDarkvisionFt > 0 ? [`Darkvision ${effectiveDarkvisionFt} ft`] : [],
+    hasRangerFeralSense2024 ? ['Blindsight 30 ft'] : [],
     gooWarlockEntry ? ['Telepathy 30 ft (Awakened Mind)'] : [],
     overlays.senses
   );

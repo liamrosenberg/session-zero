@@ -16,6 +16,7 @@ import {
   ABILITY_LABELS,
   ABILITY_ORDER,
   ALL_TOOL_OPTIONS,
+  BARBARIAN_PRIMAL_KNOWLEDGE_SKILLS,
   SKILLS,
   WIZARD_SCHOLAR_SKILLS,
   doesSubOptionReplaceBaseAbilities,
@@ -861,6 +862,35 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           })),
         });
       }
+    }
+
+    // 4a-ii. 2024 Barbarian Lv 3 — Primal Knowledge (+1 skill proficiency from Barbarian list)
+    if (
+      (state.ruleset === '2024' || cls.edition === '2024') &&
+      cls.name.toLowerCase() === 'barbarian' &&
+      level >= 3
+    ) {
+      const pkSlotId = `skill-primal-knowledge-${cls.id}`;
+      const pkSelected = new Set(state.choices.selections[pkSlotId] ?? []);
+      slots.push({
+        id: pkSlotId,
+        kind: 'skill',
+        title: 'Primal Knowledge (Choose 1)',
+        sourceLabel: `${cls.name} Lv 3 (2024)`,
+        unlockLevel: 3,
+        maxSelections: 1,
+        options: BARBARIAN_PRIMAL_KNOWLEDGE_SKILLS.map((skillKey) => {
+          const def = SKILL_LOOKUP[skillKey];
+          const alreadyProficient = allProficientSkills.has(skillKey) && !pkSelected.has(skillKey);
+          return {
+            id: skillKey,
+            label: def ? def.label : skillKey,
+            subtitle: def ? def.ability.toUpperCase() : undefined,
+            disabled: alreadyProficient,
+            disabledReason: alreadyProficient ? 'Already proficient' : undefined,
+          };
+        }),
+      });
     }
 
     // 4c. Expertise

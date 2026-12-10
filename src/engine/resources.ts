@@ -535,6 +535,17 @@ export function computeClassResources(
         useCounter: true,
       });
 
+      if (clsIs2024 && level >= 2) {
+        push({
+          id: 'paladin-free-divine-smite',
+          name: "Paladin's Smite (Free Cast)",
+          sourceLabel: 'Paladin Lv 2 (2024)',
+          max: 1,
+          recharge: 'long',
+          note: 'Cast Divine Smite without a spell slot',
+        });
+      }
+
       if (level >= 3) {
         const cdMax = clsIs2024 ? (level >= 11 ? 3 : 2) : 1;
         push({
@@ -543,6 +554,17 @@ export function computeClassResources(
           sourceLabel: `Paladin Lv ${level}`,
           max: cdMax,
           recharge: clsIs2024 ? 'short-1-long-all' : 'short',
+        });
+      }
+
+      if (clsIs2024 && level >= 5) {
+        push({
+          id: 'paladin-faithful-steed',
+          name: 'Faithful Steed (Free Cast)',
+          sourceLabel: 'Paladin Lv 5 (2024)',
+          max: 1,
+          recharge: 'long',
+          note: 'Cast Find Steed without a spell slot',
         });
       }
 
@@ -683,13 +705,16 @@ export function computeClassResources(
     // 10. Warlock
     if (className === 'warlock') {
       if (clsIs2024 && level >= 2) {
+        const isEldritchMaster = level >= 20;
         push({
           id: 'warlock-magical-cunning',
-          name: 'Magical Cunning',
-          sourceLabel: 'Warlock (2024)',
+          name: isEldritchMaster ? 'Magical Cunning (Eldritch Master)' : 'Magical Cunning',
+          sourceLabel: isEldritchMaster ? 'Warlock Lv 20 (2024)' : 'Warlock (2024)',
           max: 1,
           recharge: 'long',
-          note: 'Recover half Pact slots',
+          note: isEldritchMaster
+            ? 'Recover all expended Pact Magic spell slots'
+            : 'Recover half Pact slots (rounded up)',
         });
       }
       if (subclassUnlocked && subName.includes('hexblade')) {
@@ -838,6 +863,7 @@ export function computeClassResources(
           sourceLabel: `Ranger Lv ${level}`,
           max: hmUses,
           recharge: 'long',
+          note: "Free Hunter's Mark casts (always prepared)",
         });
       }
 

@@ -353,6 +353,8 @@ export interface CompendiumManifest {
   files: Record<string, { bytes: number }>;
   /** Distinct bestiary source codes (keeps monsters-index.json lazy-loaded while exposing monster-only sources in Campaign Settings) */
   monsterSources?: string[];
+  /** Official 2024-edition sourcebook codes recognized at ingest */
+  sources2024?: string[];
   /** Complete human-readable sourcebook titles generated from 5etools books.json & adventures.json */
   sourceLabels?: Record<string, string>;
 }

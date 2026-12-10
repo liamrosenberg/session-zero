@@ -14,6 +14,7 @@ import { ABILITY_ORDER, ABILITY_SHORT, formatSigned } from '../engine/constants'
 import {
   collectAvailableSources,
   getCoreSourcesForRuleset,
+  getEditionSources,
   getSourceLabel,
   isSourceAllowed,
   resolveEffectiveSourceSet,
@@ -251,6 +252,36 @@ export function BuilderPane({
       filteredCore.some((c) => c.toUpperCase() === s.toUpperCase())
     );
     setPersonalSources(matchingAvailable.length > 0 ? matchingAvailable : []);
+  };
+
+  const applyEditionSourcesPreset = (edition: '2014' | '2024') => {
+    const editionList = getEditionSources(
+      availableSources,
+      edition,
+      compendium.manifest?.sources2024
+    );
+    const permittedEdition = isCampaignRestricted
+      ? editionList.filter((s) => permittedUpperSet.has(s.toUpperCase()))
+      : editionList;
+    if (permittedEdition.length === permittedSources.length) {
+      setPersonalSources(null);
+    } else {
+      setPersonalSources(permittedEdition);
+    }
+  };
+
+  const isEditionPresetActive = (edition: '2014' | '2024'): boolean => {
+    if (!isPersonallyFiltered) return false;
+    const editionList = getEditionSources(
+      availableSources,
+      edition,
+      compendium.manifest?.sources2024
+    );
+    const target = isCampaignRestricted
+      ? editionList.filter((s) => permittedUpperSet.has(s.toUpperCase()))
+      : editionList;
+    if (target.length === 0 || target.length !== effectiveSourceSet.size) return false;
+    return target.every((s) => effectiveSourceSet.has(s.toUpperCase()));
   };
 
   const [nameDraft, setNameDraft] = useState(state.name);
@@ -562,7 +593,7 @@ export function BuilderPane({
                   </div>
 
                   {/* Quick Presets */}
-                  <div className="mt-2.5 flex items-center gap-1.5 border-b border-zinc-800/80 pb-2.5">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-b border-zinc-800/80 pb-2.5">
                     <button
                       type="button"
                       onClick={() => setPersonalSources(null)}
@@ -580,6 +611,28 @@ export function BuilderPane({
                       className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
                     >
                       Core Only ({state.ruleset})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyEditionSourcesPreset('2024')}
+                      className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                        isEditionPresetActive('2024')
+                          ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                          : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                      }`}
+                    >
+                      All 2024
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyEditionSourcesPreset('2014')}
+                      className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                        isEditionPresetActive('2014')
+                          ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                          : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                      }`}
+                    >
+                      All 2014
                     </button>
                     <span className="ml-auto font-mono text-[10px] text-zinc-500">
                       {effectiveSourceSet.size} active

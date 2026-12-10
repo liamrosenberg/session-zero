@@ -14,7 +14,7 @@ import {
   createCompanionFromTemplate,
   detectSuggestedCompanions,
 } from '../rules/companions';
-import { selectEntriesForRuleset } from '../data/sources';
+import { collectAvailableSources, getEditionSources, selectEntriesForRuleset } from '../data/sources';
 import { filterAndRankBySearch, normalizeSearchText } from '../utils/search';
 import {
   computeCantripScaling,
@@ -3477,15 +3477,16 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(legacyChampOn2024.subclassMeta.initiativeAdvantageSources).toBeUndefined();
     expect(legacyChampOn2024.initiative).toBe(3); // DEX +1 + ceil(3/2)=2 from 2014 Remarkable Athlete
 
-    // E15: 2024 Ranger Lv 1 Deft Explorer Expertise + Monk weapon eligibility (2024 Scimitar vs 2014 Greatclub)
-    const ranger1_2024 = computeCharacterSheet(
+    // E15: 2024 Ranger Lv 2 Deft Explorer Expertise (1 pick) + Monk weapon eligibility (2024 Scimitar vs 2014 Greatclub)
+    const ranger2_2024 = computeCharacterSheet(
       makeBaseState({
         ruleset: '2024',
-        classes: [{ classId: 'ranger-xphb', subclassId: null, level: 1 }],
+        classes: [{ classId: 'ranger-xphb', subclassId: null, level: 2 }],
       }),
       compendium
     );
-    expect(ranger1_2024.choiceSlots.some((s) => s.id === 'expertise-ranger-xphb-lv-1')).toBe(true);
+    const ranger2Exp = ranger2_2024.choiceSlots.find((s) => s.id === 'expertise-ranger-xphb-lv-2');
+    expect(ranger2Exp?.maxSelections).toBe(1);
 
     const monkScimitar2024 = computeCharacterSheet(
       makeBaseState({
@@ -5234,5 +5235,155 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
       compendium
     );
     expect(orc.speciesActions.find((a) => a.name === 'Adrenaline Rush')?.actionType).toBe('Bonus Action');
+  });
+
+  it('implements all 12 Pass 1 fixes: edition source presets, 2024 Ranger/Paladin/Barbarian/Gnome/Warlock rules, and WoW feature cleanup', () => {
+    // #1: Native Edition Source Presets (All 2024 vs All 2014)
+    const available = collectAvailableSources(compendium);
+    const all2024 = getEditionSources(available, '2024', compendium.manifest?.sources2024);
+    const all2014 = getEditionSources(available, '2014', compendium.manifest?.sources2024);
+    expect(all2024).toContain('XPHB');
+    expect(all2024).toContain('XDMG');
+    expect(all2024).toContain('XMM');
+    expect(all2024).not.toContain('PHB');
+    expect(all2014).toContain('PHB');
+    expect(all2014).toContain('XGE');
+    expect(all2014).not.toContain('XPHB');
+    expect(all2014.length + all2024.length).toBe(available.length);
+
+    // #28, #29, #30, #31: 2024 Ranger (Favored Enemy, 3 Expertises, Roving + WoW cleanup, Feral Sense)
+    const rangerClass = compendium.classes.find((c) => c.id === 'ranger-xphb')!;
+    expect(rangerClass.features.some((f) => /pet specialization/i.test(f.name))).toBe(false);
+
+    const rangerLv1 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'human-xphb',
+        classes: [{ classId: 'ranger-xphb', subclassId: null, level: 1 }],
+      }),
+      compendium
+    );
+    const hmSpellLv1 = rangerLv1.spellcasting.subclassSpells.find((s) => s.name === "Hunter's Mark");
+    expect(hmSpellLv1).toBeDefined();
+    expect(hmSpellLv1?.freeCastBadge).toBe('2 Free/LR');
+    expect(rangerLv1.resources.find((r) => r.id === 'ranger-favored-enemy')?.max).toBe(2);
+    // Lv 1 Ranger must NOT have any Expertise slot yet (Deft Explorer Expertise is at Lv 2)
+    expect(rangerLv1.choiceSlots.filter((s) => s.kind === 'expertise')).toHaveLength(0);
+
+    const rangerLv18 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'human-xphb',
+        classes: [{ classId: 'ranger-xphb', subclassId: null, level: 18 }],
+      }),
+      compendium
+    );
+    // #28: Lv 17-20 Favored Enemy = 6 free casts / LR
+    expect(rangerLv18.resources.find((r) => r.id === 'ranger-favored-enemy')?.max).toBe(6);
+    expect(
+      rangerLv18.spellcasting.subclassSpells.find((s) => s.name === "Hunter's Mark")?.freeCastBadge
+    ).toBe('6 Free/LR');
+    // #29: Exactly 3 total Expertises: Lv 2 (1) + Lv 9 (2)
+    const rangerExpSlots = rangerLv18.choiceSlots.filter((s) => s.kind === 'expertise');
+    expect(rangerExpSlots.map((s) => ({ lv: s.unlockLevel, max: s.maxSelections }))).toEqual([
+      { lv: 2, max: 1 },
+      { lv: 9, max: 2 },
+    ]);
+    // #30: Roving (+10 ft Speed, Climb & Swim = Speed when not wearing Heavy Armor)
+    expect(rangerLv18.speed.walk).toBe(40);
+    expect(rangerLv18.speed.climb).toBe(40);
+    expect(rangerLv18.speed.swim).toBe(40);
+    // Roving suppressed in Heavy Armor
+    const plateItem = compendium.items.find((i) => i.name === 'Plate Armor' && i.edition === '2024')!;
+    const rangerHeavy = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'human-xphb',
+        classes: [{ classId: 'ranger-xphb', subclassId: null, level: 6 }],
+        baseAbilities: { str: 16, dex: 14, con: 12, int: 10, wis: 14, cha: 10 },
+        inventory: [{ instanceId: 'heavy1', itemId: plateItem.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(rangerHeavy.speed.walk).toBe(30);
+    expect(rangerHeavy.speed.climb).toBeUndefined();
+    expect(rangerHeavy.speed.swim).toBeUndefined();
+    // #31: Feral Sense (Lv 18) -> Blindsight 30 ft in Senses & Active Mechanics
+    expect(rangerLv18.senses).toContain('Blindsight 30 ft');
+    expect(rangerLv18.activeMechanics.some((m) => m.label.includes('Feral Sense'))).toBe(true);
+
+    // #3 & #4: 2024 Paladin Always-Prepared Divine Smite (Lv 2) & Find Steed (Lv 5) + 1 Free/LR trackers
+    const paladin5 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'paladin-xphb', subclassId: null, level: 5 }],
+      }),
+      compendium
+    );
+    const smiteSp = paladin5.spellcasting.subclassSpells.find((s) => s.name === 'Divine Smite');
+    const steedSp = paladin5.spellcasting.subclassSpells.find((s) => s.name === 'Find Steed');
+    expect(smiteSp?.freeCastBadge).toBe('1 Free/LR');
+    expect(steedSp?.freeCastBadge).toBe('1 Free/LR');
+    expect(paladin5.resources.find((r) => r.id === 'paladin-free-divine-smite')?.max).toBe(1);
+    expect(paladin5.resources.find((r) => r.id === 'paladin-faithful-steed')?.max).toBe(1);
+
+    // #10, #11, #13, #14: 2024 Gnome Barbarian Lv 7 (Gnomish Cunning, Danger Sense, Primal Knowledge, Feral Instinct)
+    const barbClass = compendium.classes.find((c) => c.id === 'barbarian-xphb')!;
+    expect(barbClass.features.some((f) => /totems/i.test(f.name) && f.level === 3)).toBe(false);
+
+    const gnomeBarb7 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'gnome-xphb',
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 7 }],
+        choices: {
+          selections: {
+            'class-skills': ['athletics', 'perception'],
+            'skill-primal-knowledge-barbarian-xphb': ['survival'],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    // #10: Gnomish Cunning Adv on INT, WIS, CHA saves
+    expect(gnomeBarb7.savingThrows.int.advantage).toBe(true);
+    expect(gnomeBarb7.savingThrows.wis.advantage).toBe(true);
+    expect(gnomeBarb7.savingThrows.cha.advantage).toBe(true);
+    expect(gnomeBarb7.savingThrows.int.advantageReason).toContain('Gnomish Cunning');
+    // #11: Danger Sense Adv on DEX save (unless Incapacitated)
+    expect(gnomeBarb7.savingThrows.dex.advantage).toBe(true);
+    expect(gnomeBarb7.savingThrows.dex.advantageReason).toContain('Danger Sense');
+    // #13: Primal Knowledge choice slot + skill proficiency applied
+    const pkSlot = gnomeBarb7.choiceSlots.find((s) => s.id === 'skill-primal-knowledge-barbarian-xphb')!;
+    expect(pkSlot).toBeDefined();
+    expect(pkSlot.maxSelections).toBe(1);
+    expect(pkSlot.options.find((o) => o.id === 'athletics')?.disabled).toBe(true);
+    expect(gnomeBarb7.skills.find((s) => s.key === 'survival')?.proficiency).toBe('proficient');
+    // #14: Feral Instinct Adv on Initiative + Active Mechanics
+    expect(gnomeBarb7.subclassMeta.initiativeAdvantageSources).toContain('Feral Instinct');
+    expect(gnomeBarb7.activeMechanics.some((m) => m.label.includes('Feral Instinct'))).toBe(true);
+
+    // #34: 2024 Warlock Lv 20 Eldritch Master updates Magical Cunning resource note
+    const warlock19 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: null, level: 19 }],
+      }),
+      compendium
+    );
+    expect(warlock19.resources.find((r) => r.id === 'warlock-magical-cunning')?.note).toContain('half');
+
+    const warlock20 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'warlock-xphb', subclassId: null, level: 20 }],
+      }),
+      compendium
+    );
+    const mc20 = warlock20.resources.find((r) => r.id === 'warlock-magical-cunning')!;
+    expect(mc20.max).toBe(1);
+    expect(mc20.recharge).toBe('long');
+    expect(mc20.note).toContain('all expended Pact Magic');
   });
 });

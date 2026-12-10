@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T05:07:15.671Z",
+  "generatedAt": "2026-12-10T01:04:56.038Z",
   "sourceType": "5etools-src",
   "counts": {
     "classes": 26,
@@ -15,7 +15,7 @@
   },
   "files": {
     "classes.json": {
-      "bytes": 1876144
+      "bytes": 1872982
     },
     "races.json": {
       "bytes": 318400
@@ -153,6 +153,21 @@
     "XGE",
     "XMM",
     "XPHB"
+  ],
+  "sources2024": [
+    "XPHB",
+    "XDMG",
+    "XMM",
+    "XScreen",
+    "FreeRules2024",
+    "FRAiF",
+    "FRHoF",
+    "EFA",
+    "LFL",
+    "ABH",
+    "RHW",
+    "AU",
+    "PL"
   ],
   "sourceLabels": {
     "PHB": "Player's Handbook (2014)",

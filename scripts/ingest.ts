@@ -1742,6 +1742,7 @@ export function transformClasses(
   // Build multi-granularity lookup maps so omitted sources still match reliably
   const classFeatureMap = new Map<string, RawRecord>();
   for (const cf of classFeatures) {
+    if (isExcludedSource(cf.source)) continue;
     const n = String(cf.name).toLowerCase();
     const cn = String(cf.className).toLowerCase();
     const cs = String(cf.classSource ?? 'PHB').toLowerCase();
@@ -1758,6 +1759,7 @@ export function transformClasses(
 
   const subclassFeatureMap = new Map<string, RawRecord>();
   for (const sf of subclassFeatures) {
+    if (isExcludedSource(sf.source) || isExcludedSource(sf.subclassSource)) continue;
     const n = String(sf.name).toLowerCase();
     const cn = String(sf.className).toLowerCase();
     const cs = String(sf.classSource ?? 'PHB').toLowerCase();
@@ -1985,6 +1987,7 @@ export function transformClasses(
           Boolean((rawRef as RawRecord).gainSubclassFeature);
 
         const parsed = parseFeatureRefString(refString, name, source);
+        if (isExcludedSource(parsed.source)) continue;
         if (gainSubclass && !foundSubclassLevel) {
           subclassLevel = parsed.level;
           foundSubclassLevel = true;
@@ -1997,6 +2000,7 @@ export function transformClasses(
           parsed.level,
           parsed.source
         );
+        if (featRec && isExcludedSource(featRec.source)) continue;
 
         const lowerName = parsed.name.toLowerCase();
         if (lowerName === 'ability score improvement' || lowerName === 'epic boon') {
@@ -2012,7 +2016,9 @@ export function transformClasses(
             lowerName === 'deft explorer')
         ) {
           const count =
-            name.toLowerCase() === 'ranger' && edition === '2024' && parsed.level === 1 ? 1 : 2;
+            name.toLowerCase() === 'ranger' && edition === '2024' && lowerName === 'deft explorer'
+              ? 1
+              : 2;
           if (!expertiseLevels.some((e) => e.level === parsed.level)) {
             expertiseLevels.push({ level: parsed.level, count });
           }
@@ -4480,6 +4486,7 @@ async function writeSplitOutput(
   counts: CompendiumManifest['counts'],
   extras?: {
     monsterSources?: string[];
+    sources2024?: string[];
     sourceLabels?: Record<string, string>;
   }
 ): Promise<CompendiumManifest> {
@@ -4512,6 +4519,9 @@ async function writeSplitOutput(
     files,
     ...(extras?.monsterSources && extras.monsterSources.length > 0
       ? { monsterSources: extras.monsterSources }
+      : {}),
+    ...(extras?.sources2024 && extras.sources2024.length > 0
+      ? { sources2024: extras.sources2024 }
       : {}),
     ...(extras?.sourceLabels && Object.keys(extras.sourceLabels).length > 0
       ? { sourceLabels: extras.sourceLabels }
@@ -4737,6 +4747,7 @@ export async function ingestFiveToolsData(
     },
     {
       monsterSources,
+      sources2024: [...SOURCES_2024],
       sourceLabels,
     }
   );

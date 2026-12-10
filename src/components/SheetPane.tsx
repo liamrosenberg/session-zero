@@ -233,6 +233,7 @@ type SpellCastMode = 'standard' | 'cantrip' | 'innate' | 'ritual-only' | 'arcanu
 function ExpandableSpellRow({
   spell,
   badge,
+  freeCastBadge,
   rightNote,
   concentratingSpell,
   onToggleConcentration,
@@ -256,6 +257,7 @@ function ExpandableSpellRow({
 }: {
   spell: ComputedSpellEntry;
   badge?: string;
+  freeCastBadge?: string;
   rightNote?: string;
   concentratingSpell?: string | null;
   onToggleConcentration?: (spellName: string) => void;
@@ -514,6 +516,14 @@ function ExpandableSpellRow({
             {badge && (
               <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 text-[10px] text-zinc-400">
                 {badge}
+              </span>
+            )}
+            {freeCastBadge && (
+              <span
+                title="Free casts per Long Rest (does not expend a spell slot)"
+                className="rounded border border-zinc-600 bg-zinc-900 px-1.5 font-mono text-[9px] font-medium text-zinc-100"
+              >
+                {freeCastBadge}
               </span>
             )}
             {showDiscipleBadge && (
@@ -4416,11 +4426,15 @@ export function SheetPane({
             </div>
           )}
 
-          {/* Always-Prepared Subclass Spells */}
+          {/* Always-Prepared Class & Subclass Spells */}
           {displayedSubclassSpells.length > 0 && (
             <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
               <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
-                <span>Subclass Spells (Always Prepared)</span>
+                <span>
+                  {displayedSubclassSpells.some((sp) => Boolean(sp.freeCastBadge))
+                    ? 'Always Prepared Spells'
+                    : 'Subclass Spells (Always Prepared)'}
+                </span>
                 <span className="font-mono text-zinc-500">{displayedSubclassSpells.length}</span>
               </div>
               <ul className="divide-y divide-zinc-800/50">
@@ -4429,6 +4443,7 @@ export function SheetPane({
                     key={`${sp.subclassName}-${sp.id}`}
                     spell={sp}
                     badge={sp.subclassName}
+                    freeCastBadge={sp.freeCastBadge}
                     concentratingSpell={sheet.state.concentratingSpell}
                     onToggleConcentration={onToggleConcentration}
                     showCastButton={isPlayMode}
