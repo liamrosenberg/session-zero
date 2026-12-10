@@ -83,6 +83,8 @@ export function createDefaultCharacter(
       backgroundAbilityBonus: undefined,
     },
     customLanguages: [],
+    wildShapeKnownForms: [],
+    activeWildShapeFormId: null,
     companions: [],
   };
 }

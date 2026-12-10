@@ -23,6 +23,7 @@ import {
 import { filterAndRankBySearch } from '../utils/search';
 import { ChoiceSlotCard } from './ChoiceSlotCard';
 import { InventoryPanel } from './InventoryPanel';
+import { WildShapeKnownFormsSection } from './WildShapeKnownFormsSection';
 import {
   DIVINE_SOUL_AFFINITIES,
   GENIE_KINDS,
@@ -1701,6 +1702,23 @@ export function BuilderPane({
           )}
         </div>
       )}
+
+      {/* 2024 Druid Wild Shape Known Forms (Edit Mode) */}
+      <WildShapeKnownFormsSection
+        sheet={sheet}
+        readOnly={false}
+        showTransformControls={false}
+        campaignAllowedSources={campaignAllowedSources}
+        onUpdateWildShapeForms={(nextForms) =>
+          onPatchState({
+            wildShapeKnownForms: nextForms,
+            ...(state.activeWildShapeFormId &&
+            !nextForms.some((f) => f.monsterId === state.activeWildShapeFormId)
+              ? { activeWildShapeFormId: null }
+              : {}),
+          })
+        }
+      />
 
       {/* Unlocked Choice Slots */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">

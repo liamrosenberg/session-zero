@@ -33,7 +33,14 @@ import type {
   CurrencyPouch,
   CustomResourceEntry,
   SubclassTrackerState,
+  WildShapeKnownForm,
 } from '../types/character';
+import type { MonsterStatBlock } from '../types/monster';
+import { loadMonsterStatBlock } from '../data/monsters';
+import {
+  computeWildShapeEffectiveAc,
+  get2024WildShapeLimits,
+} from '../rules/companions';
 import {
   ABILITY_ORDER,
   ABILITY_SHORT,
@@ -64,6 +71,7 @@ import {
 import type { CastSpellRequest, ConcentrationPromptState, ShortRestRequest } from '../App';
 import { CharacterCompanionsPanel } from './CharacterCompanionsPanel';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
+import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
 import { PlayModeInventoryTab } from './PlayModeInventoryTab';
 import { PlayModeNotesTab } from './PlayModeNotesTab';
 
@@ -139,6 +147,17 @@ interface SheetPaneProps {
   onPatchSubclassTrackers?: (patch: Partial<SubclassTrackerState>) => void;
   onUpdateCompanions?: (
     updater: (prev: CharacterCompanion[]) => CharacterCompanion[]
+  ) => void;
+  onUpdateWildShapeForms?: (nextForms: WildShapeKnownForm[]) => void;
+  onTransformWildShape?: (
+    form: WildShapeKnownForm,
+    options: { expendUse: boolean; applyTempHp: boolean }
+  ) => void;
+  onRevertWildShape?: () => void;
+  onExpendWildShape?: () => void;
+  onSendCompanionToInitiative?: (
+    comp: CharacterCompanion,
+    computed: { ac: number; maxHp: number; monsterId?: string }
   ) => void;
   onApplyTempHpWithNotice?: (tempHp: number, notice?: string) => void;
   onResetResourceWithNotice?: (resourceId: string, notice?: string) => void;
@@ -1085,6 +1104,11 @@ export function SheetPane({
   onCastSpell,
   onPatchSubclassTrackers,
   onUpdateCompanions,
+  onUpdateWildShapeForms,
+  onTransformWildShape,
+  onRevertWildShape,
+  onExpendWildShape,
+  onSendCompanionToInitiative,
   onApplyTempHpWithNotice,
   onResetResourceWithNotice,
   onShortRest,
@@ -1278,6 +1302,73 @@ export function SheetPane({
     setOverrideSpellRestriction(false);
   }, [sheet.state.id, hasSpellcastingBlockers]);
 
+  // 2024 Druid Active Wild Shape state & lazy-loaded Beast stat block
+  const wildShapeLimits = useMemo(() => get2024WildShapeLimits(sheet), [sheet]);
+  const activeWildShapeFormId = wildShapeLimits.unlocked
+    ? sheet.state.activeWildShapeFormId ?? null
+    : null;
+  const activeWildShapeForm = useMemo(
+    () =>
+      activeWildShapeFormId
+        ? (sheet.state.wildShapeKnownForms ?? []).find(
+            (f) => f.monsterId === activeWildShapeFormId
+          ) ?? {
+            monsterId: activeWildShapeFormId,
+            name: activeWildShapeFormId.split('|')[0] || 'Beast Form',
+            source: activeWildShapeFormId.split('|')[1] || 'XMM',
+            cr: '0',
+          }
+        : null,
+    [activeWildShapeFormId, sheet.state.wildShapeKnownForms]
+  );
+  const [activeWildShapeBlock, setActiveWildShapeBlock] = useState<MonsterStatBlock | null>(null);
+  const [activeWildShapeLoading, setActiveWildShapeLoading] = useState(false);
+  const [activeWildShapeError, setActiveWildShapeError] = useState<string | null>(null);
+  const [wildShapeBannerStatOpen, setWildShapeBannerStatOpen] = useState(false);
+  const [wildShapeCombatStatOpen, setWildShapeCombatStatOpen] = useState(false);
+
+  useEffect(() => {
+    if (!activeWildShapeFormId) {
+      setActiveWildShapeBlock(null);
+      setActiveWildShapeLoading(false);
+      setActiveWildShapeError(null);
+      setWildShapeBannerStatOpen(false);
+      setWildShapeCombatStatOpen(false);
+      return;
+    }
+    let cancelled = false;
+    setActiveWildShapeLoading(true);
+    setActiveWildShapeError(null);
+    void loadMonsterStatBlock(activeWildShapeFormId)
+      .then((block) => {
+        if (!cancelled) setActiveWildShapeBlock(block);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setActiveWildShapeError(
+            err instanceof Error ? err.message : 'Failed to load Beast stat block.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setActiveWildShapeLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWildShapeFormId]);
+
+  const activeWildShapeAc = useMemo(() => {
+    if (!activeWildShapeForm) return null;
+    const rawBeastAc = activeWildShapeBlock?.ac ?? activeWildShapeForm.ac ?? 10;
+    const ac = computeWildShapeEffectiveAc(rawBeastAc, wildShapeLimits);
+    return {
+      ac,
+      raisedByMoon:
+        wildShapeLimits.moonAcFloor !== null && wildShapeLimits.moonAcFloor > rawBeastAc,
+    };
+  }, [activeWildShapeForm, activeWildShapeBlock, wildShapeLimits]);
+
   const isSpellcastingBlocked = hasSpellcastingBlockers && !overrideSpellRestriction;
   const spellcastingBlockTooltip = isSpellcastingBlocked
     ? sheet.spellcastingBlockedReasons.join(' · ')
@@ -1447,6 +1538,103 @@ export function SheetPane({
 
   return (
     <section className="space-y-4">
+      {/* 2024 Druid Active Wild Shape Banner (Top of Play Mode) */}
+      {isPlayMode && activeWildShapeForm && activeWildShapeAc && (
+        <div className="rounded-xl border border-zinc-400/90 bg-zinc-900/80 p-3.5">
+          <div className="flex flex-wrap items-start justify-between gap-2.5">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-zinc-950">
+                  Active Wild Shape
+                </span>
+                <span className="text-sm font-semibold text-zinc-50">
+                  {activeWildShapeBlock?.name ?? activeWildShapeForm.name}
+                </span>
+                <span className="font-mono text-[10px] text-zinc-400">
+                  CR {activeWildShapeBlock?.cr ?? activeWildShapeForm.cr}
+                  {activeWildShapeBlock?.size
+                    ? ` · ${activeWildShapeBlock.size}`
+                    : activeWildShapeForm.size
+                      ? ` · ${activeWildShapeForm.size}`
+                      : ''}
+                  {` · Up to ${wildShapeLimits.durationHours} hr`}
+                </span>
+                {wildShapeLimits.isCircleOfTheMoon && (
+                  <span className="rounded border border-zinc-600 bg-zinc-950 px-1.5 py-0.2 font-mono text-[9px] text-zinc-200">
+                    Circle of the Moon
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-300">
+                <span className="inline-flex items-center gap-1 font-mono text-[11px]">
+                  <Shield className="h-3 w-3 text-zinc-400" />
+                  AC <strong className="text-zinc-50">{activeWildShapeAc.ac}</strong>
+                  {activeWildShapeAc.raisedByMoon && (
+                    <span className="text-[10px] text-zinc-400">(13 + WIS floor)</span>
+                  )}
+                </span>
+                <span className="text-[11px] text-zinc-400">
+                  Speed{' '}
+                  <strong className="font-medium text-zinc-200">
+                    {activeWildShapeBlock?.speed ?? activeWildShapeForm.speed ?? '—'}
+                  </strong>
+                </span>
+                {activeWildShapeBlock?.senses && (
+                  <span className="text-[11px] text-zinc-400">
+                    Senses{' '}
+                    <strong className="font-medium text-zinc-200">
+                      {activeWildShapeBlock.senses}
+                    </strong>
+                  </span>
+                )}
+              </div>
+
+              <p className="text-[11px] text-zinc-400">
+                You retain your <strong className="font-medium text-zinc-200">INT / WIS / CHA</strong>{' '}
+                scores, your own <strong className="font-medium text-zinc-200">Hit Points</strong>,
+                and your skill &amp; saving throw proficiencies.
+              </p>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setWildShapeBannerStatOpen((v) => !v)}
+                className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+              >
+                <BookOpen className="h-3 w-3" />
+                {wildShapeBannerStatOpen ? 'Hide Stat Block' : 'Stat Block'}
+              </button>
+              {!readOnly && onRevertWildShape && (
+                <button
+                  type="button"
+                  onClick={onRevertWildShape}
+                  className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Revert
+                </button>
+              )}
+            </div>
+          </div>
+
+          {wildShapeBannerStatOpen && (
+            <div className="mt-3 rounded-lg border border-zinc-800 bg-zinc-950 p-3">
+              <MonsterStatBlockPanel
+                embedded
+                showDmBadge={false}
+                combatantName={activeWildShapeBlock?.name ?? activeWildShapeForm.name}
+                monsterId={activeWildShapeForm.monsterId}
+                statBlock={activeWildShapeBlock}
+                isLoading={activeWildShapeLoading}
+                error={activeWildShapeError}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Editorial Header + Rest Controls + Vitals + HP/Death Saves/Hit Dice/Conditions + Abilities */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-800/80 pb-4">
@@ -3073,6 +3261,59 @@ export function SheetPane({
           })()}
         </div>
 
+        {/* 2024 Druid Active Wild Shape Compact Strip inside Attacks & Actions */}
+        {isPlayMode && activeWildShapeForm && activeWildShapeAc && (
+          <div className="mb-2.5 rounded-lg border border-zinc-600/80 bg-zinc-950/85 p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded bg-zinc-100 px-1.5 py-0.2 font-mono text-[9px] font-semibold uppercase text-zinc-950">
+                  Wild Shape
+                </span>
+                <span className="font-semibold text-zinc-100">
+                  {activeWildShapeBlock?.name ?? activeWildShapeForm.name}
+                </span>
+                <span className="font-mono text-[10px] text-zinc-400">
+                  AC {activeWildShapeAc.ac}
+                  {activeWildShapeAc.raisedByMoon ? ' (13+WIS)' : ''} ·{' '}
+                  {activeWildShapeBlock?.speed ?? activeWildShapeForm.speed ?? '—'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setWildShapeCombatStatOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+                >
+                  <BookOpen className="h-2.5 w-2.5" />
+                  {wildShapeCombatStatOpen ? 'Hide Beast Actions' : 'Beast Actions'}
+                </button>
+                {!readOnly && onRevertWildShape && (
+                  <button
+                    type="button"
+                    onClick={onRevertWildShape}
+                    className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100"
+                  >
+                    Revert
+                  </button>
+                )}
+              </div>
+            </div>
+            {wildShapeCombatStatOpen && (
+              <div className="mt-2 rounded border border-zinc-800 bg-zinc-950 p-2.5">
+                <MonsterStatBlockPanel
+                  embedded
+                  showDmBadge={false}
+                  combatantName={activeWildShapeBlock?.name ?? activeWildShapeForm.name}
+                  monsterId={activeWildShapeForm.monsterId}
+                  statBlock={activeWildShapeBlock}
+                  isLoading={activeWildShapeLoading}
+                  error={activeWildShapeError}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
         {sheet.availableBuffs.some((b) => b.id === 'reckless-attack' && b.active) &&
           !sheet.brutalStrikeMeta?.active && (
             <p className="mb-2.5 rounded border border-zinc-700 bg-zinc-950/70 px-2.5 py-1.5 text-[11px] text-zinc-300">
@@ -3585,6 +3826,11 @@ export function SheetPane({
           readOnly={readOnly}
           campaignAllowedSources={campaignAllowedSources}
           onUpdateCompanions={onUpdateCompanions}
+          onExpendWildShape={onExpendWildShape}
+          onUpdateWildShapeForms={onUpdateWildShapeForms}
+          onTransformWildShape={onTransformWildShape}
+          onRevertWildShape={onRevertWildShape}
+          onSendCompanionToInitiative={onSendCompanionToInitiative}
         />
       )}
 

@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Eye,
   EyeOff,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -19,6 +20,7 @@ import type {
   CharacterSheet,
   CompanionCreatureType,
   CompanionEssence,
+  WildShapeKnownForm,
 } from '../types/character';
 import type { MonsterIndexEntry, MonsterStatBlock } from '../types/monster';
 import { generateCharacterId } from '../data/defaultCharacter';
@@ -27,13 +29,18 @@ import {
   ALL_FAMILIAR_FORMS,
   DRAKE_ESSENCES,
   FAMILIAR_CREATURE_TYPES,
+  WILD_COMPANION_NOTE,
   computeCompanionStats,
   createCompanionFromTemplate,
   detectSuggestedCompanions,
+  detectWildCompanionAccess,
+  get2024WildShapeLimits,
   getFamiliarMonsterId,
+  isMonsterEligibleForWildCompanion,
   type SubclassPetTemplateId,
 } from '../rules/companions';
 import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
+import { WildShapeKnownFormsSection } from './WildShapeKnownFormsSection';
 import { isSourceAllowed, normalizeAllowedSources } from '../data/sources';
 import { filterAndRankBySearch } from '../utils/search';
 
@@ -44,6 +51,17 @@ interface CharacterCompanionsPanelProps {
   onUpdateCompanions?: (
     updater: (prev: CharacterCompanion[]) => CharacterCompanion[]
   ) => void;
+  onExpendWildShape?: () => void;
+  onUpdateWildShapeForms?: (nextForms: WildShapeKnownForm[]) => void;
+  onTransformWildShape?: (
+    form: WildShapeKnownForm,
+    options: { expendUse: boolean; applyTempHp: boolean }
+  ) => void;
+  onRevertWildShape?: () => void;
+  onSendCompanionToInitiative?: (
+    comp: CharacterCompanion,
+    computed: { ac: number; maxHp: number; monsterId?: string }
+  ) => void;
 }
 
 export function CharacterCompanionsPanel({
@@ -51,13 +69,27 @@ export function CharacterCompanionsPanel({
   readOnly,
   campaignAllowedSources = null,
   onUpdateCompanions,
+  onExpendWildShape,
+  onUpdateWildShapeForms,
+  onTransformWildShape,
+  onRevertWildShape,
+  onSendCompanionToInitiative,
 }: CharacterCompanionsPanelProps) {
   const companions = sheet.state.companions ?? [];
   const suggestedTemplates = useMemo(() => detectSuggestedCompanions(sheet), [sheet]);
+  const hasWildCompanion = useMemo(() => detectWildCompanionAccess(sheet), [sheet]);
+  const wildShapeLimits = useMemo(() => get2024WildShapeLimits(sheet), [sheet]);
+  const wildShapeRes = sheet.resources.find((r) => r.id === 'druid-wild-shape') ?? null;
 
   // Add Companion drawer state
   const [addOpen, setAddOpen] = useState(false);
-  const [addMode, setAddMode] = useState<'familiar' | 'monster' | 'custom'>('monster');
+  const [addMode, setAddMode] = useState<'monster' | 'familiar' | 'wild-companion' | 'custom'>(
+    'monster'
+  );
+  const [wildCompQuery, setWildCompQuery] = useState('');
+  const [selectedWildCompBeast, setSelectedWildCompBeast] = useState<MonsterIndexEntry | null>(
+    null
+  );
   const [monsterIndex, setMonsterIndex] = useState<MonsterIndexEntry[] | null>(null);
   const [monsterLoading, setMonsterLoading] = useState(false);
   const [monsterError, setMonsterError] = useState<string | null>(null);
@@ -76,6 +108,9 @@ export function CharacterCompanionsPanel({
   // Inline HP & Temp HP controls
   const [hpDeltas, setHpDeltas] = useState<Record<string, string>>({});
   const [tempDrafts, setTempDrafts] = useState<Record<string, string>>({});
+  const [editingNameId, setEditingNameId] = useState<string | null>(null);
+  const [editingNameDraft, setEditingNameDraft] = useState('');
+  const [sentInitId, setSentInitId] = useState<string | null>(null);
 
   // Expandable full stat blocks for monsterId-backed companions
   const [expandedStatId, setExpandedStatId] = useState<string | null>(null);
@@ -125,8 +160,64 @@ export function CharacterCompanionsPanel({
     });
   }, [monsterIndex, monsterQuery, allowedSourceSet, showAllSources]);
 
+  const filteredWildCompBeasts = useMemo(() => {
+    if (!monsterIndex) return [];
+    const enforceSources = Boolean(allowedSourceSet && !showAllSources);
+    const pool = monsterIndex.filter((m) => {
+      if (!isMonsterEligibleForWildCompanion(m)) return false;
+      if (enforceSources && allowedSourceSet && !isSourceAllowed(m.source, allowedSourceSet)) {
+        return false;
+      }
+      return true;
+    });
+    return filterAndRankBySearch(pool, wildCompQuery, (m) => m.name, {
+      getSecondary: (m) => `${m.size} ${m.source} ${m.speed ?? ''}`,
+      limit: 30,
+    });
+  }, [monsterIndex, wildCompQuery, allowedSourceSet, showAllSources]);
+
+  const handleSummonWildCompanion = (expendWildShape: boolean) => {
+    if (readOnly || !onUpdateCompanions) return;
+    if (expendWildShape) {
+      onExpendWildShape?.();
+    }
+    if (selectedWildCompBeast) {
+      const created: CharacterCompanion = {
+        id: generateCharacterId(),
+        kind: 'familiar',
+        templateId: 'wild-companion',
+        summonSource: 'wild-companion',
+        name: draftName.trim() || selectedWildCompBeast.name,
+        form: selectedWildCompBeast.speed || selectedWildCompBeast.name.toLowerCase(),
+        creatureType: 'Fey',
+        monsterId: selectedWildCompBeast.id,
+        currentHp: selectedWildCompBeast.hp,
+        maxHp: selectedWildCompBeast.hp,
+        tempHp: 0,
+        ac: selectedWildCompBeast.ac,
+        notes: WILD_COMPANION_NOTE,
+        active: true,
+      };
+      onUpdateCompanions((prev) => [...prev, created]);
+    } else {
+      const created = createCompanionFromTemplate('wild-companion', sheet);
+      if (draftName.trim()) created.name = draftName.trim();
+      onUpdateCompanions((prev) => [...prev, created]);
+    }
+    setDraftName('');
+    setSelectedWildCompBeast(null);
+    setWildCompQuery('');
+    setAddOpen(false);
+  };
+
   const handleSummonTemplate = (templateId: SubclassPetTemplateId) => {
     if (readOnly || !onUpdateCompanions) return;
+    if (templateId === 'wild-companion') {
+      setAddMode('wild-companion');
+      setAddOpen(true);
+      ensureMonsterIndex();
+      return;
+    }
     const created = createCompanionFromTemplate(templateId, sheet);
     onUpdateCompanions((prev) => [...prev, created]);
   };
@@ -291,7 +382,43 @@ export function CharacterCompanionsPanel({
   const handleDeleteCompanion = (comp: CharacterCompanion) => {
     if (readOnly || !onUpdateCompanions) return;
     if (expandedStatId === comp.id) setExpandedStatId(null);
+    if (editingNameId === comp.id) setEditingNameId(null);
     onUpdateCompanions((prev) => prev.filter((c) => c.id !== comp.id));
+  };
+
+  const handleCommitRename = (comp: CharacterCompanion) => {
+    if (readOnly || !onUpdateCompanions) {
+      setEditingNameId(null);
+      return;
+    }
+    const cleaned = editingNameDraft.trim();
+    setEditingNameId(null);
+    if (!cleaned || cleaned === comp.name) return;
+    onUpdateCompanions((prev) =>
+      prev.map((c) => (c.id === comp.id ? { ...c, name: cleaned } : c))
+    );
+  };
+
+  const handleResummonWildCompanion = (comp: CharacterCompanion, maxHp: number) => {
+    if (readOnly || !onUpdateCompanions) return;
+    onUpdateCompanions((prev) =>
+      prev.map((c) =>
+        c.id === comp.id ? { ...c, active: true, currentHp: maxHp, maxHp } : c
+      )
+    );
+    onExpendWildShape?.();
+  };
+
+  const handleSendToInitiative = (
+    comp: CharacterCompanion,
+    computed: { ac: number; maxHp: number; monsterId?: string }
+  ) => {
+    if (!onSendCompanionToInitiative) return;
+    onSendCompanionToInitiative(comp, computed);
+    setSentInitId(comp.id);
+    window.setTimeout(() => {
+      setSentInitId((prev) => (prev === comp.id ? null : prev));
+    }, 2200);
   };
 
   const handleToggleStatBlock = (compId: string, monsterId: string) => {
@@ -323,13 +450,27 @@ export function CharacterCompanionsPanel({
       });
   };
 
-  // Read-only sheet with no companions: hide cleanly
-  if (readOnly && companions.length === 0) {
+  // Read-only sheet with no companions and no Wild Shape: hide cleanly
+  if (readOnly && companions.length === 0 && !wildShapeLimits.unlocked) {
     return null;
   }
 
   return (
-    <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+    <div className="space-y-4">
+      {wildShapeLimits.unlocked && (
+        <WildShapeKnownFormsSection
+          sheet={sheet}
+          readOnly={readOnly}
+          showTransformControls
+          campaignAllowedSources={campaignAllowedSources}
+          onUpdateWildShapeForms={onUpdateWildShapeForms}
+          onTransformWildShape={onTransformWildShape}
+          onRevertWildShape={onRevertWildShape}
+        />
+      )}
+
+      {(!readOnly || companions.length > 0) && (
+      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
@@ -391,6 +532,22 @@ export function CharacterCompanionsPanel({
               >
                 5etools Monster / Mount
               </button>
+              {hasWildCompanion && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddMode('wild-companion');
+                    ensureMonsterIndex();
+                  }}
+                  className={`rounded px-2 py-0.5 font-medium transition ${
+                    addMode === 'wild-companion'
+                      ? 'bg-zinc-100 text-zinc-950'
+                      : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  Wild Companion (Fey)
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setAddMode('familiar')}
@@ -427,7 +584,110 @@ export function CharacterCompanionsPanel({
             </button>
           </div>
 
-          {addMode === 'familiar' ? (
+          {addMode === 'wild-companion' ? (
+            <div className="space-y-2.5">
+              <p className="text-[11px] text-zinc-400">
+                {WILD_COMPANION_NOTE}. Choose any <strong className="text-zinc-200">CR 0 Beast</strong>{' '}
+                (summoned with the <strong className="text-zinc-200">Fey</strong> creature type).
+              </p>
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                  <input
+                    type="text"
+                    value={wildCompQuery}
+                    onFocus={ensureMonsterIndex}
+                    onChange={(e) => {
+                      setWildCompQuery(e.target.value);
+                      ensureMonsterIndex();
+                    }}
+                    placeholder="Search CR 0 Beast (e.g. Owl, Cat, Raven, Hawk, Spider, Weasel)..."
+                    className="w-full rounded border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  />
+                </div>
+                {allowedSourceSet && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllSources((v) => !v)}
+                    className={`shrink-0 rounded border px-2 py-1.5 text-[10px] font-medium transition ${
+                      showAllSources
+                        ? 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                        : 'border-zinc-600 bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
+                    }`}
+                  >
+                    {showAllSources ? 'All Sources' : 'Campaign Sources'}
+                  </button>
+                )}
+              </div>
+              <div className="max-h-36 overflow-y-auto rounded border border-zinc-800/80 bg-zinc-900/50">
+                {monsterLoading ? (
+                  <div className="py-4 text-center text-xs text-zinc-500">Loading CR 0 Beasts...</div>
+                ) : filteredWildCompBeasts.length === 0 ? (
+                  <div className="py-4 text-center text-xs text-zinc-500">
+                    No matching CR 0 Beasts.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-zinc-800/60">
+                    {filteredWildCompBeasts.map((m) => (
+                      <button
+                        key={`wc-${m.id}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedWildCompBeast(m);
+                          if (!draftName.trim()) setDraftName(m.name);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition ${
+                          selectedWildCompBeast?.id === m.id
+                            ? 'bg-zinc-800 text-zinc-50'
+                            : 'text-zinc-300 hover:bg-zinc-900'
+                        }`}
+                      >
+                        <span className="truncate">
+                          <strong className="font-medium">{m.name}</strong>{' '}
+                          <span className="font-mono text-[10px] text-zinc-500">
+                            ({m.source} · CR 0 · Fey)
+                          </span>
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] text-zinc-400">
+                          AC {m.ac} · HP {m.hp}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-[160px] flex-1">
+                  <label className="mb-1 block text-[10px] text-zinc-500">
+                    Custom Name (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftName}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    placeholder={selectedWildCompBeast?.name ?? 'e.g. Pip (Owl)'}
+                    className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={Boolean(wildShapeRes && wildShapeRes.remaining <= 0)}
+                  onClick={() => handleSummonWildCompanion(true)}
+                  className="rounded bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Summon (Expend 1 Wild Shape
+                  {wildShapeRes ? ` · ${wildShapeRes.remaining} left` : ''})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSummonWildCompanion(false)}
+                  className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+                >
+                  Summon (Spell Slot)
+                </button>
+              </div>
+            </div>
+          ) : addMode === 'familiar' ? (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
               <div className="sm:col-span-4">
                 <label className="mb-1 block text-[10px] text-zinc-500">Familiar Form</label>
@@ -642,16 +902,62 @@ export function CharacterCompanionsPanel({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-semibold text-zinc-100">{comp.name}</span>
+                      {!readOnly && editingNameId === comp.id ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={editingNameDraft}
+                          onChange={(e) => setEditingNameDraft(e.target.value)}
+                          onBlur={() => handleCommitRename(comp)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              handleCommitRename(comp);
+                            } else if (e.key === 'Escape') {
+                              setEditingNameId(null);
+                            }
+                          }}
+                          className="rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.5 text-sm font-semibold text-zinc-100 outline-none"
+                        />
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-sm font-semibold text-zinc-100">
+                          {comp.name}
+                          {!readOnly && onUpdateCompanions && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingNameId(comp.id);
+                                setEditingNameDraft(comp.name);
+                              }}
+                              title={`Rename ${comp.name}`}
+                              className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                          )}
+                        </span>
+                      )}
                       <span className="rounded border border-zinc-700/90 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] text-zinc-300">
                         {computed.typeBadge}
                       </span>
+                      {(comp.summonSource === 'wild-companion' ||
+                        comp.templateId === 'wild-companion') && (
+                        <span
+                          title="2024 Wild Companion overrides the Beast's creature type to Fey"
+                          className="rounded border border-zinc-400 bg-zinc-800 px-1.5 py-0.2 font-mono text-[9px] font-semibold text-zinc-100"
+                        >
+                          Fey
+                        </span>
+                      )}
                       {!comp.active && (
                         <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.2 font-mono text-[9px] uppercase text-zinc-500">
                           Dismissed
                         </span>
                       )}
                     </div>
+                    {(comp.summonSource === 'wild-companion' ||
+                      comp.templateId === 'wild-companion') && (
+                      <p className="text-[10px] text-zinc-400">{WILD_COMPANION_NOTE}</p>
+                    )}
 
                     {/* Dynamic Form / Creature Type / Essence Selectors */}
                     {!readOnly &&
@@ -712,9 +1018,41 @@ export function CharacterCompanionsPanel({
                       )}
                   </div>
 
-                  {/* Right Actions: Dismiss/Summon & Delete */}
+                  {/* Right Actions: Send to Initiative, Dismiss/Summon & Delete */}
                   {!readOnly && (
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 flex-wrap items-center gap-1">
+                      {onSendCompanionToInitiative && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSendToInitiative(comp, {
+                              ac: computed.ac,
+                              maxHp: effectiveMaxHp,
+                              monsterId: computed.monsterId,
+                            })
+                          }
+                          title={`Add ${comp.name} to Campaign Initiative Tracker`}
+                          className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800"
+                        >
+                          <Swords className="h-2.5 w-2.5" />
+                          {sentInitId === comp.id ? 'Added!' : 'Send to Initiative'}
+                        </button>
+                      )}
+                      {!comp.active &&
+                        (comp.summonSource === 'wild-companion' ||
+                          comp.templateId === 'wild-companion') &&
+                        onExpendWildShape && (
+                          <button
+                            type="button"
+                            disabled={Boolean(wildShapeRes && wildShapeRes.remaining <= 0)}
+                            onClick={() => handleResummonWildCompanion(comp, effectiveMaxHp)}
+                            title="Re-summon via Wild Companion (expends 1 Wild Shape use)"
+                            className="inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <Sparkles className="h-2.5 w-2.5" />
+                            Summon (1 WS)
+                          </button>
+                        )}
                       <button
                         type="button"
                         onClick={() => handleToggleActive(comp)}
@@ -967,6 +1305,8 @@ export function CharacterCompanionsPanel({
             );
           })}
         </div>
+      )}
+      </div>
       )}
     </div>
   );

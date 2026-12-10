@@ -604,6 +604,7 @@ export function computeClassResources(
         sourceLabel: `Druid Lv ${level}`,
         max: wsMax,
         recharge: clsIs2024 ? 'short-1-long-all' : 'short',
+        note: clsIs2024 ? 'Regain 1 on Short Rest · all on Long Rest' : undefined,
         unlimited: !clsIs2024 && level >= 20,
       });
 

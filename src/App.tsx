@@ -3,6 +3,7 @@ import type { AbilityKey, CompendiumData, CompendiumItem, Ruleset } from './type
 import type {
   CampaignRecord,
   CampaignSharedData,
+  InitiativeCombatant,
   InitiativeState,
 } from './types/campaign';
 import type {
@@ -19,6 +20,7 @@ import type {
   CustomResourceEntry,
   HpMethod,
   SubclassTrackerState,
+  WildShapeKnownForm,
 } from './types/character';
 import {
   applyCharacterVitalsAction,
@@ -26,7 +28,7 @@ import {
   computeHitDiceAfterLongRest,
   type CharacterVitalsAction,
 } from './engine';
-import { computeCompanionStats } from './rules/companions';
+import { computeCompanionStats, get2024WildShapeLimits } from './rules/companions';
 import { loadCompendiumData } from './data/loader';
 import { isSourceAllowed, normalizeAllowedSources } from './data/sources';
 import { createDefaultCharacter, generateCharacterId } from './data/defaultCharacter';
@@ -2520,14 +2522,18 @@ export default function App() {
         : prev.subclassTrackers,
       companions: (prev.companions ?? []).map((comp) => {
         const stats = computeCompanionStats(comp, sheet);
+        const isWildCompanion =
+          comp.summonSource === 'wild-companion' || comp.templateId === 'wild-companion';
         return {
           ...comp,
+          active: isWildCompanion ? false : comp.active,
           currentHp: stats.maxHp,
           maxHp: stats.maxHp,
           ac: stats.ac,
           tempHp: stats.recommendedTempHp ?? 0,
         };
       }),
+      activeWildShapeFormId: null,
     }));
     flashStatus(
       `${
@@ -2549,6 +2555,136 @@ export default function App() {
       }));
     },
     [updateCharacter]
+  );
+
+  const handleUpdateWildShapeForms = useCallback(
+    (nextForms: WildShapeKnownForm[]) => {
+      if (isReadOnlySheet) return;
+      updateCharacter((prev) => ({
+        ...prev,
+        wildShapeKnownForms: nextForms,
+        activeWildShapeFormId:
+          prev.activeWildShapeFormId &&
+          !nextForms.some((f) => f.monsterId === prev.activeWildShapeFormId)
+            ? null
+            : prev.activeWildShapeFormId ?? null,
+      }));
+    },
+    [isReadOnlySheet, updateCharacter]
+  );
+
+  const handleExpendWildShape = useCallback(() => {
+    if (isReadOnlySheet || !sheet) return;
+    const wsRes = sheet.resources.find((r) => r.id === 'druid-wild-shape');
+    if (!wsRes) return;
+    updateCharacter((prev) => {
+      const cur = prev.expendedResources['druid-wild-shape'] ?? 0;
+      return {
+        ...prev,
+        expendedResources: {
+          ...prev.expendedResources,
+          'druid-wild-shape': Math.min(wsRes.max, cur + 1),
+        },
+      };
+    });
+    flashStatus('Expended 1 Wild Shape use.', 3500);
+  }, [isReadOnlySheet, sheet, updateCharacter, flashStatus]);
+
+  const handleTransformWildShape = useCallback(
+    (form: WildShapeKnownForm, options: { expendUse: boolean; applyTempHp: boolean }) => {
+      if (isReadOnlySheet || !sheet) return;
+      const limits = get2024WildShapeLimits(sheet);
+      const wsRes = sheet.resources.find((r) => r.id === 'druid-wild-shape');
+      updateCharacter((prev) => {
+        const nextExpended = { ...prev.expendedResources };
+        if (options.expendUse && wsRes) {
+          const cur = nextExpended['druid-wild-shape'] ?? 0;
+          nextExpended['druid-wild-shape'] = Math.min(wsRes.max, cur + 1);
+        }
+        const nextTempHp = options.applyTempHp
+          ? Math.max(Math.max(0, prev.tempHp || 0), limits.tempHp)
+          : prev.tempHp;
+        return {
+          ...prev,
+          activeWildShapeFormId: form.monsterId,
+          tempHp: nextTempHp,
+          expendedResources: nextExpended,
+        };
+      });
+      const parts = [`Transformed into ${form.name} (CR ${form.cr})`];
+      if (options.applyTempHp && limits.tempHp > 0) parts.push(`+${limits.tempHp} Temp HP`);
+      if (options.expendUse) parts.push('1 Wild Shape expended');
+      flashStatus(`${parts.join(' · ')}.`, 4500);
+    },
+    [isReadOnlySheet, sheet, updateCharacter, flashStatus]
+  );
+
+  const handleRevertWildShape = useCallback(() => {
+    if (isReadOnlySheet) return;
+    updateCharacter((prev) => ({
+      ...prev,
+      activeWildShapeFormId: null,
+    }));
+    flashStatus('Reverted from Wild Shape.', 3000);
+  }, [isReadOnlySheet, updateCharacter, flashStatus]);
+
+  const handleSendCharacterCompanionToInitiative = useCallback(
+    async (
+      comp: CharacterCompanion,
+      computed: { ac: number; maxHp: number; monsterId?: string }
+    ) => {
+      if (!activeCharacterCampaign || !canEditCampaign(activeCharacterCampaign, currentUsername)) {
+        return;
+      }
+      const initState = activeCharacterCampaign.initiative_state;
+      const roll = Math.floor(Math.random() * 20) + 1;
+      const activeId = initState.combatants[initState.activeIndex]?.id ?? null;
+      const newCombatant: InitiativeCombatant = {
+        id: generateCharacterId(),
+        name: comp.name,
+        initiative: roll,
+        initModifier: 0,
+        type: 'companion',
+        isPc: false,
+        ...(computed.monsterId ? { monsterId: computed.monsterId } : {}),
+        maxHp: computed.maxHp,
+        currentHp: Math.min(computed.maxHp, comp.currentHp),
+        ...(comp.tempHp > 0 ? { tempHp: comp.tempHp } : {}),
+        ac: computed.ac,
+        conditions: [],
+        ...(comp.summonSource === 'wild-companion' || comp.templateId === 'wild-companion'
+          ? { notes: 'Wild Companion (Fey)' }
+          : comp.notes
+            ? { notes: comp.notes }
+            : {}),
+      };
+      const sorted = [...initState.combatants, newCombatant].sort((a, b) => {
+        if (b.initiative !== a.initiative) return b.initiative - a.initiative;
+        return (b.initModifier ?? 0) - (a.initModifier ?? 0);
+      });
+      const nextActiveIndex = activeId
+        ? Math.max(0, sorted.findIndex((c) => c.id === activeId))
+        : 0;
+      const nextInit: InitiativeState = {
+        ...initState,
+        activeIndex: nextActiveIndex,
+        combatants: sorted,
+      };
+      const optimistic: CampaignRecord = {
+        ...activeCharacterCampaign,
+        initiative_state: nextInit,
+        updated_at: new Date().toISOString(),
+      };
+      setCampaigns((prev) => prev.map((c) => (c.id === optimistic.id ? optimistic : c)));
+      const res = await saveCampaignInitiative(activeCharacterCampaign, nextInit);
+      setCampaigns((prev) => prev.map((c) => (c.id === res.campaign.id ? res.campaign : c)));
+      flashStatus(
+        res.warning ??
+          `Sent ${comp.name} to ${activeCharacterCampaign.name} Initiative (rolled ${roll}).`,
+        4000
+      );
+    },
+    [activeCharacterCampaign, currentUsername, flashStatus]
   );
 
   const handleToggleEquip = useCallback(
@@ -4579,6 +4715,15 @@ export default function App() {
             onCastSpell={handleCastSpell}
             onPatchSubclassTrackers={handlePatchSubclassTrackers}
             onUpdateCompanions={handleUpdateCompanions}
+            onUpdateWildShapeForms={handleUpdateWildShapeForms}
+            onTransformWildShape={handleTransformWildShape}
+            onRevertWildShape={handleRevertWildShape}
+            onExpendWildShape={handleExpendWildShape}
+            onSendCompanionToInitiative={
+              activeCharacterCampaign && canEditCampaign(activeCharacterCampaign, currentUsername)
+                ? handleSendCharacterCompanionToInitiative
+                : undefined
+            }
             onApplyTempHpWithNotice={handleApplyTempHpWithNotice}
             onResetResourceWithNotice={handleResetResourceWithNotice}
             onShortRest={handleShortRest}
@@ -4688,6 +4833,15 @@ export default function App() {
               onCastSpell={handleCastSpell}
               onPatchSubclassTrackers={handlePatchSubclassTrackers}
               onUpdateCompanions={handleUpdateCompanions}
+              onUpdateWildShapeForms={handleUpdateWildShapeForms}
+              onTransformWildShape={handleTransformWildShape}
+              onRevertWildShape={handleRevertWildShape}
+              onExpendWildShape={handleExpendWildShape}
+              onSendCompanionToInitiative={
+                activeCharacterCampaign && canEditCampaign(activeCharacterCampaign, currentUsername)
+                  ? handleSendCharacterCompanionToInitiative
+                  : undefined
+              }
               onApplyTempHpWithNotice={handleApplyTempHpWithNotice}
               onResetResourceWithNotice={handleResetResourceWithNotice}
               onShortRest={handleShortRest}

@@ -11,8 +11,13 @@ import { isHealingSpell } from './subclassMechanics';
 import { applyCharacterVitalsAction } from './vitals';
 import {
   computeCompanionStats,
+  computeWildShapeEffectiveAc,
   createCompanionFromTemplate,
   detectSuggestedCompanions,
+  detectWildCompanionAccess,
+  get2024WildShapeLimits,
+  isMonsterEligibleForWildCompanion,
+  isMonsterEligibleForWildShape,
 } from '../rules/companions';
 import { collectAvailableSources, getEditionSources, selectEntriesForRuleset } from '../data/sources';
 import { filterAndRankBySearch, normalizeSearchText } from '../utils/search';
@@ -5571,5 +5576,207 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(barb17Brutal.brutalStrikeMeta?.availableRiders).toHaveLength(4);
     expect(barb17Brutal.brutalStrikeMeta?.selectedRiders).toEqual(['staggering', 'sundering']);
     expect(barb17Brutal.attacks.find((a) => a.name === 'Longsword')?.damage).toContain('+ 2d10');
+  });
+
+  it('implements Pass 3 2024 Druid Wild Shape Known Forms, Circle of the Moon scaling, and Wild Companion (#24)', () => {
+    // 1. 2024 Druid Lv 1: Wild Shape & Wild Companion not yet unlocked
+    const druid1 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: null, level: 1 }],
+      }),
+      compendium
+    );
+    expect(get2024WildShapeLimits(druid1).unlocked).toBe(false);
+    expect(detectWildCompanionAccess(druid1)).toBe(false);
+    expect(druid1.resources.some((r) => r.id === 'druid-wild-shape')).toBe(false);
+
+    // 2. 2024 Druid Lv 2 (Land / base): 4 Known Forms, Max CR 1/4, No Fly, 2 Wild Shape uses ('short-1-long-all'), Wild Companion unlocked
+    const druid2 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        baseAbilities: { str: 10, dex: 14, con: 14, int: 10, wis: 16, cha: 10 },
+        classes: [{ classId: 'druid-xphb', subclassId: null, level: 2 }],
+      }),
+      compendium
+    );
+    const lim2 = get2024WildShapeLimits(druid2);
+    expect(lim2.unlocked).toBe(true);
+    expect(lim2.maxKnownForms).toBe(4);
+    expect(lim2.maxCrLabel).toBe('1/4');
+    expect(lim2.maxCrNumeric).toBe(0.25);
+    expect(lim2.allowFlySpeed).toBe(false);
+    expect(lim2.tempHp).toBe(2);
+    expect(lim2.durationHours).toBe(1);
+    expect(lim2.isCircleOfTheMoon).toBe(false);
+    const ws2 = druid2.resources.find((r) => r.id === 'druid-wild-shape')!;
+    expect(ws2.max).toBe(2);
+    expect(ws2.recharge).toBe('short-1-long-all');
+
+    // Wild Companion unlocks automatically at 2024 Druid Lv 2 without Find Familiar prepared
+    expect(detectWildCompanionAccess(druid2)).toBe(true);
+    expect(detectSuggestedCompanions(druid2).some((s) => s.templateId === 'wild-companion')).toBe(
+      true
+    );
+    const wildComp = createCompanionFromTemplate('wild-companion', druid2);
+    expect(wildComp.summonSource).toBe('wild-companion');
+    expect(wildComp.creatureType).toBe('Fey');
+    const wildCompStats = computeCompanionStats(wildComp, druid2);
+    expect(wildCompStats.typeBadge).toContain('Fey');
+
+    // 3. 2024 Druid Lv 4 & Lv 8 scaling (6 -> 8 Known Forms, CR 1/2 -> CR 1, Fly unlocked at Lv 8, uses 2 -> 3)
+    const druid4 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: null, level: 4 }],
+      }),
+      compendium
+    );
+    const lim4 = get2024WildShapeLimits(druid4);
+    expect(lim4.maxKnownForms).toBe(6);
+    expect(lim4.maxCrLabel).toBe('1/2');
+    expect(lim4.allowFlySpeed).toBe(false);
+    expect(lim4.tempHp).toBe(4);
+    expect(lim4.durationHours).toBe(2);
+
+    const druid8 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: null, level: 8 }],
+      }),
+      compendium
+    );
+    const lim8 = get2024WildShapeLimits(druid8);
+    expect(lim8.maxKnownForms).toBe(8);
+    expect(lim8.maxCrLabel).toBe('1');
+    expect(lim8.allowFlySpeed).toBe(true);
+    expect(lim8.tempHp).toBe(8);
+    expect(lim8.durationHours).toBe(4);
+    expect(druid8.resources.find((r) => r.id === 'druid-wild-shape')?.max).toBe(3);
+
+    // Lv 17 Druid scales Wild Shape uses to 4
+    const druid17 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: null, level: 17 }],
+      }),
+      compendium
+    );
+    expect(druid17.resources.find((r) => r.id === 'druid-wild-shape')?.max).toBe(4);
+
+    // 4. 2024 Circle of the Moon override: Max CR = max(1, floor(lv/3)), Temp HP = 3 * lv, AC floor = 13 + WIS
+    const moon6 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 10, wis: 18, cha: 10 }, // WIS +4 -> AC floor 17
+        classes: [{ classId: 'druid-xphb', subclassId: 'druid-moon-xphb', level: 6 }],
+      }),
+      compendium
+    );
+    const limMoon6 = get2024WildShapeLimits(moon6);
+    expect(limMoon6.isCircleOfTheMoon).toBe(true);
+    expect(limMoon6.maxKnownForms).toBe(6);
+    expect(limMoon6.maxCrNumeric).toBe(2);
+    expect(limMoon6.maxCrLabel).toBe('2');
+    expect(limMoon6.tempHp).toBe(18); // 3 * 6
+    expect(limMoon6.moonAcFloor).toBe(17); // 13 + 4 WIS
+    expect(limMoon6.allowFlySpeed).toBe(false); // Still no Fly until Lv 8
+    expect(computeWildShapeEffectiveAc(11, limMoon6)).toBe(17);
+    expect(computeWildShapeEffectiveAc(18, limMoon6)).toBe(18);
+
+    const moon3 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: 'druid-moon-xphb', level: 3 }],
+      }),
+      compendium
+    );
+    expect(get2024WildShapeLimits(moon3).maxCrNumeric).toBe(1);
+    expect(get2024WildShapeLimits(moon3).tempHp).toBe(9);
+
+    // 5. Monster filtering for Wild Shape & Wild Companion
+    const wolf = {
+      id: 'Wolf|XMM',
+      name: 'Wolf',
+      source: 'XMM',
+      edition: '2024' as const,
+      cr: '1/4',
+      type: 'Beast',
+      size: 'Medium',
+      ac: 13,
+      hp: 11,
+      dexMod: 2,
+      speed: '40 ft.',
+    };
+    const owl = {
+      id: 'Owl|XMM',
+      name: 'Owl',
+      source: 'XMM',
+      edition: '2024' as const,
+      cr: '0',
+      type: 'Beast',
+      size: 'Tiny',
+      ac: 11,
+      hp: 1,
+      dexMod: 1,
+      speed: '5 ft., fly 60 ft.',
+      hasFlySpeed: true,
+    };
+    const brownBear = {
+      id: 'Brown Bear|XMM',
+      name: 'Brown Bear',
+      source: 'XMM',
+      edition: '2024' as const,
+      cr: '1',
+      type: 'Beast',
+      size: 'Large',
+      ac: 11,
+      hp: 22,
+      dexMod: 1,
+      speed: '40 ft., climb 30 ft.',
+    };
+    const swarmOfBats = {
+      id: 'Swarm of Bats|XMM',
+      name: 'Swarm of Bats',
+      source: 'XMM',
+      edition: '2024' as const,
+      cr: '1/4',
+      type: 'Swarm of Tiny Beasts',
+      size: 'Medium',
+      ac: 12,
+      hp: 11,
+      dexMod: 2,
+      speed: '5 ft., fly 30 ft.',
+      hasFlySpeed: true,
+    };
+    const giantEagle = {
+      id: 'Giant Eagle|XMM',
+      name: 'Giant Eagle',
+      source: 'XMM',
+      edition: '2024' as const,
+      cr: '1',
+      type: 'Celestial',
+      size: 'Large',
+      ac: 13,
+      hp: 26,
+      dexMod: 3,
+      speed: '10 ft., fly 80 ft.',
+      hasFlySpeed: true,
+    };
+
+    expect(isMonsterEligibleForWildShape(wolf, lim2)).toBe(true);
+    expect(isMonsterEligibleForWildShape(owl, lim2)).toBe(false); // Fly blocked before Lv 8
+    expect(isMonsterEligibleForWildShape(owl, lim8)).toBe(true); // Fly unlocked at Lv 8
+    expect(isMonsterEligibleForWildShape(brownBear, lim2)).toBe(false); // CR 1 > 1/4
+    expect(isMonsterEligibleForWildShape(brownBear, limMoon6)).toBe(true); // Moon Lv 6 allows CR 2
+    expect(isMonsterEligibleForWildShape(brownBear, lim8)).toBe(true); // Base Lv 8 allows CR 1
+    expect(isMonsterEligibleForWildShape(swarmOfBats, lim8)).toBe(false); // Swarms excluded
+    expect(isMonsterEligibleForWildShape(giantEagle, lim8)).toBe(false); // Non-Beast excluded
+
+    // Wild Companion strictly allows CR 0 non-swarm Beasts (flying OK, e.g. Owl)
+    expect(isMonsterEligibleForWildCompanion(owl)).toBe(true);
+    expect(isMonsterEligibleForWildCompanion(wolf)).toBe(false); // CR 1/4 != 0
+    expect(isMonsterEligibleForWildCompanion(swarmOfBats)).toBe(false);
+    expect(isMonsterEligibleForWildCompanion(giantEagle)).toBe(false);
   });
 });

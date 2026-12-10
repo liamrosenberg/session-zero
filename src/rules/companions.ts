@@ -4,6 +4,7 @@ import type {
   CompanionCreatureType,
   CompanionEssence,
 } from '../types/character';
+import type { MonsterIndexEntry } from '../types/monster';
 import type { Ruleset } from '../types/compendium';
 import { generateCharacterId } from '../data/defaultCharacter';
 import { formatSigned } from '../engine/constants';
@@ -69,6 +70,7 @@ export const DRAKE_ESSENCES: readonly CompanionEssence[] = [
 
 export type SubclassPetTemplateId =
   | 'find-familiar'
+  | 'wild-companion'
   | 'beast-master-primal'
   | 'battle-smith-defender'
   | 'drakewarden-drake'
@@ -76,6 +78,136 @@ export type SubclassPetTemplateId =
   | 'artillerist-cannon'
   | 'creation-dancing-item'
   | 'shadow-hound';
+
+export const WILD_COMPANION_NOTE =
+  'Summoned via Wild Companion (Magic action: 1 Wild Shape use or spell slot) • Disappears after a Long Rest';
+
+export interface WildShapeLimits2024 {
+  unlocked: boolean;
+  druidLevel: number;
+  isCircleOfTheMoon: boolean;
+  maxKnownForms: number;
+  maxCrNumeric: number;
+  maxCrLabel: string;
+  allowFlySpeed: boolean;
+  tempHp: number;
+  durationHours: number;
+  moonAcFloor: number | null;
+}
+
+/** Parse a 5etools CR string ("0", "1/8", "1/4", "1/2", "1", "2", ...) into a numeric value. */
+export function parseCrNumeric(cr: string | null | undefined): number {
+  if (!cr || typeof cr !== 'string') return Infinity;
+  const cleaned = cr.trim();
+  if (!cleaned || cleaned === '—' || cleaned === '-' || cleaned.toLowerCase() === 'unknown') {
+    return Infinity;
+  }
+  if (cleaned.includes('/')) {
+    const [num, den] = cleaned.split('/').map(Number);
+    if (Number.isFinite(num) && Number.isFinite(den) && den > 0) return num / den;
+    return Infinity;
+  }
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : Infinity;
+}
+
+/** Compute 2024 (XPHB) Druid Wild Shape Known Forms caps, CR limits, fly eligibility, Temp HP, and Circle of the Moon overrides. */
+export function get2024WildShapeLimits(sheet: CharacterSheet): WildShapeLimits2024 {
+  const druidEntry = sheet.classes.find((c) => c.className.toLowerCase() === 'druid') ?? null;
+  const druidLevel = druidEntry?.level ?? 0;
+  const is2024 = sheet.state.ruleset === '2024';
+  const unlocked = Boolean(is2024 && druidLevel >= 2);
+
+  if (!unlocked) {
+    return {
+      unlocked: false,
+      druidLevel,
+      isCircleOfTheMoon: false,
+      maxKnownForms: 0,
+      maxCrNumeric: 0,
+      maxCrLabel: '0',
+      allowFlySpeed: false,
+      tempHp: 0,
+      durationHours: 0,
+      moonAcFloor: null,
+    };
+  }
+
+  const isCircleOfTheMoon = Boolean(
+    druidEntry?.subclassName && /\bmoon\b/i.test(druidEntry.subclassName) && druidLevel >= 3
+  );
+  const maxKnownForms = druidLevel >= 8 ? 8 : druidLevel >= 4 ? 6 : 4;
+
+  let maxCrNumeric: number;
+  let maxCrLabel: string;
+  if (isCircleOfTheMoon) {
+    maxCrNumeric = Math.max(1, Math.floor(druidLevel / 3));
+    maxCrLabel = String(maxCrNumeric);
+  } else if (druidLevel >= 8) {
+    maxCrNumeric = 1;
+    maxCrLabel = '1';
+  } else if (druidLevel >= 4) {
+    maxCrNumeric = 0.5;
+    maxCrLabel = '1/2';
+  } else {
+    maxCrNumeric = 0.25;
+    maxCrLabel = '1/4';
+  }
+
+  const allowFlySpeed = druidLevel >= 8;
+  const tempHp = isCircleOfTheMoon ? 3 * druidLevel : druidLevel;
+  const durationHours = Math.max(1, Math.floor(druidLevel / 2));
+  const moonAcFloor = isCircleOfTheMoon ? 13 + sheet.abilities.wis.modifier : null;
+
+  return {
+    unlocked: true,
+    druidLevel,
+    isCircleOfTheMoon,
+    maxKnownForms,
+    maxCrNumeric,
+    maxCrLabel,
+    allowFlySpeed,
+    tempHp,
+    durationHours,
+    moonAcFloor,
+  };
+}
+
+/** True if a MonsterIndexEntry is a legal 2024 Wild Shape Beast form under the Druid's current limits. */
+export function isMonsterEligibleForWildShape(
+  monster: MonsterIndexEntry,
+  limits: WildShapeLimits2024
+): boolean {
+  if (!limits.unlocked) return false;
+  const typeLower = (monster.type ?? '').trim().toLowerCase();
+  if (!/^beast\b/.test(typeLower) || typeLower.includes('swarm')) return false;
+  if (parseCrNumeric(monster.cr) > limits.maxCrNumeric) return false;
+  if (!limits.allowFlySpeed && (monster.hasFlySpeed || /\bfly\b/i.test(monster.speed ?? ''))) {
+    return false;
+  }
+  return true;
+}
+
+/** True if a MonsterIndexEntry is an eligible CR 0 Beast for 2024 Druid Wild Companion (Find Familiar). */
+export function isMonsterEligibleForWildCompanion(monster: MonsterIndexEntry): boolean {
+  const typeLower = (monster.type ?? '').trim().toLowerCase();
+  if (!/^beast\b/.test(typeLower) || typeLower.includes('swarm')) return false;
+  return parseCrNumeric(monster.cr) === 0;
+}
+
+/** Effective AC while transformed into a Wild Shape Beast (applying 2024 Circle of the Moon 13 + WIS floor). */
+export function computeWildShapeEffectiveAc(
+  beastAc: number,
+  limits: WildShapeLimits2024
+): number {
+  return limits.moonAcFloor !== null ? Math.max(beastAc, limits.moonAcFloor) : beastAc;
+}
+
+/** True when a 2024 Druid has unlocked Level 2 Wild Companion (grants Find Familiar without preparing it). */
+export function detectWildCompanionAccess(sheet: CharacterSheet): boolean {
+  if (sheet.state.ruleset !== '2024') return false;
+  return getClassLevel(sheet, /^druid$/i) >= 2;
+}
 
 export interface ComputedCompanionAttack {
   name: string;
@@ -228,8 +360,19 @@ export function detectFamiliarAccess(sheet: CharacterSheet): {
 export function detectSuggestedCompanions(sheet: CharacterSheet): SuggestedCompanionTemplate[] {
   const out: SuggestedCompanionTemplate[] = [];
   const { hasFindFamiliar, hasPactOfTheChain } = detectFamiliarAccess(sheet);
+  const hasWildCompanion = detectWildCompanionAccess(sheet);
 
-  if (hasFindFamiliar) {
+  if (hasWildCompanion) {
+    out.push({
+      templateId: 'wild-companion',
+      kind: 'familiar',
+      label: 'Wild Companion (Familiar)',
+      buttonLabel: 'Summon Wild Companion',
+      subtitle: 'CR 0 Beast as Fey · 1 Wild Shape or Spell Slot · Disappears after a Long Rest',
+    });
+  }
+
+  if (hasFindFamiliar && !hasWildCompanion) {
     out.push({
       templateId: 'find-familiar',
       kind: 'familiar',
@@ -331,40 +474,63 @@ export function computeCompanionStats(
   const ruleset = sheet.state.ruleset;
   const templateId = companion.templateId as SubclassPetTemplateId | undefined;
 
-  // 1. Find Familiar (Standard + Pact of the Chain)
-  if (companion.kind === 'familiar' || templateId === 'find-familiar') {
+  // 1. Find Familiar & 2024 Druid Wild Companion (Standard + Pact of the Chain + CR 0 Beasts)
+  if (
+    companion.kind === 'familiar' ||
+    templateId === 'find-familiar' ||
+    templateId === 'wild-companion'
+  ) {
+    const isWildCompanion =
+      templateId === 'wild-companion' || companion.summonSource === 'wild-companion';
     const formKey = (companion.form || 'owl').toLowerCase();
-    const matchedForm =
-      ALL_FAMILIAR_FORMS.find(
-        (f) => f.id === formKey || f.label.toLowerCase() === formKey
-      ) ?? STANDARD_FAMILIAR_FORMS[0];
-    const resolvedMonsterId = companion.monsterId || getFamiliarMonsterId(matchedForm, ruleset);
-    const creatureType = companion.creatureType ?? 'Fey';
+    const matchedForm = ALL_FAMILIAR_FORMS.find(
+      (f) => f.id === formKey || f.label.toLowerCase() === formKey
+    );
+    const fallbackForm = matchedForm ?? STANDARD_FAMILIAR_FORMS[0];
+    const resolvedMonsterId =
+      companion.monsterId || getFamiliarMonsterId(fallbackForm, ruleset);
+    const creatureType: CompanionCreatureType = isWildCompanion
+      ? 'Fey'
+      : companion.creatureType ?? 'Fey';
     const { hasPactOfTheChain } = detectFamiliarAccess(sheet);
-    const formChoices = hasPactOfTheChain ? ALL_FAMILIAR_FORMS : STANDARD_FAMILIAR_FORMS;
+    const formChoices = isWildCompanion
+      ? STANDARD_FAMILIAR_FORMS
+      : hasPactOfTheChain
+        ? ALL_FAMILIAR_FORMS
+        : STANDARD_FAMILIAR_FORMS;
+    const displayFormLabel =
+      matchedForm?.label ?? (companion.monsterId ? companion.monsterId.split('|')[0] : companion.name);
 
     return {
       companion,
-      ac: matchedForm.ac,
-      maxHp: matchedForm.hp,
-      speed: matchedForm.speed,
-      typeBadge: `Familiar · ${creatureType} (${matchedForm.label})`,
-      formOptions: formChoices.map((f) => ({
-        value: f.id,
-        label: f.pactOfTheChain ? `${f.label} (Chain)` : f.label,
-      })),
-      supportsFamiliarCreatureType: true,
-      attacks: hasPactOfTheChain
-        ? [
-            {
-              name: 'Pact of the Chain Attack',
-              damage: 'Uses creature stat block',
-              notes: 'Can forgo one of your attacks (or Bonus Action in 2024) to command the familiar to make its own attack.',
-            },
-          ]
-        : [],
+      ac: matchedForm ? matchedForm.ac : companion.ac,
+      maxHp: matchedForm ? matchedForm.hp : companion.maxHp,
+      speed: matchedForm ? matchedForm.speed : companion.form || 'See stat block',
+      typeBadge: isWildCompanion
+        ? `Wild Companion · Fey (${displayFormLabel})`
+        : `Familiar · ${creatureType} (${displayFormLabel})`,
+      formOptions: isWildCompanion
+        ? undefined
+        : formChoices.map((f) => ({
+            value: f.id,
+            label: f.pactOfTheChain ? `${f.label} (Chain)` : f.label,
+          })),
+      supportsFamiliarCreatureType: !isWildCompanion,
+      attacks:
+        !isWildCompanion && hasPactOfTheChain
+          ? [
+              {
+                name: 'Pact of the Chain Attack',
+                damage: 'Uses creature stat block',
+                notes: 'Can forgo one of your attacks (or Bonus Action in 2024) to command the familiar to make its own attack.',
+              },
+            ]
+          : [],
       traits: [
-        ...(matchedForm.quickNote
+        ...(isWildCompanion
+          ? [{ name: 'Wild Companion', text: WILD_COMPANION_NOTE, kind: 'trait' as const }]
+          : []),
+        ...(matchedForm?.quickNote
           ? [{ name: matchedForm.label, text: matchedForm.quickNote, kind: 'trait' as const }]
           : []),
         {
@@ -740,6 +906,26 @@ export function createCompanionFromTemplate(
 ): CharacterCompanion {
   const id = generateCharacterId();
   const ruleset = sheet.state.ruleset;
+
+  if (templateId === 'wild-companion') {
+    const defaultForm = STANDARD_FAMILIAR_FORMS[0];
+    return {
+      id,
+      kind: 'familiar',
+      templateId: 'wild-companion',
+      summonSource: 'wild-companion',
+      name: defaultForm.label,
+      form: defaultForm.id,
+      creatureType: 'Fey',
+      monsterId: getFamiliarMonsterId(defaultForm, ruleset),
+      currentHp: defaultForm.hp,
+      maxHp: defaultForm.hp,
+      tempHp: 0,
+      ac: defaultForm.ac,
+      notes: WILD_COMPANION_NOTE,
+      active: true,
+    };
+  }
 
   if (templateId === 'find-familiar') {
     const { hasPactOfTheChain } = detectFamiliarAccess(sheet);

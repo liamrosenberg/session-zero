@@ -364,6 +364,7 @@ describe('scripts/ingest.ts', () => {
       hp: 7,
       hpFormula: '2d6',
       dexMod: 2,
+      speed: '30 ft.',
     });
 
     const bossBlock = bySource['XMM']?.['Goblin Boss|XMM'];

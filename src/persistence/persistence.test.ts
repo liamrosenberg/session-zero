@@ -1866,4 +1866,73 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     expect(withPets.companions?.[1].monsterId).toBe('Owl|XMM');
     expect(withPets.companions?.[1].tempHp).toBe(0);
   });
+
+  it('round-trips 2024 Druid Wild Shape known forms, active form, and Wild Companion summonSource via normalizer', () => {
+    // Legacy save without Wild Shape fields defaults cleanly
+    const legacy = normalizeCharacterState({ id: 'legacy-druid', name: 'Old Druid' });
+    expect(legacy.wildShapeKnownForms).toEqual([]);
+    expect(legacy.activeWildShapeFormId).toBeNull();
+
+    // Populated Wild Shape known forms + duplicate dedupe + activeWildShapeFormId + Wild Companion summonSource
+    const normalized = normalizeCharacterState({
+      id: 'druid-2024',
+      name: 'Sylva',
+      ruleset: '2024',
+      wildShapeKnownForms: [
+        {
+          monsterId: 'Wolf|XMM',
+          name: 'Wolf',
+          source: 'XMM',
+          cr: '1/4',
+          size: 'Medium',
+          speed: '40 ft.',
+          ac: 13,
+        },
+        {
+          monsterId: 'Wolf|XMM', // duplicate should be deduped
+          name: 'Wolf Duplicate',
+          source: 'XMM',
+          cr: '1/4',
+        },
+        {
+          monsterId: 'Spider|XMM',
+          name: 'Spider',
+          source: 'XMM',
+          cr: '0',
+        },
+      ],
+      activeWildShapeFormId: 'Wolf|XMM',
+      companions: [
+        {
+          id: 'wc-1',
+          kind: 'familiar',
+          templateId: 'wild-companion',
+          summonSource: 'wild-companion',
+          name: 'Pip',
+          creatureType: 'Fey',
+          monsterId: 'Owl|XMM',
+          currentHp: 1,
+          maxHp: 1,
+          tempHp: 0,
+          ac: 11,
+          active: true,
+        },
+      ],
+    });
+
+    expect(normalized.wildShapeKnownForms).toHaveLength(2);
+    expect(normalized.wildShapeKnownForms?.[0]).toEqual({
+      monsterId: 'Wolf|XMM',
+      name: 'Wolf',
+      source: 'XMM',
+      cr: '1/4',
+      size: 'Medium',
+      speed: '40 ft.',
+      ac: 13,
+    });
+    expect(normalized.wildShapeKnownForms?.[1].monsterId).toBe('Spider|XMM');
+    expect(normalized.activeWildShapeFormId).toBe('Wolf|XMM');
+    expect(normalized.companions?.[0].summonSource).toBe('wild-companion');
+    expect(normalized.companions?.[0].creatureType).toBe('Fey');
+  });
 });

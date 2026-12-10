@@ -4376,6 +4376,11 @@ export function transformMonsters(
     const cr = parseMonsterCr(m.cr);
     const type = formatMonsterType(m.type);
     const size = formatMonsterSize(m.size);
+    const hasSpeedField = m.speed !== undefined && m.speed !== null;
+    const formattedSpeed = formatMonsterSpeed(m.speed);
+    const hasFlySpeed =
+      (m.speed && typeof m.speed === 'object' && Boolean((m.speed as RawRecord).fly)) ||
+      /\bfly\b/i.test(formattedSpeed);
 
     const indexEntry: MonsterIndexEntry = {
       id,
@@ -4389,6 +4394,8 @@ export function transformMonsters(
       hp,
       ...(hpFormula ? { hpFormula } : {}),
       dexMod,
+      ...(hasSpeedField && formattedSpeed ? { speed: formattedSpeed } : {}),
+      ...(hasFlySpeed ? { hasFlySpeed: true } : {}),
     };
 
     const saves: Record<string, string> = {};

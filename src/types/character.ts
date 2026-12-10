@@ -236,10 +236,21 @@ export type CompanionCreatureType =
 
 export type CompanionEssence = 'Acid' | 'Cold' | 'Fire' | 'Lightning' | 'Poison';
 
+export interface WildShapeKnownForm {
+  monsterId: string;
+  name: string;
+  source: string;
+  cr: string;
+  size?: string;
+  speed?: string;
+  ac?: number;
+}
+
 export interface CharacterCompanion {
   id: string;
   kind: 'familiar' | 'subclass_pet' | 'custom';
   templateId?: string;
+  summonSource?: 'wild-companion' | 'find-familiar';
   name: string;
   form?: string;
   creatureType?: CompanionCreatureType;
@@ -310,6 +321,10 @@ export interface CharacterState {
   rpNotes?: CharacterRpNotes;
   /** Character familiars, subclass pets, mounts, and custom companions */
   companions?: CharacterCompanion[];
+  /** 2024 Druid Wild Shape Known Forms */
+  wildShapeKnownForms?: WildShapeKnownForm[];
+  /** Currently active Wild Shape Beast monsterId (e.g. "Wolf|XMM"), or null if not transformed */
+  activeWildShapeFormId?: string | null;
   /** Manually added custom / setting-specific languages (preserved across editions) */
   customLanguages?: string[];
   /** Subclass-specific live play trackers & configuration */

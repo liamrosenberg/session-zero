@@ -11,6 +11,10 @@ export interface MonsterIndexEntry {
   hp: number;
   hpFormula?: string;
   dexMod: number;
+  /** Formatted speed string (e.g. "40 ft., climb 30 ft.") when available */
+  speed?: string;
+  /** True when the creature has a flying speed (used for Druid Wild Shape Lv < 8 filtering) */
+  hasFlySpeed?: boolean;
 }
 
 export interface MonsterEntryBlock {

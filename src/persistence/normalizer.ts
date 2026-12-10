@@ -18,6 +18,7 @@ import type {
   PendingCharacterTransfer,
   PortentDieEntry,
   SubclassTrackerState,
+  WildShapeKnownForm,
 } from '../types/character';
 import { generateCharacterId } from '../data/defaultCharacter';
 
@@ -212,6 +213,9 @@ function sanitizeCharacterCompanions(raw: unknown): CharacterCompanion[] {
         : {}),
       name,
       ...(typeof x.form === 'string' && x.form.trim() ? { form: x.form.trim() } : {}),
+      ...(x.summonSource === 'wild-companion' || x.summonSource === 'find-familiar'
+        ? { summonSource: x.summonSource }
+        : {}),
       ...(creatureType ? { creatureType } : {}),
       ...(essence ? { essence } : {}),
       ...(typeof x.monsterId === 'string' && x.monsterId.trim()
@@ -925,6 +929,40 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
           ),
         ]
       : [],
+    wildShapeKnownForms: (() => {
+      if (!Array.isArray(raw.wildShapeKnownForms)) return [];
+      const seen = new Set<string>();
+      const out: WildShapeKnownForm[] = [];
+      for (const item of raw.wildShapeKnownForms) {
+        if (!item || typeof item !== 'object') continue;
+        const r = item as RawAny;
+        const monsterId = typeof r.monsterId === 'string' ? r.monsterId.trim() : '';
+        const name = typeof r.name === 'string' ? r.name.trim() : '';
+        const source = typeof r.source === 'string' ? r.source.trim() : '';
+        const cr = typeof r.cr === 'string' ? r.cr.trim() : '';
+        if (!monsterId || !name || !source || !cr) continue;
+        if (seen.has(monsterId)) continue;
+        seen.add(monsterId);
+        out.push({
+          monsterId,
+          name: name.slice(0, 80),
+          source: source.slice(0, 24),
+          cr: cr.slice(0, 12),
+          ...(typeof r.size === 'string' && r.size.trim() ? { size: r.size.trim().slice(0, 24) } : {}),
+          ...(typeof r.speed === 'string' && r.speed.trim()
+            ? { speed: r.speed.trim().slice(0, 120) }
+            : {}),
+          ...(typeof r.ac === 'number' && Number.isFinite(r.ac)
+            ? { ac: Math.max(0, Math.min(40, Math.floor(r.ac))) }
+            : {}),
+        });
+      }
+      return out.slice(0, 16);
+    })(),
+    activeWildShapeFormId:
+      typeof raw.activeWildShapeFormId === 'string' && raw.activeWildShapeFormId.trim()
+        ? raw.activeWildShapeFormId.trim().slice(0, 120)
+        : null,
     companions: sanitizeCharacterCompanions(raw.companions),
   };
 }
