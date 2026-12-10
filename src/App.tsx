@@ -1702,9 +1702,16 @@ export default function App() {
 
       updateCharacter((prev) => {
         const exists = prev.activeBuffs.includes(buffId);
-        const nextBuffs = exists
+        let nextBuffs = exists
           ? prev.activeBuffs.filter((b) => b !== buffId)
           : [...prev.activeBuffs, buffId];
+        // #15: Turning Brutal Strike ON automatically enables Reckless Attack; turning it OFF leaves Reckless ON.
+        // Turning Reckless Attack OFF also clears Brutal Strike.
+        if (!exists && buffId === 'brutal-strike' && !nextBuffs.includes('reckless-attack')) {
+          nextBuffs = [...nextBuffs, 'reckless-attack'];
+        } else if (exists && buffId === 'reckless-attack') {
+          nextBuffs = nextBuffs.filter((b) => b !== 'brutal-strike');
+        }
         const enteringRage = !exists && buffId === 'rage';
         return {
           ...prev,

@@ -1232,6 +1232,37 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           })),
         });
       }
+
+      // #21: 2024 Cleric Lv 7 — Blessed Strikes (Divine Strike vs. Potent Spellcasting)
+      if (level >= 7) {
+        const improved = level >= 14;
+        slots.push({
+          id: 'cleric-blessed-strikes',
+          kind: 'optional-feature',
+          title: improved ? 'Improved Blessed Strikes (Choose 1)' : 'Blessed Strikes (Choose 1)',
+          sourceLabel: improved ? 'Cleric Lv 7 / Lv 14 (2024)' : 'Cleric Lv 7 (2024)',
+          unlockLevel: 7,
+          maxSelections: 1,
+          options: [
+            {
+              id: 'divine-strike',
+              label: 'Divine Strike',
+              subtitle: improved ? '+2d8 Necrotic/Radiant (1/turn)' : '+1d8 Necrotic/Radiant (1/turn)',
+              description: improved
+                ? 'Once on each of your turns when you hit a creature with a weapon attack, deal an extra 2d8 Necrotic or Radiant damage.'
+                : 'Once on each of your turns when you hit a creature with a weapon attack, deal an extra 1d8 Necrotic or Radiant damage (upgrades to 2d8 at Lv 14).',
+            },
+            {
+              id: 'potent-spellcasting',
+              label: 'Potent Spellcasting',
+              subtitle: improved ? '+WIS to Cantrips · 2×WIS Temp HP' : '+WIS to Cleric Cantrip Damage',
+              description: improved
+                ? 'Add your Wisdom modifier to the damage you deal with any Cleric cantrip. When you deal damage with a Cleric cantrip, you can grant yourself or a creature within 60 ft Temporary HP equal to 2 × your Wisdom modifier.'
+                : 'Add your Wisdom modifier to the damage you deal with any Cleric cantrip (at Lv 14, also grants 2 × WIS mod Temp HP within 60 ft).',
+            },
+          ],
+        });
+      }
     }
 
     // 4d-iv-b. 2024 Druid Primal Order (Warden vs. Magician)
@@ -1279,6 +1310,39 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             subtitle: `${sp.school} · ${sp.castingTime}`,
             description: sp.description,
           })),
+        });
+      }
+
+      // #25: 2024 Druid Lv 7 — Elemental Fury (Potent Spellcasting vs. Primal Strike)
+      if (level >= 7) {
+        const improved = level >= 15;
+        slots.push({
+          id: 'druid-elemental-fury',
+          kind: 'optional-feature',
+          title: improved ? 'Improved Elemental Fury (Choose 1)' : 'Elemental Fury (Choose 1)',
+          sourceLabel: improved ? 'Druid Lv 7 / Lv 15 (2024)' : 'Druid Lv 7 (2024)',
+          unlockLevel: 7,
+          maxSelections: 1,
+          options: [
+            {
+              id: 'potent-spellcasting',
+              label: 'Potent Spellcasting',
+              subtitle: improved ? '+WIS to Cantrips · +300 ft Range' : '+WIS to Druid Cantrip Damage',
+              description: improved
+                ? 'Add your Wisdom modifier to the damage you deal with any Druid cantrip, and increase the range of Druid cantrips with a range of 10+ ft by 300 ft.'
+                : 'Add your Wisdom modifier to the damage you deal with any Druid cantrip (at Lv 15, cantrips with 10+ ft range gain +300 ft range).',
+            },
+            {
+              id: 'primal-strike',
+              label: 'Primal Strike',
+              subtitle: improved
+                ? '+2d8 Cold/Fire/Lightning/Thunder (1/turn)'
+                : '+1d8 Cold/Fire/Lightning/Thunder (1/turn)',
+              description: improved
+                ? 'Once on each of your turns when you hit a creature with a weapon attack or Beast form attack in Wild Shape, deal an extra 2d8 Cold, Fire, Lightning, or Thunder damage.'
+                : 'Once on each of your turns when you hit a creature with a weapon attack or Beast form attack in Wild Shape, deal an extra 1d8 Cold, Fire, Lightning, or Thunder damage (upgrades to 2d8 at Lv 15).',
+            },
+          ],
         });
       }
     }

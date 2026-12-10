@@ -213,7 +213,11 @@ export interface SubclassTrackerState {
   arcaneWardHp?: number | null;
   /** Wizard School of Divination Portent dice slots */
   portentDice?: PortentDieEntry[];
+  /** 2024 Barbarian Brutal Strike selected rider effect(s) (1 at Lv 9+, up to 2 at Lv 17+) */
+  brutalStrikeRiders?: BrutalStrikeRiderId[];
 }
+
+export type BrutalStrikeRiderId = 'forceful' | 'hamstring' | 'staggering' | 'sundering';
 
 export interface PendingCharacterTransfer {
   fromUsername: string;
@@ -369,6 +373,9 @@ export interface ComputedAbility {
   cap?: number;
   modifier: number;
   sources: string[];
+  /** Advantage on ability checks with this ability (e.g. Rage -> STR checks) */
+  checkAdvantage?: boolean;
+  checkAdvantageSources?: string[];
 }
 
 export interface ComputedSavingThrow {
@@ -509,6 +516,8 @@ export interface ComputedAttack {
   critRange?: number;
   advantage?: boolean;
   advantageReason?: string;
+  /** Shown when forgoing Advantage (e.g. 2024 Barbarian Brutal Strike: "Forgo Adv (1/turn)") */
+  forgoAdvantageNote?: string;
   disadvantage?: boolean;
   disadvantageReason?: string;
   bonusDieNote?: string;
@@ -529,6 +538,50 @@ export interface ComputedSpeciesAction {
   resourceId?: string;
   usesLabel?: string;
   summary: string;
+}
+
+export interface ComputedClassAction {
+  id: string;
+  name: string;
+  sourceLabel: string;
+  actionType: 'Action' | 'Bonus Action' | 'Reaction' | 'Special';
+  rangeOrArea?: string;
+  resourceId?: string;
+  usesLabel?: string;
+  summary: string;
+}
+
+export interface ComputedOnHitBonus {
+  id: string;
+  label: string;
+  damage: string;
+  damageTypes: string;
+  frequency: string;
+  appliesTo: string;
+}
+
+export interface ComputedCantripBonus {
+  id: string;
+  className: 'Cleric' | 'Druid';
+  label: string;
+  damageBonus: number;
+  extraNote?: string;
+  tempHpGrant?: number;
+  rangeBoostFt?: number;
+}
+
+export interface ComputedBrutalStrikeMeta {
+  unlocked: boolean;
+  active: boolean;
+  bonusDie: '1d10' | '2d10';
+  maxRiders: 1 | 2;
+  availableRiders: Array<{
+    id: BrutalStrikeRiderId;
+    label: string;
+    unlockLevel: number;
+    summary: string;
+  }>;
+  selectedRiders: BrutalStrikeRiderId[];
 }
 
 export interface AvailableCombatBuff {
@@ -621,6 +674,8 @@ export interface ActiveMechanicNote {
   featureId: string;
   label: string;
   effect: string;
+  /** Optional nested breakdown items (e.g. consolidated Paladin Aura modifiers) */
+  subItems?: Array<{ label: string; effect: string }>;
 }
 
 export interface ComputedCompanionStatblock {
@@ -1100,6 +1155,10 @@ export interface CharacterSheet {
   passiveInvestigation: number;
   attacks: ComputedAttack[];
   speciesActions: ComputedSpeciesAction[];
+  classActions: ComputedClassAction[];
+  onHitBonuses: ComputedOnHitBonus[];
+  cantripBonuses: ComputedCantripBonus[];
+  brutalStrikeMeta?: ComputedBrutalStrikeMeta;
   inventory: ComputedInventoryItem[];
   totalWeight: number;
   spellcasting: ComputedSpellcasting;

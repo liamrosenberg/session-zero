@@ -23,17 +23,22 @@ import type {
   ArmorProficiencyFlags,
   AsiChoiceValue,
   AvailableCombatBuff,
+  BrutalStrikeRiderId,
   CharacterClassEntry,
   CharacterSheet,
   CharacterState,
   ComputedAbility,
   ComputedAttack,
+  ComputedBrutalStrikeMeta,
+  ComputedCantripBonus,
+  ComputedClassAction,
   ComputedClassSpellcasting,
   ComputedClassSummary,
   ComputedCompanionStatblock,
   ComputedHitDiePool,
   ComputedInnateSpell,
   ComputedInventoryItem,
+  ComputedOnHitBonus,
   ComputedSavingThrow,
   ComputedSkill,
   ComputedSpeciesInfo,
@@ -1615,11 +1620,123 @@ export function computeCharacterSheet(
   const sneakAttackDice = rogueLevel > 0 ? Math.ceil(rogueLevel / 2) : 0;
   const bladesongBonus = Math.max(1, abilities.int.modifier);
 
+  const barbIs2024 = barbClassEntry
+    ? barbClassEntry.cls.edition
+      ? barbClassEntry.cls.edition === '2024'
+      : state.ruleset === '2024'
+    : state.ruleset === '2024';
+  const clericClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'cleric') ?? null;
+  const clericIs2024 = clericClassEntry
+    ? clericClassEntry.cls.edition
+      ? clericClassEntry.cls.edition === '2024'
+      : state.ruleset === '2024'
+    : state.ruleset === '2024';
+  const druidClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'druid') ?? null;
+  const druidIs2024 = druidClassEntry
+    ? druidClassEntry.cls.edition
+      ? druidClassEntry.cls.edition === '2024'
+      : state.ruleset === '2024'
+    : state.ruleset === '2024';
+  const paladinClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'paladin') ?? null;
+  const paladinIs2024 = paladinClassEntry
+    ? paladinClassEntry.cls.edition
+      ? paladinClassEntry.cls.edition === '2024'
+      : state.ruleset === '2024'
+    : state.ruleset === '2024';
+  const bardClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'bard') ?? null;
+  const bardIs2024 = bardClassEntry
+    ? bardClassEntry.cls.edition
+      ? bardClassEntry.cls.edition === '2024'
+      : state.ruleset === '2024'
+    : state.ruleset === '2024';
+
   const rageToggled = barbLevel >= 1 && rawBuffSet.has('rage');
   // R5: Per 2014 & 2024 PHB RAW, Barbarian Rage provides no benefits while wearing Heavy Armor
   const rageBlockedByHeavyArmor = rageToggled && effectiveArmorCategory === 'heavy';
   const rageActive = rageToggled && !rageBlockedByHeavyArmor;
-  const recklessActive = barbLevel >= 2 && rawBuffSet.has('reckless-attack');
+  const brutalStrikeUnlocked = Boolean(barbClassEntry && barbIs2024 && barbLevel >= 9);
+  const brutalStrikeActive = brutalStrikeUnlocked && rawBuffSet.has('brutal-strike');
+  const brutalStrikeDie: '1d10' | '2d10' = barbLevel >= 17 ? '2d10' : '1d10';
+  const brutalStrikeMaxRiders: 1 | 2 = barbLevel >= 17 ? 2 : 1;
+  const brutalStrikeAllowedRiderIds: BrutalStrikeRiderId[] =
+    barbLevel >= 13
+      ? ['forceful', 'hamstring', 'staggering', 'sundering']
+      : ['forceful', 'hamstring'];
+  const selectedBrutalStrikeRiders: BrutalStrikeRiderId[] = (trackers.brutalStrikeRiders ?? [])
+    .filter((r): r is BrutalStrikeRiderId => brutalStrikeAllowedRiderIds.includes(r))
+    .slice(0, brutalStrikeMaxRiders);
+  const recklessActive =
+    barbLevel >= 2 && (rawBuffSet.has('reckless-attack') || brutalStrikeActive);
+
+  // #8, #21, #25: Shared On-Hit & Cantrip Bonus Damage Hooks
+  const hasPaladinRadiantStrikes = Boolean(
+    paladinClassEntry && paladinIs2024 && paladinClassEntry.level >= 11
+  );
+  const clericBlessedStrikesChoice =
+    clericClassEntry && clericIs2024 && clericClassEntry.level >= 7
+      ? readSelection(state.choices.selections, 'cleric-blessed-strikes')[0] ?? null
+      : null;
+  const druidElementalFuryChoice =
+    druidClassEntry && druidIs2024 && druidClassEntry.level >= 7
+      ? readSelection(state.choices.selections, 'druid-elemental-fury')[0] ?? null
+      : null;
+
+  const onHitBonuses: ComputedOnHitBonus[] = [];
+  const cantripBonuses: ComputedCantripBonus[] = [];
+  if (clericBlessedStrikesChoice === 'divine-strike' && clericClassEntry) {
+    const die = clericClassEntry.level >= 14 ? '+2d8' : '+1d8';
+    onHitBonuses.push({
+      id: 'cleric-divine-strike',
+      label: clericClassEntry.level >= 14 ? 'Improved Divine Strike' : 'Divine Strike',
+      damage: die,
+      damageTypes: 'Necrotic or Radiant',
+      frequency: '1/turn',
+      appliesTo: 'Weapon hit',
+    });
+  } else if (clericBlessedStrikesChoice === 'potent-spellcasting' && clericClassEntry) {
+    const wisBonus = Math.max(0, abilities.wis.modifier);
+    const tempHpGrant =
+      clericClassEntry.level >= 14 ? Math.max(0, 2 * abilities.wis.modifier) : undefined;
+    cantripBonuses.push({
+      id: 'cleric-potent-spellcasting',
+      className: 'Cleric',
+      label: clericClassEntry.level >= 14 ? 'Improved Potent Spellcasting' : 'Potent Spellcasting',
+      damageBonus: wisBonus,
+      ...(tempHpGrant !== undefined
+        ? {
+            tempHpGrant,
+            extraNote: `+${tempHpGrant} Temp HP within 60 ft`,
+          }
+        : {}),
+    });
+  }
+
+  if (druidElementalFuryChoice === 'primal-strike' && druidClassEntry) {
+    const die = druidClassEntry.level >= 15 ? '+2d8' : '+1d8';
+    onHitBonuses.push({
+      id: 'druid-primal-strike',
+      label: druidClassEntry.level >= 15 ? 'Improved Primal Strike' : 'Primal Strike',
+      damage: die,
+      damageTypes: 'Cold, Fire, Lightning, or Thunder',
+      frequency: '1/turn',
+      appliesTo: 'Weapon or Wild Shape hit',
+    });
+  } else if (druidElementalFuryChoice === 'potent-spellcasting' && druidClassEntry) {
+    const wisBonus = Math.max(0, abilities.wis.modifier);
+    const rangeBoostFt = druidClassEntry.level >= 15 ? 300 : undefined;
+    cantripBonuses.push({
+      id: 'druid-potent-spellcasting',
+      className: 'Druid',
+      label: druidClassEntry.level >= 15 ? 'Improved Potent Spellcasting' : 'Potent Spellcasting',
+      damageBonus: wisBonus,
+      ...(rangeBoostFt !== undefined
+        ? {
+            rangeBoostFt,
+            extraNote: '+300 ft range (10+ ft cantrips)',
+          }
+        : {}),
+    });
+  }
   const sneakAttackActive = rogueLevel >= 1 && rawBuffSet.has('sneak-attack');
   const bladesongActive = hasBladesinger && rawBuffSet.has('bladesong');
   const mageArmorActive = rawBuffSet.has('mage-armor');
@@ -3713,9 +3830,31 @@ export function computeCharacterSheet(
         : 0;
     if (auraOfHateBonus > 0) notes.push(`Aura of Hate +${auraOfHateBonus} dmg`);
 
-    const attackHasAdv = (recklessActive && isStrMelee) || vowOfEnmityActive;
-    if (recklessActive && isStrMelee) notes.push('Reckless (Adv. · enemies have Adv.)');
+    const brutalStrikeAppliesHere = brutalStrikeActive && abilityUsed === 'str';
+    const attackHasAdv = brutalStrikeAppliesHere
+      ? false
+      : (recklessActive && isStrMelee) || vowOfEnmityActive;
+    const attackForgoAdvNote = brutalStrikeAppliesHere ? 'Forgo Adv (1/turn)' : undefined;
+    if (brutalStrikeAppliesHere) {
+      notes.push(`Brutal Strike (+${brutalStrikeDie}, forgo Adv 1/turn)`);
+      if (selectedBrutalStrikeRiders.includes('forceful')) notes.push('Forceful Blow (Push 15 ft)');
+      if (selectedBrutalStrikeRiders.includes('hamstring')) notes.push('Hamstring Blow (−15 ft Speed)');
+      if (selectedBrutalStrikeRiders.includes('staggering')) {
+        notes.push('Staggering Blow (Disadv. next save · no OAs)');
+      }
+      if (selectedBrutalStrikeRiders.includes('sundering')) {
+        notes.push('Sundering Blow (+5 next ally atk)');
+      }
+    } else if (recklessActive && isStrMelee) {
+      notes.push('Reckless (Adv. · enemies have Adv.)');
+    }
     if (vowOfEnmityActive) notes.push('Vow of Enmity (Adv. vs target)');
+    if (hasPaladinRadiantStrikes && !isRanged) {
+      notes.push('Radiant Strikes (+1d8 Radiant)');
+    }
+    for (const ohb of onHitBonuses) {
+      notes.push(`${ohb.label} (${ohb.damage} ${ohb.damageTypes}, ${ohb.frequency})`);
+    }
 
     if (emboldeningBondActive) notes.push('Emboldening Bond (+1d4 1/turn)');
     if (huntersMarkActive) notes.push(`Hunter's Mark +${huntersMarkDie}`);
@@ -3856,6 +3995,12 @@ export function computeCharacterSheet(
     if (slayersPreyActive) {
       extraDiceParts.push('1d6');
     }
+    if (hasPaladinRadiantStrikes && !isRanged) {
+      extraDiceParts.push('1d8 Radiant');
+    }
+    if (brutalStrikeAppliesHere) {
+      extraDiceParts.push(brutalStrikeDie);
+    }
     const extraDiceSuffix = extraDiceParts.length > 0 ? ` + ${extraDiceParts.join(' + ')}` : '';
 
     // Check if character has Weapon Mastery with this weapon in 2024 rules (requires proficiency, Barbarian melee-only, exact base weapon match)
@@ -3899,6 +4044,7 @@ export function computeCharacterSheet(
       isBondedWeapon: isBondedWeapon || undefined,
       critRange: effectiveCritRange < 20 ? effectiveCritRange : undefined,
       advantage: attackHasAdv || undefined,
+      forgoAdvantageNote: attackForgoAdvNote,
       disadvantage: exhaustion2014AttackSaveDisadv || undefined,
       bonusDieNote: blessActive ? '+1d4' : undefined,
       notes: notes.length > 0 ? notes : undefined,
@@ -3989,9 +4135,28 @@ export function computeCharacterSheet(
           : 'Open Hand Technique: Flurry (Prone / Push 15 ft / No Reactions)'
       );
     }
-    const unarmedAdv = (recklessActive && unarmedStr) || vowOfEnmityActive;
-    if (recklessActive && unarmedStr) unarmedNotes.push('Reckless (Adv. · enemies have Adv.)');
+    const unarmedBrutalApplies = brutalStrikeActive && unarmedStr;
+    const unarmedAdv = unarmedBrutalApplies
+      ? false
+      : (recklessActive && unarmedStr) || vowOfEnmityActive;
+    const unarmedForgoAdvNote = unarmedBrutalApplies ? 'Forgo Adv (1/turn)' : undefined;
+    if (unarmedBrutalApplies) {
+      unarmedNotes.push(`Brutal Strike (+${brutalStrikeDie}, forgo Adv 1/turn)`);
+      if (selectedBrutalStrikeRiders.includes('forceful')) unarmedNotes.push('Forceful Blow (Push 15 ft)');
+      if (selectedBrutalStrikeRiders.includes('hamstring')) unarmedNotes.push('Hamstring Blow (−15 ft Speed)');
+      if (selectedBrutalStrikeRiders.includes('staggering')) {
+        unarmedNotes.push('Staggering Blow (Disadv. next save · no OAs)');
+      }
+      if (selectedBrutalStrikeRiders.includes('sundering')) {
+        unarmedNotes.push('Sundering Blow (+5 next ally atk)');
+      }
+    } else if (recklessActive && unarmedStr) {
+      unarmedNotes.push('Reckless (Adv. · enemies have Adv.)');
+    }
     if (vowOfEnmityActive) unarmedNotes.push('Vow of Enmity (Adv. vs target)');
+    if (hasPaladinRadiantStrikes) {
+      unarmedNotes.push('Radiant Strikes (+1d8 Radiant)');
+    }
     if (emboldeningBondActive) unarmedNotes.push('Emboldening Bond (+1d4 1/turn)');
     if (hexbladeCurseActive) {
       unarmedNotes.push(`Hexblade's Curse (+${proficiencyBonus} dmg · Crit 19–20)`);
@@ -4012,10 +4177,16 @@ export function computeCharacterSheet(
     }
 
     const totalUnarmedMod = unarmedMod + unarmedRageBonus + (hexbladeCurseActive ? proficiencyBonus : 0);
+    const unarmedExtraParts: string[] = [];
+    if (hasPaladinRadiantStrikes) unarmedExtraParts.push('1d8 Radiant');
+    if (unarmedBrutalApplies) unarmedExtraParts.push(brutalStrikeDie);
+    const unarmedExtraSuffix =
+      unarmedExtraParts.length > 0 ? ` + ${unarmedExtraParts.join(' + ')}` : '';
     const unarmedDamage =
-      bestDie === '1'
+      (bestDie === '1'
         ? String(Math.max(1, 1 + totalUnarmedMod))
-        : `${bestDie}${totalUnarmedMod === 0 ? '' : totalUnarmedMod > 0 ? ` + ${totalUnarmedMod}` : ` - ${Math.abs(totalUnarmedMod)}`}`;
+        : `${bestDie}${totalUnarmedMod === 0 ? '' : totalUnarmedMod > 0 ? ` + ${totalUnarmedMod}` : ` - ${Math.abs(totalUnarmedMod)}`}`) +
+      unarmedExtraSuffix;
 
     attacks.push({
       instanceId: 'builtin-unarmed-strike',
@@ -4030,6 +4201,7 @@ export function computeCharacterSheet(
       isUnarmedStrike: true,
       critRange: unarmedCritRange < 20 ? unarmedCritRange : undefined,
       advantage: unarmedAdv || undefined,
+      forgoAdvantageNote: unarmedForgoAdvNote,
       disadvantage: exhaustion2014AttackSaveDisadv || undefined,
       bonusDieNote: blessActive ? '+1d4' : undefined,
       notes: unarmedNotes.length > 0 ? unarmedNotes : undefined,
@@ -6195,6 +6367,17 @@ export function computeCharacterSheet(
     normalizedFeatIds.has('ritual-caster') ||
     (state.ruleset === '2024' && normalizedOptIds.has('pact-of-the-tome'));
 
+  const druidCantripRangeBoostFt =
+    cantripBonuses.find((b) => b.className === 'Druid')?.rangeBoostFt ?? 0;
+  const boostDruidCantripRange = (range?: string): string | undefined => {
+    if (!range || druidCantripRangeBoostFt <= 0) return range;
+    const m = range.match(/^(\d+)\s*(feet|ft\.?)$/i);
+    if (!m) return range;
+    const baseFt = Number(m[1]);
+    if (!Number.isFinite(baseFt) || baseFt < 10) return range;
+    return `${baseFt + druidCantripRangeBoostFt} feet (+${druidCantripRangeBoostFt} ft)`;
+  };
+
   const spellcasting: ComputedSpellcasting = {
     enabled:
       casters.length > 0 ||
@@ -6217,7 +6400,13 @@ export function computeCharacterSheet(
     cantripsLimit: casters.reduce((s, c) => s + c.cantripsLimit, 0),
     spellsLimit: casters.reduce((s, c) => s + c.spellsLimit, 0),
     selectedCantrips: casters.flatMap((c) =>
-      c.selectedCantrips.map((sp) => ({ ...sp, className: c.className }))
+      c.selectedCantrips.map((sp) => ({
+        ...sp,
+        ...(c.className.toLowerCase() === 'druid' && druidCantripRangeBoostFt > 0
+          ? { range: boostDruidCantripRange(sp.range) }
+          : {}),
+        className: c.className,
+      }))
     ),
     selectedSpells: casters.flatMap((c) =>
       c.selectedSpells.map((sp) => ({ ...sp, className: c.className }))
@@ -7399,6 +7588,150 @@ export function computeCharacterSheet(
   if (armorProficiencies.heavy) formattedArmorProfLabels.push('heavy');
   if (armorProficiencies.shield) formattedArmorProfLabels.push('shields');
 
+  // #9: Ability Check Advantage per Ability (Rage, Adjust Density Double, etc.)
+  const abilityCheckAdvMap: Record<AbilityKey, string[]> = {
+    str: [],
+    dex: [],
+    con: [],
+    int: [],
+    wis: [],
+    cha: [],
+  };
+  if (rageActive) abilityCheckAdvMap.str.push('Rage');
+  if (adjustDensityActive && adjustDensityMode === 'double') {
+    abilityCheckAdvMap.str.push('Adjust Density (Double)');
+  }
+  for (const ab of ABILITY_ORDER) {
+    if (abilityCheckAdvMap[ab].length > 0) {
+      abilities[ab].checkAdvantage = true;
+      abilities[ab].checkAdvantageSources = abilityCheckAdvMap[ab];
+    }
+  }
+
+  // #19 & #22: Active Class Combat Actions (Bard Countercharm, Cleric Divine Intervention)
+  const classActions: ComputedClassAction[] = [];
+  if (bardClassEntry && bardIs2024 && bardClassEntry.level >= 7) {
+    classActions.push({
+      id: 'class-action-bard-countercharm',
+      name: 'Countercharm',
+      sourceLabel: 'Bard Lv 7 (2024)',
+      actionType: 'Reaction',
+      rangeOrArea: '30 ft.',
+      summary:
+        'When you or a creature within 30 ft fails a saving throw against an effect that applies the Charmed or Frightened condition, the creature rerolls the save with Advantage.',
+    });
+  }
+  if (clericClassEntry && clericIs2024 && clericClassEntry.level >= 10) {
+    const isGreater = clericClassEntry.level >= 20;
+    classActions.push({
+      id: 'class-action-cleric-divine-intervention',
+      name: isGreater ? 'Greater Divine Intervention' : 'Divine Intervention',
+      sourceLabel: isGreater ? 'Cleric Lv 20 (2024)' : 'Cleric Lv 10 (2024)',
+      actionType: 'Action',
+      resourceId: 'cleric-divine-intervention',
+      usesLabel: '1/LR',
+      summary: isGreater
+        ? 'Cast any Cleric spell of level 5 or lower (no Reaction spells) without a spell slot or Material components—or choose Wish (cannot use this feature again for 2d4 Long Rests if used for Wish).'
+        : 'Cast any Cleric spell of level 5 or lower (no Reaction spells) without a spell slot or Material components.',
+    });
+  }
+
+  // #15: 2024 Barbarian Brutal Strike Metadata (uses live walkSpeed for Forceful Blow half-Speed)
+  const liveHalfSpeed = Math.floor(speed.walk / 2);
+  const brutalStrikeMeta: ComputedBrutalStrikeMeta | undefined = brutalStrikeUnlocked
+    ? {
+        unlocked: true,
+        active: brutalStrikeActive,
+        bonusDie: brutalStrikeDie,
+        maxRiders: brutalStrikeMaxRiders,
+        availableRiders: [
+          {
+            id: 'forceful',
+            label: 'Forceful Blow',
+            unlockLevel: 9,
+            summary: `Push target 15 ft straight away; you can move up to ${liveHalfSpeed} ft (half Speed) toward it without provoking Opportunity Attacks.`,
+          },
+          {
+            id: 'hamstring',
+            label: 'Hamstring Blow',
+            unlockLevel: 9,
+            summary: "Target's Speed is reduced by 15 ft until the start of your next turn.",
+          },
+          ...(barbLevel >= 13
+            ? [
+                {
+                  id: 'staggering' as const,
+                  label: 'Staggering Blow',
+                  unlockLevel: 13,
+                  summary:
+                    'Target has Disadvantage on its next saving throw and cannot make Opportunity Attacks until the start of your next turn.',
+                },
+                {
+                  id: 'sundering' as const,
+                  label: 'Sundering Blow',
+                  unlockLevel: 13,
+                  summary:
+                    "Next attack roll made by another creature against the target before the start of your next turn gains a +5 bonus.",
+                },
+              ]
+            : []),
+        ],
+        selectedRiders: selectedBrutalStrikeRiders,
+      }
+    : undefined;
+
+  // #6: Consolidate Paladin Aura Modifiers into one Aura of Protection card in Active Mechanics
+  const rawActiveMechanics: ActiveMechanicNote[] = [...overlays.activeNotes, ...customMechanicNotes];
+  const consolidatedActiveMechanics: ActiveMechanicNote[] = (() => {
+    if (!paladinClassEntry || paladinClassEntry.level < 6) return rawActiveMechanics;
+    const auraRadius = paladinClassEntry.level >= 18 ? 30 : 10;
+    const auraBonus = Math.max(1, abilities.cha.modifier);
+    const subItems: Array<{ label: string; effect: string }> = [
+      {
+        label: 'Aura of Protection',
+        effect: `+${auraBonus} to saving throws (CHA mod, min +1) while you are not Incapacitated`,
+      },
+    ];
+    if (paladinClassEntry.level >= 10) {
+      subItems.push({
+        label: 'Aura of Courage',
+        effect: `You and allies within ${auraRadius} ft have Immunity to the Frightened condition while you are conscious`,
+      });
+    }
+    const subclassUnlockedPal = Boolean(
+      paladinClassEntry.subclass &&
+        paladinClassEntry.level >= getEffectiveSubclassUnlockLevel(paladinClassEntry.cls, state.ruleset)
+    );
+    if (subclassUnlockedPal && paladinClassEntry.subclass) {
+      const seenAuraNames = new Set(['aura of protection', 'aura of courage']);
+      for (const sf of paladinClassEntry.subclass.features) {
+        if (sf.level > paladinClassEntry.level) continue;
+        if (!/\baura\b/i.test(sf.name)) continue;
+        const nameLower = sf.name.trim().toLowerCase();
+        if (seenAuraNames.has(nameLower)) continue;
+        seenAuraNames.add(nameLower);
+        const firstSentence =
+          sf.description?.trim().split(/(?<=[.!?])\s+/)[0] ?? 'Active Paladin subclass aura.';
+        const concise =
+          firstSentence.length > 160 ? `${firstSentence.slice(0, 157)}…` : firstSentence;
+        subItems.push({ label: sf.name, effect: concise });
+      }
+    }
+
+    const consolidatedAuraCard: ActiveMechanicNote = {
+      featureId: 'aura-of-protection',
+      label: `Aura of Protection (${auraRadius} ft)`,
+      effect:
+        paladinClassEntry.level >= 18
+          ? `Aura Expansion active (${auraRadius} ft radius) · +${auraBonus} to saving throws`
+          : `${auraRadius} ft radius · +${auraBonus} to saving throws`,
+      subItems,
+    };
+
+    const filtered = rawActiveMechanics.filter((n) => n.featureId !== 'aura-of-protection');
+    return [consolidatedAuraCard, ...filtered];
+  })();
+
   return {
     state: {
       ...state,
@@ -7455,6 +7788,10 @@ export function computeCharacterSheet(
     concentrationMeta,
     attacks,
     speciesActions,
+    classActions,
+    onHitBonuses,
+    cantripBonuses,
+    ...(brutalStrikeMeta ? { brutalStrikeMeta } : {}),
     inventory,
     totalWeight: Math.round(totalWeight * 100) / 100,
     spellcasting,
@@ -7470,7 +7807,7 @@ export function computeCharacterSheet(
       costLabel: o.costLabel,
       categoryLabel: o.categoryLabel,
     })),
-    activeMechanics: [...overlays.activeNotes, ...customMechanicNotes],
+    activeMechanics: consolidatedActiveMechanics,
     subclassMeta,
     proficiencies: {
       armor: formattedArmorProfLabels,

@@ -894,6 +894,17 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
       ) {
         out.vestigeType = st.vestigeType;
       }
+      if (Array.isArray(st.brutalStrikeRiders)) {
+        const validRiders = new Set(['forceful', 'hamstring', 'staggering', 'sundering']);
+        out.brutalStrikeRiders = [
+          ...new Set(
+            st.brutalStrikeRiders.filter(
+              (r: unknown): r is 'forceful' | 'hamstring' | 'staggering' | 'sundering' =>
+                typeof r === 'string' && validRiders.has(r)
+            )
+          ),
+        ].slice(0, 2);
+      }
       return out;
     })(),
     choices: {

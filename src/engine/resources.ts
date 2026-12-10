@@ -467,6 +467,20 @@ export function computeClassResources(
         });
       }
 
+      if (clsIs2024 && level >= 10) {
+        const isGreater = level >= 20;
+        push({
+          id: 'cleric-divine-intervention',
+          name: isGreater ? 'Greater Divine Intervention' : 'Divine Intervention',
+          sourceLabel: isGreater ? 'Cleric Lv 20 (2024)' : 'Cleric Lv 10 (2024)',
+          max: 1,
+          recharge: 'long',
+          note: isGreater
+            ? 'Cast Lv ≤5 Cleric spell free, or Wish (2d4 Long Rests cooldown if Wish)'
+            : 'Cast any Lv ≤5 Cleric spell (no Reaction) without slot or Material components',
+        });
+      }
+
       if (subclassUnlocked && /\bpeace\b/.test(subName)) {
         push({
           id: 'cleric-emboldening-bond',

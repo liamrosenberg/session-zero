@@ -24,9 +24,11 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  BrutalStrikeRiderId,
   CharacterCompanion,
   CharacterRpNotes,
   CharacterSheet,
+  ComputedCantripBonus,
   ComputedSpellEntry,
   CurrencyPouch,
   CustomResourceEntry,
@@ -251,6 +253,7 @@ function ExpandableSpellRow({
   arcaneFirearmActive = false,
   radiantSoulBonus = null,
   empoweredEvocationBonus = null,
+  potentSpellcastingBonus = null,
   characterLevel = 1,
   slotOptions = [],
   onCastSpell,
@@ -275,6 +278,7 @@ function ExpandableSpellRow({
   arcaneFirearmActive?: boolean;
   radiantSoulBonus?: number | null;
   empoweredEvocationBonus?: number | null;
+  potentSpellcastingBonus?: ComputedCantripBonus | null;
   characterLevel?: number;
   slotOptions?: SpellSlotCastOption[];
   onCastSpell?: (req: CastSpellRequest) => void;
@@ -582,6 +586,30 @@ function ExpandableSpellRow({
                 +{empoweredEvocationBonus} Evoc.
               </span>
             )}
+            {spell.level === 0 &&
+              potentSpellcastingBonus &&
+              (Boolean(cantripFormula) || /\bdamage\b/i.test(spell.description ?? '')) && (
+                <>
+                  {potentSpellcastingBonus.damageBonus > 0 && (
+                    <span
+                      title={`${potentSpellcastingBonus.label}: +${potentSpellcastingBonus.damageBonus} (WIS mod) to ${potentSpellcastingBonus.className} cantrip damage`}
+                      className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-100"
+                    >
+                      {cantripFormula
+                        ? `${cantripFormula} + ${potentSpellcastingBonus.damageBonus}`
+                        : `+${potentSpellcastingBonus.damageBonus} WIS`}
+                    </span>
+                  )}
+                  {potentSpellcastingBonus.extraNote && (
+                    <span
+                      title={potentSpellcastingBonus.label}
+                      className="rounded border border-zinc-800 bg-zinc-950 px-1.5 font-mono text-[9px] text-zinc-300"
+                    >
+                      {potentSpellcastingBonus.extraNote}
+                    </span>
+                  )}
+                </>
+              )}
             {spell.concentration && (
               <span className="font-mono text-[9px] text-zinc-500" title="Concentration">
                 C
@@ -2341,17 +2369,32 @@ export function SheetPane({
             const save = sheet.savingThrows[ab];
             const tooltip = [
               score.sources.length > 0 ? `Score: ${score.sources.join(', ')}` : `Base ${score.total}`,
+              score.checkAdvantage && score.checkAdvantageSources?.length
+                ? `Advantage on ${ABILITY_SHORT[ab]} checks — ${score.checkAdvantageSources.join(', ')}`
+                : null,
               `Save: ${save.breakdown}`,
-            ].join(' | ');
+            ]
+              .filter(Boolean)
+              .join(' | ');
             return (
               <div
                 key={ab}
                 title={tooltip}
                 className="flex flex-col items-center rounded-lg border border-zinc-800/80 bg-zinc-950/80 px-2 py-2.5"
               >
-                <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-zinc-500">
-                  {ABILITY_SHORT[ab]}
-                </span>
+                <div className="flex items-center gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-zinc-500">
+                    {ABILITY_SHORT[ab]}
+                  </span>
+                  {score.checkAdvantage && (
+                    <span
+                      title={`Advantage on ${ABILITY_SHORT[ab]} checks — ${score.checkAdvantageSources?.join(', ') ?? 'Active feature'}`}
+                      className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[8px] text-zinc-100"
+                    >
+                      Adv
+                    </span>
+                  )}
+                </div>
                 <span className="mt-0.5 font-mono text-xl font-semibold text-zinc-50 tabular-nums">
                   {formatSigned(score.modifier)}
                 </span>
@@ -2445,7 +2488,8 @@ export function SheetPane({
                 id: 'combat' as const,
                 label: 'Combat',
                 icon: Swords,
-                count: sheet.attacks.length + sheet.speciesActions.length,
+                count:
+                  sheet.attacks.length + sheet.speciesActions.length + sheet.classActions.length,
               },
               {
                 id: 'skills' as const,
@@ -3029,14 +3073,154 @@ export function SheetPane({
           })()}
         </div>
 
-        {sheet.availableBuffs.some((b) => b.id === 'reckless-attack' && b.active) && (
-          <p className="mb-2.5 rounded border border-zinc-700 bg-zinc-950/70 px-2.5 py-1.5 text-[11px] text-zinc-300">
-            <strong className="font-medium text-zinc-100">Reckless Attack Active:</strong> STR melee
-            attacks have Advantage; attack rolls against you have Advantage until your next turn.
-          </p>
+        {sheet.availableBuffs.some((b) => b.id === 'reckless-attack' && b.active) &&
+          !sheet.brutalStrikeMeta?.active && (
+            <p className="mb-2.5 rounded border border-zinc-700 bg-zinc-950/70 px-2.5 py-1.5 text-[11px] text-zinc-300">
+              <strong className="font-medium text-zinc-100">Reckless Attack Active:</strong> STR melee
+              attacks have Advantage; attack rolls against you have Advantage until your next turn.
+            </p>
+          )}
+
+        {/* #15: 2024 Barbarian Reckless Attack & Brutal Strike Combat Bar */}
+        {sheet.brutalStrikeMeta && (
+          <div className="mb-2.5 rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => !readOnly && onToggleBuff('reckless-attack')}
+                  title="Gain Advantage on STR melee attacks; enemies have Advantage against you"
+                  className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                    sheet.availableBuffs.some((b) => b.id === 'reckless-attack' && b.active)
+                      ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                      : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                  } ${readOnly ? 'cursor-default opacity-70' : ''}`}
+                >
+                  Reckless
+                </button>
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => !readOnly && onToggleBuff('brutal-strike')}
+                  title={`Forgo Reckless Advantage on a STR attack to deal +${sheet.brutalStrikeMeta.bonusDie} bonus damage and apply a Brutal Strike effect (1/turn)`}
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                    sheet.brutalStrikeMeta.active
+                      ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                      : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                  } ${readOnly ? 'cursor-default opacity-70' : ''}`}
+                >
+                  <span>Brutal Strike (+{sheet.brutalStrikeMeta.bonusDie})</span>
+                  <span
+                    className={`rounded px-1 font-mono text-[8px] ${
+                      sheet.brutalStrikeMeta.active
+                        ? 'bg-zinc-950/15 text-zinc-900'
+                        : 'bg-zinc-950 text-zinc-500'
+                    }`}
+                  >
+                    1/turn
+                  </span>
+                </button>
+              </div>
+              <span className="font-mono text-[10px] text-zinc-500">
+                {sheet.brutalStrikeMeta.active
+                  ? `Forgo Adv on STR attack · Pick ${sheet.brutalStrikeMeta.maxRiders === 2 ? 'up to 2' : '1'} effect`
+                  : 'Barbarian Lv 9+'}
+              </span>
+            </div>
+
+            {sheet.brutalStrikeMeta.active && (
+              <div className="mt-2 space-y-1.5 border-t border-zinc-800/80 pt-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {sheet.brutalStrikeMeta.availableRiders.map((rider) => {
+                    const selected = sheet.brutalStrikeMeta!.selectedRiders.includes(rider.id);
+                    const toggleRider = () => {
+                      if (readOnly || !onPatchSubclassTrackers) return;
+                      const current = sheet.brutalStrikeMeta!.selectedRiders;
+                      let next: BrutalStrikeRiderId[];
+                      if (selected) {
+                        next = current.filter((id) => id !== rider.id);
+                      } else if (sheet.brutalStrikeMeta!.maxRiders === 1) {
+                        next = [rider.id];
+                      } else {
+                        next = [...current, rider.id].slice(-sheet.brutalStrikeMeta!.maxRiders);
+                      }
+                      onPatchSubclassTrackers({ brutalStrikeRiders: next });
+                    };
+                    return (
+                      <button
+                        key={`brutal-rider-${rider.id}`}
+                        type="button"
+                        disabled={readOnly}
+                        onClick={toggleRider}
+                        title={rider.summary}
+                        className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                          selected
+                            ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                            : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                        } ${readOnly ? 'cursor-default opacity-70' : ''}`}
+                      >
+                        {rider.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {sheet.brutalStrikeMeta.selectedRiders.length > 0 && (
+                  <div className="space-y-0.5 text-[11px] text-zinc-400">
+                    {sheet.brutalStrikeMeta.selectedRiders.map((rid) => {
+                      const def = sheet.brutalStrikeMeta!.availableRiders.find((r) => r.id === rid);
+                      if (!def) return null;
+                      return (
+                        <p key={`brutal-desc-${rid}`}>
+                          <strong className="font-medium text-zinc-200">{def.label}:</strong>{' '}
+                          {def.summary}
+                        </p>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         )}
 
-        {sheet.attacks.length === 0 && sheet.speciesActions.length === 0 ? (
+        {/* #8, #21, #25: Compact On-Hit & Cantrip Bonus Damage Strip */}
+        {(sheet.onHitBonuses.length > 0 || sheet.cantripBonuses.length > 0) && (
+          <div className="mb-2.5 flex flex-wrap gap-1.5 rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-2.5 py-2 text-[10px]">
+            {sheet.onHitBonuses.map((ohb) => (
+              <span
+                key={ohb.id}
+                title={`${ohb.label}: ${ohb.damage} ${ohb.damageTypes} (${ohb.frequency} on ${ohb.appliesTo})`}
+                className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-zinc-200"
+              >
+                <strong className="font-medium text-zinc-100">{ohb.label}</strong>
+                <span className="font-mono text-zinc-300">
+                  {ohb.damage} {ohb.damageTypes}
+                </span>
+                <span className="font-mono text-[9px] text-zinc-500">({ohb.frequency})</span>
+              </span>
+            ))}
+            {sheet.cantripBonuses.map((cb) => (
+              <span
+                key={cb.id}
+                title={`${cb.label}: +${cb.damageBonus} WIS mod to ${cb.className} cantrip damage${cb.extraNote ? ` · ${cb.extraNote}` : ''}`}
+                className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-zinc-200"
+              >
+                <strong className="font-medium text-zinc-100">{cb.label}</strong>
+                <span className="font-mono text-zinc-300">
+                  +{cb.damageBonus} {cb.className} Cantrips
+                </span>
+                {cb.extraNote && (
+                  <span className="font-mono text-[9px] text-zinc-400">· {cb.extraNote}</span>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {sheet.attacks.length === 0 &&
+        sheet.speciesActions.length === 0 &&
+        sheet.classActions.length === 0 ? (
           <p className="text-xs text-zinc-500">
             Equip a weapon in Inventory to display attack bonuses and damage here.
           </p>
@@ -3085,6 +3269,14 @@ export function SheetPane({
                             className="rounded border border-zinc-300 bg-zinc-800 px-1 font-mono text-[9px] font-medium text-zinc-100"
                           >
                             Adv
+                          </span>
+                        )}
+                        {!atk.advantage && atk.forgoAdvantageNote && (
+                          <span
+                            title="Brutal Strike: forgo Reckless Advantage on this Strength attack for bonus damage & rider"
+                            className="rounded border border-zinc-500 bg-zinc-900 px-1 font-mono text-[9px] font-medium text-zinc-200"
+                          >
+                            {atk.forgoAdvantageNote}
                           </span>
                         )}
                         {atk.disadvantage && (
@@ -3284,6 +3476,70 @@ export function SheetPane({
                 </div>
               );
             })}
+            {sheet.classActions.map((ca) => {
+              const linkedRes = ca.resourceId
+                ? sheet.resources.find((r) => r.id === ca.resourceId) ?? null
+                : null;
+              return (
+                <div key={ca.id} className="py-2 first:pt-0 last:pb-0 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-zinc-100">{ca.name}</span>
+                        <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-300">
+                          Class
+                        </span>
+                        <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-400">
+                          {ca.actionType}
+                        </span>
+                        {ca.rangeOrArea && (
+                          <span className="text-[10px] text-zinc-500">· {ca.rangeOrArea}</span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11px] leading-snug text-zinc-400">{ca.summary}</p>
+                      {linkedRes && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-[9px] uppercase text-zinc-500">
+                            Uses ({linkedRes.remaining}/{linkedRes.max}
+                            {ca.usesLabel ? ` · ${ca.usesLabel.split('/')[1] ?? ''}` : ''})
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {Array.from({ length: linkedRes.max }).map((_, idx) => {
+                              const isUsed = idx < linkedRes.expended;
+                              return (
+                                <button
+                                  key={`${ca.id}-pip-${idx}`}
+                                  type="button"
+                                  disabled={readOnly}
+                                  onClick={() => {
+                                    if (readOnly) return;
+                                    const nextExpended = isUsed ? idx : idx + 1;
+                                    onSetResourceExpended(linkedRes.id, nextExpended);
+                                  }}
+                                  title={
+                                    readOnly
+                                      ? `${linkedRes.remaining}/${linkedRes.max} remaining`
+                                      : isUsed
+                                        ? 'Restore use'
+                                        : 'Expend use'
+                                  }
+                                  aria-label={`${ca.name} use ${idx + 1} (${isUsed ? 'expended' : 'available'})`}
+                                  className={`h-3 w-3 rounded-sm border transition ${
+                                    isUsed
+                                      ? 'border-zinc-700 bg-zinc-950'
+                                      : 'border-zinc-300 bg-zinc-200'
+                                  } ${readOnly ? 'cursor-default opacity-70' : 'hover:border-zinc-100'}`}
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -3303,6 +3559,19 @@ export function SheetPane({
               >
                 <div className="text-xs font-medium text-zinc-100">{note.label}</div>
                 <div className="mt-0.5 text-[11px] text-zinc-400">{note.effect}</div>
+                {note.subItems && note.subItems.length > 0 && (
+                  <ul className="mt-1.5 space-y-1 border-t border-zinc-800/80 pt-1.5">
+                    {note.subItems.map((sub, idx) => (
+                      <li
+                        key={`${note.featureId}-sub-${idx}`}
+                        className="text-[11px] leading-snug text-zinc-400"
+                      >
+                        <span className="font-medium text-zinc-200">{sub.label}:</span>{' '}
+                        {sub.effect}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </li>
             ))}
           </ul>
@@ -3643,6 +3912,19 @@ export function SheetPane({
                   >
                     <div className="text-xs font-medium text-zinc-100">{note.label}</div>
                     <div className="mt-0.5 text-[11px] text-zinc-400">{note.effect}</div>
+                    {note.subItems && note.subItems.length > 0 && (
+                      <ul className="mt-1.5 space-y-1 border-t border-zinc-800/80 pt-1.5">
+                        {note.subItems.map((sub, idx) => (
+                          <li
+                            key={`${note.featureId}-esub-${idx}`}
+                            className="text-[11px] leading-snug text-zinc-400"
+                          >
+                            <span className="font-medium text-zinc-200">{sub.label}:</span>{' '}
+                            {sub.effect}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -4162,6 +4444,11 @@ export function SheetPane({
                             empoweredEvocationBonus={
                               sheet.subclassMeta.evocationWizard?.empoweredIntBonus ?? null
                             }
+                            potentSpellcastingBonus={
+                              sheet.cantripBonuses.find(
+                                (cb) => cb.className.toLowerCase() === sp.className.toLowerCase()
+                              ) ?? null
+                            }
                             characterLevel={sheet.totalLevel}
                             onCastSpell={onCastSpell}
                           />
@@ -4214,6 +4501,11 @@ export function SheetPane({
                             }
                             empoweredEvocationBonus={
                               sheet.subclassMeta.evocationWizard?.empoweredIntBonus ?? null
+                            }
+                            potentSpellcastingBonus={
+                              sheet.cantripBonuses.find(
+                                (cb) => cb.className.toLowerCase() === sp.className.toLowerCase()
+                              ) ?? null
                             }
                             characterLevel={sheet.totalLevel}
                             slotOptions={

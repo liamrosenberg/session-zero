@@ -5386,4 +5386,190 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(mc20.recharge).toBe('long');
     expect(mc20.note).toContain('all expended Pact Magic');
   });
+
+  it('implements all 8 Pass 2 fixes: Elemental Fury, Blessed Strikes, Radiant Strikes, Class Actions, Brutal Strike, Ability Check Adv, and Consolidated Paladin Aura', () => {
+    const longsword2024 = compendium.items.find((i) => i.name === 'Longsword' && i.edition === '2024')!;
+    const longbow2024 = compendium.items.find((i) => i.name === 'Longbow' && i.edition === '2024')!;
+    const starryWisp = compendium.spells.find((s) => s.name === 'Starry Wisp' && s.edition === '2024')!;
+    const produceFlame = compendium.spells.find((s) => s.name === 'Produce Flame' && s.edition === '2024')!;
+
+    // #25: 2024 Druid Lv 7 / Lv 15 Elemental Fury (Potent Spellcasting & Primal Strike)
+    const druidPotent15 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 10, wis: 18, cha: 10 }, // WIS +4
+        classes: [{ classId: 'druid-xphb', subclassId: null, level: 15 }],
+        choices: {
+          selections: {
+            'druid-elemental-fury': ['potent-spellcasting'],
+            'cantrips-druid-xphb': [starryWisp.id, produceFlame.id],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(druidPotent15.choiceSlots.some((s) => s.id === 'druid-elemental-fury')).toBe(true);
+    expect(druidPotent15.cantripBonuses[0]).toMatchObject({
+      className: 'Druid',
+      damageBonus: 4,
+      rangeBoostFt: 300,
+    });
+    const boostedCantrip = druidPotent15.spellcasting.selectedCantrips.find((c) => c.id === starryWisp.id)!;
+    expect(boostedCantrip.range).toContain('360');
+    const selfCantrip = druidPotent15.spellcasting.selectedCantrips.find((c) => c.id === produceFlame.id)!;
+    expect(selfCantrip.range).toBe('Self');
+
+    const druidPrimal7 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: null, level: 7 }],
+        choices: { selections: { 'druid-elemental-fury': ['primal-strike'] }, asiChoices: {} },
+      }),
+      compendium
+    );
+    expect(druidPrimal7.onHitBonuses[0]?.damage).toBe('+1d8');
+
+    const druidPrimal15 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'druid-xphb', subclassId: null, level: 15 }],
+        choices: { selections: { 'druid-elemental-fury': ['primal-strike'] }, asiChoices: {} },
+      }),
+      compendium
+    );
+    expect(druidPrimal15.onHitBonuses[0]?.damage).toBe('+2d8');
+
+    // #21 & #22: 2024 Cleric Lv 7 / Lv 14 Blessed Strikes + Lv 10 / Lv 20 Divine Intervention
+    const clericPotent14 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 10, wis: 20, cha: 10 }, // WIS +5
+        classes: [{ classId: 'cleric-xphb', subclassId: null, level: 14 }],
+        choices: { selections: { 'cleric-blessed-strikes': ['potent-spellcasting'] }, asiChoices: {} },
+      }),
+      compendium
+    );
+    expect(clericPotent14.choiceSlots.some((s) => s.id === 'cleric-blessed-strikes')).toBe(true);
+    expect(clericPotent14.cantripBonuses[0]).toMatchObject({
+      className: 'Cleric',
+      damageBonus: 5,
+      tempHpGrant: 10, // 2 * WIS(5)
+    });
+    expect(clericPotent14.classActions.find((a) => a.name === 'Divine Intervention')?.actionType).toBe('Action');
+    expect(clericPotent14.resources.find((r) => r.id === 'cleric-divine-intervention')?.max).toBe(1);
+
+    const clericDivine20 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'cleric-xphb', subclassId: null, level: 20 }],
+        choices: { selections: { 'cleric-blessed-strikes': ['divine-strike'] }, asiChoices: {} },
+      }),
+      compendium
+    );
+    expect(clericDivine20.onHitBonuses[0]?.damage).toBe('+2d8');
+    const greaterDi = clericDivine20.classActions.find((a) => a.name === 'Greater Divine Intervention')!;
+    expect(greaterDi.summary).toContain('Wish');
+    expect(greaterDi.summary).toContain('2d4 Long Rests');
+
+    // #19: 2024 Bard Lv 7 Countercharm Reaction
+    const bard7 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'bard-xphb', subclassId: null, level: 7 }],
+      }),
+      compendium
+    );
+    const countercharm = bard7.classActions.find((a) => a.name === 'Countercharm')!;
+    expect(countercharm.actionType).toBe('Reaction');
+    expect(countercharm.rangeOrArea).toBe('30 ft.');
+
+    // #8 & #6: 2024 Paladin Lv 11 Radiant Strikes (Melee & Unarmed only) + Consolidated Paladin Aura (10 ft -> 30 ft at Lv 18)
+    const paladin11 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        baseAbilities: { str: 16, dex: 14, con: 14, int: 10, wis: 10, cha: 18 }, // CHA +4
+        classes: [{ classId: 'paladin-xphb', subclassId: 'paladin-devotion-xphb', level: 11 }],
+        inventory: [
+          { instanceId: 'w1', itemId: longsword2024.id, quantity: 1, equipped: true },
+          { instanceId: 'w2', itemId: longbow2024.id, quantity: 1, equipped: true },
+        ],
+      }),
+      compendium
+    );
+    expect(paladin11.attacks.find((a) => a.name === 'Longsword')?.damage).toContain('+ 1d8 Radiant');
+    expect(paladin11.attacks.find((a) => a.isUnarmedStrike)?.damage).toContain('+ 1d8 Radiant');
+    expect(paladin11.attacks.find((a) => a.name === 'Longbow')?.damage).not.toContain('Radiant');
+
+    const aura11 = paladin11.activeMechanics.find((m) => m.featureId === 'aura-of-protection')!;
+    expect(aura11.label).toBe('Aura of Protection (10 ft)');
+    expect(aura11.subItems?.map((s) => s.label)).toEqual(
+      expect.arrayContaining(['Aura of Protection', 'Aura of Courage', 'Aura of Devotion'])
+    );
+
+    const paladin18 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        baseAbilities: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 18 },
+        classes: [{ classId: 'paladin-xphb', subclassId: 'paladin-devotion-xphb', level: 18 }],
+      }),
+      compendium
+    );
+    expect(paladin18.activeMechanics.find((m) => m.featureId === 'aura-of-protection')?.label).toBe(
+      'Aura of Protection (30 ft)'
+    );
+
+    // #15 & #9: 2024 Barbarian Brutal Strike (Lv 9 -> Lv 13 -> Lv 17, STR-only, live half-Speed) + Rage STR Check Advantage
+    const barb9Brutal = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'human-xphb', // 30 ft + 10 ft Fast Movement = 40 ft -> half-Speed = 20 ft
+        baseAbilities: { str: 18, dex: 14, con: 14, int: 8, wis: 10, cha: 10 },
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 9 }],
+        activeBuffs: ['rage', 'reckless-attack', 'brutal-strike'],
+        subclassTrackers: { brutalStrikeRiders: ['forceful'] },
+        inventory: [
+          { instanceId: 'w1', itemId: longsword2024.id, quantity: 1, equipped: true },
+          { instanceId: 'w2', itemId: longbow2024.id, quantity: 1, equipped: true },
+        ],
+      }),
+      compendium
+    );
+    // #9: Rage grants Ability Check Advantage on STR
+    expect(barb9Brutal.abilities.str.checkAdvantage).toBe(true);
+    expect(barb9Brutal.abilities.str.checkAdvantageSources).toContain('Rage');
+    expect(barb9Brutal.abilities.dex.checkAdvantage).toBeUndefined();
+    // #15: Lv 9 Brutal Strike: +1d10 on STR melee & STR unarmed, swaps Adv -> Forgo Adv (1/turn), DEX Longbow untouched
+    expect(barb9Brutal.brutalStrikeMeta?.bonusDie).toBe('1d10');
+    expect(barb9Brutal.brutalStrikeMeta?.maxRiders).toBe(1);
+    expect(barb9Brutal.brutalStrikeMeta?.availableRiders).toHaveLength(2);
+    expect(
+      barb9Brutal.brutalStrikeMeta?.availableRiders.find((r) => r.id === 'forceful')?.summary
+    ).toContain('20 ft'); // live half-Speed of 40 ft
+    const swordAtk = barb9Brutal.attacks.find((a) => a.name === 'Longsword')!;
+    expect(swordAtk.damage).toContain('+ 1d10');
+    expect(swordAtk.advantage).toBeUndefined();
+    expect(swordAtk.forgoAdvantageNote).toBe('Forgo Adv (1/turn)');
+    const bowAtk = barb9Brutal.attacks.find((a) => a.name === 'Longbow')!;
+    expect(bowAtk.damage).not.toContain('1d10');
+    expect(bowAtk.forgoAdvantageNote).toBeUndefined();
+
+    // Lv 17 Barbarian upgrades to +2d10, 4 riders unlocked, up to 2 simultaneous riders
+    const barb17Brutal = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        baseAbilities: { str: 20, dex: 14, con: 16, int: 8, wis: 10, cha: 10 },
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 17 }],
+        activeBuffs: ['reckless-attack', 'brutal-strike'],
+        subclassTrackers: { brutalStrikeRiders: ['staggering', 'sundering'] },
+        inventory: [{ instanceId: 'w1', itemId: longsword2024.id, quantity: 1, equipped: true }],
+      }),
+      compendium
+    );
+    expect(barb17Brutal.brutalStrikeMeta?.bonusDie).toBe('2d10');
+    expect(barb17Brutal.brutalStrikeMeta?.maxRiders).toBe(2);
+    expect(barb17Brutal.brutalStrikeMeta?.availableRiders).toHaveLength(4);
+    expect(barb17Brutal.brutalStrikeMeta?.selectedRiders).toEqual(['staggering', 'sundering']);
+    expect(barb17Brutal.attacks.find((a) => a.name === 'Longsword')?.damage).toContain('+ 2d10');
+  });
 });
