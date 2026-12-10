@@ -963,6 +963,10 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
       typeof raw.activeWildShapeFormId === 'string' && raw.activeWildShapeFormId.trim()
         ? raw.activeWildShapeFormId.trim().slice(0, 120)
         : null,
+    relentlessRageDc:
+      typeof raw.relentlessRageDc === 'number' && Number.isFinite(raw.relentlessRageDc)
+        ? Math.max(10, Math.min(50, Math.floor(raw.relentlessRageDc)))
+        : 10,
     companions: sanitizeCharacterCompanions(raw.companions),
   };
 }

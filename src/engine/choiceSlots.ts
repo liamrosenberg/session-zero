@@ -1679,6 +1679,40 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             sp.level >= 1 &&
             sp.level <= maxClassSpellLevel
         );
+        const isWizard2024 = state.ruleset === '2024' || cls.edition === '2024';
+        const isOneAction = (ct?: string) => /^1\s+action\b/i.test((ct ?? '').trim());
+
+        const mastery1Options =
+          isWizard2024 && level >= 18
+            ? bookSpells.filter((sp) => sp.level === 1 && isOneAction(sp.castingTime))
+            : [];
+        const mastery2Options =
+          isWizard2024 && level >= 18
+            ? bookSpells.filter((sp) => sp.level === 2 && isOneAction(sp.castingTime))
+            : [];
+        const signatureOptions =
+          isWizard2024 && level >= 20 ? bookSpells.filter((sp) => sp.level === 3) : [];
+
+        // Spells chosen via Spell Mastery / Signature Spells are Always Prepared (free) and do not count against prepared limit
+        const alwaysPreparedWizardIds = new Set<string>();
+        if (isWizard2024 && level >= 18) {
+          const validM1 = new Set(mastery1Options.map((s) => s.id));
+          const validM2 = new Set(mastery2Options.map((s) => s.id));
+          for (const id of (state.choices.selections['wizard-spell-mastery-1'] ?? []).slice(0, 1)) {
+            if (validM1.has(id)) alwaysPreparedWizardIds.add(id);
+          }
+          for (const id of (state.choices.selections['wizard-spell-mastery-2'] ?? []).slice(0, 1)) {
+            if (validM2.has(id)) alwaysPreparedWizardIds.add(id);
+          }
+        }
+        if (isWizard2024 && level >= 20) {
+          const validSig = new Set(signatureOptions.map((s) => s.id));
+          for (const id of (state.choices.selections['wizard-signature-spells'] ?? []).slice(0, 2)) {
+            if (validSig.has(id)) alwaysPreparedWizardIds.add(id);
+          }
+        }
+
+        const preparableBookSpells = bookSpells.filter((sp) => !alwaysPreparedWizardIds.has(sp.id));
         slots.push({
           id: `spells-${cls.id}`,
           kind: 'spells',
@@ -1686,7 +1720,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           sourceLabel: `Wizard Lv ${level} · ${bookSpells.length} in Spellbook`,
           unlockLevel: 1,
           maxSelections: spellsLimit,
-          options: bookSpells.map((sp) => ({
+          options: preparableBookSpells.map((sp) => ({
             id: sp.id,
             label: `${sp.name} (Lv ${sp.level})${sp.ritual ? ' · Ritual' : ''}`,
             subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
@@ -1695,6 +1729,84 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           })),
           meta: { maxSpellLevel: maxClassSpellLevel, spellListLabel: 'wizard' },
         });
+
+        // #36: 2024 Wizard Lv 18 — Spell Mastery (1st-level & 2nd-level 1-Action spells from Spellbook)
+        if (isWizard2024 && level >= 18) {
+          slots.push({
+            id: 'wizard-spell-mastery-1',
+            kind: 'spells',
+            title: 'Spell Mastery — 1st-Level Spell (At-Will)',
+            sourceLabel: 'Wizard Lv 18 · Spell Mastery',
+            unlockLevel: 18,
+            maxSelections: 1,
+            options: mastery1Options.map((sp) => ({
+              id: sp.id,
+              label: `${sp.name} (Lv 1)${sp.ritual ? ' · Ritual' : ''}`,
+              subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
+              source: sp.source,
+              description: sp.description,
+            })),
+            meta: {
+              maxSpellLevel: 1,
+              spellListLabel: 'wizard',
+              reminderNote:
+                mastery1Options.length === 0
+                  ? 'Copy a 1st-level Wizard spell with a casting time of 1 Action into your Spellbook to select it.'
+                  : 'Always prepared (free). Cast at 1st level without expending a spell slot; upcasting uses a slot as normal.',
+            },
+          });
+
+          slots.push({
+            id: 'wizard-spell-mastery-2',
+            kind: 'spells',
+            title: 'Spell Mastery — 2nd-Level Spell (At-Will)',
+            sourceLabel: 'Wizard Lv 18 · Spell Mastery',
+            unlockLevel: 18,
+            maxSelections: 1,
+            options: mastery2Options.map((sp) => ({
+              id: sp.id,
+              label: `${sp.name} (Lv 2)${sp.ritual ? ' · Ritual' : ''}`,
+              subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
+              source: sp.source,
+              description: sp.description,
+            })),
+            meta: {
+              maxSpellLevel: 2,
+              spellListLabel: 'wizard',
+              reminderNote:
+                mastery2Options.length === 0
+                  ? 'Copy a 2nd-level Wizard spell with a casting time of 1 Action into your Spellbook to select it.'
+                  : 'Always prepared (free). Cast at 2nd level without expending a spell slot; upcasting uses a slot as normal.',
+            },
+          });
+        }
+
+        // #37: 2024 Wizard Lv 20 — Signature Spells (two 3rd-level spells from Spellbook, 1 free cast / SR each)
+        if (isWizard2024 && level >= 20) {
+          slots.push({
+            id: 'wizard-signature-spells',
+            kind: 'spells',
+            title: 'Signature Spells — 3rd-Level Spells (Choose 2)',
+            sourceLabel: 'Wizard Lv 20 · Signature Spells',
+            unlockLevel: 20,
+            maxSelections: 2,
+            options: signatureOptions.map((sp) => ({
+              id: sp.id,
+              label: `${sp.name} (Lv 3)${sp.ritual ? ' · Ritual' : ''}`,
+              subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
+              source: sp.source,
+              description: sp.description,
+            })),
+            meta: {
+              maxSpellLevel: 3,
+              spellListLabel: 'wizard',
+              reminderNote:
+                signatureOptions.length === 0
+                  ? 'Copy at least two 3rd-level Wizard spells into your Spellbook to select your Signature Spells.'
+                  : 'Always prepared (free). Cast each chosen spell once at 3rd level without a spell slot per Short or Long Rest.',
+            },
+          });
+        }
       } else {
         const isBard2024MagicalSecrets =
           cls.name.toLowerCase() === 'bard' && state.ruleset === '2024' && level >= 10;

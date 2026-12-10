@@ -1934,5 +1934,11 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     expect(normalized.activeWildShapeFormId).toBe('Wolf|XMM');
     expect(normalized.companions?.[0].summonSource).toBe('wild-companion');
     expect(normalized.companions?.[0].creatureType).toBe('Fey');
+
+    // Relentless Rage DC normalization (defaults to 10, clamps low/high/invalid values)
+    expect(legacy.relentlessRageDc).toBe(10);
+    expect(normalizeCharacterState({ id: 'b1', name: 'Grog', relentlessRageDc: 15 }).relentlessRageDc).toBe(15);
+    expect(normalizeCharacterState({ id: 'b2', name: 'Grog', relentlessRageDc: 5 }).relentlessRageDc).toBe(10);
+    expect(normalizeCharacterState({ id: 'b3', name: 'Grog', relentlessRageDc: 999 }).relentlessRageDc).toBe(50);
   });
 });

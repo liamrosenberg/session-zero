@@ -159,6 +159,9 @@ interface SheetPaneProps {
     comp: CharacterCompanion,
     computed: { ac: number; maxHp: number; monsterId?: string }
   ) => void;
+  onIncrementRelentlessRageDc?: () => void;
+  onResetRelentlessRageDc?: () => void;
+  onUsePersistentRage?: () => void;
   onApplyTempHpWithNotice?: (tempHp: number, notice?: string) => void;
   onResetResourceWithNotice?: (resourceId: string, notice?: string) => void;
   onShortRest: (req?: ShortRestRequest) => void;
@@ -255,6 +258,10 @@ function ExpandableSpellRow({
   spell,
   badge,
   freeCastBadge,
+  freeCastTooltip,
+  spellMasteryAtWill = false,
+  signatureResource = null,
+  onToggleSignatureResource,
   rightNote,
   concentratingSpell,
   onToggleConcentration,
@@ -280,6 +287,10 @@ function ExpandableSpellRow({
   spell: ComputedSpellEntry;
   badge?: string;
   freeCastBadge?: string;
+  freeCastTooltip?: string;
+  spellMasteryAtWill?: boolean;
+  signatureResource?: { id: string; remaining: number; max: number } | null;
+  onToggleSignatureResource?: (resourceId: string, expended: number) => void;
   rightNote?: string;
   concentratingSpell?: string | null;
   onToggleConcentration?: (spellName: string) => void;
@@ -327,8 +338,11 @@ function ExpandableSpellRow({
   const isArcanumDisabled = castMode === 'arcanum' && arcanumExpended;
   const cantripFormula = spell.level === 0 ? computeCantripScaling(spell, characterLevel) : null;
 
+  const hasSignatureFreeCast = Boolean(signatureResource && signatureResource.remaining > 0);
+  const hasFreeOption = castMode === 'innate' || spellMasteryAtWill || hasSignatureFreeCast;
+
   const pickInitialChoiceKey = (): string => {
-    if (castMode === 'innate') return 'free';
+    if (hasFreeOption) return 'free';
     const def = getDefaultCastSlotOption(slotOptions);
     if (def) return `${def.kind}:${def.slotLevel}`;
     return '';
@@ -420,7 +434,7 @@ function ExpandableSpellRow({
     return getDefaultCastSlotOption(slotOptions);
   })();
 
-  const isFreeChoiceSelected = castMode === 'innate' && selectedChoiceKey === 'free';
+  const isFreeChoiceSelected = hasFreeOption && selectedChoiceKey === 'free';
   const previewCastLevel = isFreeChoiceSelected
     ? spell.level
     : selectedSlotOption?.slotLevel ?? spell.level;
@@ -491,10 +505,17 @@ function ExpandableSpellRow({
     }
 
     if (isFreeChoiceSelected || (castMode === 'innate' && slotOptions.length === 0)) {
+      if (hasSignatureFreeCast && signatureResource && onToggleSignatureResource) {
+        onToggleSignatureResource(signatureResource.id, 1);
+      }
       onCastSpell({
         spell,
         mode: 'free',
-        usageLabel: innateUsage,
+        usageLabel: spellMasteryAtWill
+          ? `Spell Mastery · Lv ${spell.level} At-Will`
+          : hasSignatureFreeCast
+            ? 'Signature Spell · 1/SR'
+            : innateUsage,
         scaledFormula: upcastSummary?.scaledFormula ?? null,
       });
       setCastOpen(false);
@@ -543,7 +564,10 @@ function ExpandableSpellRow({
             )}
             {freeCastBadge && (
               <span
-                title="Free casts per Long Rest (does not expend a spell slot)"
+                title={
+                  freeCastTooltip ??
+                  'Free casts (does not expend a spell slot)'
+                }
                 className="rounded border border-zinc-600 bg-zinc-900 px-1.5 font-mono text-[9px] font-medium text-zinc-100"
               >
                 {freeCastBadge}
@@ -646,6 +670,46 @@ function ExpandableSpellRow({
         </button>
 
         <div className="flex shrink-0 items-center gap-1">
+          {signatureResource && (
+            <button
+              type="button"
+              disabled={readOnly || !onToggleSignatureResource}
+              onClick={() =>
+                !readOnly &&
+                onToggleSignatureResource &&
+                onToggleSignatureResource(
+                  signatureResource.id,
+                  signatureResource.remaining > 0 ? 1 : 0
+                )
+              }
+              title={
+                readOnly
+                  ? signatureResource.remaining > 0
+                    ? 'Signature free cast available (1/SR)'
+                    : 'Signature free cast expended'
+                  : signatureResource.remaining > 0
+                    ? 'Signature Spell free 3rd-level cast available (1/SR) — click to mark expended'
+                    : 'Signature Spell free cast expended — click to restore'
+              }
+              className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9px] font-medium transition ${
+                readOnly ? 'cursor-default' : ''
+              } ${
+                signatureResource.remaining > 0
+                  ? 'border-zinc-300 bg-zinc-100 text-zinc-950 hover:bg-white'
+                  : 'border-zinc-800 bg-zinc-900 text-zinc-500 line-through hover:border-zinc-600 hover:text-zinc-300'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-[2px] border ${
+                  signatureResource.remaining > 0
+                    ? 'border-zinc-950 bg-zinc-950'
+                    : 'border-zinc-600 bg-transparent'
+                }`}
+              />
+              <span>{signatureResource.remaining > 0 ? '1/SR' : 'Used'}</span>
+            </button>
+          )}
+
           {canRenderCast && (
             <button
               type="button"
@@ -766,7 +830,7 @@ function ExpandableSpellRow({
 
               {/* Slot Pills */}
               <div className="flex flex-wrap items-center gap-1.5">
-                {castMode === 'innate' && (
+                {hasFreeOption && (
                   <button
                     type="button"
                     onClick={() => setSelectedChoiceKey('free')}
@@ -776,7 +840,11 @@ function ExpandableSpellRow({
                         : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500'
                     }`}
                   >
-                    Free Cast{innateUsage ? ` (${innateUsage})` : ''}
+                    {spellMasteryAtWill
+                      ? `At-Will (Lv ${spell.level} · No Slot)`
+                      : hasSignatureFreeCast
+                        ? 'Free Cast (Signature · 1/SR)'
+                        : `Free Cast${innateUsage ? ` (${innateUsage})` : ''}`}
                   </button>
                 )}
 
@@ -1109,6 +1177,9 @@ export function SheetPane({
   onRevertWildShape,
   onExpendWildShape,
   onSendCompanionToInitiative,
+  onIncrementRelentlessRageDc,
+  onResetRelentlessRageDc,
+  onUsePersistentRage,
   onApplyTempHpWithNotice,
   onResetResourceWithNotice,
   onShortRest,
@@ -2931,38 +3002,65 @@ export function SheetPane({
                       </div>
                     )
                   ) : (
-                    <div className="flex shrink-0 items-center gap-1">
-                      {Array.from({ length: res.max }).map((_, i) => {
-                        const isExpended = i < res.expended;
-                        return (
-                          <button
-                            key={i}
-                            type="button"
-                            disabled={readOnly}
-                            onClick={() =>
-                              !readOnly && onSetResourceExpended(res.id, isExpended ? i : i + 1)
-                            }
-                            title={
-                              readOnly
-                                ? isExpended
-                                  ? 'Expended'
-                                  : 'Available'
-                                : isExpended
-                                  ? 'Expended — click to restore'
-                                  : 'Available — click to expend'
-                            }
-                            className={`h-3.5 w-3.5 rounded-[3px] border transition ${
-                              readOnly ? 'cursor-default' : ''
-                            } ${
-                              isExpended
-                                ? 'border-zinc-700 bg-zinc-800/80'
-                                : readOnly
-                                  ? 'border-zinc-300 bg-zinc-100'
-                                  : 'border-zinc-300 bg-zinc-100 hover:bg-white'
-                            }`}
-                          />
-                        );
-                      })}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {res.id === 'barbarian-persistent-rage' &&
+                        !readOnly &&
+                        onUsePersistentRage &&
+                        (() => {
+                          const rageRes = sheet.resources.find((r) => r.id === 'barbarian-rage');
+                          const canRefill =
+                            res.remaining > 0 && Boolean(rageRes && rageRes.expended > 0);
+                          return (
+                            <button
+                              type="button"
+                              disabled={!canRefill}
+                              onClick={onUsePersistentRage}
+                              title={
+                                res.remaining <= 0
+                                  ? 'Persistent Rage refill already used (resets on Long Rest)'
+                                  : !rageRes || rageRes.expended <= 0
+                                    ? 'Rage uses are already at maximum'
+                                    : 'Expend Persistent Rage (1/LR, when rolling Initiative) to immediately restore all Rage uses'
+                              }
+                              className="rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-100 transition hover:border-zinc-400 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              Restore All Rages
+                            </button>
+                          );
+                        })()}
+                      <div className="flex shrink-0 items-center gap-1">
+                        {Array.from({ length: res.max }).map((_, i) => {
+                          const isExpended = i < res.expended;
+                          return (
+                            <button
+                              key={i}
+                              type="button"
+                              disabled={readOnly}
+                              onClick={() =>
+                                !readOnly && onSetResourceExpended(res.id, isExpended ? i : i + 1)
+                              }
+                              title={
+                                readOnly
+                                  ? isExpended
+                                    ? 'Expended'
+                                    : 'Available'
+                                  : isExpended
+                                    ? 'Expended — click to restore'
+                                    : 'Available — click to expend'
+                              }
+                              className={`h-3.5 w-3.5 rounded-[3px] border transition ${
+                                readOnly ? 'cursor-default' : ''
+                              } ${
+                                isExpended
+                                  ? 'border-zinc-700 bg-zinc-800/80'
+                                  : readOnly
+                                    ? 'border-zinc-300 bg-zinc-100'
+                                    : 'border-zinc-300 bg-zinc-100 hover:bg-white'
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -3321,6 +3419,63 @@ export function SheetPane({
               attacks have Advantage; attack rolls against you have Advantage until your next turn.
             </p>
           )}
+
+        {/* #16: 2024 Barbarian Lv 11 Relentless Rage Callout (shown while Rage is active) */}
+        {sheet.relentlessRageMeta?.unlocked && sheet.relentlessRageMeta.rageActive && (
+          <div className="mb-2.5 rounded-lg border border-zinc-700 bg-zinc-950/85 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded bg-zinc-100 px-1.5 py-0.2 font-mono text-[9px] font-semibold uppercase text-zinc-950">
+                  Relentless Rage
+                </span>
+                <span className="font-mono text-[11px] font-semibold text-zinc-100 tabular-nums">
+                  CON Save DC {sheet.relentlessRageMeta.dc}
+                </span>
+                <span className="font-mono text-[10px] text-zinc-400">
+                  (CON {formatSigned(sheet.relentlessRageMeta.conSaveBonus)})
+                </span>
+                <span className="text-[11px] text-zinc-300">
+                  → Drop to{' '}
+                  <strong className="font-mono font-semibold text-zinc-100">
+                    {sheet.relentlessRageMeta.recoveryHp} HP
+                  </strong>{' '}
+                  <span className="text-[10px] text-zinc-500">
+                    (2×Lv {sheet.relentlessRageMeta.barbarianLevel})
+                  </span>
+                </span>
+              </div>
+
+              {!readOnly && onIncrementRelentlessRageDc && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onIncrementRelentlessRageDc}
+                    title="Triggered Relentless Rage: increase CON Save DC by +5 (resets to DC 10 on Short or Long Rest)"
+                    className="rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-100 transition hover:border-zinc-400 hover:bg-zinc-800"
+                  >
+                    +5 DC
+                  </button>
+                  {sheet.relentlessRageMeta.dc > 10 && onResetRelentlessRageDc && (
+                    <button
+                      type="button"
+                      onClick={onResetRelentlessRageDc}
+                      title="Reset Relentless Rage DC back to 10"
+                      className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-[10px] text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                    >
+                      Reset (DC 10)
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            {sheet.relentlessRageMeta.hasPersistentRage && (
+              <p className="mt-1 text-[10px] text-zinc-500">
+                Persistent Rage: lasts 10 minutes without round-to-round upkeep (ends early only if
+                Unconscious or wearing Heavy armor).
+              </p>
+            )}
+          </div>
+        )}
 
         {/* #15: 2024 Barbarian Reckless Attack & Brutal Strike Combat Bar */}
         {sheet.brutalStrikeMeta && (
@@ -4848,8 +5003,13 @@ export function SheetPane({
                 <span>
                   Wizard Spellbook{' '}
                   <span className="font-normal text-zinc-500">
-                    (Prepared {sheet.spellcasting.wizardSpellbook.filter((s) => s.prepared).length}/
-                    {sheet.spellcasting.wizardPreparedLimit ?? 0})
+                    (Prepared{' '}
+                    {
+                      sheet.spellcasting.wizardSpellbook.filter(
+                        (s) => s.prepared && !s.alwaysPreparedReason
+                      ).length
+                    }
+                    /{sheet.spellcasting.wizardPreparedLimit ?? 0})
                   </span>
                 </span>
                 <span className="font-mono text-[10px] text-zinc-500">
@@ -4879,6 +5039,10 @@ export function SheetPane({
                         ? 'ritual-only'
                         : 'none';
 
+                    const sigRes = sp.signatureResourceId
+                      ? sheet.resources.find((r) => r.id === sp.signatureResourceId) ?? null
+                      : null;
+
                     return (
                       <div
                         key={`wb-${sp.id}`}
@@ -4892,6 +5056,15 @@ export function SheetPane({
                                 ? 'Ritual · Unprepared'
                                 : undefined
                             }
+                            freeCastBadge={sp.freeCastBadge}
+                            freeCastTooltip={sp.freeCastTooltip}
+                            spellMasteryAtWill={Boolean(sp.spellMasteryAtWill)}
+                            signatureResource={
+                              sigRes
+                                ? { id: sigRes.id, remaining: sigRes.remaining, max: sigRes.max }
+                                : null
+                            }
+                            onToggleSignatureResource={onSetResourceExpended}
                             concentratingSpell={sheet.state.concentratingSpell}
                             onToggleConcentration={onToggleConcentration}
                             showCastButton={isPlayMode}
@@ -4923,7 +5096,14 @@ export function SheetPane({
                             onCastSpell={onCastSpell}
                           />
                         </ul>
-                        {readOnly ? (
+                        {sp.alwaysPreparedReason ? (
+                          <span
+                            title={`${sp.alwaysPreparedReason}: always prepared and does not count against your prepared spell limit`}
+                            className="mt-0.5 shrink-0 rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200"
+                          >
+                            Always Prepared
+                          </span>
+                        ) : readOnly ? (
                           <span
                             className={`mt-0.5 shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium ${
                               sp.prepared
@@ -4976,46 +5156,59 @@ export function SheetPane({
                 <span className="font-mono text-zinc-500">{displayedSubclassSpells.length}</span>
               </div>
               <ul className="divide-y divide-zinc-800/50">
-                {displayedSubclassSpells.map((sp) => (
-                  <ExpandableSpellRow
-                    key={`${sp.subclassName}-${sp.id}`}
-                    spell={sp}
-                    badge={sp.subclassName}
-                    freeCastBadge={sp.freeCastBadge}
-                    concentratingSpell={sheet.state.concentratingSpell}
-                    onToggleConcentration={onToggleConcentration}
-                    showCastButton={isPlayMode}
-                    castMode={sp.level === 0 ? 'cantrip' : 'standard'}
-                    allowRitualCast={
-                      sheet.spellcasting.casters.find((c) => c.className === sp.className)
-                        ?.canRitualCast ?? Boolean(sheet.spellcasting.canRitualCast)
-                    }
-                    readOnly={readOnly}
-                    castBlockedReason={spellcastingBlockTooltip}
-                    discipleOfLife={Boolean(sheet.subclassMeta.lifeDomainDisciple)}
-                    graveMaxHeal={Boolean(sheet.subclassMeta.graveDomain)}
-                    deathReaper={Boolean(sheet.subclassMeta.deathDomain)}
-                    alchemicalSavantBonus={
-                      sheet.subclassMeta.alchemist?.alchemicalSavantBonus ?? null
-                    }
-                    arcaneFirearmActive={Boolean(
-                      sheet.subclassMeta.artillerist?.arcaneFirearmActive
-                    )}
-                    radiantSoulBonus={
-                      sheet.subclassMeta.celestialWarlock?.radiantSoulBonus ?? null
-                    }
-                    empoweredEvocationBonus={
-                      sheet.subclassMeta.evocationWizard?.empoweredIntBonus ?? null
-                    }
-                    characterLevel={sheet.totalLevel}
-                    slotOptions={
-                      sp.level > 0
-                        ? castSlotOptionsByLevel[sp.level] ?? EMPTY_SLOT_OPTIONS
-                        : EMPTY_SLOT_OPTIONS
-                    }
-                    onCastSpell={onCastSpell}
-                  />
-                ))}
+                {displayedSubclassSpells.map((sp) => {
+                  const sigRes = sp.signatureResourceId
+                    ? sheet.resources.find((r) => r.id === sp.signatureResourceId) ?? null
+                    : null;
+                  return (
+                    <ExpandableSpellRow
+                      key={`${sp.subclassName}-${sp.id}`}
+                      spell={sp}
+                      badge={sp.subclassName}
+                      freeCastBadge={sp.freeCastBadge}
+                      freeCastTooltip={sp.freeCastTooltip}
+                      spellMasteryAtWill={Boolean(sp.spellMasteryAtWill)}
+                      signatureResource={
+                        sigRes
+                          ? { id: sigRes.id, remaining: sigRes.remaining, max: sigRes.max }
+                          : null
+                      }
+                      onToggleSignatureResource={onSetResourceExpended}
+                      concentratingSpell={sheet.state.concentratingSpell}
+                      onToggleConcentration={onToggleConcentration}
+                      showCastButton={isPlayMode}
+                      castMode={sp.level === 0 ? 'cantrip' : 'standard'}
+                      allowRitualCast={
+                        sheet.spellcasting.casters.find((c) => c.className === sp.className)
+                          ?.canRitualCast ?? Boolean(sheet.spellcasting.canRitualCast)
+                      }
+                      readOnly={readOnly}
+                      castBlockedReason={spellcastingBlockTooltip}
+                      discipleOfLife={Boolean(sheet.subclassMeta.lifeDomainDisciple)}
+                      graveMaxHeal={Boolean(sheet.subclassMeta.graveDomain)}
+                      deathReaper={Boolean(sheet.subclassMeta.deathDomain)}
+                      alchemicalSavantBonus={
+                        sheet.subclassMeta.alchemist?.alchemicalSavantBonus ?? null
+                      }
+                      arcaneFirearmActive={Boolean(
+                        sheet.subclassMeta.artillerist?.arcaneFirearmActive
+                      )}
+                      radiantSoulBonus={
+                        sheet.subclassMeta.celestialWarlock?.radiantSoulBonus ?? null
+                      }
+                      empoweredEvocationBonus={
+                        sheet.subclassMeta.evocationWizard?.empoweredIntBonus ?? null
+                      }
+                      characterLevel={sheet.totalLevel}
+                      slotOptions={
+                        sp.level > 0
+                          ? castSlotOptionsByLevel[sp.level] ?? EMPTY_SLOT_OPTIONS
+                          : EMPTY_SLOT_OPTIONS
+                      }
+                      onCastSpell={onCastSpell}
+                    />
+                  );
+                })}
               </ul>
             </div>
           )}

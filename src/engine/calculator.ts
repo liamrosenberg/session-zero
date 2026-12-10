@@ -34,6 +34,7 @@ import type {
   ComputedClassAction,
   ComputedClassSpellcasting,
   ComputedClassSummary,
+  ComputedRelentlessRageMeta,
   ComputedCompanionStatblock,
   ComputedHitDiePool,
   ComputedInnateSpell,
@@ -1898,6 +1899,12 @@ export function computeCharacterSheet(
     Boolean(graviturgyEntry) && rawBuffSet.has('graviturgy-adjust-density');
 
   const availableBuffs: AvailableCombatBuff[] = [];
+  const hasPersistentRage2024 = Boolean(barbClassEntry && barbIs2024 && barbLevel >= 15);
+  const relentlessRageUnlocked = Boolean(barbClassEntry && barbIs2024 && barbLevel >= 11);
+  const relentlessRageDc =
+    typeof state.relentlessRageDc === 'number' && Number.isFinite(state.relentlessRageDc)
+      ? Math.max(10, Math.min(50, Math.floor(state.relentlessRageDc)))
+      : 10;
   if (barbLevel >= 1) {
     availableBuffs.push({
       id: 'rage',
@@ -1906,7 +1913,9 @@ export function computeCharacterSheet(
       summary:
         effectiveArmorCategory === 'heavy'
           ? 'Suppressed while wearing Heavy Armor (unequip Heavy Armor to gain Rage bonuses)'
-          : `+${rageDamageBonus} STR melee dmg · B/P/S resist · Adv. STR checks/saves`,
+          : hasPersistentRage2024
+            ? `+${rageDamageBonus} STR melee dmg · B/P/S resist · Adv. STR checks/saves · Persistent (10 min, no upkeep)`
+            : `+${rageDamageBonus} STR melee dmg · B/P/S resist · Adv. STR checks/saves`,
       active: rageToggled,
     });
   }
@@ -2259,8 +2268,10 @@ export function computeCharacterSheet(
   } else if (rageActive) {
     customMechanicNotes.push({
       featureId: 'buff-rage',
-      label: 'Rage (Active)',
-      effect: `+${rageDamageBonus} STR melee damage, B/P/S resistance, Advantage on STR checks & saves`,
+      label: hasPersistentRage2024 ? 'Rage (Active · Persistent)' : 'Rage (Active)',
+      effect: hasPersistentRage2024
+        ? `+${rageDamageBonus} STR melee damage, B/P/S resistance, Advantage on STR checks & saves · Persistent Rage: lasts 10 minutes without upkeep (ends early only if Unconscious or wearing Heavy armor)`
+        : `+${rageDamageBonus} STR melee damage, B/P/S resistance, Advantage on STR checks & saves`,
     });
   }
   if (wildHeartEntry && bearAspectActive && rageActive) {
@@ -5546,6 +5557,8 @@ export function computeCharacterSheet(
   let wizardMaxSpellLevel: number | undefined;
   let wizardSpellbookExpectedCount: number | undefined;
   let wizardPreparedLimit: number | undefined;
+  const wizardSpellMasterySpells: CompendiumSpell[] = [];
+  const wizardSignatureSpells: CompendiumSpell[] = [];
   const rawInnateGrants: Array<InnateSpellGrant & { sourceLabel: string }> = [];
 
   const toSpellEntry = (sp: CompendiumSpell): ComputedSpellEntry => ({
@@ -5777,7 +5790,89 @@ export function computeCharacterSheet(
         entry.isStarting ? 'spells' : undefined
       ).slice(0, spellsLimit);
 
-      const selectedSpells = selectedSpellIds
+      let filteredSelectedSpellIds = selectedSpellIds;
+
+      // Wizard Spellbook vs Prepared Spells tracking (+ 2024 Lv 18 Spell Mastery & Lv 20 Signature Spells)
+      if (entry.cls.name.toLowerCase() === 'wizard') {
+        wizardClassId = entry.cls.id;
+        wizardMaxSpellLevel = Math.min(9, Math.ceil(entry.level / 2));
+        wizardSpellbookExpectedCount = 6 + Math.max(0, entry.level - 1) * 2;
+        wizardPreparedLimit = spellsLimit;
+        const effectiveBookIds = [
+          ...new Set([...(state.wizardSpellbook ?? []), ...selectedSpellIds]),
+        ];
+        const bookIdSet = new Set(effectiveBookIds);
+        const bookEntries = effectiveBookIds
+          .map((id) => lookupSpellById(id))
+          .filter((sp): sp is CompendiumSpell => Boolean(sp && sp.level >= 1))
+          .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+
+        const wizIs2024 = state.ruleset === '2024' || entry.cls.edition === '2024';
+        const isOneAction = (sp: CompendiumSpell) => /^1\s+action\b/i.test((sp.castingTime ?? '').trim());
+        const masteryIdSet = new Set<string>();
+        const signatureIdSet = new Set<string>();
+
+        if (wizIs2024 && entry.level >= 18) {
+          const m1Id = (state.choices.selections['wizard-spell-mastery-1'] ?? [])[0];
+          const m1Spell = m1Id && bookIdSet.has(m1Id) ? lookupSpellById(m1Id) : undefined;
+          if (m1Spell && m1Spell.level === 1 && isOneAction(m1Spell)) {
+            masteryIdSet.add(m1Spell.id);
+            wizardSpellMasterySpells.push(m1Spell);
+          }
+          const m2Id = (state.choices.selections['wizard-spell-mastery-2'] ?? [])[0];
+          const m2Spell = m2Id && bookIdSet.has(m2Id) ? lookupSpellById(m2Id) : undefined;
+          if (m2Spell && m2Spell.level === 2 && isOneAction(m2Spell)) {
+            masteryIdSet.add(m2Spell.id);
+            wizardSpellMasterySpells.push(m2Spell);
+          }
+        }
+
+        if (wizIs2024 && entry.level >= 20) {
+          const rawSigIds = (state.choices.selections['wizard-signature-spells'] ?? []).slice(0, 2);
+          for (const sigId of rawSigIds) {
+            if (signatureIdSet.has(sigId) || !bookIdSet.has(sigId)) continue;
+            const sigSpell = lookupSpellById(sigId);
+            if (sigSpell && sigSpell.level === 3) {
+              signatureIdSet.add(sigSpell.id);
+              wizardSignatureSpells.push(sigSpell);
+            }
+          }
+        }
+
+        // Spell Mastery & Signature Spells are Always Prepared (free) and do not count against prepared limit
+        filteredSelectedSpellIds = selectedSpellIds.filter(
+          (id) => !masteryIdSet.has(id) && !signatureIdSet.has(id)
+        );
+        const preparedIdSet = new Set(filteredSelectedSpellIds);
+
+        for (const sp of bookEntries) {
+          const isMastery = masteryIdSet.has(sp.id);
+          const isSignature = signatureIdSet.has(sp.id);
+          wizardSpellbook.push({
+            ...toSpellEntry(sp),
+            prepared: isMastery || isSignature || preparedIdSet.has(sp.id),
+            classId: entry.cls.id,
+            ...(isMastery
+              ? {
+                  alwaysPreparedReason: 'Spell Mastery',
+                  freeCastBadge: 'Spell Mastery • At-Will',
+                  freeCastTooltip: `Always prepared (free). Cast at Lv ${sp.level} without expending a spell slot; upcasting uses a spell slot as normal.`,
+                  spellMasteryAtWill: true,
+                }
+              : isSignature
+                ? {
+                    alwaysPreparedReason: 'Signature Spell',
+                    freeCastBadge: 'Signature • 1/SR',
+                    freeCastTooltip:
+                      'Always prepared (free). Cast once at 3rd level without expending a spell slot per Short or Long Rest.',
+                    signatureResourceId: `wizard-signature-${sp.id}`,
+                  }
+                : {}),
+          });
+        }
+      }
+
+      const selectedSpells = filteredSelectedSpellIds
         .map((id) => lookupSpellById(id))
         .filter(
           (sp): sp is NonNullable<typeof sp> =>
@@ -5785,29 +5880,6 @@ export function computeCharacterSheet(
         )
         .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
         .map(toSpellEntry);
-
-      // Wizard Spellbook vs Prepared Spells tracking
-      if (entry.cls.name.toLowerCase() === 'wizard') {
-        wizardClassId = entry.cls.id;
-        wizardMaxSpellLevel = Math.min(9, Math.ceil(entry.level / 2));
-        wizardSpellbookExpectedCount = 6 + Math.max(0, entry.level - 1) * 2;
-        wizardPreparedLimit = spellsLimit;
-        const preparedIdSet = new Set(selectedSpellIds);
-        const effectiveBookIds = [
-          ...new Set([...(state.wizardSpellbook ?? []), ...selectedSpellIds]),
-        ];
-        const bookEntries = effectiveBookIds
-          .map((id) => lookupSpellById(id))
-          .filter((sp): sp is CompendiumSpell => Boolean(sp && sp.level >= 1))
-          .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
-        for (const sp of bookEntries) {
-          wizardSpellbook.push({
-            ...toSpellEntry(sp),
-            prepared: preparedIdSet.has(sp.id),
-            classId: entry.cls.id,
-          });
-        }
-      }
 
       // Warlock Mystic Arcanum (Lv 11/13/15/17 -> 6th/7th/8th/9th level spells)
       if (entry.cls.name.toLowerCase() === 'warlock') {
@@ -6096,6 +6168,33 @@ export function computeCharacterSheet(
           freeCastBadge: '1 Free/LR',
         });
       }
+    }
+  }
+
+  // #36 & #37: 2024 Wizard Lv 18 Spell Mastery & Lv 20 Signature Spells (Always Prepared, free)
+  for (const sp of wizardSpellMasterySpells) {
+    if (!uniqueSubclassSpells.some((s) => s.id === sp.id)) {
+      uniqueSubclassSpells.push({
+        ...toSpellEntry(sp),
+        subclassName: 'Spell Mastery',
+        className: 'Wizard',
+        freeCastBadge: 'Spell Mastery • At-Will',
+        freeCastTooltip: `Always prepared (free). Cast at Lv ${sp.level} without expending a spell slot; upcasting uses a spell slot as normal.`,
+        spellMasteryAtWill: true,
+      });
+    }
+  }
+  for (const sp of wizardSignatureSpells) {
+    if (!uniqueSubclassSpells.some((s) => s.id === sp.id)) {
+      uniqueSubclassSpells.push({
+        ...toSpellEntry(sp),
+        subclassName: 'Signature Spell',
+        className: 'Wizard',
+        freeCastBadge: 'Signature • 1/SR',
+        freeCastTooltip:
+          'Always prepared (free). Cast once at 3rd level without expending a spell slot per Short or Long Rest.',
+        signatureResourceId: `wizard-signature-${sp.id}`,
+      });
     }
   }
 
@@ -6512,7 +6611,8 @@ export function computeCharacterSheet(
     state.expendedResources ?? {},
     activeFeats,
     proficiencyBonus,
-    magicChargeResources
+    magicChargeResources,
+    wizardSignatureSpells.map((s) => ({ id: s.id, name: s.name }))
   );
   const monkLevelForSpecies = classLevels.monk ?? 0;
   const { speciesActions, speciesResources } = computeSpeciesActionsAndResources({
@@ -7635,6 +7735,38 @@ export function computeCharacterSheet(
         : 'Cast any Cleric spell of level 5 or lower (no Reaction spells) without a spell slot or Material components.',
     });
   }
+  for (const sp of wizardSpellMasterySpells) {
+    classActions.push({
+      id: `class-action-spell-mastery-${sp.id}`,
+      name: sp.name,
+      sourceLabel: 'Spell Mastery • At-Will',
+      actionType: 'Action',
+      rangeOrArea: sp.range,
+      usesLabel: `Lv ${sp.level} At-Will`,
+      summary: `Cast ${sp.name} at Lv ${sp.level} without expending a spell slot (upcasting uses a spell slot as normal).`,
+    });
+  }
+
+  // #16: 2024 Barbarian Lv 11 Relentless Rage Metadata (CON Save DC 10 + 5/trigger, recover 2 × Barbarian level HP)
+  const relentlessRageMeta: ComputedRelentlessRageMeta | undefined = relentlessRageUnlocked
+    ? {
+        unlocked: true,
+        rageActive,
+        dc: relentlessRageDc,
+        conSaveBonus: savingThrows.con.bonus,
+        recoveryHp: barbLevel * 2,
+        barbarianLevel: barbLevel,
+        hasPersistentRage: hasPersistentRage2024,
+      }
+    : undefined;
+
+  if (relentlessRageMeta?.rageActive) {
+    customMechanicNotes.push({
+      featureId: 'barbarian-relentless-rage',
+      label: `Relentless Rage (DC ${relentlessRageMeta.dc})`,
+      effect: `If you drop to 0 HP while Raging, make a DC ${relentlessRageMeta.dc} CON Save (${formatSigned(relentlessRageMeta.conSaveBonus)}) to drop to ${relentlessRageMeta.recoveryHp} HP instead (+5 DC per use; resets to DC 10 on Short/Long Rest)`,
+    });
+  }
 
   // #15: 2024 Barbarian Brutal Strike Metadata (uses live walkSpeed for Forceful Blow half-Speed)
   const liveHalfSpeed = Math.floor(speed.walk / 2);
@@ -7792,6 +7924,7 @@ export function computeCharacterSheet(
     onHitBonuses,
     cantripBonuses,
     ...(brutalStrikeMeta ? { brutalStrikeMeta } : {}),
+    ...(relentlessRageMeta ? { relentlessRageMeta } : {}),
     inventory,
     totalWeight: Math.round(totalWeight * 100) / 100,
     spellcasting,

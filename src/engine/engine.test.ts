@@ -6,7 +6,11 @@ import type { CharacterState } from '../types/character';
 import { computeCharacterSheet } from './calculator';
 import { getConditionSummary } from './constants';
 import { normalizeOverlayFeatureId } from './mechanicsOverlay';
-import { computeHitDiceAfterLongRest } from './resources';
+import {
+  applyPersistentRageRefill,
+  computeHitDiceAfterLongRest,
+  incrementRelentlessRageDc,
+} from './resources';
 import { isHealingSpell } from './subclassMechanics';
 import { applyCharacterVitalsAction } from './vitals';
 import {
@@ -5778,5 +5782,206 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(isMonsterEligibleForWildCompanion(wolf)).toBe(false); // CR 1/4 != 0
     expect(isMonsterEligibleForWildCompanion(swarmOfBats)).toBe(false);
     expect(isMonsterEligibleForWildCompanion(giantEagle)).toBe(false);
+  });
+
+  it('implements Pass 4 Tier 3-4 features: Relentless Rage, Persistent Rage, Spell Mastery, and Signature Spells (#16, #17, #36, #37)', () => {
+    // 1. #16: 2024 Barbarian Lv 11 Relentless Rage (DC starts at 10, +5 steps, 2xLv HP)
+    const barb10 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 10 }],
+        activeBuffs: ['rage'],
+      }),
+      compendium
+    );
+    expect(barb10.relentlessRageMeta).toBeUndefined();
+
+    const barb11 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        baseAbilities: { str: 18, dex: 14, con: 16, int: 8, wis: 10, cha: 10 }, // CON +3 + PB +4 = +7
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 11 }],
+        activeBuffs: ['rage'],
+      }),
+      compendium
+    );
+    expect(barb11.relentlessRageMeta?.unlocked).toBe(true);
+    expect(barb11.relentlessRageMeta?.rageActive).toBe(true);
+    expect(barb11.relentlessRageMeta?.dc).toBe(10);
+    expect(barb11.relentlessRageMeta?.conSaveBonus).toBe(7);
+    expect(barb11.relentlessRageMeta?.recoveryHp).toBe(22); // 2 * 11
+    expect(barb11.relentlessRageMeta?.hasPersistentRage).toBe(false);
+    expect(barb11.activeMechanics.some((m) => m.featureId === 'barbarian-relentless-rage')).toBe(
+      true
+    );
+
+    const dc2 = incrementRelentlessRageDc(10);
+    const dc3 = incrementRelentlessRageDc(dc2);
+    expect(dc2).toBe(15);
+    expect(dc3).toBe(20);
+
+    const barb11Step = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 11 }],
+        activeBuffs: ['rage'],
+        relentlessRageDc: dc2,
+      }),
+      compendium
+    );
+    expect(barb11Step.relentlessRageMeta?.dc).toBe(15);
+
+    // 2. #17: 2024 Barbarian Lv 15 Persistent Rage (1/LR resource + one-click refill)
+    const barb14 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 14 }],
+      }),
+      compendium
+    );
+    expect(barb14.resources.some((r) => r.id === 'barbarian-persistent-rage')).toBe(false);
+
+    const barb15 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'barbarian-xphb', subclassId: null, level: 15 }],
+        activeBuffs: ['rage'],
+        expendedResources: { 'barbarian-rage': 3 },
+      }),
+      compendium
+    );
+    const prRes = barb15.resources.find((r) => r.id === 'barbarian-persistent-rage')!;
+    expect(prRes.max).toBe(1);
+    expect(prRes.recharge).toBe('long');
+    expect(barb15.relentlessRageMeta?.hasPersistentRage).toBe(true);
+    expect(barb15.relentlessRageMeta?.recoveryHp).toBe(30); // 2 * 15
+    expect(barb15.resources.find((r) => r.id === 'barbarian-rage')?.note).toContain('Persistent');
+
+    // Refill restores all Rage uses & expends Persistent Rage (1/LR)
+    const noRefillWhenFull = applyPersistentRageRefill({ 'barbarian-rage': 0 });
+    expect(noRefillWhenFull.changed).toBe(false);
+
+    const refill = applyPersistentRageRefill({ 'barbarian-rage': 3 });
+    expect(refill.changed).toBe(true);
+    expect(refill.nextExpendedResources['barbarian-rage']).toBe(0);
+    expect(refill.nextExpendedResources['barbarian-persistent-rage']).toBe(1);
+
+    // Cannot refill a second time once Persistent Rage is expended
+    const secondRefill = applyPersistentRageRefill({
+      'barbarian-rage': 2,
+      'barbarian-persistent-rage': 1,
+    });
+    expect(secondRefill.changed).toBe(false);
+
+    // 3. #36 & #37: 2024 Wizard Lv 18 Spell Mastery & Lv 20 Signature Spells
+    const magicMissile = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Magic Missile'
+    )!;
+    const shieldSpell = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Shield'
+    )!;
+    const webSpell = compendium.spells.find((s) => s.edition === '2024' && s.name === 'Web')!;
+    const mistyStep = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Misty Step'
+    )!;
+    const fireball = compendium.spells.find((s) => s.edition === '2024' && s.name === 'Fireball')!;
+    const counterspell = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Counterspell'
+    )!;
+    const mageArmor = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Mage Armor'
+    )!;
+
+    // Lv 17 Wizard does NOT unlock Spell Mastery or Signature Spells
+    const wiz17 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 17 }],
+        wizardSpellbook: [magicMissile.id, shieldSpell.id, webSpell.id, mistyStep.id, fireball.id],
+      }),
+      compendium
+    );
+    expect(wiz17.choiceSlots.some((s) => s.id === 'wizard-spell-mastery-1')).toBe(false);
+    expect(wiz17.choiceSlots.some((s) => s.id === 'wizard-signature-spells')).toBe(false);
+
+    // Lv 20 Wizard with Spellbook containing Action, Reaction, and Bonus Action spells
+    const wiz20 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 20 }],
+        wizardSpellbook: [
+          magicMissile.id,
+          shieldSpell.id,
+          mageArmor.id,
+          webSpell.id,
+          mistyStep.id,
+          fireball.id,
+          counterspell.id,
+        ],
+        choices: {
+          selections: {
+            'spells-wizard-xphb': [magicMissile.id, shieldSpell.id, fireball.id],
+            'wizard-spell-mastery-1': [magicMissile.id],
+            'wizard-spell-mastery-2': [webSpell.id],
+            'wizard-signature-spells': [fireball.id, counterspell.id],
+          },
+          asiChoices: {},
+        },
+        expendedResources: {
+          [`wizard-signature-${fireball.id}`]: 1,
+        },
+      }),
+      compendium
+    );
+
+    // Spell Mastery Lv 1 & Lv 2 filter strictly to 1-Action spells from Spellbook
+    const sm1Slot = wiz20.choiceSlots.find((s) => s.id === 'wizard-spell-mastery-1')!;
+    expect(sm1Slot.maxSelections).toBe(1);
+    expect(sm1Slot.options.map((o) => o.id)).toContain(magicMissile.id);
+    expect(sm1Slot.options.map((o) => o.id)).toContain(mageArmor.id);
+    expect(sm1Slot.options.map((o) => o.id)).not.toContain(shieldSpell.id); // Reaction excluded!
+
+    const sm2Slot = wiz20.choiceSlots.find((s) => s.id === 'wizard-spell-mastery-2')!;
+    expect(sm2Slot.maxSelections).toBe(1);
+    expect(sm2Slot.options.map((o) => o.id)).toContain(webSpell.id);
+    expect(sm2Slot.options.map((o) => o.id)).not.toContain(mistyStep.id); // Bonus Action excluded!
+
+    // Signature Spells Lv 20 filters strictly to 3rd-level spells from Spellbook (any casting time)
+    const sigSlot = wiz20.choiceSlots.find((s) => s.id === 'wizard-signature-spells')!;
+    expect(sigSlot.maxSelections).toBe(2);
+    expect(sigSlot.options.map((o) => o.id)).toEqual(
+      expect.arrayContaining([fireball.id, counterspell.id])
+    );
+    expect(sigSlot.options.map((o) => o.id)).not.toContain(magicMissile.id);
+    expect(sigSlot.options.map((o) => o.id)).not.toContain(webSpell.id);
+
+    // Spell Mastery & Signature Spells are Always Prepared (free) and do NOT count against prepared spells
+    expect(wiz20.spellcasting.selectedSpells.map((s) => s.id)).toEqual([shieldSpell.id]);
+    const sm1Always = wiz20.spellcasting.subclassSpells.find((s) => s.id === magicMissile.id)!;
+    expect(sm1Always.freeCastBadge).toBe('Spell Mastery • At-Will');
+    expect(sm1Always.spellMasteryAtWill).toBe(true);
+    const sm2Always = wiz20.spellcasting.subclassSpells.find((s) => s.id === webSpell.id)!;
+    expect(sm2Always.freeCastBadge).toBe('Spell Mastery • At-Will');
+    expect(sm2Always.spellMasteryAtWill).toBe(true);
+
+    // Spell Mastery spells also appear in classActions (Attacks & Actions)
+    expect(
+      wiz20.classActions.some(
+        (a) => a.name === 'Magic Missile' && a.sourceLabel === 'Spell Mastery • At-Will'
+      )
+    ).toBe(true);
+
+    // Signature Spells: Always Prepared with independent 1/SR resources
+    const sigFire = wiz20.spellcasting.subclassSpells.find((s) => s.id === fireball.id)!;
+    const sigCounter = wiz20.spellcasting.subclassSpells.find((s) => s.id === counterspell.id)!;
+    expect(sigFire.freeCastBadge).toBe('Signature • 1/SR');
+    expect(sigCounter.freeCastBadge).toBe('Signature • 1/SR');
+
+    const fireRes = wiz20.resources.find((r) => r.id === `wizard-signature-${fireball.id}`)!;
+    const counterRes = wiz20.resources.find((r) => r.id === `wizard-signature-${counterspell.id}`)!;
+    expect(fireRes.recharge).toBe('short');
+    expect(fireRes.remaining).toBe(0); // expended
+    expect(counterRes.recharge).toBe('short');
+    expect(counterRes.remaining).toBe(1); // independent!
   });
 });

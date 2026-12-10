@@ -325,6 +325,8 @@ export interface CharacterState {
   wildShapeKnownForms?: WildShapeKnownForm[];
   /** Currently active Wild Shape Beast monsterId (e.g. "Wolf|XMM"), or null if not transformed */
   activeWildShapeFormId?: string | null;
+  /** 2024 Barbarian Lv 11 Relentless Rage CON save DC (starts at 10, +5 per trigger, resets on Short/Long Rest) */
+  relentlessRageDc?: number;
   /** Manually added custom / setting-specific languages (preserved across editions) */
   customLanguages?: string[];
   /** Subclass-specific live play trackers & configuration */
@@ -494,16 +496,33 @@ export interface ComputedSpellcasting {
   selectedSpells: Array<ComputedSpellEntry & { className: string }>;
   /** Unlocked spells granted automatically by Species/Lineage or Eldritch Invocations */
   innateSpells: ComputedInnateSpell[];
-  /** Always-prepared / always-known subclass & class-feature spells (Cleric Domain, Paladin Oath/Smite/Steed, 2024 Ranger Favored Enemy, 2024 Warlock Patron, Sorcerer Bloodline) */
+  /** Always-prepared / always-known subclass & class-feature spells (Cleric Domain, Paladin Oath/Smite/Steed, 2024 Ranger Favored Enemy, 2024 Warlock Patron, Sorcerer Bloodline, 2024 Wizard Spell Mastery & Signature Spells) */
   subclassSpells: Array<
-    ComputedSpellEntry & { subclassName: string; className: string; freeCastBadge?: string }
+    ComputedSpellEntry & {
+      subclassName: string;
+      className: string;
+      freeCastBadge?: string;
+      freeCastTooltip?: string;
+      spellMasteryAtWill?: boolean;
+      signatureResourceId?: string;
+    }
   >;
   /** 2014 Warlock Patron Expanded Spell List available to pick & cast */
   expandedPatronSpells: Array<ComputedSpellEntry & { subclassName: string; className: string }>;
   /** Warlock Mystic Arcanum (Lv 6, 7, 8, 9 single-use 1/Long Rest spells) */
   mysticArcanum: Array<ComputedSpellEntry & { arcanumLevel: number; expended: boolean }>;
   /** Wizard Spellbook entries with prepared status (Rituals castable even when unprepared) */
-  wizardSpellbook: Array<ComputedSpellEntry & { prepared: boolean; classId: string }>;
+  wizardSpellbook: Array<
+    ComputedSpellEntry & {
+      prepared: boolean;
+      classId: string;
+      alwaysPreparedReason?: string;
+      freeCastBadge?: string;
+      freeCastTooltip?: string;
+      spellMasteryAtWill?: boolean;
+      signatureResourceId?: string;
+    }
+  >;
   wizardClassId?: string | null;
   wizardMaxSpellLevel?: number;
   wizardSpellbookExpectedCount?: number;
@@ -597,6 +616,16 @@ export interface ComputedBrutalStrikeMeta {
     summary: string;
   }>;
   selectedRiders: BrutalStrikeRiderId[];
+}
+
+export interface ComputedRelentlessRageMeta {
+  unlocked: boolean;
+  rageActive: boolean;
+  dc: number;
+  conSaveBonus: number;
+  recoveryHp: number;
+  barbarianLevel: number;
+  hasPersistentRage: boolean;
 }
 
 export interface AvailableCombatBuff {
@@ -1174,6 +1203,7 @@ export interface CharacterSheet {
   onHitBonuses: ComputedOnHitBonus[];
   cantripBonuses: ComputedCantripBonus[];
   brutalStrikeMeta?: ComputedBrutalStrikeMeta;
+  relentlessRageMeta?: ComputedRelentlessRageMeta;
   inventory: ComputedInventoryItem[];
   totalWeight: number;
   spellcasting: ComputedSpellcasting;

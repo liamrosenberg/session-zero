@@ -39,7 +39,8 @@ export function computeClassResources(
   expendedResources: Record<string, number>,
   activeFeats: CompendiumFeat[] = [],
   proficiencyBonus = 2,
-  magicChargeResources: MagicItemChargeResource[] = []
+  magicChargeResources: MagicItemChargeResource[] = [],
+  signatureSpells: Array<{ id: string; name: string }> = []
 ): ComputedResource[] {
   const resources: ComputedResource[] = [];
 
@@ -88,15 +89,29 @@ export function computeClassResources(
                   ? 3
                   : 2;
       const rageDmg = level >= 16 ? 4 : level >= 9 ? 3 : 2;
+      const hasPersistentRage = clsIs2024 && level >= 15;
       push({
         id: 'barbarian-rage',
         name: 'Rage',
         sourceLabel: `Barbarian Lv ${level}`,
         max: rageMax,
         recharge: clsIs2024 ? 'short-1-long-all' : 'long',
-        note: `+${rageDmg} Rage Damage`,
+        note: hasPersistentRage
+          ? `+${rageDmg} Rage Damage · 10 min (Persistent)`
+          : `+${rageDmg} Rage Damage`,
         unlimited: !clsIs2024 && level >= 20,
       });
+
+      if (hasPersistentRage) {
+        push({
+          id: 'barbarian-persistent-rage',
+          name: 'Persistent Rage',
+          sourceLabel: `Barbarian Lv ${level} (2024)`,
+          max: 1,
+          recharge: 'long',
+          note: 'Roll Initiative: regain all Rage uses · lasts 10 min without upkeep',
+        });
+      }
 
       if (subclassUnlocked && subName.includes('wild magic') && level >= 6) {
         push({
@@ -715,6 +730,18 @@ export function computeClassResources(
           note: 'Teleport 30 ft or swap with ally (resets on Conj. spell)',
         });
       }
+      if (clsIs2024 && level >= 20 && signatureSpells.length > 0) {
+        for (const sig of signatureSpells) {
+          push({
+            id: `wizard-signature-${sig.id}`,
+            name: `Signature: ${sig.name}`,
+            sourceLabel: 'Wizard Lv 20 · Signature Spells',
+            max: 1,
+            recharge: 'short',
+            note: '1 free 3rd-level cast / SR or LR',
+          });
+        }
+      }
     }
 
     // 10. Warlock
@@ -1225,4 +1252,40 @@ export function computeHitDiceAfterLongRest(
   }
 
   return nextExpended;
+}
+
+/**
+ * 2024 Barbarian Lv 15 Persistent Rage refill helper:
+ * When Persistent Rage is unused (0 expended) and Rage has expended uses (> 0),
+ * expends Persistent Rage (1/Long Rest) and restores all Rage uses to full (0 expended).
+ */
+export function applyPersistentRageRefill(
+  expendedResources: Record<string, number>
+): { changed: boolean; nextExpendedResources: Record<string, number> } {
+  const persistentExpended = expendedResources['barbarian-persistent-rage'] ?? 0;
+  const rageExpended = expendedResources['barbarian-rage'] ?? 0;
+  if (persistentExpended >= 1 || rageExpended <= 0) {
+    return { changed: false, nextExpendedResources: expendedResources };
+  }
+  return {
+    changed: true,
+    nextExpendedResources: {
+      ...expendedResources,
+      'barbarian-persistent-rage': 1,
+      'barbarian-rage': 0,
+    },
+  };
+}
+
+/**
+ * 2024 Barbarian Lv 11 Relentless Rage DC stepper:
+ * Starts at DC 10 and increases by +5 after each trigger (capped reasonably at 50),
+ * resetting to 10 on Short or Long Rest.
+ */
+export function incrementRelentlessRageDc(currentDc?: number): number {
+  const base =
+    typeof currentDc === 'number' && Number.isFinite(currentDc)
+      ? Math.max(10, Math.floor(currentDc))
+      : 10;
+  return Math.min(50, base + 5);
 }

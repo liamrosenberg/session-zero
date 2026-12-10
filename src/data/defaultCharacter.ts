@@ -85,6 +85,7 @@ export function createDefaultCharacter(
     customLanguages: [],
     wildShapeKnownForms: [],
     activeWildShapeFormId: null,
+    relentlessRageDc: 10,
     companions: [],
   };
 }

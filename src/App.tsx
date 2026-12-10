@@ -24,8 +24,10 @@ import type {
 } from './types/character';
 import {
   applyCharacterVitalsAction,
+  applyPersistentRageRefill,
   computeCharacterSheet,
   computeHitDiceAfterLongRest,
+  incrementRelentlessRageDc,
   type CharacterVitalsAction,
 } from './engine';
 import { computeCompanionStats, get2024WildShapeLimits } from './rules/companions';
@@ -2453,6 +2455,7 @@ export default function App() {
           expendedHitDice: nextHitDice,
           expendedPactSlots: 0,
           expendedResources: nextResources,
+          relentlessRageDc: 10,
           customResources: prev.customResources.map((r) =>
             r.recharge === 'short' ? { ...r, current: r.max } : r
           ),
@@ -2534,6 +2537,7 @@ export default function App() {
         };
       }),
       activeWildShapeFormId: null,
+      relentlessRageDc: 10,
     }));
     flashStatus(
       `${
@@ -2626,6 +2630,45 @@ export default function App() {
       activeWildShapeFormId: null,
     }));
     flashStatus('Reverted from Wild Shape.', 3000);
+  }, [isReadOnlySheet, updateCharacter, flashStatus]);
+
+  const handleIncrementRelentlessRageDc = useCallback(() => {
+    if (isReadOnlySheet) return;
+    let nextDc = 15;
+    updateCharacter((prev) => {
+      nextDc = incrementRelentlessRageDc(prev.relentlessRageDc);
+      return {
+        ...prev,
+        relentlessRageDc: nextDc,
+      };
+    });
+    flashStatus(`Relentless Rage DC increased to ${nextDc} (resets to DC 10 on Short/Long Rest).`, 4000);
+  }, [isReadOnlySheet, updateCharacter, flashStatus]);
+
+  const handleResetRelentlessRageDc = useCallback(() => {
+    if (isReadOnlySheet) return;
+    updateCharacter((prev) => ({
+      ...prev,
+      relentlessRageDc: 10,
+    }));
+    flashStatus('Relentless Rage DC reset to 10.', 3000);
+  }, [isReadOnlySheet, updateCharacter, flashStatus]);
+
+  const handleUsePersistentRage = useCallback(() => {
+    if (isReadOnlySheet) return;
+    let didRefill = false;
+    updateCharacter((prev) => {
+      const res = applyPersistentRageRefill(prev.expendedResources ?? {});
+      if (!res.changed) return prev;
+      didRefill = true;
+      return {
+        ...prev,
+        expendedResources: res.nextExpendedResources,
+      };
+    });
+    if (didRefill) {
+      flashStatus('Persistent Rage used: all Rage uses restored (1/Long Rest).', 4500);
+    }
   }, [isReadOnlySheet, updateCharacter, flashStatus]);
 
   const handleSendCharacterCompanionToInitiative = useCallback(
@@ -4724,6 +4767,9 @@ export default function App() {
                 ? handleSendCharacterCompanionToInitiative
                 : undefined
             }
+            onIncrementRelentlessRageDc={handleIncrementRelentlessRageDc}
+            onResetRelentlessRageDc={handleResetRelentlessRageDc}
+            onUsePersistentRage={handleUsePersistentRage}
             onApplyTempHpWithNotice={handleApplyTempHpWithNotice}
             onResetResourceWithNotice={handleResetResourceWithNotice}
             onShortRest={handleShortRest}
@@ -4842,6 +4888,9 @@ export default function App() {
                   ? handleSendCharacterCompanionToInitiative
                   : undefined
               }
+              onIncrementRelentlessRageDc={handleIncrementRelentlessRageDc}
+              onResetRelentlessRageDc={handleResetRelentlessRageDc}
+              onUsePersistentRage={handleUsePersistentRage}
               onApplyTempHpWithNotice={handleApplyTempHpWithNotice}
               onResetResourceWithNotice={handleResetResourceWithNotice}
               onShortRest={handleShortRest}
