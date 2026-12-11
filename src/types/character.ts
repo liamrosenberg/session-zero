@@ -521,6 +521,7 @@ export interface ComputedSpellcasting {
       prepared: boolean;
       classId: string;
       origin: WizardSpellbookOrigin;
+      overBudget?: boolean;
       alwaysPreparedReason?: string;
       freeCastBadge?: string;
       freeCastTooltip?: string;
@@ -529,6 +530,7 @@ export interface ComputedSpellcasting {
     }
   >;
   wizardClassId?: string | null;
+  wizardLevel?: number;
   wizardMaxSpellLevel?: number;
   wizardSpellbookExpectedCount?: number;
   wizardLevelUpCap?: number;

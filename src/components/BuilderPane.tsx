@@ -38,6 +38,10 @@ import {
   type VestigeCompanionType,
   type VestigeDomainKey,
 } from '../engine/subclassMechanics';
+import {
+  computeWizardSpellbookBudget,
+  getWizardSpellBudgetBlockReason,
+} from '../engine/spellCasting';
 
 interface BuilderPaneProps {
   state: CharacterState;
@@ -92,6 +96,7 @@ interface BuilderPaneProps {
   onUpdateBonusFeatAbility: (ability: AbilityKey) => void;
   onAddWizardSpellbook: (spellId: string) => void;
   onRemoveWizardSpellbook: (spellId: string) => void;
+  onMoveWizardLevelUpToCopied?: (spellId: string) => void;
   onAddCopiedSpell: (spellId: string) => void;
   onRemoveCopiedSpell: (spellId: string) => void;
 }
@@ -133,6 +138,7 @@ export function BuilderPane({
   onUpdateBonusFeatAbility,
   onAddWizardSpellbook,
   onRemoveWizardSpellbook,
+  onMoveWizardLevelUpToCopied,
   onAddCopiedSpell,
   onRemoveCopiedSpell,
 }: BuilderPaneProps) {
@@ -1581,9 +1587,34 @@ export function BuilderPane({
           sheet.spellcasting.wizardSpellbookExpectedCount ??
           6;
         const levelUpCount = sheet.spellcasting.wizardLevelUpCount ?? levelUpSpells.length;
-        const levelUpAtCap = levelUpCount >= levelUpCap;
+        const wizardClassLevel =
+          sheet.spellcasting.wizardLevel ??
+          sheet.classes.find((c) => c.className.toLowerCase() === 'wizard')?.level ??
+          1;
+        const levelUpBudget = computeWizardSpellbookBudget(
+          wizardClassLevel,
+          levelUpSpells.map((s) => s.level)
+        );
+        const levelUpAtCap = levelUpBudget.totalRemaining <= 0;
         const savantSchool = sheet.spellcasting.wizardSavantSchool ?? null;
         const savantIs2024 = Boolean(sheet.spellcasting.wizardSavantIs2024);
+
+        const capSummaryParts: string[] = [];
+        if (levelUpBudget.maxWizardSpellLevel <= 1) {
+          capSummaryParts.push(`Lv 1 only`);
+        } else {
+          capSummaryParts.push(`${levelUpBudget.minRequiredLevel1}+ Lv 1`);
+          for (let k = 2; k <= levelUpBudget.maxWizardSpellLevel; k++) {
+            const suffix = k < levelUpBudget.maxWizardSpellLevel ? '+' : '';
+            capSummaryParts.push(`Max ${levelUpBudget.capAtLeast[k]} Lv ${k}${suffix}`);
+          }
+        }
+        const highestLockedTier = (() => {
+          for (let k = 2; k <= levelUpBudget.maxWizardSpellLevel; k++) {
+            if (levelUpBudget.remAtLeast[k] <= 0) return k;
+          }
+          return null;
+        })();
 
         return (
           <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 space-y-3.5">
@@ -1594,21 +1625,24 @@ export function BuilderPane({
                   Wizard Spellbook
                 </h2>
                 <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
-                  ({sheet.spellcasting.wizardSpellbook.length} total · up to Lv {wizardMaxSpellLevel})
+                  ({sheet.spellcasting.wizardSpellbook.length} total · Wizard Lv {wizardClassLevel}{' '}
+                  · up to Lv {wizardMaxSpellLevel})
                 </span>
               </div>
             </div>
 
-            {/* Subsection 1: Level-Up Spellbook (capped at 6 + 2 * (wizardLevel - 1)) */}
+            {/* Subsection 1: Level-Up Spellbook (capped at 6 + 2 * (wizardLevel - 1) + per-spell-level tier caps) */}
             <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <h3 className="text-xs font-semibold text-zinc-100">Level-Up Spellbook</h3>
                   <span
                     className={`rounded border px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
-                      levelUpAtCap
-                        ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                        : 'border-zinc-800 bg-zinc-900 text-zinc-400'
+                      levelUpBudget.isOverCap
+                        ? 'border-zinc-300 bg-zinc-100 font-semibold text-zinc-950'
+                        : levelUpAtCap
+                          ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
+                          : 'border-zinc-800 bg-zinc-900 text-zinc-400'
                     }`}
                   >
                     {levelUpCount} / {levelUpCap} Spells
@@ -1642,19 +1676,97 @@ export function BuilderPane({
                 </button>
               </div>
 
+              {/* Compact Cumulative Tier Budget Strip */}
+              <div className="mb-2 rounded border border-zinc-800/80 bg-zinc-900/45 px-2.5 py-1.5 text-[10px] text-zinc-400">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="font-mono text-zinc-300">
+                    {levelUpCap} Total ({capSummaryParts.join(' • ')})
+                  </span>
+                  {levelUpBudget.maxWizardSpellLevel >= 2 && (
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                      {Array.from(
+                        { length: levelUpBudget.maxWizardSpellLevel - 1 },
+                        (_, idx) => idx + 2
+                      ).map((k) => {
+                        const used = levelUpBudget.usedAtLeast[k];
+                        const cap = levelUpBudget.capAtLeast[k];
+                        const over = used > cap;
+                        const full = used === cap;
+                        const suffix = k < levelUpBudget.maxWizardSpellLevel ? '+' : '';
+                        return (
+                          <span
+                            key={`tier-cap-${k}`}
+                            className={`rounded border px-1 py-0.2 tabular-nums ${
+                              over
+                                ? 'border-zinc-300 bg-zinc-100 font-semibold text-zinc-950'
+                                : full
+                                  ? 'border-zinc-600 bg-zinc-800 text-zinc-200'
+                                  : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+                            }`}
+                          >
+                            Lv {k}
+                            {suffix}: {used}/{cap}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+                {levelUpBudget.isOverCap ? (
+                  <p className="mt-1 text-[10px] text-zinc-200">
+                    Over level-up tier budget for Wizard Lv {wizardClassLevel}. Remove highlighted
+                    spells or click <strong className="font-medium">→ Copied</strong> to move them
+                    to Copied Spells.
+                  </p>
+                ) : (
+                  highestLockedTier !== null &&
+                  levelUpBudget.totalRemaining > 0 && (
+                    <p className="mt-1 text-[10px] text-zinc-500">
+                      Lv {highestLockedTier}
+                      {highestLockedTier < levelUpBudget.maxWizardSpellLevel ? '+' : ''}:{' '}
+                      {levelUpBudget.usedAtLeast[highestLockedTier]}/
+                      {levelUpBudget.capAtLeast[highestLockedTier]} used — remaining{' '}
+                      {levelUpBudget.totalRemaining} pick
+                      {levelUpBudget.totalRemaining === 1 ? '' : 's'} must be Lv{' '}
+                      {highestLockedTier === 2 ? '1' : `1–${highestLockedTier - 1}`}.
+                    </p>
+                  )
+                )}
+              </div>
+
               {levelUpSpells.length > 0 || subclassSpellsInBook.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
                   {levelUpSpells.map((sp) => (
                     <span
                       key={sp.id}
                       className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
-                        sp.prepared
-                          ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+                        sp.overBudget
+                          ? 'border-zinc-300 bg-zinc-900 text-zinc-100'
+                          : sp.prepared
+                            ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                            : 'border-zinc-800 bg-zinc-950 text-zinc-400'
                       }`}
                     >
                       <span className="font-mono text-[9px] text-zinc-500">L{sp.level}</span>
                       <span>{sp.name}</span>
+                      {sp.overBudget && (
+                        <span
+                          title={`Exceeds Wizard Lv ${wizardClassLevel} level-up spell-level cap`}
+                          className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[8px] uppercase text-zinc-100"
+                        >
+                          {sp.level > wizardMaxSpellLevel ? `> Lv ${wizardMaxSpellLevel}` : 'Over Cap'}
+                        </span>
+                      )}
+                      {sp.overBudget && onMoveWizardLevelUpToCopied && (
+                        <button
+                          type="button"
+                          onClick={() => onMoveWizardLevelUpToCopied(sp.id)}
+                          title={`Move ${sp.name} to Copied Spells`}
+                          className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] text-zinc-300 transition hover:border-zinc-400 hover:text-white"
+                        >
+                          → Copied
+                        </button>
+                      )}
                       {!isSourceAllowed(optionSourceMap.get(sp.id), effectiveSourceSet) && (
                         <span
                           title="Outside active sourcebook filter"
@@ -1683,9 +1795,11 @@ export function BuilderPane({
                       key={`sub-${sp.id}`}
                       title="Subclass-granted free spellbook spell (edit via Savant slot below)"
                       className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
-                        sp.prepared
-                          ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                          : 'border-zinc-700/80 bg-zinc-900/70 text-zinc-300'
+                        sp.overBudget
+                          ? 'border-zinc-300 bg-zinc-900 text-zinc-100'
+                          : sp.prepared
+                            ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                            : 'border-zinc-700/80 bg-zinc-900/70 text-zinc-300'
                       }`}
                     >
                       <span className="font-mono text-[9px] text-zinc-500">L{sp.level}</span>
@@ -1693,6 +1807,11 @@ export function BuilderPane({
                       <span className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400">
                         Subclass
                       </span>
+                      {sp.overBudget && (
+                        <span className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[8px] uppercase text-zinc-100">
+                          Over Cap
+                        </span>
+                      )}
                       {sp.ritual && (
                         <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
                           R
@@ -1716,8 +1835,8 @@ export function BuilderPane({
                       {wizardLevelUpCatalog.length === 1 ? '' : 's'} (Lv 1–{wizardMaxSpellLevel})
                     </span>
                     <span className="font-mono text-[10px] text-zinc-500">
-                      {Math.max(0, levelUpCap - levelUpCount)} slot
-                      {levelUpCap - levelUpCount === 1 ? '' : 's'} remaining
+                      {levelUpBudget.totalRemaining} slot
+                      {levelUpBudget.totalRemaining === 1 ? '' : 's'} remaining
                     </span>
                   </div>
                   {wizardMaxSpellLevel > 1 && (
@@ -1733,20 +1852,30 @@ export function BuilderPane({
                       >
                         All
                       </button>
-                      {Array.from({ length: wizardMaxSpellLevel }, (_, i) => i + 1).map((lv) => (
-                        <button
-                          key={lv}
-                          type="button"
-                          onClick={() => setSpellbookLevelFilter(lv)}
-                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition ${
-                            effectiveSpellbookLevelFilter === lv
-                              ? 'bg-zinc-100 text-zinc-950'
-                              : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
-                          }`}
-                        >
-                          L{lv}
-                        </button>
-                      ))}
+                      {Array.from({ length: wizardMaxSpellLevel }, (_, i) => i + 1).map((lv) => {
+                        const remForLv = levelUpBudget.remainingForLevel[lv] ?? 0;
+                        return (
+                          <button
+                            key={lv}
+                            type="button"
+                            onClick={() => setSpellbookLevelFilter(lv)}
+                            title={
+                              remForLv > 0
+                                ? `Up to ${remForLv} more Lv ${lv} spell${remForLv === 1 ? '' : 's'} can be added`
+                                : getWizardSpellBudgetBlockReason(levelUpBudget, lv, 'level-up')
+                            }
+                            className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition ${
+                              effectiveSpellbookLevelFilter === lv
+                                ? 'bg-zinc-100 text-zinc-950'
+                                : remForLv <= 0
+                                  ? 'bg-zinc-950 text-zinc-600 hover:text-zinc-400'
+                                  : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                            }`}
+                          >
+                            L{lv} ({remForLv})
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                   <div className="relative">
@@ -1765,38 +1894,60 @@ export function BuilderPane({
                         No matching Wizard spells available.
                       </p>
                     ) : (
-                      wizardLevelUpCatalog.map((sp) => (
-                        <div
-                          key={sp.id}
-                          className="flex items-center justify-between gap-2 py-1.5 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-[10px] text-zinc-500">
-                                L{sp.level}
-                              </span>
-                              <span className="truncate text-zinc-200">{sp.name}</span>
-                              {sp.ritual && (
-                                <span className="rounded border border-zinc-800 px-1 font-mono text-[9px] text-zinc-400">
-                                  Ritual
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[10px] text-zinc-500">
-                              {sp.school} · {sp.castingTime}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={levelUpAtCap}
-                            onClick={() => onAddWizardSpellbook(sp.id)}
-                            className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+                      wizardLevelUpCatalog.map((sp) => {
+                        const blockReason = getWizardSpellBudgetBlockReason(
+                          levelUpBudget,
+                          sp.level,
+                          'level-up'
+                        );
+                        const isBlocked = Boolean(blockReason);
+                        return (
+                          <div
+                            key={sp.id}
+                            className={`flex items-center justify-between gap-2 py-1.5 text-xs ${
+                              isBlocked ? 'opacity-55' : ''
+                            }`}
                           >
-                            <Plus className="h-3 w-3" />
-                            Add
-                          </button>
-                        </div>
-                      ))
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono text-[10px] text-zinc-500">
+                                  L{sp.level}
+                                </span>
+                                <span
+                                  className={`truncate ${
+                                    isBlocked ? 'text-zinc-500 line-through' : 'text-zinc-200'
+                                  }`}
+                                >
+                                  {sp.name}
+                                </span>
+                                {sp.ritual && (
+                                  <span className="rounded border border-zinc-800 px-1 font-mono text-[9px] text-zinc-400">
+                                    Ritual
+                                  </span>
+                                )}
+                                {blockReason && (
+                                  <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[8px] text-zinc-500">
+                                    {blockReason}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-zinc-500">
+                                {sp.school} · {sp.castingTime}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isBlocked}
+                              title={blockReason ?? `Add ${sp.name} to Level-Up Spellbook`}
+                              onClick={() => onAddWizardSpellbook(sp.id)}
+                              className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <Plus className="h-3 w-3" />
+                              Add
+                            </button>
+                          </div>
+                        );
+                      })
                     )}
                   </div>
                 </div>

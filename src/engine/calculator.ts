@@ -76,6 +76,7 @@ import {
 } from './constants';
 import { computeClassResources, type MagicItemChargeResource } from './resources';
 import { buildChoiceSlots, getWeaponMasteryCount, type ResolvedClassSlotMeta } from './choiceSlots';
+import { findOverCapWizardSpellIds } from './spellCasting';
 import {
   buildLanguageChoiceSlots,
   collectLanguageGrants,
@@ -5557,6 +5558,7 @@ export function computeCharacterSheet(
   const mysticArcanum: ComputedSpellcasting['mysticArcanum'] = [];
   const wizardSpellbook: ComputedSpellcasting['wizardSpellbook'] = [];
   let wizardClassId: string | null = null;
+  let wizardLevel: number | undefined;
   let wizardMaxSpellLevel: number | undefined;
   let wizardSpellbookExpectedCount: number | undefined;
   let wizardLevelUpCap: number | undefined;
@@ -5804,6 +5806,7 @@ export function computeCharacterSheet(
       // Unified Wizard Spellbook (Level-Up + Subclass Savant + Copied) + 2024 Lv 18 Spell Mastery & Lv 20 Signature Spells
       if (entry.cls.name.toLowerCase() === 'wizard') {
         wizardClassId = entry.cls.id;
+        wizardLevel = entry.level;
         wizardMaxSpellLevel = Math.min(9, Math.ceil(entry.level / 2));
         wizardLevelUpCap = getWizardLevelUpSpellbookCap(entry.level);
         wizardSpellbookExpectedCount = wizardLevelUpCap;
@@ -5821,34 +5824,32 @@ export function computeCharacterSheet(
             ? getWizardSavant2024FreeSpellCount(entry.level, wizardMaxSpellLevel)
             : 0;
 
-        // 1. Level-Up bucket (capped at 6 + 2 * (wizardLevel - 1); any overflow treated as copied so nothing is lost)
-        const rawLevelUpUnique = [...new Set(state.wizardSpellbook ?? [])];
-        const levelUpIds = rawLevelUpUnique.slice(0, wizardLevelUpCap);
-        const overflowIds = rawLevelUpUnique.slice(wizardLevelUpCap);
+        // 1. Level-Up bucket (kept intact during live editing so over-cap spells can be highlighted rather than silently dropped)
+        const levelUpIds = [...new Set(state.wizardSpellbook ?? [])];
         const levelUpIdSet = new Set(levelUpIds);
 
         // 2. Subclass Savant bucket (free school spells, does not consume level-up cap)
         const subclassIdSet = new Set<string>();
+        const savantMatchedSpells: Array<{ id: string; level: number }> = [];
         if (savantLimit > 0 && savantSchool) {
           const rawSavantIds = state.choices.selections['wizard-savant-spells'] ?? [];
           for (const sid of rawSavantIds) {
-            if (subclassIdSet.size >= savantLimit) break;
             if (levelUpIdSet.has(sid) || subclassIdSet.has(sid)) continue;
             const sp = lookupSpellById(sid);
             if (
               sp &&
               sp.level >= 1 &&
-              sp.level <= wizardMaxSpellLevel &&
               sp.school.toLowerCase() === savantSchool.toLowerCase()
             ) {
               subclassIdSet.add(sid);
+              savantMatchedSpells.push({ id: sid, level: sp.level });
             }
           }
         }
 
         // 3. Copied Spells bucket (uncapped, deduplicated against Level-Up & Subclass)
         const copiedIdSet = new Set<string>();
-        for (const cid of [...overflowIds, ...(state.copiedSpells ?? [])]) {
+        for (const cid of state.copiedSpells ?? []) {
           if (levelUpIdSet.has(cid) || subclassIdSet.has(cid) || copiedIdSet.has(cid)) continue;
           copiedIdSet.add(cid);
         }
@@ -5859,6 +5860,14 @@ export function computeCharacterSheet(
             levelUpIdSet.add(pid);
           }
         }
+
+        // Identify any over-cap Level-Up or Savant spells (e.g., after lowering Wizard level)
+        const levelUpSpellMeta = [...levelUpIdSet]
+          .map((id) => lookupSpellById(id))
+          .filter((sp): sp is CompendiumSpell => Boolean(sp && sp.level >= 1))
+          .map((sp) => ({ id: sp.id, level: sp.level }));
+        const overCapLevelUpIds = findOverCapWizardSpellIds(entry.level, levelUpSpellMeta, 'level-up');
+        const overCapSavantIds = findOverCapWizardSpellIds(entry.level, savantMatchedSpells, 'savant');
 
         // Unified Effective Spellbook IDs (deduplicated, preserving origin)
         const effectiveBookIds = [
@@ -5925,11 +5934,15 @@ export function computeCharacterSheet(
 
           const isMastery = masteryIdSet.has(sp.id);
           const isSignature = signatureIdSet.has(sp.id);
+          const isOverBudget =
+            (origin === 'level-up' && overCapLevelUpIds.has(sp.id)) ||
+            (origin === 'subclass' && overCapSavantIds.has(sp.id));
           wizardSpellbook.push({
             ...toSpellEntry(sp),
             prepared: isMastery || isSignature || preparedIdSet.has(sp.id),
             classId: entry.cls.id,
             origin,
+            ...(isOverBudget ? { overBudget: true } : {}),
             ...(isMastery
               ? {
                   alwaysPreparedReason: 'Spell Mastery',
@@ -6597,6 +6610,7 @@ export function computeCharacterSheet(
     mysticArcanum,
     wizardSpellbook,
     wizardClassId,
+    wizardLevel,
     wizardMaxSpellLevel,
     wizardSpellbookExpectedCount,
     wizardLevelUpCap,

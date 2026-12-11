@@ -28,8 +28,11 @@ import { filterAndRankBySearch, normalizeSearchText } from '../utils/search';
 import {
   computeCantripScaling,
   computeSpellUpcastSummary,
+  computeWizardSavantBudget,
+  computeWizardSpellbookBudget,
   getAvailableCastSlotOptions,
   getDefaultCastSlotOption,
+  getWizardSpellBudgetBlockReason,
 } from './spellCasting';
 import { normalizeCharacterState } from '../persistence/normalizer';
 import { createDefaultCharacter } from '../data/defaultCharacter';
@@ -6132,5 +6135,126 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(
       copiedArchmage.resources.some((r) => r.id === `wizard-signature-${counterspell.id}`)
     ).toBe(true);
+  });
+
+  it('enforces per-spell-level cumulative budgets for Wizard Level-Up Spellbook and 2024 Savant picks', () => {
+    // 1. Artificer 1 / Diviner Wizard 4 (multiclass Lv 5 caster -> has 3rd-level slots, but Wizard Lv 4 only!)
+    const divinerMulti = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'artificer-efa', subclassId: null, level: 1 },
+          { classId: 'wizard-xphb', subclassId: 'wizard-diviner-xphb', level: 4 },
+        ],
+      }),
+      compendium
+    );
+    expect(divinerMulti.spellcasting.spellSlots[2]).toBe(2); // Multiclass has 3rd-level spell slots
+    expect(divinerMulti.spellcasting.wizardLevel).toBe(4);
+    expect(divinerMulti.spellcasting.wizardMaxSpellLevel).toBe(2);
+
+    // Base Level-Up Spellbook at Wizard 4: 12 total, max 4 Lv 2, at least 8 Lv 1, blocks all Lv 3
+    const bWiz4Empty = computeWizardSpellbookBudget(4, []);
+    expect(bWiz4Empty.totalCap).toBe(12);
+    expect(bWiz4Empty.minRequiredLevel1).toBe(8);
+    expect(bWiz4Empty.capAtLeast[2]).toBe(4);
+    expect(bWiz4Empty.capAtLeast[3]).toBe(0);
+    expect(bWiz4Empty.canAddLevel[1]).toBe(true);
+    expect(bWiz4Empty.canAddLevel[2]).toBe(true);
+    expect(bWiz4Empty.canAddLevel[3]).toBe(false);
+    expect(getWizardSpellBudgetBlockReason(bWiz4Empty, 3, 'level-up')).toBe('Requires Wizard Lv 5');
+
+    // Picking 4 Lv 2 spells blocks a 5th Lv 2 spell while leaving 8 Lv 1 slots open (8-12 Lv 1 total)
+    const bWiz4FourLv2 = computeWizardSpellbookBudget(4, [2, 2, 2, 2]);
+    expect(bWiz4FourLv2.remainingForLevel[2]).toBe(0);
+    expect(bWiz4FourLv2.canAddLevel[2]).toBe(false);
+    expect(getWizardSpellBudgetBlockReason(bWiz4FourLv2, 2, 'level-up')).toBe(
+      'Lv 2 cap reached (4/4)'
+    );
+    expect(bWiz4FourLv2.remainingForLevel[1]).toBe(8);
+    expect(bWiz4FourLv2.canAddLevel[1]).toBe(true);
+
+    // Picking 12 Lv 1 spells is completely valid
+    const bWiz4TwelveLv1 = computeWizardSpellbookBudget(4, Array(12).fill(1));
+    expect(bWiz4TwelveLv1.isOverCap).toBe(false);
+    expect(bWiz4TwelveLv1.totalRemaining).toBe(0);
+
+    // Divination Savant at Wizard 4: 2 spells max Lv 2, blocks Lv 3 spells despite multiclass slots
+    const savantSlot4 = divinerMulti.choiceSlots.find((s) => s.id === 'wizard-savant-spells')!;
+    expect(savantSlot4.maxSelections).toBe(2);
+    const clairvoyance = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Clairvoyance'
+    )!;
+    expect(savantSlot4.options.map((o) => o.id)).not.toContain(clairvoyance.id);
+    const bSavant4 = computeWizardSavantBudget(4, []);
+    expect(bSavant4.totalCap).toBe(2);
+    expect(bSavant4.capAtLeast[2]).toBe(2);
+    expect(bSavant4.canAddLevel[3]).toBe(false);
+
+    // 2. Wizard 5 Diviner Savant: 3 total, max 1 Lv 3 -> picking 1 Lv 3 locks other Lv 3 options
+    const diviner5 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: 'wizard-diviner-xphb', level: 5 }],
+        choices: {
+          selections: { 'wizard-savant-spells': [clairvoyance.id] },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    const savantSlot5 = diviner5.choiceSlots.find((s) => s.id === 'wizard-savant-spells')!;
+    const tongues = compendium.spells.find((s) => s.edition === '2024' && s.name === 'Tongues')!;
+    const detectThoughts = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Detect Thoughts'
+    )!;
+    const tonguesOpt = savantSlot5.options.find((o) => o.id === tongues.id)!;
+    const dtOpt = savantSlot5.options.find((o) => o.id === detectThoughts.id)!;
+    expect(tonguesOpt.disabled).toBe(true);
+    expect(tonguesOpt.disabledReason).toContain('Lv 3 cap reached (1/1)');
+    expect(dtOpt.disabled).toBeUndefined();
+
+    // 3. Wizard 5 cascading cap:
+    // 6 Lv 2 spells consumes BOTH Lv 3 slots and locks Lv 3 picks while leaving 8 Lv 1 slots open
+    const bWiz5SixLv2 = computeWizardSpellbookBudget(5, [2, 2, 2, 2, 2, 2]);
+    expect(bWiz5SixLv2.totalCap).toBe(14);
+    expect(bWiz5SixLv2.capAtLeast[2]).toBe(6);
+    expect(bWiz5SixLv2.capAtLeast[3]).toBe(2);
+    expect(bWiz5SixLv2.remainingForLevel[3]).toBe(0);
+    expect(bWiz5SixLv2.canAddLevel[3]).toBe(false);
+    expect(getWizardSpellBudgetBlockReason(bWiz5SixLv2, 3, 'level-up')).toBe(
+      'Lv 2+ cap reached (6/6)'
+    );
+    expect(bWiz5SixLv2.remainingForLevel[2]).toBe(0);
+    expect(bWiz5SixLv2.remainingForLevel[1]).toBe(8);
+
+    // 2 Lv 3 spells locks Lv 3 while leaving 4 Lv 2 slots and 8+ (up to 12) Lv 1 slots open
+    const bWiz5TwoLv3 = computeWizardSpellbookBudget(5, [3, 3]);
+    expect(bWiz5TwoLv3.remainingForLevel[3]).toBe(0);
+    expect(bWiz5TwoLv3.canAddLevel[3]).toBe(false);
+    expect(bWiz5TwoLv3.remainingForLevel[2]).toBe(4);
+    expect(bWiz5TwoLv3.canAddLevel[2]).toBe(true);
+    expect(bWiz5TwoLv3.remainingForLevel[1]).toBe(12);
+    expect(bWiz5TwoLv3.minRequiredLevel1).toBe(8);
+
+    // 4. Lowering Wizard level highlights over-cap spells (overBudget: true) instead of deleting them
+    const wizLv1Six = compendium.spells
+      .filter((s) => s.edition === '2024' && s.level === 1 && s.classes.includes('wizard'))
+      .slice(0, 6);
+    const wizLv2Six = compendium.spells
+      .filter((s) => s.edition === '2024' && s.level === 2 && s.classes.includes('wizard'))
+      .slice(0, 6);
+    const overCapWiz4 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 4 }],
+        wizardSpellbook: [...wizLv2Six.map((s) => s.id), ...wizLv1Six.map((s) => s.id)],
+      }),
+      compendium
+    );
+    expect(overCapWiz4.spellcasting.wizardSpellbook).toHaveLength(12); // nothing silently deleted
+    const overFlagged = overCapWiz4.spellcasting.wizardSpellbook.filter((s) => s.overBudget);
+    expect(overFlagged).toHaveLength(2);
+    expect(overFlagged.every((s) => s.level === 2)).toBe(true);
   });
 });

@@ -35,6 +35,11 @@ import {
   getWizardSavantSchool,
   isSubclass2024,
 } from './subclassMechanics';
+import {
+  computeWizardSavantBudget,
+  findOverCapWizardSpellIds,
+  getWizardSpellBudgetBlockReason,
+} from './spellCasting';
 import { selectEntriesForRuleset } from '../data/sources';
 
 const SKILL_LOOKUP = Object.fromEntries(SKILLS.map((s) => [s.key, s]));
@@ -1680,8 +1685,6 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         const wizardMaxSpellLevel = Math.min(9, Math.ceil(level / 2));
         const levelUpCap = getWizardLevelUpSpellbookCap(level);
         const rawLevelUp = state.wizardSpellbook ?? [];
-        const levelUpIds = rawLevelUp.slice(0, levelUpCap);
-        const overflowIds = rawLevelUp.slice(levelUpCap);
         const copiedIds = state.copiedSpells ?? [];
 
         // 2024 Wizard Savant free school spellbook picks (do NOT consume the 6 + 2 * (L - 1) level-up cap)
@@ -1691,7 +1694,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           savantIs2024 && level >= 3
             ? getWizardSavant2024FreeSpellCount(level, wizardMaxSpellLevel)
             : 0;
-        const existingNonSubclassSet = new Set([...levelUpIds, ...overflowIds, ...copiedIds]);
+        const existingNonSubclassSet = new Set([...rawLevelUp, ...copiedIds]);
         const rawSavantSelected = state.choices.selections['wizard-savant-spells'] ?? [];
         const savantSelectedSet = new Set(rawSavantSelected);
         const savantEligibleSpells =
@@ -1699,18 +1702,43 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             ? spellsForRuleset.filter(
                 (sp) =>
                   sp.level >= 1 &&
-                  sp.level <= wizardMaxSpellLevel &&
+                  (sp.level <= wizardMaxSpellLevel || savantSelectedSet.has(sp.id)) &&
                   (sp.classes.length === 0 || sp.classes.includes('wizard')) &&
                   sp.school.toLowerCase() === savantSchool.toLowerCase() &&
                   (!existingNonSubclassSet.has(sp.id) || savantSelectedSet.has(sp.id))
               )
             : [];
-        const validSavantIdSet = new Set(savantEligibleSpells.map((s) => s.id));
-        const validSavantSelectedIds = rawSavantSelected
-          .filter((id) => validSavantIdSet.has(id))
-          .slice(0, savantLimit);
+        const savantSpellById = new Map(savantEligibleSpells.map((s) => [s.id, s]));
+        const selectedSavantSpells = rawSavantSelected
+          .map((id) => savantSpellById.get(id))
+          .filter((sp): sp is CompendiumSpell => Boolean(sp));
+        const savantBudget = computeWizardSavantBudget(
+          level,
+          selectedSavantSpells.map((s) => s.level)
+        );
+        const overCapSavantIds = findOverCapWizardSpellIds(
+          level,
+          selectedSavantSpells.map((s) => ({ id: s.id, level: s.level })),
+          'savant'
+        );
+        const validSavantSelectedIds = selectedSavantSpells
+          .filter((sp) => !overCapSavantIds.has(sp.id))
+          .map((sp) => sp.id);
 
         if (savantLimit > 0 && savantSchool) {
+          const savantTierParts: string[] = [];
+          if (wizardMaxSpellLevel <= 2) {
+            savantTierParts.push(`Max ${savantBudget.capAtLeast[2]} Lv 2`);
+          } else {
+            savantTierParts.push(`2+ Lv 1–2`);
+            for (let k = 3; k <= wizardMaxSpellLevel; k++) {
+              const suffix = k < wizardMaxSpellLevel ? '+' : '';
+              savantTierParts.push(
+                `Lv ${k}${suffix}: ${savantBudget.usedAtLeast[k]}/${savantBudget.capAtLeast[k]}`
+              );
+            }
+          }
+          const savantSummary = `${savantLimit} Total (${savantTierParts.join(' · ')})`;
           slots.push({
             id: 'wizard-savant-spells',
             kind: 'spells',
@@ -1718,26 +1746,37 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             sourceLabel: `${entry.subclass?.name ?? `${savantSchool} Savant`} · Free Spellbook`,
             unlockLevel: 3,
             maxSelections: savantLimit,
-            options: savantEligibleSpells.map((sp) => ({
-              id: sp.id,
-              label: `${sp.name} (Lv ${sp.level})${sp.ritual ? ' · Ritual' : ''}`,
-              subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
-              source: sp.source,
-              description: sp.description,
-            })),
+            options: savantEligibleSpells.map((sp) => {
+              const isSelected = savantSelectedSet.has(sp.id);
+              const isOverCapSel = isSelected && overCapSavantIds.has(sp.id);
+              const blockReason = !isSelected
+                ? getWizardSpellBudgetBlockReason(savantBudget, sp.level, 'savant')
+                : isOverCapSel
+                  ? sp.level > wizardMaxSpellLevel
+                    ? `Requires Wizard Lv ${Math.max(3, 2 * sp.level - 1)}`
+                    : `Exceeds Lv ${sp.level}+ Savant cap`
+                  : undefined;
+              return {
+                id: sp.id,
+                label: `${sp.name} (Lv ${sp.level})${sp.ritual ? ' · Ritual' : ''}`,
+                subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
+                source: sp.source,
+                description: sp.description,
+                ...(blockReason ? { disabled: true, disabledReason: blockReason } : {}),
+              };
+            }),
             meta: {
               maxSpellLevel: wizardMaxSpellLevel,
               spellListLabel: `wizard (${savantSchool.toLowerCase()})`,
-              reminderNote: `Free ${savantSchool} spells added to your Spellbook (does not count against your ${levelUpCap}-spell Level-Up cap).`,
+              reminderNote: `${savantSummary} · Free ${savantSchool} spells (does not count against your ${levelUpCap}-spell Level-Up cap).`,
             },
           });
         }
 
         // Unified Effective Spellbook = Level-Up + Subclass Savant + Copied (+ legacy prepared fallback)
         const spellbookIds = new Set([
-          ...levelUpIds,
+          ...rawLevelUp,
           ...validSavantSelectedIds,
-          ...overflowIds,
           ...copiedIds,
           ...legacyPreparedIds,
         ]);

@@ -447,3 +447,267 @@ export function getDefaultCastSlotOption(
   });
   return available[0];
 }
+
+export interface WizardSpellbookBudget {
+  wizardLevel: number;
+  maxWizardSpellLevel: number;
+  totalCap: number;
+  totalUsed: number;
+  totalRemaining: number;
+  /** Minimum number of Lv 1 spells required when filling totalCap (totalCap - capAtLeast[2]) */
+  minRequiredLevel1: number;
+  /** Cumulative capacity for spells of level >= k (keys 1..9) */
+  capAtLeast: Record<number, number>;
+  /** Count of currently selected spells with level >= k (keys 1..9) */
+  usedAtLeast: Record<number, number>;
+  /** Signed remaining capacity capAtLeast[k] - usedAtLeast[k] (negative when over-cap) */
+  remAtLeast: Record<number, number>;
+  /** Maximum additional spells of exact level m currently allowed: max(0, min(remAtLeast[1..m])) */
+  remainingForLevel: Record<number, number>;
+  /** Convenience boolean map: true iff a candidate spell of level m can currently be added */
+  canAddLevel: Record<number, boolean>;
+  /** True if any tier k (1..9) currently exceeds capAtLeast[k] */
+  isOverCap: boolean;
+  /** Tiers k (1..9) where usedAtLeast[k] > capAtLeast[k] */
+  overCapTiers: number[];
+}
+
+function buildCumulativeBudget(
+  wizardLevel: number,
+  maxWizardSpellLevel: number,
+  capAtLeast: Record<number, number>,
+  selectedSpellLevels: number[]
+): WizardSpellbookBudget {
+  const usedAtLeast: Record<number, number> = {};
+  const remAtLeast: Record<number, number> = {};
+  const remainingForLevel: Record<number, number> = {};
+  const canAddLevel: Record<number, boolean> = {};
+  const overCapTiers: number[] = [];
+
+  for (let k = 1; k <= 9; k++) {
+    let count = 0;
+    for (const lv of selectedSpellLevels) {
+      if (lv >= k) count += 1;
+    }
+    usedAtLeast[k] = count;
+    const rem = (capAtLeast[k] ?? 0) - count;
+    remAtLeast[k] = rem;
+    if (rem < 0) overCapTiers.push(k);
+  }
+
+  for (let m = 1; m <= 9; m++) {
+    if (m > maxWizardSpellLevel || (capAtLeast[m] ?? 0) <= 0) {
+      remainingForLevel[m] = 0;
+      canAddLevel[m] = false;
+      continue;
+    }
+    let minRem = Infinity;
+    for (let k = 1; k <= m; k++) {
+      if (remAtLeast[k] < minRem) minRem = remAtLeast[k];
+    }
+    const allowed = Math.max(0, minRem);
+    remainingForLevel[m] = allowed;
+    canAddLevel[m] = allowed >= 1;
+  }
+
+  const totalCap = capAtLeast[1] ?? 0;
+  const totalUsed = usedAtLeast[1] ?? 0;
+  const totalRemaining = Math.max(0, totalCap - totalUsed);
+  const minRequiredLevel1 = Math.max(0, totalCap - (capAtLeast[2] ?? 0));
+
+  return {
+    wizardLevel,
+    maxWizardSpellLevel,
+    totalCap,
+    totalUsed,
+    totalRemaining,
+    minRequiredLevel1,
+    capAtLeast,
+    usedAtLeast,
+    remAtLeast,
+    remainingForLevel,
+    canAddLevel,
+    isOverCap: overCapTiers.length > 0,
+    overCapTiers,
+  };
+}
+
+/**
+ * Compute per-spell-level cumulative level-up spellbook budget using Wizard class level ONLY
+ * (ignoring multiclass spell slots):
+ * - k = 1: 6 + 2 * (wizardLevel - 1) total base level-up cap
+ * - k >= 2: 2 * max(0, wizardLevel - (2 * k - 1) + 1) max spells of level >= k
+ */
+export function computeWizardSpellbookBudget(
+  wizardLevel: number,
+  selectedSpellLevels: number[]
+): WizardSpellbookBudget {
+  const cleanLv = Math.max(0, Math.floor(wizardLevel));
+  const maxWizardSpellLevel = cleanLv <= 0 ? 0 : Math.min(9, Math.ceil(cleanLv / 2));
+  const capAtLeast: Record<number, number> = {};
+
+  for (let k = 1; k <= 9; k++) {
+    if (cleanLv <= 0 || k > maxWizardSpellLevel) {
+      capAtLeast[k] = 0;
+    } else if (k === 1) {
+      capAtLeast[k] = 6 + 2 * (cleanLv - 1);
+    } else {
+      const unlockWizardLv = 2 * k - 1;
+      capAtLeast[k] = 2 * Math.max(0, cleanLv - unlockWizardLv + 1);
+    }
+  }
+
+  return buildCumulativeBudget(cleanLv, maxWizardSpellLevel, capAtLeast, selectedSpellLevels);
+}
+
+/**
+ * Compute per-spell-level cumulative budget for 2024 Wizard Savant subclass free spellbook spells:
+ * - Wizard Lv 3 grants 2 slots up to Lv 2
+ * - Wizard Lv 5, 7, 9, 11, 13, 15, 17 each grant +1 slot up to Lv 3..9
+ * Cumulative capacities for wizardLevel >= 3 (maxWizardSpellLevel >= 2):
+ * - k = 1, 2: totalCap = 2 + max(0, maxWizardSpellLevel - 2)
+ * - k >= 3: maxWizardSpellLevel - k + 1 (0 if k > maxWizardSpellLevel)
+ */
+export function computeWizardSavantBudget(
+  wizardLevel: number,
+  selectedSavantSpellLevels: number[]
+): WizardSpellbookBudget {
+  const cleanLv = Math.max(0, Math.floor(wizardLevel));
+  const maxWizardSpellLevel = cleanLv < 3 ? 0 : Math.min(9, Math.ceil(cleanLv / 2));
+  const totalCap = cleanLv < 3 ? 0 : 2 + Math.max(0, maxWizardSpellLevel - 2);
+  const capAtLeast: Record<number, number> = {};
+
+  for (let k = 1; k <= 9; k++) {
+    if (cleanLv < 3 || k > maxWizardSpellLevel) {
+      capAtLeast[k] = 0;
+    } else if (k <= 2) {
+      capAtLeast[k] = totalCap;
+    } else {
+      capAtLeast[k] = Math.max(0, maxWizardSpellLevel - k + 1);
+    }
+  }
+
+  return buildCumulativeBudget(cleanLv, maxWizardSpellLevel, capAtLeast, selectedSavantSpellLevels);
+}
+
+/** Human-readable lock reason when a spell of `spellLevel` cannot be added under `budget`. */
+export function getWizardSpellBudgetBlockReason(
+  budget: WizardSpellbookBudget,
+  spellLevel: number,
+  kind: 'level-up' | 'savant' = 'level-up'
+): string | undefined {
+  if (spellLevel < 1 || spellLevel > 9) return 'Invalid spell level';
+  if (spellLevel > budget.maxWizardSpellLevel) {
+    const reqLv = kind === 'savant' ? Math.max(3, 2 * spellLevel - 1) : 2 * spellLevel - 1;
+    return `Requires Wizard Lv ${reqLv}`;
+  }
+  if (budget.canAddLevel[spellLevel]) return undefined;
+
+  if (budget.remAtLeast[1] <= 0) {
+    const label = kind === 'savant' ? 'Savant' : 'Level-Up';
+    return `${label} cap reached (${budget.usedAtLeast[1]}/${budget.capAtLeast[1]})`;
+  }
+  if (budget.remAtLeast[spellLevel] <= 0) {
+    const suffix = spellLevel < budget.maxWizardSpellLevel ? '+' : '';
+    return `Lv ${spellLevel}${suffix} cap reached (${budget.usedAtLeast[spellLevel]}/${budget.capAtLeast[spellLevel]})`;
+  }
+  for (let k = 2; k < spellLevel; k++) {
+    if (budget.remAtLeast[k] <= 0) {
+      return `Lv ${k}+ cap reached (${budget.usedAtLeast[k]}/${budget.capAtLeast[k]})`;
+    }
+  }
+  return `Lv ${spellLevel} cap reached`;
+}
+
+/**
+ * Identify spell IDs that violate the Wizard's cumulative level-up (or Savant) spell-level budget
+ * (e.g., after lowering Wizard level), prioritizing lower-level spells to stay valid.
+ */
+export function findOverCapWizardSpellIds(
+  wizardLevel: number,
+  spells: Array<{ id: string; level: number }>,
+  kind: 'level-up' | 'savant' = 'level-up'
+): Set<string> {
+  const compute = kind === 'savant' ? computeWizardSavantBudget : computeWizardSpellbookBudget;
+  const fullBudget = compute(
+    wizardLevel,
+    spells.map((s) => s.level)
+  );
+  if (!fullBudget.isOverCap) return new Set();
+
+  // Prioritize lower-level spells first while preserving relative order within each level
+  const indexed = spells.map((s, idx) => ({ ...s, idx }));
+  indexed.sort((a, b) => a.level - b.level || a.idx - b.idx);
+
+  const acceptedLevels: number[] = [];
+  const overCap = new Set<string>();
+  for (const item of indexed) {
+    const b = compute(wizardLevel, acceptedLevels);
+    if (item.level >= 1 && item.level <= 9 && b.canAddLevel[item.level]) {
+      acceptedLevels.push(item.level);
+    } else {
+      overCap.add(item.id);
+    }
+  }
+  return overCap;
+}
+
+/**
+ * Losslessly partition a Wizard's raw Level-Up + Copied spellbook IDs so the Level-Up Spellbook
+ * strictly satisfies `computeWizardSpellbookBudget(wizardLevel, ...)` and any spells exceeding
+ * either the total cap or a spell-level tier cap spill into `copiedSpells` with zero lost spells.
+ */
+export function migrateWizardSpellbookByBudget(
+  wizardLevel: number,
+  rawLevelUpIds: string[],
+  rawCopiedIds: string[],
+  getSpellLevel?: (spellId: string) => number | undefined
+): { wizardSpellbook: string[]; copiedSpells: string[] } {
+  const dedupedLevelUp = [...new Set(rawLevelUpIds.filter((s) => typeof s === 'string' && s.trim().length > 0).map((s) => s.trim()))];
+  const dedupedCopied = [...new Set(rawCopiedIds.filter((s) => typeof s === 'string' && s.trim().length > 0).map((s) => s.trim()))];
+
+  if (wizardLevel <= 0) {
+    const lvSet = new Set(dedupedLevelUp);
+    return {
+      wizardSpellbook: dedupedLevelUp,
+      copiedSpells: dedupedCopied.filter((id) => !lvSet.has(id)),
+    };
+  }
+
+  // Prioritize lower-level spells for the Level-Up Spellbook (preserving original order within each level)
+  const indexed = dedupedLevelUp.map((id, idx) => {
+    const rawLv = getSpellLevel?.(id);
+    const level = typeof rawLv === 'number' && Number.isFinite(rawLv) && rawLv >= 1 ? Math.floor(rawLv) : 1;
+    return { id, level, idx };
+  });
+  indexed.sort((a, b) => a.level - b.level || a.idx - b.idx);
+
+  const acceptedLevels: number[] = [];
+  const keptIndices = new Set<number>();
+  for (const item of indexed) {
+    const b = computeWizardSpellbookBudget(wizardLevel, acceptedLevels);
+    if (item.level >= 1 && item.level <= 9 && b.canAddLevel[item.level]) {
+      acceptedLevels.push(item.level);
+      keptIndices.add(item.idx);
+    }
+  }
+
+  // Restore original relative ordering for kept & spilled spells
+  const wizardSpellbook: string[] = [];
+  const spilled: string[] = [];
+  for (let i = 0; i < dedupedLevelUp.length; i++) {
+    if (keptIndices.has(i)) wizardSpellbook.push(dedupedLevelUp[i]);
+    else spilled.push(dedupedLevelUp[i]);
+  }
+
+  const keptSet = new Set(wizardSpellbook);
+  const copiedSpells: string[] = [];
+  const seenCopied = new Set<string>();
+  for (const id of [...spilled, ...dedupedCopied]) {
+    if (keptSet.has(id) || seenCopied.has(id)) continue;
+    seenCopied.add(id);
+    copiedSpells.push(id);
+  }
+
+  return { wizardSpellbook, copiedSpells };
+}

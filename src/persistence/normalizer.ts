@@ -21,6 +21,33 @@ import type {
   WildShapeKnownForm,
 } from '../types/character';
 import { generateCharacterId } from '../data/defaultCharacter';
+import { migrateWizardSpellbookByBudget } from '../engine/spellCasting';
+
+export type SpellLevelLookup =
+  | Record<string, number>
+  | Map<string, number>
+  | ((spellId: string) => number | undefined);
+
+export interface NormalizeCharacterOptions {
+  spellLevelById?: SpellLevelLookup;
+}
+
+let defaultSpellLevelLookup: SpellLevelLookup | null = null;
+
+/** Register a global spell-ID -> spell-level lookup (called once compendium loads) for tier-aware Wizard spellbook normalization. */
+export function setNormalizerSpellLevelLookup(lookup: SpellLevelLookup | null): void {
+  defaultSpellLevelLookup = lookup;
+}
+
+function makeSpellLevelResolver(
+  lookup?: SpellLevelLookup | null
+): ((spellId: string) => number | undefined) | undefined {
+  const effective = lookup ?? defaultSpellLevelLookup;
+  if (!effective) return undefined;
+  if (typeof effective === 'function') return effective;
+  if (effective instanceof Map) return (id) => effective.get(id);
+  return (id) => effective[id];
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type RawAny = Record<string, any>;
@@ -264,7 +291,11 @@ const LEGACY_ARMOR_SLUG_MAP: Record<string, string> = {
  *  - legacy `armorId`/`hasShield` saves without `inventory` -> equipped inventory items
  *  - legacy `hpMethod` -> `'average' | 'rolled' | 'custom'`
  */
-export function normalizeCharacterState(rawInput: unknown, fallbackId?: string): CharacterState {
+export function normalizeCharacterState(
+  rawInput: unknown,
+  fallbackId?: string,
+  options?: NormalizeCharacterOptions
+): CharacterState {
   const raw: RawAny =
     rawInput && typeof rawInput === 'object' ? (rawInput as RawAny) : {};
 
@@ -527,32 +558,19 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
       ]
     : [];
 
-  // Split & migrate Wizard Spellbook:
-  // If an existing saved Wizard exceeds the 6 + 2 * (wizardLevel - 1) level-up cap,
-  // move overflow spells automatically into copiedSpells so no spells are ever lost,
-  // and deduplicate across both arrays.
+  // Split & migrate Wizard Spellbook using cumulative per-spell-level budget:
+  // Prioritizes lower-level / valid-fit spells for Level-Up Spellbook and spills any spells
+  // exceeding either the total cap or a spell-level tier cap into copiedSpells with zero lost spells.
   const wizardTotalLevel = classes.reduce(
     (sum, c) => (/^wizard\b/i.test(c.classId) ? sum + c.level : sum),
     0
   );
-  const wizardLevelUpCap =
-    wizardTotalLevel > 0 ? 6 + Math.max(0, wizardTotalLevel - 1) * 2 : null;
-  const wizardSpellbook =
-    wizardLevelUpCap !== null && rawWizardSpellbook.length > wizardLevelUpCap
-      ? rawWizardSpellbook.slice(0, wizardLevelUpCap)
-      : rawWizardSpellbook;
-  const overflowCopied =
-    wizardLevelUpCap !== null && rawWizardSpellbook.length > wizardLevelUpCap
-      ? rawWizardSpellbook.slice(wizardLevelUpCap)
-      : [];
-  const levelUpSpellSet = new Set(wizardSpellbook);
-  const copiedSpells: string[] = [];
-  const seenCopied = new Set<string>();
-  for (const id of [...overflowCopied, ...rawCopiedSpells]) {
-    if (levelUpSpellSet.has(id) || seenCopied.has(id)) continue;
-    seenCopied.add(id);
-    copiedSpells.push(id);
-  }
+  const { wizardSpellbook, copiedSpells } = migrateWizardSpellbookByBudget(
+    wizardTotalLevel,
+    rawWizardSpellbook,
+    rawCopiedSpells,
+    makeSpellLevelResolver(options?.spellLevelById)
+  );
 
   const seenCustomResIds = new Set<string>();
   const customResources: CustomResourceEntry[] = Array.isArray(raw.customResources)

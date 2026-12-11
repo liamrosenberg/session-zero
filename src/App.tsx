@@ -27,7 +27,8 @@ import {
   applyPersistentRageRefill,
   computeCharacterSheet,
   computeHitDiceAfterLongRest,
-  getWizardLevelUpSpellbookCap,
+  computeWizardSpellbookBudget,
+  getWizardSpellBudgetBlockReason,
   incrementRelentlessRageDc,
   type CharacterVitalsAction,
 } from './engine';
@@ -92,7 +93,10 @@ import {
   updateCampaignAllowedSources,
   updateCampaignEditors,
 } from './persistence/campaigns';
-import { normalizeCharacterState } from './persistence/normalizer';
+import {
+  normalizeCharacterState,
+  setNormalizerSpellLevelLookup,
+} from './persistence/normalizer';
 import {
   downloadCharacterJson,
   MAX_IMPORT_FILE_BYTES,
@@ -518,6 +522,7 @@ export default function App() {
         return;
       }
       if (cancelled) return;
+      setNormalizerSpellLevelLookup(new Map(data.spells.map((sp) => [sp.id, sp.level])));
       setCompendium(data);
 
       // U5: Isolate persistence errors from compendium loading so network/storage failures
@@ -1794,7 +1799,6 @@ export default function App() {
           (sum, c) => (/^wizard\b/i.test(c.classId) ? sum + c.level : sum),
           0
         );
-        const cap = getWizardLevelUpSpellbookCap(wizLevel);
         const curLevelUp = prev.wizardSpellbook ?? [];
         const curCopied = prev.copiedSpells ?? [];
         const curSavant = prev.choices.selections['wizard-savant-spells'] ?? [];
@@ -1805,8 +1809,15 @@ export default function App() {
         ) {
           return prev;
         }
-        if (cap > 0 && curLevelUp.length >= cap) {
-          blockedReason = `Level-Up Spellbook cap reached (${cap}/${cap}). Add scrolls or found spells under Copied Spells instead.`;
+        const spellObj = compendium?.spells.find((s) => s.id === spellId);
+        const spellLv = spellObj?.level ?? 1;
+        const selectedLevels = curLevelUp.map(
+          (id) => compendium?.spells.find((s) => s.id === id)?.level ?? 1
+        );
+        const budget = computeWizardSpellbookBudget(wizLevel, selectedLevels);
+        const reason = getWizardSpellBudgetBlockReason(budget, spellLv, 'level-up');
+        if (reason) {
+          blockedReason = `${reason}. Add scrolls or found spells under Copied Spells instead.`;
           return prev;
         }
         return {
@@ -1816,7 +1827,29 @@ export default function App() {
       });
       if (blockedReason) flashStatus(blockedReason, 4500);
     },
-    [updateCharacter, flashStatus]
+    [compendium, updateCharacter, flashStatus]
+  );
+
+  const handleMoveWizardLevelUpToCopied = useCallback(
+    (spellId: string) => {
+      if (isReadOnlyRef.current) return;
+      let movedName: string | null = null;
+      updateCharacter((prev) => {
+        const curLevelUp = prev.wizardSpellbook ?? [];
+        if (!curLevelUp.includes(spellId)) return prev;
+        const curCopied = prev.copiedSpells ?? [];
+        movedName = compendium?.spells.find((s) => s.id === spellId)?.name ?? 'Spell';
+        return {
+          ...prev,
+          wizardSpellbook: curLevelUp.filter((id) => id !== spellId),
+          copiedSpells: curCopied.includes(spellId) ? curCopied : [...curCopied, spellId],
+        };
+      });
+      if (movedName) {
+        flashStatus(`Moved ${movedName} to Copied Spells.`, 3500);
+      }
+    },
+    [compendium, updateCharacter, flashStatus]
   );
 
   const handleRemoveWizardSpellbook = useCallback(
@@ -4953,6 +4986,7 @@ export default function App() {
               onUpdateBonusFeatAbility={handleUpdateBonusFeatAbility}
               onAddWizardSpellbook={handleAddWizardSpellbook}
               onRemoveWizardSpellbook={handleRemoveWizardSpellbook}
+              onMoveWizardLevelUpToCopied={handleMoveWizardLevelUpToCopied}
               onAddCopiedSpell={handleAddCopiedSpell}
               onRemoveCopiedSpell={handleRemoveCopiedSpell}
             />

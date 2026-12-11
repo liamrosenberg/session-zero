@@ -1965,5 +1965,62 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
       expect(imported.character.wizardSpellbook).toEqual(['s1', 's2', 's3', 's4', 's5', 's6']);
       expect(imported.character.copiedSpells).toEqual(['s7', 's8', 's9', 's10']);
     }
+
+    // Tier-aware overflow migration: Wizard 4 (12 total, max 4 Lv 2) with 6 Lv 2 + 6 Lv 1 spells
+    // keeps 4 Lv 2 + 6 Lv 1 in Level-Up and moves the 2 excess Lv 2 spells to copiedSpells
+    const spellLevels: Record<string, number> = {
+      l2_1: 2,
+      l2_2: 2,
+      l2_3: 2,
+      l2_4: 2,
+      l2_5: 2,
+      l2_6: 2,
+      l1_1: 1,
+      l1_2: 1,
+      l1_3: 1,
+      l1_4: 1,
+      l1_5: 1,
+      l1_6: 1,
+      l3_illegal: 3,
+    };
+    const tierOverflowWiz = normalizeCharacterState(
+      {
+        id: 'wiz4-tier-overflow',
+        name: 'Alustriel',
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 4 }],
+        wizardSpellbook: [
+          'l2_1',
+          'l2_2',
+          'l2_3',
+          'l2_4',
+          'l2_5',
+          'l2_6',
+          'l1_1',
+          'l1_2',
+          'l1_3',
+          'l1_4',
+          'l1_5',
+          'l1_6',
+          'l3_illegal',
+        ],
+        copiedSpells: [],
+      },
+      undefined,
+      { spellLevelById: spellLevels }
+    );
+    expect(tierOverflowWiz.wizardSpellbook).toEqual([
+      'l2_1',
+      'l2_2',
+      'l2_3',
+      'l2_4',
+      'l1_1',
+      'l1_2',
+      'l1_3',
+      'l1_4',
+      'l1_5',
+      'l1_6',
+    ]);
+    expect(tierOverflowWiz.copiedSpells).toEqual(['l2_5', 'l2_6', 'l3_illegal']);
   });
 });
