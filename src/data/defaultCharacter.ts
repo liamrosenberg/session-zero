@@ -65,6 +65,7 @@ export function createDefaultCharacter(
     expendedResources: {},
     expendedHitDice: {},
     wizardSpellbook: [],
+    copiedSpells: [],
     customResources: [],
     notes: '',
     rpNotes: {

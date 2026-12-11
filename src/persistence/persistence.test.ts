@@ -1940,5 +1940,30 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     expect(normalizeCharacterState({ id: 'b1', name: 'Grog', relentlessRageDc: 15 }).relentlessRageDc).toBe(15);
     expect(normalizeCharacterState({ id: 'b2', name: 'Grog', relentlessRageDc: 5 }).relentlessRageDc).toBe(10);
     expect(normalizeCharacterState({ id: 'b3', name: 'Grog', relentlessRageDc: 999 }).relentlessRageDc).toBe(50);
+
+    // Split Wizard Spellbook normalization: overflow migration, cross-bucket deduping & export/import round-trip
+    expect(legacy.copiedSpells).toEqual([]);
+    const overflowWiz = normalizeCharacterState({
+      id: 'wiz-overflow',
+      name: 'Mordenkainen',
+      ruleset: '2024',
+      classes: [{ classId: 'wizard-xphb', subclassId: null, level: 1 }], // Lv 1 cap = 6
+      wizardSpellbook: ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9'],
+      copiedSpells: ['s2', 's10', 's8'], // s2 overlaps level-up, s8 overlaps overflow
+    });
+    expect(overflowWiz.wizardSpellbook).toEqual(['s1', 's2', 's3', 's4', 's5', 's6']);
+    expect(overflowWiz.copiedSpells).toEqual(['s7', 's8', 's9', 's10']);
+
+    const exported = buildCharacterExportPayload(overflowWiz);
+    expect(exported.data.copiedSpells).toEqual(['s7', 's8', 's9', 's10']);
+    const imported = parseImportedCharacterJson(JSON.stringify(exported), {
+      currentUsername: 'liam',
+      campaignId: null,
+    });
+    expect('character' in imported).toBe(true);
+    if ('character' in imported) {
+      expect(imported.character.wizardSpellbook).toEqual(['s1', 's2', 's3', 's4', 's5', 's6']);
+      expect(imported.character.copiedSpells).toEqual(['s7', 's8', 's9', 's10']);
+    }
   });
 });

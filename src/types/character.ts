@@ -312,8 +312,10 @@ export interface CharacterState {
   expendedMysticArcanum: Record<number, boolean>;
   expendedResources: Record<string, number>;
   expendedHitDice: Record<string, number>;
-  /** Wizard Spellbook spell IDs (prepared subset stored in choices.selections['spells-<wizardClassId>']) */
+  /** Wizard Level-Up Spellbook spell IDs (capped at 6 + 2 * (wizardLevel - 1); prepared subset in choices.selections['spells-<wizardClassId>']) */
   wizardSpellbook: string[];
+  /** Uncapped Wizard spells copied in play from scrolls or found spellbooks */
+  copiedSpells?: string[];
   /** User-defined custom resources (magic item charges, campaign abilities, homebrew pools) */
   customResources: CustomResourceEntry[];
   notes: string;
@@ -436,6 +438,8 @@ export interface ComputedClassSummary {
   prerequisiteWarning?: string | null;
 }
 
+export type WizardSpellbookOrigin = 'level-up' | 'subclass' | 'copied';
+
 export interface ComputedSpellEntry {
   id: string;
   name: string;
@@ -511,11 +515,12 @@ export interface ComputedSpellcasting {
   expandedPatronSpells: Array<ComputedSpellEntry & { subclassName: string; className: string }>;
   /** Warlock Mystic Arcanum (Lv 6, 7, 8, 9 single-use 1/Long Rest spells) */
   mysticArcanum: Array<ComputedSpellEntry & { arcanumLevel: number; expended: boolean }>;
-  /** Wizard Spellbook entries with prepared status (Rituals castable even when unprepared) */
+  /** Unified Wizard Spellbook entries (Level-Up + Subclass Savant + Copied) with prepared status & origin tag */
   wizardSpellbook: Array<
     ComputedSpellEntry & {
       prepared: boolean;
       classId: string;
+      origin: WizardSpellbookOrigin;
       alwaysPreparedReason?: string;
       freeCastBadge?: string;
       freeCastTooltip?: string;
@@ -526,6 +531,12 @@ export interface ComputedSpellcasting {
   wizardClassId?: string | null;
   wizardMaxSpellLevel?: number;
   wizardSpellbookExpectedCount?: number;
+  wizardLevelUpCap?: number;
+  wizardLevelUpCount?: number;
+  wizardSubclassSpellCount?: number;
+  wizardCopiedSpellCount?: number;
+  wizardSavantSchool?: string | null;
+  wizardSavantIs2024?: boolean;
   wizardPreparedLimit?: number;
 }
 

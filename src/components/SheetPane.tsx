@@ -16,6 +16,7 @@ import {
   Plus,
   RotateCcw,
   ScrollText,
+  Search,
   Shield,
   Sparkles,
   Sun,
@@ -23,6 +24,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import type { CompendiumSpell } from '../types/compendium';
 import type {
   BrutalStrikeRiderId,
   CharacterCompanion,
@@ -41,6 +43,7 @@ import {
   computeWildShapeEffectiveAc,
   get2024WildShapeLimits,
 } from '../rules/companions';
+import { filterAndRankBySearch } from '../utils/search';
 import {
   ABILITY_ORDER,
   ABILITY_SHORT,
@@ -143,6 +146,9 @@ interface SheetPaneProps {
   onTogglePactSlot: (slotIndex: number) => void;
   onToggleMysticArcanum: (spellLevel: number) => void;
   onToggleWizardPrepared: (spellId: string) => void;
+  wizardCopyableSpells?: CompendiumSpell[];
+  onAddCopiedSpell?: (spellId: string) => void;
+  onRemoveCopiedSpell?: (spellId: string) => void;
   onCastSpell?: (req: CastSpellRequest) => void;
   onPatchSubclassTrackers?: (patch: Partial<SubclassTrackerState>) => void;
   onUpdateCompanions?: (
@@ -257,6 +263,7 @@ type SpellCastMode = 'standard' | 'cantrip' | 'innate' | 'ritual-only' | 'arcanu
 function ExpandableSpellRow({
   spell,
   badge,
+  originTag,
   freeCastBadge,
   freeCastTooltip,
   spellMasteryAtWill = false,
@@ -286,6 +293,7 @@ function ExpandableSpellRow({
 }: {
   spell: ComputedSpellEntry;
   badge?: string;
+  originTag?: 'Level-Up' | 'Subclass' | 'Copied';
   freeCastBadge?: string;
   freeCastTooltip?: string;
   spellMasteryAtWill?: boolean;
@@ -560,6 +568,26 @@ function ExpandableSpellRow({
             {badge && (
               <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 text-[10px] text-zinc-400">
                 {badge}
+              </span>
+            )}
+            {originTag && (
+              <span
+                title={
+                  originTag === 'Copied'
+                    ? 'Copied from a scroll or found spellbook'
+                    : originTag === 'Subclass'
+                      ? 'Subclass-granted free spellbook spell'
+                      : 'Learned via Wizard level-up'
+                }
+                className={`rounded border px-1 font-mono text-[9px] ${
+                  originTag === 'Copied'
+                    ? 'border-zinc-700 bg-zinc-900/90 text-zinc-300'
+                    : originTag === 'Subclass'
+                      ? 'border-zinc-700 bg-zinc-950 text-zinc-300'
+                      : 'border-zinc-800/90 bg-zinc-950 text-zinc-500'
+                }`}
+              >
+                {originTag}
               </span>
             )}
             {freeCastBadge && (
@@ -1169,6 +1197,9 @@ export function SheetPane({
   onTogglePactSlot,
   onToggleMysticArcanum,
   onToggleWizardPrepared,
+  wizardCopyableSpells,
+  onAddCopiedSpell,
+  onRemoveCopiedSpell,
   onCastSpell,
   onPatchSubclassTrackers,
   onUpdateCompanions,
@@ -1256,6 +1287,12 @@ export function SheetPane({
   const [playTab, setPlayTab] = useState<PlayModeTab>('all');
   const [ritualsOnly, setRitualsOnly] = useState(false);
   const [overrideSpellRestriction, setOverrideSpellRestriction] = useState(false);
+  const [spellbookOriginFilter, setSpellbookOriginFilter] = useState<
+    'all' | 'level-up' | 'copied'
+  >('all');
+  const [playCopySpellOpen, setPlayCopySpellOpen] = useState(false);
+  const [playCopySearch, setPlayCopySearch] = useState('');
+  const [playCopyLevelFilter, setPlayCopyLevelFilter] = useState<'all' | number>('all');
 
   // Short Rest Hit Dice selector modal state
   const [shortRestOpen, setShortRestOpen] = useState(false);
@@ -4996,153 +5033,357 @@ export function SheetPane({
             </div>
           )}
 
-          {/* Wizard Spellbook (Toggle Prepared & Ritual Castable Unprepared) */}
-          {sheet.spellcasting.wizardClassId && (!ritualsOnly || displayedSpellbook.length > 0) && (
-            <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-zinc-400">
-                <span>
-                  Wizard Spellbook{' '}
-                  <span className="font-normal text-zinc-500">
-                    (Prepared{' '}
-                    {
-                      sheet.spellcasting.wizardSpellbook.filter(
-                        (s) => s.prepared && !s.alwaysPreparedReason
-                      ).length
-                    }
-                    /{sheet.spellcasting.wizardPreparedLimit ?? 0})
-                  </span>
-                </span>
-                <span className="font-mono text-[10px] text-zinc-500">
-                  {displayedSpellbook.length} {ritualsOnly ? 'rituals' : 'copied'}
-                  {!ritualsOnly && sheet.spellcasting.wizardSpellbookExpectedCount
-                    ? ` · baseline ${sheet.spellcasting.wizardSpellbookExpectedCount}`
-                    : ''}
-                </span>
-              </div>
-              {displayedSpellbook.length === 0 ? (
-                <p className="text-[11px] text-zinc-600">
-                  {readOnly
-                    ? 'No spells copied in spellbook.'
-                    : 'Copy spells into your Spellbook from the Wizard Spellbook card in Edit Mode.'}
-                </p>
-              ) : (
-                <div className="divide-y divide-zinc-800/50">
-                  {displayedSpellbook.map((sp) => {
-                    const wizMaxLv = sheet.spellcasting.wizardMaxSpellLevel ?? 9;
-                    const exceedsWizMax = sp.level > wizMaxLv;
-                    const disablePrepare = !sp.prepared && exceedsWizMax;
-                    const spellbookCastMode: SpellCastMode = sp.prepared
-                      ? sp.level === 0
-                        ? 'cantrip'
-                        : 'standard'
-                      : sp.ritual && !exceedsWizMax
-                        ? 'ritual-only'
-                        : 'none';
+          {/* Wizard Spellbook (Unified Level-Up + Subclass + Copied · Toggle Prepared & Ritual Castable Unprepared) */}
+          {sheet.spellcasting.wizardClassId &&
+            (!ritualsOnly || displayedSpellbook.length > 0 || playCopySpellOpen) && (() => {
+              const wizMaxLv = sheet.spellcasting.wizardMaxSpellLevel ?? 1;
+              const filteredOriginSpellbook = displayedSpellbook.filter((sp) => {
+                if (spellbookOriginFilter === 'all') return true;
+                if (spellbookOriginFilter === 'level-up') {
+                  return sp.origin === 'level-up' || sp.origin === 'subclass';
+                }
+                return sp.origin === 'copied';
+              });
+              const levelUpTabCount = displayedSpellbook.filter(
+                (sp) => sp.origin === 'level-up' || sp.origin === 'subclass'
+              ).length;
+              const copiedTabCount = displayedSpellbook.filter(
+                (sp) => sp.origin === 'copied'
+              ).length;
+              const effectivePlayCopyLv =
+                playCopyLevelFilter !== 'all' && playCopyLevelFilter > wizMaxLv
+                  ? 'all'
+                  : playCopyLevelFilter;
+              const playCopyResults =
+                playCopySpellOpen && wizardCopyableSpells
+                  ? filterAndRankBySearch(
+                      wizardCopyableSpells.filter(
+                        (sp) =>
+                          effectivePlayCopyLv === 'all' || sp.level === effectivePlayCopyLv
+                      ),
+                      playCopySearch,
+                      (sp) => sp.name,
+                      {
+                        getSecondary: (sp) => `${sp.school} ${sp.source}`,
+                        getBoost: (sp) => (sp.edition === sheet.state.ruleset ? 10 : 0),
+                      }
+                    )
+                  : [];
+              const savantSchool = sheet.spellcasting.wizardSavantSchool ?? null;
+              const savantIs2024 = Boolean(sheet.spellcasting.wizardSavantIs2024);
 
-                    const sigRes = sp.signatureResourceId
-                      ? sheet.resources.find((r) => r.id === sp.signatureResourceId) ?? null
-                      : null;
+              return (
+                <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-zinc-400">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>
+                        Wizard Spellbook{' '}
+                        <span className="font-normal text-zinc-500">
+                          (Prepared{' '}
+                          {
+                            sheet.spellcasting.wizardSpellbook.filter(
+                              (s) => s.prepared && !s.alwaysPreparedReason
+                            ).length
+                          }
+                          /{sheet.spellcasting.wizardPreparedLimit ?? 0})
+                        </span>
+                      </span>
 
-                    return (
-                      <div
-                        key={`wb-${sp.id}`}
-                        className="flex items-start justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
-                      >
-                        <ul className="min-w-0 flex-1">
-                          <ExpandableSpellRow
-                            spell={sp}
-                            badge={
-                              !sp.prepared && sp.ritual
-                                ? 'Ritual · Unprepared'
-                                : undefined
-                            }
-                            freeCastBadge={sp.freeCastBadge}
-                            freeCastTooltip={sp.freeCastTooltip}
-                            spellMasteryAtWill={Boolean(sp.spellMasteryAtWill)}
-                            signatureResource={
-                              sigRes
-                                ? { id: sigRes.id, remaining: sigRes.remaining, max: sigRes.max }
-                                : null
-                            }
-                            onToggleSignatureResource={onSetResourceExpended}
-                            concentratingSpell={sheet.state.concentratingSpell}
-                            onToggleConcentration={onToggleConcentration}
-                            showCastButton={isPlayMode}
-                            castMode={spellbookCastMode}
-                            allowRitualCast={!exceedsWizMax}
-                            readOnly={readOnly}
-                            castBlockedReason={spellcastingBlockTooltip}
-                            discipleOfLife={Boolean(sheet.subclassMeta.lifeDomainDisciple)}
-                            graveMaxHeal={Boolean(sheet.subclassMeta.graveDomain)}
-                            deathReaper={Boolean(sheet.subclassMeta.deathDomain)}
-                            alchemicalSavantBonus={
-                              sheet.subclassMeta.alchemist?.alchemicalSavantBonus ?? null
-                            }
-                            arcaneFirearmActive={Boolean(
-                              sheet.subclassMeta.artillerist?.arcaneFirearmActive
-                            )}
-                            radiantSoulBonus={
-                              sheet.subclassMeta.celestialWarlock?.radiantSoulBonus ?? null
-                            }
-                            empoweredEvocationBonus={
-                              sheet.subclassMeta.evocationWizard?.empoweredIntBonus ?? null
-                            }
-                            characterLevel={sheet.totalLevel}
-                            slotOptions={
-                              sp.prepared && sp.level > 0
-                                ? castSlotOptionsByLevel[sp.level] ?? EMPTY_SLOT_OPTIONS
-                                : EMPTY_SLOT_OPTIONS
-                            }
-                            onCastSpell={onCastSpell}
-                          />
-                        </ul>
-                        {sp.alwaysPreparedReason ? (
-                          <span
-                            title={`${sp.alwaysPreparedReason}: always prepared and does not count against your prepared spell limit`}
-                            className="mt-0.5 shrink-0 rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200"
-                          >
-                            Always Prepared
-                          </span>
-                        ) : readOnly ? (
-                          <span
-                            className={`mt-0.5 shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium ${
-                              sp.prepared
-                                ? 'border-zinc-500 bg-zinc-900 text-zinc-200'
-                                : 'border-zinc-800/80 bg-zinc-950 text-zinc-500'
-                            }`}
-                          >
-                            {sp.prepared ? 'Prepared' : 'Spellbook'}
-                          </span>
-                        ) : (
+                      {/* Compact Origin Filter Pills */}
+                      {displayedSpellbook.length > 0 && (
+                        <div className="inline-flex items-center rounded border border-zinc-800 bg-zinc-900/80 p-0.5 text-[10px]">
+                          {(
+                            [
+                              { id: 'all', label: `All (${displayedSpellbook.length})` },
+                              { id: 'level-up', label: `Level-Up (${levelUpTabCount})` },
+                              { id: 'copied', label: `Copied (${copiedTabCount})` },
+                            ] as const
+                          ).map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setSpellbookOriginFilter(tab.id)}
+                              className={`rounded px-1.5 py-0.2 font-medium transition ${
+                                spellbookOriginFilter === tab.id
+                                  ? 'bg-zinc-100 text-zinc-950'
+                                  : 'text-zinc-400 hover:text-zinc-100'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[10px] text-zinc-500">
+                        {sheet.spellcasting.wizardLevelUpCount ?? 0}/
+                        {sheet.spellcasting.wizardLevelUpCap ??
+                          sheet.spellcasting.wizardSpellbookExpectedCount ??
+                          6}{' '}
+                        lv-up · {sheet.spellcasting.wizardCopiedSpellCount ?? 0} copied
+                      </span>
+                      {!readOnly && onAddCopiedSpell && wizardCopyableSpells && (
+                        <button
+                          type="button"
+                          onClick={() => setPlayCopySpellOpen((v) => !v)}
+                          className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                            playCopySpellOpen
+                              ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                              : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500 hover:text-white'
+                          }`}
+                        >
+                          <Plus className="h-2.5 w-2.5" />
+                          {playCopySpellOpen ? 'Done' : 'Copy Spell'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Inline Mid-Session Copy Spell Picker (Play Mode) */}
+                  {!readOnly && playCopySpellOpen && onAddCopiedSpell && wizardCopyableSpells && (
+                    <div className="mb-3 space-y-2 rounded-lg border border-zinc-800 bg-zinc-900/50 p-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-400">
+                        <span>
+                          Transcribe a Wizard spell (Lv 1–{wizMaxLv}) into{' '}
+                          <strong className="font-medium text-zinc-200">Copied Spells</strong>
+                        </span>
+                        <span className="font-mono text-zinc-500">
+                          50 gp &amp; 2 hrs/lv
+                          {savantSchool && !savantIs2024
+                            ? ` · ½ for ${savantSchool}`
+                            : ''}
+                        </span>
+                      </div>
+                      {wizMaxLv > 1 && (
+                        <div className="flex flex-wrap gap-1">
                           <button
                             type="button"
-                            disabled={disablePrepare}
-                            title={
-                              disablePrepare
-                                ? `Exceeds Wizard max preparable spell level (Lv ${wizMaxLv})`
-                                : sp.prepared
-                                  ? 'Click to unprepare'
-                                  : 'Click to prepare'
-                            }
-                            onClick={() => onToggleWizardPrepared(sp.id)}
-                            className={`mt-0.5 shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
-                              sp.prepared
-                                ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                                : disablePrepare
-                                  ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-600'
-                                  : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                            onClick={() => setPlayCopyLevelFilter('all')}
+                            className={`rounded px-2 py-0.5 text-[10px] font-medium transition ${
+                              effectivePlayCopyLv === 'all'
+                                ? 'bg-zinc-100 text-zinc-950'
+                                : 'bg-zinc-950 text-zinc-400 hover:text-zinc-200'
                             }`}
                           >
-                            {sp.prepared ? 'Prepared' : 'Prepare'}
+                            All
                           </button>
+                          {Array.from({ length: wizMaxLv }, (_, i) => i + 1).map((lv) => (
+                            <button
+                              key={`play-copy-lv-${lv}`}
+                              type="button"
+                              onClick={() => setPlayCopyLevelFilter(lv)}
+                              className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition ${
+                                effectivePlayCopyLv === lv
+                                  ? 'bg-zinc-100 text-zinc-950'
+                                  : 'bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                              }`}
+                            >
+                              L{lv}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+                        <input
+                          type="text"
+                          value={playCopySearch}
+                          onChange={(e) => setPlayCopySearch(e.target.value)}
+                          placeholder="Search Wizard spells to transcribe from scroll or book..."
+                          className="w-full rounded-md border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        />
+                      </div>
+                      <div className="max-h-40 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
+                        {playCopyResults.length === 0 ? (
+                          <p className="py-3 text-center text-[11px] text-zinc-500">
+                            No matching Wizard spells available to copy.
+                          </p>
+                        ) : (
+                          playCopyResults.slice(0, 40).map((sp) => (
+                            <div
+                              key={`play-copy-${sp.id}`}
+                              className="flex items-center justify-between gap-2 py-1.5 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-mono text-[10px] text-zinc-500">
+                                    L{sp.level}
+                                  </span>
+                                  <span className="truncate text-zinc-200">{sp.name}</span>
+                                  {sp.ritual && (
+                                    <span className="rounded border border-zinc-800 px-1 font-mono text-[9px] text-zinc-400">
+                                      Ritual
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-zinc-500">
+                                  {sp.school} · {sp.castingTime}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onAddCopiedSpell(sp.id)}
+                                className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+                              >
+                                <Plus className="h-3 w-3" />
+                                Copy
+                              </button>
+                            </div>
+                          ))
                         )}
                       </div>
-                    );
-                  })}
+                    </div>
+                  )}
+
+                  {filteredOriginSpellbook.length === 0 ? (
+                    <p className="text-[11px] text-zinc-600">
+                      {displayedSpellbook.length === 0
+                        ? readOnly
+                          ? 'No spells in spellbook.'
+                          : 'Add Level-Up spells in Edit Mode or click "+ Copy Spell" above to transcribe a scroll.'
+                        : spellbookOriginFilter === 'copied'
+                          ? 'No copied spells yet. Click "+ Copy Spell" above to transcribe one.'
+                          : 'No Level-Up spells match the current filter.'}
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-zinc-800/50">
+                      {filteredOriginSpellbook.map((sp) => {
+                        const exceedsWizMax = sp.level > wizMaxLv;
+                        const disablePrepare = !sp.prepared && exceedsWizMax;
+                        const spellbookCastMode: SpellCastMode = sp.prepared
+                          ? sp.level === 0
+                            ? 'cantrip'
+                            : 'standard'
+                          : sp.ritual && !exceedsWizMax
+                            ? 'ritual-only'
+                            : 'none';
+
+                        const sigRes = sp.signatureResourceId
+                          ? sheet.resources.find((r) => r.id === sp.signatureResourceId) ?? null
+                          : null;
+                        const originLabel: 'Level-Up' | 'Subclass' | 'Copied' =
+                          sp.origin === 'copied'
+                            ? 'Copied'
+                            : sp.origin === 'subclass'
+                              ? 'Subclass'
+                              : 'Level-Up';
+
+                        return (
+                          <div
+                            key={`wb-${sp.id}`}
+                            className="flex items-start justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
+                          >
+                            <ul className="min-w-0 flex-1">
+                              <ExpandableSpellRow
+                                spell={sp}
+                                badge={
+                                  !sp.prepared && sp.ritual
+                                    ? 'Ritual · Unprepared'
+                                    : undefined
+                                }
+                                originTag={originLabel}
+                                freeCastBadge={sp.freeCastBadge}
+                                freeCastTooltip={sp.freeCastTooltip}
+                                spellMasteryAtWill={Boolean(sp.spellMasteryAtWill)}
+                                signatureResource={
+                                  sigRes
+                                    ? { id: sigRes.id, remaining: sigRes.remaining, max: sigRes.max }
+                                    : null
+                                }
+                                onToggleSignatureResource={onSetResourceExpended}
+                                concentratingSpell={sheet.state.concentratingSpell}
+                                onToggleConcentration={onToggleConcentration}
+                                showCastButton={isPlayMode}
+                                castMode={spellbookCastMode}
+                                allowRitualCast={!exceedsWizMax}
+                                readOnly={readOnly}
+                                castBlockedReason={spellcastingBlockTooltip}
+                                discipleOfLife={Boolean(sheet.subclassMeta.lifeDomainDisciple)}
+                                graveMaxHeal={Boolean(sheet.subclassMeta.graveDomain)}
+                                deathReaper={Boolean(sheet.subclassMeta.deathDomain)}
+                                alchemicalSavantBonus={
+                                  sheet.subclassMeta.alchemist?.alchemicalSavantBonus ?? null
+                                }
+                                arcaneFirearmActive={Boolean(
+                                  sheet.subclassMeta.artillerist?.arcaneFirearmActive
+                                )}
+                                radiantSoulBonus={
+                                  sheet.subclassMeta.celestialWarlock?.radiantSoulBonus ?? null
+                                }
+                                empoweredEvocationBonus={
+                                  sheet.subclassMeta.evocationWizard?.empoweredIntBonus ?? null
+                                }
+                                characterLevel={sheet.totalLevel}
+                                slotOptions={
+                                  sp.prepared && sp.level > 0
+                                    ? castSlotOptionsByLevel[sp.level] ?? EMPTY_SLOT_OPTIONS
+                                    : EMPTY_SLOT_OPTIONS
+                                }
+                                onCastSpell={onCastSpell}
+                              />
+                            </ul>
+                            <div className="mt-0.5 flex shrink-0 items-center gap-1">
+                              {sp.alwaysPreparedReason ? (
+                                <span
+                                  title={`${sp.alwaysPreparedReason}: always prepared and does not count against your prepared spell limit`}
+                                  className="rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200"
+                                >
+                                  Always Prepared
+                                </span>
+                              ) : readOnly ? (
+                                <span
+                                  className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
+                                    sp.prepared
+                                      ? 'border-zinc-500 bg-zinc-900 text-zinc-200'
+                                      : 'border-zinc-800/80 bg-zinc-950 text-zinc-500'
+                                  }`}
+                                >
+                                  {sp.prepared ? 'Prepared' : 'Spellbook'}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={disablePrepare}
+                                  title={
+                                    disablePrepare
+                                      ? `Exceeds Wizard max preparable spell level (Lv ${wizMaxLv})`
+                                      : sp.prepared
+                                        ? 'Click to unprepare'
+                                        : 'Click to prepare'
+                                  }
+                                  onClick={() => onToggleWizardPrepared(sp.id)}
+                                  className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                                    sp.prepared
+                                      ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                                      : disablePrepare
+                                        ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-600'
+                                        : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                                  }`}
+                                >
+                                  {sp.prepared ? 'Prepared' : 'Prepare'}
+                                </button>
+                              )}
+                              {!readOnly && sp.origin === 'copied' && onRemoveCopiedSpell && (
+                                <button
+                                  type="button"
+                                  onClick={() => onRemoveCopiedSpell(sp.id)}
+                                  title={`Remove ${sp.name} from Copied Spells`}
+                                  className="rounded p-0.5 text-zinc-600 transition hover:bg-zinc-800 hover:text-zinc-200"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          )}
+              );
+            })()}
 
           {/* Always-Prepared Class & Subclass Spells */}
           {displayedSubclassSpells.length > 0 && (

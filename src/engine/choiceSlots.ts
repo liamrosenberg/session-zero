@@ -28,7 +28,13 @@ import {
   getFeatToolChoiceSpecs,
 } from './constants';
 import { normalizeOverlayFeatureId } from './mechanicsOverlay';
-import { getEffectiveSubclassUnlockLevel, isSubclass2024 } from './subclassMechanics';
+import {
+  getEffectiveSubclassUnlockLevel,
+  getWizardLevelUpSpellbookCap,
+  getWizardSavant2024FreeSpellCount,
+  getWizardSavantSchool,
+  isSubclass2024,
+} from './subclassMechanics';
 import { selectEntriesForRuleset } from '../data/sources';
 
 const SKILL_LOOKUP = Object.fromEntries(SKILLS.map((s) => [s.key, s]));
@@ -1671,13 +1677,76 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
       if (isWizard) {
         const legacyPreparedIds = state.choices.selections[`spells-${cls.id}`] ?? [];
-        const spellbookIds = new Set([...(state.wizardSpellbook ?? []), ...legacyPreparedIds]);
+        const wizardMaxSpellLevel = Math.min(9, Math.ceil(level / 2));
+        const levelUpCap = getWizardLevelUpSpellbookCap(level);
+        const rawLevelUp = state.wizardSpellbook ?? [];
+        const levelUpIds = rawLevelUp.slice(0, levelUpCap);
+        const overflowIds = rawLevelUp.slice(levelUpCap);
+        const copiedIds = state.copiedSpells ?? [];
+
+        // 2024 Wizard Savant free school spellbook picks (do NOT consume the 6 + 2 * (L - 1) level-up cap)
+        const savantSchool = subclassUnlocked ? getWizardSavantSchool(entry.subclass) : null;
+        const savantIs2024 = Boolean(savantSchool && isSubclass2024(entry.subclass, state.ruleset));
+        const savantLimit =
+          savantIs2024 && level >= 3
+            ? getWizardSavant2024FreeSpellCount(level, wizardMaxSpellLevel)
+            : 0;
+        const existingNonSubclassSet = new Set([...levelUpIds, ...overflowIds, ...copiedIds]);
+        const rawSavantSelected = state.choices.selections['wizard-savant-spells'] ?? [];
+        const savantSelectedSet = new Set(rawSavantSelected);
+        const savantEligibleSpells =
+          savantLimit > 0 && savantSchool
+            ? spellsForRuleset.filter(
+                (sp) =>
+                  sp.level >= 1 &&
+                  sp.level <= wizardMaxSpellLevel &&
+                  (sp.classes.length === 0 || sp.classes.includes('wizard')) &&
+                  sp.school.toLowerCase() === savantSchool.toLowerCase() &&
+                  (!existingNonSubclassSet.has(sp.id) || savantSelectedSet.has(sp.id))
+              )
+            : [];
+        const validSavantIdSet = new Set(savantEligibleSpells.map((s) => s.id));
+        const validSavantSelectedIds = rawSavantSelected
+          .filter((id) => validSavantIdSet.has(id))
+          .slice(0, savantLimit);
+
+        if (savantLimit > 0 && savantSchool) {
+          slots.push({
+            id: 'wizard-savant-spells',
+            kind: 'spells',
+            title: `${savantSchool} Savant Spells (Choose ${savantLimit}, up to Lv ${wizardMaxSpellLevel})`,
+            sourceLabel: `${entry.subclass?.name ?? `${savantSchool} Savant`} · Free Spellbook`,
+            unlockLevel: 3,
+            maxSelections: savantLimit,
+            options: savantEligibleSpells.map((sp) => ({
+              id: sp.id,
+              label: `${sp.name} (Lv ${sp.level})${sp.ritual ? ' · Ritual' : ''}`,
+              subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
+              source: sp.source,
+              description: sp.description,
+            })),
+            meta: {
+              maxSpellLevel: wizardMaxSpellLevel,
+              spellListLabel: `wizard (${savantSchool.toLowerCase()})`,
+              reminderNote: `Free ${savantSchool} spells added to your Spellbook (does not count against your ${levelUpCap}-spell Level-Up cap).`,
+            },
+          });
+        }
+
+        // Unified Effective Spellbook = Level-Up + Subclass Savant + Copied (+ legacy prepared fallback)
+        const spellbookIds = new Set([
+          ...levelUpIds,
+          ...validSavantSelectedIds,
+          ...overflowIds,
+          ...copiedIds,
+          ...legacyPreparedIds,
+        ]);
         // R4 + 2024 compat: Allow 2024 spells + 2014-only spells without a 2024 reprint, while excluding superseded 2014 reprints
         const bookSpells = spellsForRuleset.filter(
           (sp) =>
             spellbookIds.has(sp.id) &&
             sp.level >= 1 &&
-            sp.level <= maxClassSpellLevel
+            sp.level <= wizardMaxSpellLevel
         );
         const isWizard2024 = state.ruleset === '2024' || cls.edition === '2024';
         const isOneAction = (ct?: string) => /^1\s+action\b/i.test((ct ?? '').trim());

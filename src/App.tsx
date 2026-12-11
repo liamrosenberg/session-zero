@@ -27,12 +27,17 @@ import {
   applyPersistentRageRefill,
   computeCharacterSheet,
   computeHitDiceAfterLongRest,
+  getWizardLevelUpSpellbookCap,
   incrementRelentlessRageDc,
   type CharacterVitalsAction,
 } from './engine';
 import { computeCompanionStats, get2024WildShapeLimits } from './rules/companions';
 import { loadCompendiumData } from './data/loader';
-import { isSourceAllowed, normalizeAllowedSources } from './data/sources';
+import {
+  isSourceAllowed,
+  normalizeAllowedSources,
+  selectEntriesForRuleset,
+} from './data/sources';
 import { createDefaultCharacter, generateCharacterId } from './data/defaultCharacter';
 import {
   acceptCharacterTransfer,
@@ -1284,15 +1289,16 @@ export default function App() {
               }
             : undefined;
 
-        // R4: Remap wizardSpellbook to matching spells in the target edition (drop stale old-edition IDs)
+        // R4: Remap wizardSpellbook & copiedSpells to matching spells in the target edition (drop stale old-edition IDs)
         const nextEditionSpells = compendium.spells.filter(
           (sp) => sp.edition === nextRuleset && isPermitted(sp.source)
         );
         const remappedSpellbook: string[] = [];
+        const remappedCopiedSpells: string[] = [];
         const seenSpellbookIds = new Set<string>();
-        for (const oldId of prev.wizardSpellbook ?? []) {
+        const remapOneSpellId = (oldId: string): string | null => {
           const oldSpell = compendium.spells.find((sp) => sp.id === oldId);
-          if (!oldSpell) continue;
+          if (!oldSpell) return null;
           const replacement =
             nextEditionSpells.find(
               (sp) => sp.name.toLowerCase() === oldSpell.name.toLowerCase()
@@ -1302,9 +1308,20 @@ export default function App() {
                 sp.edition === nextRuleset &&
                 sp.name.toLowerCase() === oldSpell.name.toLowerCase()
             );
-          if (replacement && !seenSpellbookIds.has(replacement.id)) {
-            seenSpellbookIds.add(replacement.id);
-            remappedSpellbook.push(replacement.id);
+          return replacement?.id ?? null;
+        };
+        for (const oldId of prev.wizardSpellbook ?? []) {
+          const nextId = remapOneSpellId(oldId);
+          if (nextId && !seenSpellbookIds.has(nextId)) {
+            seenSpellbookIds.add(nextId);
+            remappedSpellbook.push(nextId);
+          }
+        }
+        for (const oldId of prev.copiedSpells ?? []) {
+          const nextId = remapOneSpellId(oldId);
+          if (nextId && !seenSpellbookIds.has(nextId)) {
+            seenSpellbookIds.add(nextId);
+            remappedCopiedSpells.push(nextId);
           }
         }
 
@@ -1316,6 +1333,7 @@ export default function App() {
           classes: mappedClasses.length > 0 ? mappedClasses : prev.classes,
           backgroundId: matchedBg?.id ?? null,
           wizardSpellbook: remappedSpellbook,
+          copiedSpells: remappedCopiedSpells,
           choices: {
             selections: {},
             asiChoices: {},
@@ -1770,15 +1788,35 @@ export default function App() {
 
   const handleAddWizardSpellbook = useCallback(
     (spellId: string) => {
+      let blockedReason: string | null = null;
       updateCharacter((prev) => {
-        if (prev.wizardSpellbook.includes(spellId)) return prev;
+        const wizLevel = prev.classes.reduce(
+          (sum, c) => (/^wizard\b/i.test(c.classId) ? sum + c.level : sum),
+          0
+        );
+        const cap = getWizardLevelUpSpellbookCap(wizLevel);
+        const curLevelUp = prev.wizardSpellbook ?? [];
+        const curCopied = prev.copiedSpells ?? [];
+        const curSavant = prev.choices.selections['wizard-savant-spells'] ?? [];
+        if (
+          curLevelUp.includes(spellId) ||
+          curCopied.includes(spellId) ||
+          curSavant.includes(spellId)
+        ) {
+          return prev;
+        }
+        if (cap > 0 && curLevelUp.length >= cap) {
+          blockedReason = `Level-Up Spellbook cap reached (${cap}/${cap}). Add scrolls or found spells under Copied Spells instead.`;
+          return prev;
+        }
         return {
           ...prev,
-          wizardSpellbook: [...prev.wizardSpellbook, spellId],
+          wizardSpellbook: [...curLevelUp, spellId],
         };
       });
+      if (blockedReason) flashStatus(blockedReason, 4500);
     },
-    [updateCharacter]
+    [updateCharacter, flashStatus]
   );
 
   const handleRemoveWizardSpellbook = useCallback(
@@ -1786,13 +1824,75 @@ export default function App() {
       updateCharacter((prev) => {
         const nextSelections = { ...prev.choices.selections };
         for (const key of Object.keys(nextSelections)) {
-          if (key.startsWith('spells-wizard')) {
+          if (
+            key.startsWith('spells-wizard') ||
+            key === 'wizard-spell-mastery-1' ||
+            key === 'wizard-spell-mastery-2' ||
+            key === 'wizard-signature-spells'
+          ) {
             nextSelections[key] = nextSelections[key].filter((id) => id !== spellId);
           }
         }
         return {
           ...prev,
-          wizardSpellbook: prev.wizardSpellbook.filter((id) => id !== spellId),
+          wizardSpellbook: (prev.wizardSpellbook ?? []).filter((id) => id !== spellId),
+          choices: {
+            ...prev.choices,
+            selections: nextSelections,
+          },
+        };
+      });
+    },
+    [updateCharacter]
+  );
+
+  const handleAddCopiedSpell = useCallback(
+    (spellId: string) => {
+      if (isReadOnlyRef.current) return;
+      let addedName: string | null = null;
+      updateCharacter((prev) => {
+        const curLevelUp = prev.wizardSpellbook ?? [];
+        const curCopied = prev.copiedSpells ?? [];
+        const curSavant = prev.choices.selections['wizard-savant-spells'] ?? [];
+        if (
+          curLevelUp.includes(spellId) ||
+          curCopied.includes(spellId) ||
+          curSavant.includes(spellId)
+        ) {
+          return prev;
+        }
+        const spellObj = compendium?.spells.find((s) => s.id === spellId);
+        addedName = spellObj?.name ?? 'Spell';
+        return {
+          ...prev,
+          copiedSpells: [...curCopied, spellId],
+        };
+      });
+      if (addedName) {
+        flashStatus(`Copied ${addedName} into Copied Spells.`, 3500);
+      }
+    },
+    [compendium, updateCharacter, flashStatus]
+  );
+
+  const handleRemoveCopiedSpell = useCallback(
+    (spellId: string) => {
+      if (isReadOnlyRef.current) return;
+      updateCharacter((prev) => {
+        const nextSelections = { ...prev.choices.selections };
+        for (const key of Object.keys(nextSelections)) {
+          if (
+            key.startsWith('spells-wizard') ||
+            key === 'wizard-spell-mastery-1' ||
+            key === 'wizard-spell-mastery-2' ||
+            key === 'wizard-signature-spells'
+          ) {
+            nextSelections[key] = nextSelections[key].filter((id) => id !== spellId);
+          }
+        }
+        return {
+          ...prev,
+          copiedSpells: (prev.copiedSpells ?? []).filter((id) => id !== spellId),
           choices: {
             ...prev.choices,
             selections: nextSelections,
@@ -4613,6 +4713,29 @@ export default function App() {
     flashStatus,
   ]);
 
+  const wizardCopyableSpells = useMemo(() => {
+    if (!compendium || !sheet?.spellcasting.wizardClassId) return undefined;
+    const maxLv = sheet.spellcasting.wizardMaxSpellLevel ?? 1;
+    const inBook = new Set(sheet.spellcasting.wizardSpellbook.map((s) => s.id));
+    const allowedSet = buildCampaignSourceSet(activeCharacterCampaign?.allowed_sources ?? null);
+    return selectEntriesForRuleset(compendium.spells, sheet.state.ruleset, allowedSet).filter(
+      (sp) => {
+        if (sp.level < 1 || sp.level > maxLv) return false;
+        if (sp.classes.length > 0 && !sp.classes.includes('wizard')) return false;
+        if (inBook.has(sp.id)) return false;
+        return true;
+      }
+    );
+  }, [
+    compendium,
+    sheet?.spellcasting.wizardClassId,
+    sheet?.spellcasting.wizardMaxSpellLevel,
+    sheet?.spellcasting.wizardSpellbook,
+    sheet?.state.ruleset,
+    activeCharacterCampaign?.allowed_sources,
+    buildCampaignSourceSet,
+  ]);
+
   if (loadError) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-6">
@@ -4755,6 +4878,9 @@ export default function App() {
             onTogglePactSlot={handleTogglePactSlot}
             onToggleMysticArcanum={handleToggleMysticArcanum}
             onToggleWizardPrepared={handleToggleWizardPrepared}
+            wizardCopyableSpells={wizardCopyableSpells}
+            onAddCopiedSpell={handleAddCopiedSpell}
+            onRemoveCopiedSpell={handleRemoveCopiedSpell}
             onCastSpell={handleCastSpell}
             onPatchSubclassTrackers={handlePatchSubclassTrackers}
             onUpdateCompanions={handleUpdateCompanions}
@@ -4827,6 +4953,8 @@ export default function App() {
               onUpdateBonusFeatAbility={handleUpdateBonusFeatAbility}
               onAddWizardSpellbook={handleAddWizardSpellbook}
               onRemoveWizardSpellbook={handleRemoveWizardSpellbook}
+              onAddCopiedSpell={handleAddCopiedSpell}
+              onRemoveCopiedSpell={handleRemoveCopiedSpell}
             />
           </Suspense>
         </div>
@@ -4876,6 +5004,9 @@ export default function App() {
               onTogglePactSlot={handleTogglePactSlot}
               onToggleMysticArcanum={handleToggleMysticArcanum}
               onToggleWizardPrepared={handleToggleWizardPrepared}
+              wizardCopyableSpells={wizardCopyableSpells}
+              onAddCopiedSpell={handleAddCopiedSpell}
+              onRemoveCopiedSpell={handleRemoveCopiedSpell}
               onCastSpell={handleCastSpell}
               onPatchSubclassTrackers={handlePatchSubclassTrackers}
               onUpdateCompanions={handleUpdateCompanions}

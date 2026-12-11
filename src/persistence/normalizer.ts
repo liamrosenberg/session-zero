@@ -506,9 +506,53 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
     }
   }
 
-  const wizardSpellbook: string[] = Array.isArray(raw.wizardSpellbook)
-    ? [...new Set(raw.wizardSpellbook.filter((s): s is string => typeof s === 'string' && s.length > 0))]
+  const rawWizardSpellbook: string[] = Array.isArray(raw.wizardSpellbook)
+    ? [
+        ...new Set(
+          raw.wizardSpellbook
+            .filter((s): s is string => typeof s === 'string')
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0)
+        ),
+      ]
     : [];
+  const rawCopiedSpells: string[] = Array.isArray(raw.copiedSpells)
+    ? [
+        ...new Set(
+          raw.copiedSpells
+            .filter((s): s is string => typeof s === 'string')
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0)
+        ),
+      ]
+    : [];
+
+  // Split & migrate Wizard Spellbook:
+  // If an existing saved Wizard exceeds the 6 + 2 * (wizardLevel - 1) level-up cap,
+  // move overflow spells automatically into copiedSpells so no spells are ever lost,
+  // and deduplicate across both arrays.
+  const wizardTotalLevel = classes.reduce(
+    (sum, c) => (/^wizard\b/i.test(c.classId) ? sum + c.level : sum),
+    0
+  );
+  const wizardLevelUpCap =
+    wizardTotalLevel > 0 ? 6 + Math.max(0, wizardTotalLevel - 1) * 2 : null;
+  const wizardSpellbook =
+    wizardLevelUpCap !== null && rawWizardSpellbook.length > wizardLevelUpCap
+      ? rawWizardSpellbook.slice(0, wizardLevelUpCap)
+      : rawWizardSpellbook;
+  const overflowCopied =
+    wizardLevelUpCap !== null && rawWizardSpellbook.length > wizardLevelUpCap
+      ? rawWizardSpellbook.slice(wizardLevelUpCap)
+      : [];
+  const levelUpSpellSet = new Set(wizardSpellbook);
+  const copiedSpells: string[] = [];
+  const seenCopied = new Set<string>();
+  for (const id of [...overflowCopied, ...rawCopiedSpells]) {
+    if (levelUpSpellSet.has(id) || seenCopied.has(id)) continue;
+    seenCopied.add(id);
+    copiedSpells.push(id);
+  }
 
   const seenCustomResIds = new Set<string>();
   const customResources: CustomResourceEntry[] = Array.isArray(raw.customResources)
@@ -625,6 +669,7 @@ export function normalizeCharacterState(rawInput: unknown, fallbackId?: string):
     expendedResources,
     expendedHitDice,
     wizardSpellbook,
+    copiedSpells,
     customResources,
     notes: typeof raw.notes === 'string' ? raw.notes : '',
     rpNotes: ((): CharacterRpNotes => {

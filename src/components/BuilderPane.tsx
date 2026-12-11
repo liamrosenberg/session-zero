@@ -92,6 +92,8 @@ interface BuilderPaneProps {
   onUpdateBonusFeatAbility: (ability: AbilityKey) => void;
   onAddWizardSpellbook: (spellId: string) => void;
   onRemoveWizardSpellbook: (spellId: string) => void;
+  onAddCopiedSpell: (spellId: string) => void;
+  onRemoveCopiedSpell: (spellId: string) => void;
 }
 
 export function BuilderPane({
@@ -131,11 +133,15 @@ export function BuilderPane({
   onUpdateBonusFeatAbility,
   onAddWizardSpellbook,
   onRemoveWizardSpellbook,
+  onAddCopiedSpell,
+  onRemoveCopiedSpell,
 }: BuilderPaneProps) {
   const [spellbookSearch, setSpellbookSearch] = useState('');
   const [spellbookOpen, setSpellbookOpen] = useState(false);
-  const [showHigherWizardSpells, setShowHigherWizardSpells] = useState(false);
   const [spellbookLevelFilter, setSpellbookLevelFilter] = useState<'all' | number>('all');
+  const [copiedSpellSearch, setCopiedSpellSearch] = useState('');
+  const [copiedSpellOpen, setCopiedSpellOpen] = useState(false);
+  const [copiedSpellLevelFilter, setCopiedSpellLevelFilter] = useState<'all' | number>('all');
   const [sourcesPopoverOpen, setSourcesPopoverOpen] = useState(false);
   const [personalSources, setPersonalSources] = useState<string[] | null>(null);
   const [abilityDrafts, setAbilityDrafts] = useState<Partial<Record<AbilityKey, string>>>({});
@@ -461,31 +467,26 @@ export function BuilderPane({
     }
     return null;
   }, [state.classes, state.ruleset, compendium.classes, compendium.spells]);
-  const maxVisibleSpellbookLevel = showHigherWizardSpells ? 9 : wizardMaxSpellLevel;
   const effectiveSpellbookLevelFilter =
-    spellbookLevelFilter !== 'all' && spellbookLevelFilter > maxVisibleSpellbookLevel
+    spellbookLevelFilter !== 'all' && spellbookLevelFilter > wizardMaxSpellLevel
       ? 'all'
       : spellbookLevelFilter;
+  const effectiveCopiedLevelFilter =
+    copiedSpellLevelFilter !== 'all' && copiedSpellLevelFilter > wizardMaxSpellLevel
+      ? 'all'
+      : copiedSpellLevelFilter;
 
-  const wizardSpellCatalog = useMemo(() => {
+  const wizardEligibleBaseSpells = useMemo(() => {
     if (!sheet.spellcasting.wizardClassId) return [];
     const inBook = new Set(sheet.spellcasting.wizardSpellbook.map((s) => s.id));
-    const eligible = selectEntriesForRuleset(compendium.spells, state.ruleset, effectiveSourceSet).filter(
+    return selectEntriesForRuleset(compendium.spells, state.ruleset, effectiveSourceSet).filter(
       (sp) => {
-        if (sp.level < 1) return false;
-        if (!showHigherWizardSpells && sp.level > wizardMaxSpellLevel) return false;
-        if (effectiveSpellbookLevelFilter !== 'all' && sp.level !== effectiveSpellbookLevelFilter) {
-          return false;
-        }
+        if (sp.level < 1 || sp.level > wizardMaxSpellLevel) return false;
         if (sp.classes.length > 0 && !sp.classes.includes('wizard')) return false;
         if (inBook.has(sp.id)) return false;
         return true;
       }
     );
-    return filterAndRankBySearch(eligible, spellbookSearch, (sp) => sp.name, {
-      getSecondary: (sp) => `${sp.school} ${sp.source}`,
-      getBoost: (sp) => (sp.edition === state.ruleset ? 10 : 0),
-    });
   }, [
     compendium.spells,
     state.ruleset,
@@ -493,9 +494,38 @@ export function BuilderPane({
     sheet.spellcasting.wizardClassId,
     sheet.spellcasting.wizardSpellbook,
     wizardMaxSpellLevel,
-    showHigherWizardSpells,
+  ]);
+
+  const wizardLevelUpCatalog = useMemo(() => {
+    const byLevel =
+      effectiveSpellbookLevelFilter === 'all'
+        ? wizardEligibleBaseSpells
+        : wizardEligibleBaseSpells.filter((sp) => sp.level === effectiveSpellbookLevelFilter);
+    return filterAndRankBySearch(byLevel, spellbookSearch, (sp) => sp.name, {
+      getSecondary: (sp) => `${sp.school} ${sp.source}`,
+      getBoost: (sp) => (sp.edition === state.ruleset ? 10 : 0),
+    });
+  }, [
+    wizardEligibleBaseSpells,
     effectiveSpellbookLevelFilter,
     spellbookSearch,
+    state.ruleset,
+  ]);
+
+  const wizardCopiedCatalog = useMemo(() => {
+    const byLevel =
+      effectiveCopiedLevelFilter === 'all'
+        ? wizardEligibleBaseSpells
+        : wizardEligibleBaseSpells.filter((sp) => sp.level === effectiveCopiedLevelFilter);
+    return filterAndRankBySearch(byLevel, copiedSpellSearch, (sp) => sp.name, {
+      getSecondary: (sp) => `${sp.school} ${sp.source}`,
+      getBoost: (sp) => (sp.edition === state.ruleset ? 10 : 0),
+    });
+  }, [
+    wizardEligibleBaseSpells,
+    effectiveCopiedLevelFilter,
+    copiedSpellSearch,
+    state.ruleset,
   ]);
 
   const activeSpecies = editionRaces.find((r) => r.id === sheet.state.speciesId) ?? null;
@@ -1535,173 +1565,409 @@ export function BuilderPane({
         </div>
       )}
 
-      {/* Wizard Spellbook Manager (when character has Wizard levels) */}
-      {sheet.spellcasting.wizardClassId && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <BookOpen className="h-3.5 w-3.5 text-zinc-400" />
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                Wizard Spellbook
-              </h2>
-              <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                {sheet.spellcasting.wizardSpellbook.length} copied
-                {sheet.spellcasting.wizardSpellbookExpectedCount
-                  ? ` (baseline ${sheet.spellcasting.wizardSpellbookExpectedCount})`
-                  : ''}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSpellbookOpen((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600"
-            >
-              <Plus className="h-3 w-3" />
-              {spellbookOpen ? 'Done' : 'Add Spells'}
-            </button>
-          </div>
+      {/* Wizard Spellbook Manager (Split into Level-Up Spellbook & Copied Spells) */}
+      {sheet.spellcasting.wizardClassId && (() => {
+        const levelUpSpells = sheet.spellcasting.wizardSpellbook.filter(
+          (sp) => sp.origin === 'level-up'
+        );
+        const subclassSpellsInBook = sheet.spellcasting.wizardSpellbook.filter(
+          (sp) => sp.origin === 'subclass'
+        );
+        const copiedSpellsInBook = sheet.spellcasting.wizardSpellbook.filter(
+          (sp) => sp.origin === 'copied'
+        );
+        const levelUpCap =
+          sheet.spellcasting.wizardLevelUpCap ??
+          sheet.spellcasting.wizardSpellbookExpectedCount ??
+          6;
+        const levelUpCount = sheet.spellcasting.wizardLevelUpCount ?? levelUpSpells.length;
+        const levelUpAtCap = levelUpCount >= levelUpCap;
+        const savantSchool = sheet.spellcasting.wizardSavantSchool ?? null;
+        const savantIs2024 = Boolean(sheet.spellcasting.wizardSavantIs2024);
 
-          {sheet.spellcasting.wizardSpellbook.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {sheet.spellcasting.wizardSpellbook.map((sp) => (
-                <span
-                  key={sp.id}
-                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
-                    sp.prepared
-                      ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                      : 'border-zinc-800 bg-zinc-950 text-zinc-400'
-                  }`}
-                >
-                  <span className="font-mono text-[9px] text-zinc-500">L{sp.level}</span>
-                  <span>{sp.name}</span>
-                  {!isSourceAllowed(optionSourceMap.get(sp.id), effectiveSourceSet) && (
-                    <span
-                      title="Outside active sourcebook filter"
-                      className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400"
-                    >
-                      Off-Filter
-                    </span>
-                  )}
-                  {sp.ritual && (
-                    <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
-                      R
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onRemoveWizardSpellbook(sp.id)}
-                    title={`Remove ${sp.name} from spellbook`}
-                    className="text-zinc-500 hover:text-zinc-100"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
+        return (
+          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <BookOpen className="h-3.5 w-3.5 text-zinc-400" />
+                <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                  Wizard Spellbook
+                </h2>
+                <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                  ({sheet.spellcasting.wizardSpellbook.length} total · up to Lv {wizardMaxSpellLevel})
                 </span>
-              ))}
-            </div>
-          ) : (
-            <p className="text-[11px] text-zinc-500">
-              Add Wizard spells to your Spellbook, then prepare your daily subset below or on the
-              Spellcasting tab.
-            </p>
-          )}
-
-          {spellbookOpen && (
-            <div className="mt-2.5 space-y-2 border-t border-zinc-800/70 pt-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
-                <span>
-                  Showing {wizardSpellCatalog.length} spell{wizardSpellCatalog.length === 1 ? '' : 's'}{' '}
-                  ({showHigherWizardSpells ? 'Lv 1–9' : `up to Lv ${wizardMaxSpellLevel}`})
-                </span>
-                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400">
-                  <input
-                    type="checkbox"
-                    checked={showHigherWizardSpells}
-                    onChange={(e) => {
-                      const next = e.target.checked;
-                      setShowHigherWizardSpells(next);
-                      if (!next && spellbookLevelFilter !== 'all' && spellbookLevelFilter > wizardMaxSpellLevel) {
-                        setSpellbookLevelFilter('all');
-                      }
-                    }}
-                    className="h-3 w-3 accent-zinc-200"
-                  />
-                  Show higher-level spells
-                </label>
               </div>
-              {maxVisibleSpellbookLevel > 1 && (
-                <div className="flex flex-wrap gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setSpellbookLevelFilter('all')}
-                    className={`rounded px-2 py-0.5 text-[10px] font-medium transition ${
-                      effectiveSpellbookLevelFilter === 'all'
-                        ? 'bg-zinc-100 text-zinc-950'
-                        : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+            </div>
+
+            {/* Subsection 1: Level-Up Spellbook (capped at 6 + 2 * (wizardLevel - 1)) */}
+            <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h3 className="text-xs font-semibold text-zinc-100">Level-Up Spellbook</h3>
+                  <span
+                    className={`rounded border px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                      levelUpAtCap
+                        ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-400'
                     }`}
                   >
-                    All
-                  </button>
-                  {Array.from({ length: maxVisibleSpellbookLevel }, (_, i) => i + 1).map((lv) => (
-                    <button
-                      key={lv}
-                      type="button"
-                      onClick={() => setSpellbookLevelFilter(lv)}
-                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition ${
-                        effectiveSpellbookLevelFilter === lv
-                          ? 'bg-zinc-100 text-zinc-950'
-                          : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                    {levelUpCount} / {levelUpCap} Spells
+                  </span>
+                  {subclassSpellsInBook.length > 0 && (
+                    <span
+                      title="Subclass-granted free spellbook spells do not count against your Level-Up cap"
+                      className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-400"
+                    >
+                      +{subclassSpellsInBook.length} Subclass
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={!spellbookOpen && levelUpAtCap}
+                  onClick={() => setSpellbookOpen((v) => !v)}
+                  title={
+                    levelUpAtCap && !spellbookOpen
+                      ? `Level-Up cap reached (${levelUpCount}/${levelUpCap}). Add scrolls or found spells under Copied Spells below.`
+                      : 'Add Wizard level-up spells'
+                  }
+                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Plus className="h-3 w-3" />
+                  {spellbookOpen
+                    ? 'Done'
+                    : levelUpAtCap
+                      ? 'Cap Reached'
+                      : 'Add Level-Up Spell'}
+                </button>
+              </div>
+
+              {levelUpSpells.length > 0 || subclassSpellsInBook.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {levelUpSpells.map((sp) => (
+                    <span
+                      key={sp.id}
+                      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
+                        sp.prepared
+                          ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                          : 'border-zinc-800 bg-zinc-950 text-zinc-400'
                       }`}
                     >
-                      L{lv}
-                    </button>
+                      <span className="font-mono text-[9px] text-zinc-500">L{sp.level}</span>
+                      <span>{sp.name}</span>
+                      {!isSourceAllowed(optionSourceMap.get(sp.id), effectiveSourceSet) && (
+                        <span
+                          title="Outside active sourcebook filter"
+                          className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400"
+                        >
+                          Off-Filter
+                        </span>
+                      )}
+                      {sp.ritual && (
+                        <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
+                          R
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onRemoveWizardSpellbook(sp.id)}
+                        title={`Remove ${sp.name} from Level-Up Spellbook`}
+                        className="text-zinc-500 hover:text-zinc-100"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                  {subclassSpellsInBook.map((sp) => (
+                    <span
+                      key={`sub-${sp.id}`}
+                      title="Subclass-granted free spellbook spell (edit via Savant slot below)"
+                      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
+                        sp.prepared
+                          ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                          : 'border-zinc-700/80 bg-zinc-900/70 text-zinc-300'
+                      }`}
+                    >
+                      <span className="font-mono text-[9px] text-zinc-500">L{sp.level}</span>
+                      <span>{sp.name}</span>
+                      <span className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400">
+                        Subclass
+                      </span>
+                      {sp.ritual && (
+                        <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
+                          R
+                        </span>
+                      )}
+                    </span>
                   ))}
                 </div>
+              ) : (
+                <p className="text-[11px] text-zinc-500">
+                  Pick up to {levelUpCap} Wizard spells (6 at Lv 1 + 2 per additional Wizard level),
+                  then prepare your daily subset below or on the Spellcasting tab.
+                </p>
               )}
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
-                <input
-                  type="text"
-                  value={spellbookSearch}
-                  onChange={(e) => setSpellbookSearch(e.target.value)}
-                  placeholder="Search Wizard spells to copy into Spellbook..."
-                  className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                />
-              </div>
-              <div className="max-h-44 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
-                {wizardSpellCatalog.map((sp) => (
-                  <div
-                    key={sp.id}
-                    className="flex items-center justify-between gap-2 py-1.5 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-[10px] text-zinc-500">L{sp.level}</span>
-                        <span className="truncate text-zinc-200">{sp.name}</span>
-                        {sp.ritual && (
-                          <span className="rounded border border-zinc-800 px-1 font-mono text-[9px] text-zinc-400">
-                            Ritual
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[10px] text-zinc-500">
-                        {sp.school} · {sp.castingTime}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onAddWizardSpellbook(sp.id)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
-                    >
-                      <Plus className="h-3 w-3" />
-                      Copy
-                    </button>
+
+              {spellbookOpen && (
+                <div className="mt-2.5 space-y-2 border-t border-zinc-800/70 pt-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+                    <span>
+                      Showing {wizardLevelUpCatalog.length} eligible spell
+                      {wizardLevelUpCatalog.length === 1 ? '' : 's'} (Lv 1–{wizardMaxSpellLevel})
+                    </span>
+                    <span className="font-mono text-[10px] text-zinc-500">
+                      {Math.max(0, levelUpCap - levelUpCount)} slot
+                      {levelUpCap - levelUpCount === 1 ? '' : 's'} remaining
+                    </span>
                   </div>
-                ))}
-              </div>
+                  {wizardMaxSpellLevel > 1 && (
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setSpellbookLevelFilter('all')}
+                        className={`rounded px-2 py-0.5 text-[10px] font-medium transition ${
+                          effectiveSpellbookLevelFilter === 'all'
+                            ? 'bg-zinc-100 text-zinc-950'
+                            : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        All
+                      </button>
+                      {Array.from({ length: wizardMaxSpellLevel }, (_, i) => i + 1).map((lv) => (
+                        <button
+                          key={lv}
+                          type="button"
+                          onClick={() => setSpellbookLevelFilter(lv)}
+                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition ${
+                            effectiveSpellbookLevelFilter === lv
+                              ? 'bg-zinc-100 text-zinc-950'
+                              : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          L{lv}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+                    <input
+                      type="text"
+                      value={spellbookSearch}
+                      onChange={(e) => setSpellbookSearch(e.target.value)}
+                      placeholder="Search Wizard level-up spells..."
+                      className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    />
+                  </div>
+                  <div className="max-h-44 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
+                    {wizardLevelUpCatalog.length === 0 ? (
+                      <p className="py-3 text-center text-[11px] text-zinc-500">
+                        No matching Wizard spells available.
+                      </p>
+                    ) : (
+                      wizardLevelUpCatalog.map((sp) => (
+                        <div
+                          key={sp.id}
+                          className="flex items-center justify-between gap-2 py-1.5 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-[10px] text-zinc-500">
+                                L{sp.level}
+                              </span>
+                              <span className="truncate text-zinc-200">{sp.name}</span>
+                              {sp.ritual && (
+                                <span className="rounded border border-zinc-800 px-1 font-mono text-[9px] text-zinc-400">
+                                  Ritual
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-zinc-500">
+                              {sp.school} · {sp.castingTime}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={levelUpAtCap}
+                            onClick={() => onAddWizardSpellbook(sp.id)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <Plus className="h-3 w-3" />
+                            Add
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      )}
+
+            {/* Subsection 2: Copied Spells (Scrolls & Found Books — Uncapped) */}
+            <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h3 className="text-xs font-semibold text-zinc-100">
+                    Copied Spells{' '}
+                    <span className="font-normal text-zinc-500">(Scrolls &amp; Found Books)</span>
+                  </h3>
+                  <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-400 tabular-nums">
+                    {copiedSpellsInBook.length} copied
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCopiedSpellOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600"
+                >
+                  <Plus className="h-3 w-3" />
+                  {copiedSpellOpen ? 'Done' : 'Add Copied Spell'}
+                </button>
+              </div>
+              <p className="mb-2 text-[10px] text-zinc-500">
+                RAW: 50 gp &amp; 2 hrs per spell level
+                {savantSchool && !savantIs2024
+                  ? ` · 25 gp & 1 hr for ${savantSchool} spells (${savantSchool} Savant)`
+                  : ''}
+                . Uncapped; eligible for preparation, Rituals, Spell Mastery &amp; Signature Spells.
+              </p>
+
+              {copiedSpellsInBook.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {copiedSpellsInBook.map((sp) => (
+                    <span
+                      key={`copied-${sp.id}`}
+                      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
+                        sp.prepared
+                          ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                          : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+                      }`}
+                    >
+                      <span className="font-mono text-[9px] text-zinc-500">L{sp.level}</span>
+                      <span>{sp.name}</span>
+                      {!isSourceAllowed(optionSourceMap.get(sp.id), effectiveSourceSet) && (
+                        <span
+                          title="Outside active sourcebook filter"
+                          className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400"
+                        >
+                          Off-Filter
+                        </span>
+                      )}
+                      {sp.ritual && (
+                        <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
+                          R
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onRemoveCopiedSpell(sp.id)}
+                        title={`Remove ${sp.name} from Copied Spells`}
+                        className="text-zinc-500 hover:text-zinc-100"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-zinc-500">
+                  No spells copied from scrolls or found spellbooks yet.
+                </p>
+              )}
+
+              {copiedSpellOpen && (
+                <div className="mt-2.5 space-y-2 border-t border-zinc-800/70 pt-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+                    <span>
+                      Showing {wizardCopiedCatalog.length} spell
+                      {wizardCopiedCatalog.length === 1 ? '' : 's'} (Lv 1–{wizardMaxSpellLevel})
+                    </span>
+                    <span className="font-mono text-[10px] text-zinc-500">Uncapped</span>
+                  </div>
+                  {wizardMaxSpellLevel > 1 && (
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setCopiedSpellLevelFilter('all')}
+                        className={`rounded px-2 py-0.5 text-[10px] font-medium transition ${
+                          effectiveCopiedLevelFilter === 'all'
+                            ? 'bg-zinc-100 text-zinc-950'
+                            : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        All
+                      </button>
+                      {Array.from({ length: wizardMaxSpellLevel }, (_, i) => i + 1).map((lv) => (
+                        <button
+                          key={lv}
+                          type="button"
+                          onClick={() => setCopiedSpellLevelFilter(lv)}
+                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition ${
+                            effectiveCopiedLevelFilter === lv
+                              ? 'bg-zinc-100 text-zinc-950'
+                              : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          L{lv}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+                    <input
+                      type="text"
+                      value={copiedSpellSearch}
+                      onChange={(e) => setCopiedSpellSearch(e.target.value)}
+                      placeholder="Search Wizard spells to transcribe..."
+                      className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    />
+                  </div>
+                  <div className="max-h-44 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
+                    {wizardCopiedCatalog.length === 0 ? (
+                      <p className="py-3 text-center text-[11px] text-zinc-500">
+                        No matching Wizard spells available.
+                      </p>
+                    ) : (
+                      wizardCopiedCatalog.map((sp) => (
+                        <div
+                          key={`copy-opt-${sp.id}`}
+                          className="flex items-center justify-between gap-2 py-1.5 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-[10px] text-zinc-500">
+                                L{sp.level}
+                              </span>
+                              <span className="truncate text-zinc-200">{sp.name}</span>
+                              {sp.ritual && (
+                                <span className="rounded border border-zinc-800 px-1 font-mono text-[9px] text-zinc-400">
+                                  Ritual
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-zinc-500">
+                              {sp.school} · {sp.castingTime}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onAddCopiedSpell(sp.id)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                          >
+                            <Plus className="h-3 w-3" />
+                            Copy
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 2024 Druid Wild Shape Known Forms (Edit Mode) */}
       <WildShapeKnownFormsSection

@@ -759,3 +759,43 @@ export function getPaladinChannelDivinityActions(
 
   return [];
 }
+
+/** Compute the base Wizard level-up spellbook cap: 6 at Lv 1 + 2 per additional Wizard level. */
+export function getWizardLevelUpSpellbookCap(wizardLevel: number): number {
+  if (wizardLevel <= 0) return 0;
+  return 6 + Math.max(0, Math.floor(wizardLevel) - 1) * 2;
+}
+
+/**
+ * Resolve the Wizard arcane tradition school for Savant features (2014 & 2024):
+ * - 2024 Savant grants free school spells to the spellbook (2 at Lv 3, +1 per new spell level unlocked).
+ * - 2014 Savant halves gold & time when copying matching-school spells into the spellbook.
+ */
+export function getWizardSavantSchool(
+  subclass: { id: string; name: string; shortName?: string } | null | undefined
+): string | null {
+  if (!subclass) return null;
+  const slug = `${subclass.id} ${subclass.shortName ?? ''} ${subclass.name}`.toLowerCase();
+  if (/\babjur/.test(slug)) return 'Abjuration';
+  if (/\bconjur/.test(slug)) return 'Conjuration';
+  if (/\bdivin/.test(slug)) return 'Divination';
+  if (/\benchant/.test(slug)) return 'Enchantment';
+  if (/\bevok|\bevoc/.test(slug)) return 'Evocation';
+  if (/\billus/.test(slug)) return 'Illusion';
+  if (/\bnecro/.test(slug)) return 'Necromancy';
+  if (/\btransmut/.test(slug)) return 'Transmutation';
+  return null;
+}
+
+/**
+ * 2024 Wizard Savant free spellbook spell count:
+ * 2 spells of the school at Wizard Lv 3 (up to Lv 2), +1 whenever gaining access to a new spell level
+ * (Lv 5/7/9/11/13/15/17 -> maxWizardSpellLevel 3..9).
+ */
+export function getWizardSavant2024FreeSpellCount(
+  wizardLevel: number,
+  maxWizardSpellLevel: number
+): number {
+  if (wizardLevel < 3) return 0;
+  return 2 + Math.max(0, maxWizardSpellLevel - 2);
+}

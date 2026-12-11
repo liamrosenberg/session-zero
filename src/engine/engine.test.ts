@@ -5984,4 +5984,153 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(counterRes.recharge).toBe('short');
     expect(counterRes.remaining).toBe(1); // independent!
   });
+
+  it('splits Wizard Spellbook into Level-Up (capped), Subclass Savant (free), and Copied Spells (uncapped) with unified eligibility', () => {
+    const wizLv1Spells = compendium.spells.filter(
+      (s) => s.edition === '2024' && s.level === 1 && s.classes.includes('wizard')
+    );
+    const detectMagic = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Detect Magic'
+    )!;
+    const magicMissile = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Magic Missile'
+    )!;
+    const webSpell = compendium.spells.find((s) => s.edition === '2024' && s.name === 'Web')!;
+    const fireball = compendium.spells.find((s) => s.edition === '2024' && s.name === 'Fireball')!;
+    const counterspell = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Counterspell'
+    )!;
+    const burningHands = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Burning Hands'
+    )!;
+    const scorchingRay = compendium.spells.find(
+      (s) => s.edition === '2024' && s.name === 'Scorching Ray'
+    )!;
+
+    // 1. Level-Up cap (6 at Lv 1) independent of uncapped copiedSpells + duplicate prevention
+    const sixBase = wizLv1Spells
+      .filter(
+        (s) =>
+          s.id !== detectMagic.id && s.id !== magicMissile.id && s.id !== burningHands.id
+      )
+      .slice(0, 6)
+      .map((s) => s.id);
+    const lv1Wiz = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 1 }],
+        wizardSpellbook: sixBase,
+        // Include a duplicate of sixBase[0] to verify cross-bucket deduplication
+        copiedSpells: [sixBase[0], detectMagic.id, magicMissile.id],
+      }),
+      compendium
+    );
+    expect(lv1Wiz.spellcasting.wizardLevelUpCap).toBe(6);
+    expect(lv1Wiz.spellcasting.wizardLevelUpCount).toBe(6);
+    expect(lv1Wiz.spellcasting.wizardCopiedSpellCount).toBe(2); // duplicate sixBase[0] excluded
+    expect(lv1Wiz.spellcasting.wizardSpellbook).toHaveLength(8);
+    expect(lv1Wiz.spellcasting.wizardSpellbook.find((s) => s.id === sixBase[0])?.origin).toBe(
+      'level-up'
+    );
+    const copiedDm = lv1Wiz.spellcasting.wizardSpellbook.find((s) => s.id === detectMagic.id)!;
+    expect(copiedDm.origin).toBe('copied');
+    expect(copiedDm.ritual).toBe(true);
+    expect(copiedDm.prepared).toBe(false); // Unprepared ritual castable from unified spellbook
+
+    // Copied spells are eligible in Prepared Spells choice slot
+    const prepSlot = lv1Wiz.choiceSlots.find((s) => s.id === 'spells-wizard-xphb')!;
+    expect(prepSlot.options.map((o) => o.id)).toContain(detectMagic.id);
+    expect(prepSlot.options.map((o) => o.id)).toContain(magicMissile.id);
+
+    // 2. 2024 Evoker Lv 3 Savant spells do NOT consume the 6 + 2 * (3 - 1) = 10 Level-Up cap
+    const evoker3 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: 'wizard-evoker-xphb', level: 3 }],
+        wizardSpellbook: sixBase,
+        choices: {
+          selections: {
+            'wizard-savant-spells': [burningHands.id, scorchingRay.id],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(evoker3.spellcasting.wizardLevelUpCap).toBe(10);
+    expect(evoker3.spellcasting.wizardLevelUpCount).toBe(6);
+    expect(evoker3.spellcasting.wizardSubclassSpellCount).toBe(2);
+    expect(evoker3.spellcasting.wizardSavantSchool).toBe('Evocation');
+    expect(evoker3.spellcasting.wizardSavantIs2024).toBe(true);
+    expect(
+      evoker3.spellcasting.wizardSpellbook.find((s) => s.id === scorchingRay.id)?.origin
+    ).toBe('subclass');
+
+    // 3. Multiclass Wizard 3 / Cleric 5: Wizard max spell level is strictly Lv 2 (Wizard level alone)
+    const multiWiz = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [
+          { classId: 'wizard-xphb', subclassId: null, level: 3 },
+          { classId: 'cleric-xphb', subclassId: null, level: 5 },
+        ],
+        copiedSpells: [webSpell.id, fireball.id],
+      }),
+      compendium
+    );
+    expect(multiWiz.spellcasting.wizardMaxSpellLevel).toBe(2);
+    const multiPrepSlot = multiWiz.choiceSlots.find((s) => s.id === 'spells-wizard-xphb')!;
+    expect(multiPrepSlot.options.map((o) => o.id)).toContain(webSpell.id);
+    expect(multiPrepSlot.options.map((o) => o.id)).not.toContain(fireball.id);
+
+    // 4. Copied spells work for Lv 18 Spell Mastery & Lv 20 Signature Spells
+    const copiedArchmage = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'wizard-xphb', subclassId: null, level: 20 }],
+        wizardSpellbook: sixBase,
+        copiedSpells: [magicMissile.id, webSpell.id, fireball.id, counterspell.id],
+        choices: {
+          selections: {
+            'wizard-spell-mastery-1': [magicMissile.id],
+            'wizard-spell-mastery-2': [webSpell.id],
+            'wizard-signature-spells': [fireball.id, counterspell.id],
+          },
+          asiChoices: {},
+        },
+      }),
+      compendium
+    );
+    expect(
+      copiedArchmage.choiceSlots
+        .find((s) => s.id === 'wizard-spell-mastery-1')
+        ?.options.map((o) => o.id)
+    ).toContain(magicMissile.id);
+    expect(
+      copiedArchmage.choiceSlots
+        .find((s) => s.id === 'wizard-spell-mastery-2')
+        ?.options.map((o) => o.id)
+    ).toContain(webSpell.id);
+    expect(
+      copiedArchmage.choiceSlots
+        .find((s) => s.id === 'wizard-signature-spells')
+        ?.options.map((o) => o.id)
+    ).toEqual(expect.arrayContaining([fireball.id, counterspell.id]));
+    expect(
+      copiedArchmage.spellcasting.subclassSpells.some(
+        (s) => s.id === magicMissile.id && s.spellMasteryAtWill
+      )
+    ).toBe(true);
+    expect(
+      copiedArchmage.spellcasting.subclassSpells.some(
+        (s) => s.id === webSpell.id && s.spellMasteryAtWill
+      )
+    ).toBe(true);
+    expect(
+      copiedArchmage.resources.some((r) => r.id === `wizard-signature-${fireball.id}`)
+    ).toBe(true);
+    expect(
+      copiedArchmage.resources.some((r) => r.id === `wizard-signature-${counterspell.id}`)
+    ).toBe(true);
+  });
 });

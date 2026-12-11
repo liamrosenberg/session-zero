@@ -100,6 +100,9 @@ import {
   getEffectiveSubclassUnlockLevel,
   getPaladinChannelDivinityActions,
   getSorcererBonusSwapRules,
+  getWizardLevelUpSpellbookCap,
+  getWizardSavant2024FreeSpellCount,
+  getWizardSavantSchool,
   isSubclass2024,
   matchClassSubclass,
   type DivineSoulAffinityKey,
@@ -5556,6 +5559,12 @@ export function computeCharacterSheet(
   let wizardClassId: string | null = null;
   let wizardMaxSpellLevel: number | undefined;
   let wizardSpellbookExpectedCount: number | undefined;
+  let wizardLevelUpCap: number | undefined;
+  let wizardLevelUpCount: number | undefined;
+  let wizardSubclassSpellCount: number | undefined;
+  let wizardCopiedSpellCount: number | undefined;
+  let wizardSavantSchool: string | null | undefined;
+  let wizardSavantIs2024: boolean | undefined;
   let wizardPreparedLimit: number | undefined;
   const wizardSpellMasterySpells: CompendiumSpell[] = [];
   const wizardSignatureSpells: CompendiumSpell[] = [];
@@ -5792,14 +5801,70 @@ export function computeCharacterSheet(
 
       let filteredSelectedSpellIds = selectedSpellIds;
 
-      // Wizard Spellbook vs Prepared Spells tracking (+ 2024 Lv 18 Spell Mastery & Lv 20 Signature Spells)
+      // Unified Wizard Spellbook (Level-Up + Subclass Savant + Copied) + 2024 Lv 18 Spell Mastery & Lv 20 Signature Spells
       if (entry.cls.name.toLowerCase() === 'wizard') {
         wizardClassId = entry.cls.id;
         wizardMaxSpellLevel = Math.min(9, Math.ceil(entry.level / 2));
-        wizardSpellbookExpectedCount = 6 + Math.max(0, entry.level - 1) * 2;
+        wizardLevelUpCap = getWizardLevelUpSpellbookCap(entry.level);
+        wizardSpellbookExpectedCount = wizardLevelUpCap;
         wizardPreparedLimit = spellsLimit;
+
+        const subclassUnlockedForWiz = Boolean(
+          entry.subclass && entry.level >= getEffectiveSubclassUnlockLevel(entry.cls, state.ruleset)
+        );
+        const savantSchool = subclassUnlockedForWiz ? getWizardSavantSchool(entry.subclass) : null;
+        const savantIs2024 = Boolean(savantSchool && isSubclass2024(entry.subclass, state.ruleset));
+        wizardSavantSchool = savantSchool;
+        wizardSavantIs2024 = savantIs2024;
+        const savantLimit =
+          savantIs2024 && entry.level >= 3
+            ? getWizardSavant2024FreeSpellCount(entry.level, wizardMaxSpellLevel)
+            : 0;
+
+        // 1. Level-Up bucket (capped at 6 + 2 * (wizardLevel - 1); any overflow treated as copied so nothing is lost)
+        const rawLevelUpUnique = [...new Set(state.wizardSpellbook ?? [])];
+        const levelUpIds = rawLevelUpUnique.slice(0, wizardLevelUpCap);
+        const overflowIds = rawLevelUpUnique.slice(wizardLevelUpCap);
+        const levelUpIdSet = new Set(levelUpIds);
+
+        // 2. Subclass Savant bucket (free school spells, does not consume level-up cap)
+        const subclassIdSet = new Set<string>();
+        if (savantLimit > 0 && savantSchool) {
+          const rawSavantIds = state.choices.selections['wizard-savant-spells'] ?? [];
+          for (const sid of rawSavantIds) {
+            if (subclassIdSet.size >= savantLimit) break;
+            if (levelUpIdSet.has(sid) || subclassIdSet.has(sid)) continue;
+            const sp = lookupSpellById(sid);
+            if (
+              sp &&
+              sp.level >= 1 &&
+              sp.level <= wizardMaxSpellLevel &&
+              sp.school.toLowerCase() === savantSchool.toLowerCase()
+            ) {
+              subclassIdSet.add(sid);
+            }
+          }
+        }
+
+        // 3. Copied Spells bucket (uncapped, deduplicated against Level-Up & Subclass)
+        const copiedIdSet = new Set<string>();
+        for (const cid of [...overflowIds, ...(state.copiedSpells ?? [])]) {
+          if (levelUpIdSet.has(cid) || subclassIdSet.has(cid) || copiedIdSet.has(cid)) continue;
+          copiedIdSet.add(cid);
+        }
+
+        // Legacy fallback: include any selected prepared spells not yet listed in any bucket
+        for (const pid of selectedSpellIds) {
+          if (!levelUpIdSet.has(pid) && !subclassIdSet.has(pid) && !copiedIdSet.has(pid)) {
+            levelUpIdSet.add(pid);
+          }
+        }
+
+        // Unified Effective Spellbook IDs (deduplicated, preserving origin)
         const effectiveBookIds = [
-          ...new Set([...(state.wizardSpellbook ?? []), ...selectedSpellIds]),
+          ...levelUpIdSet,
+          ...subclassIdSet,
+          ...copiedIdSet,
         ];
         const bookIdSet = new Set(effectiveBookIds);
         const bookEntries = effectiveBookIds
@@ -5845,13 +5910,26 @@ export function computeCharacterSheet(
         );
         const preparedIdSet = new Set(filteredSelectedSpellIds);
 
+        let lvUpCnt = 0;
+        let subCnt = 0;
+        let copCnt = 0;
         for (const sp of bookEntries) {
+          const origin = levelUpIdSet.has(sp.id)
+            ? 'level-up'
+            : subclassIdSet.has(sp.id)
+              ? 'subclass'
+              : 'copied';
+          if (origin === 'level-up') lvUpCnt += 1;
+          else if (origin === 'subclass') subCnt += 1;
+          else copCnt += 1;
+
           const isMastery = masteryIdSet.has(sp.id);
           const isSignature = signatureIdSet.has(sp.id);
           wizardSpellbook.push({
             ...toSpellEntry(sp),
             prepared: isMastery || isSignature || preparedIdSet.has(sp.id),
             classId: entry.cls.id,
+            origin,
             ...(isMastery
               ? {
                   alwaysPreparedReason: 'Spell Mastery',
@@ -5870,6 +5948,9 @@ export function computeCharacterSheet(
                 : {}),
           });
         }
+        wizardLevelUpCount = lvUpCnt;
+        wizardSubclassSpellCount = subCnt;
+        wizardCopiedSpellCount = copCnt;
       }
 
       const selectedSpells = filteredSelectedSpellIds
@@ -6518,6 +6599,12 @@ export function computeCharacterSheet(
     wizardClassId,
     wizardMaxSpellLevel,
     wizardSpellbookExpectedCount,
+    wizardLevelUpCap,
+    wizardLevelUpCount,
+    wizardSubclassSpellCount,
+    wizardCopiedSpellCount,
+    wizardSavantSchool,
+    wizardSavantIs2024,
     wizardPreparedLimit,
   };
 
