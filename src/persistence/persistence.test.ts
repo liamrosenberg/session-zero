@@ -2175,4 +2175,141 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
       resetSharedCharactersRealtimeForTests();
     }
   });
+
+  it('sanitizes homebrew overrides, features, and spells in normalizer and round-trips through JSON export/import (3c)', () => {
+    const rawWithDirtyHomebrew = {
+      ...makeTestCharacter({ name: 'Homebrew Hero' }),
+      homebrew: {
+        overrides: {
+          acOverride: 99, // clamps to 40
+          acBonus: Number.POSITIVE_INFINITY, // dropped
+          maxHpBonus: -9999, // clamps to -500
+          speedBonus: Number.NaN, // dropped
+          initiativeBonus: 45, // clamps to 30
+          allSavesBonus: -45, // clamps to -30
+          spellAttackBonus: 0, // zero omitted
+          spellSaveDcBonus: 2,
+          customResistances: [' Fire ', 'fire', '', 'Radiant'],
+          customImmunities: ['Poison', 'POISON'],
+          customLanguages: ['Qualith', 'qualith'],
+          customProficiencies: ['Airships', '  ', 'airships'],
+        },
+        customFeatures: [
+          {
+            id: 'feat-1',
+            name: '  Fey Blink  ',
+            sourceLabel: 'Boon',
+            description: 'Teleport 15 ft.',
+            actionType: 'bonus',
+            maxUses: 250, // clamps to 99
+            recharge: 'short',
+          },
+          {
+            id: 'feat-blank',
+            name: '   ', // dropped
+            description: 'Should be ignored',
+          },
+          {
+            id: 'feat-bad-type',
+            name: 'Weird Trait',
+            description: 'Falls back to passive',
+            actionType: 'free-action',
+            maxUses: Number.POSITIVE_INFINITY,
+          },
+        ],
+        customSpells: [
+          {
+            id: 'spell-1',
+            name: 'Starbolt',
+            level: 15, // clamps to 9
+            school: 'Evocation',
+            castingTime: '1 Action',
+            range: '120 ft',
+            components: 'V, S',
+            duration: 'Instantaneous',
+            concentration: true,
+            ritual: false,
+            alwaysPrepared: true,
+            damageOrEffect: '4d8 Radiant',
+            description: 'A bolt of starlight.',
+          },
+          {
+            id: 'spell-blank',
+            name: '',
+            level: 1,
+            castingTime: '1 Action',
+            range: 'Self',
+            components: 'V',
+            duration: 'Instantaneous',
+            description: 'Dropped',
+          },
+        ],
+      },
+    };
+
+    const normalized = normalizeCharacterState(rawWithDirtyHomebrew);
+    expect(normalized.homebrew).toBeDefined();
+    expect(normalized.homebrew?.overrides).toEqual({
+      acOverride: 40,
+      maxHpBonus: -500,
+      initiativeBonus: 30,
+      allSavesBonus: -30,
+      spellSaveDcBonus: 2,
+      customResistances: ['Fire', 'Radiant'],
+      customImmunities: ['Poison'],
+      customLanguages: ['Qualith'],
+      customProficiencies: ['Airships'],
+    });
+    expect(normalized.homebrew?.customFeatures).toEqual([
+      {
+        id: 'feat-1',
+        name: 'Fey Blink',
+        sourceLabel: 'Boon',
+        description: 'Teleport 15 ft.',
+        actionType: 'bonus',
+        maxUses: 99,
+        recharge: 'short',
+      },
+      {
+        id: 'feat-bad-type',
+        name: 'Weird Trait',
+        description: 'Falls back to passive',
+        actionType: 'passive',
+      },
+    ]);
+    expect(normalized.homebrew?.customSpells).toEqual([
+      {
+        id: 'spell-1',
+        name: 'Starbolt',
+        level: 9,
+        school: 'Evocation',
+        castingTime: '1 Action',
+        range: '120 ft',
+        components: 'V, S',
+        duration: 'Instantaneous',
+        concentration: true,
+        alwaysPrepared: true,
+        damageOrEffect: '4d8 Radiant',
+        description: 'A bolt of starlight.',
+      },
+    ]);
+
+    // Empty homebrew collapses to undefined
+    const emptyNorm = normalizeCharacterState({
+      ...makeTestCharacter(),
+      homebrew: { overrides: { acBonus: 0 }, customFeatures: [], customSpells: [] },
+    });
+    expect(emptyNorm.homebrew).toBeUndefined();
+
+    // JSON Export -> Import round-trip preserves all homebrew data cleanly
+    const envelope = buildCharacterExportPayload(normalized);
+    const parsed = parseImportedCharacterJson(JSON.stringify(envelope), {
+      currentUsername: 'PlayerTwo',
+      campaignId: null,
+    });
+    expect('character' in parsed).toBe(true);
+    if ('character' in parsed) {
+      expect(parsed.character.homebrew).toEqual(normalized.homebrew);
+    }
+  });
 });

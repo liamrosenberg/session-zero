@@ -6,7 +6,7 @@ import { ABILITY_SHORT, formatSigned } from '../../engine/constants';
 export interface UnifiedCombatActionItem {
   id: string;
   name: string;
-  originBadge: 'Species' | 'Class';
+  originBadge: 'Species' | 'Class' | 'Custom';
   actionType: string;
   abilityUsed?: AbilityKey;
   rangeOrArea?: string;

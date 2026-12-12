@@ -6529,4 +6529,197 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(phbOnly2014.length).toBeLessThan(spells2014A.length);
     expect(phbOnly2014.every((s) => s.source === 'PHB')).toBe(true);
   });
+
+  it('applies Custom / Homebrew Escape Hatch overrides, custom actions/resources, and custom spells across casters and non-casters (3c)', () => {
+    // 1. Baseline Wizard (Lv 5) vs Wizard with full homebrew overrides
+    const wizBase = makeBaseState({
+      ruleset: '2024',
+      speciesId: 'human-xphb',
+      classes: [{ classId: 'wizard-xphb', subclassId: 'wizard-evoker-xphb', level: 5 }],
+      baseAbilities: { str: 8, dex: 14, con: 14, int: 18, wis: 12, cha: 10 },
+    });
+    const baseSheet = computeCharacterSheet(wizBase, compendium);
+
+    const wizWithBonus = computeCharacterSheet(
+      {
+        ...wizBase,
+        homebrew: {
+          overrides: {
+            acBonus: 2,
+            maxHpBonus: 12,
+            speedBonus: 10,
+            initiativeBonus: 3,
+            allSavesBonus: 2,
+            spellAttackBonus: 2,
+            spellSaveDcBonus: 1,
+            customResistances: ['Force', 'Psychic'],
+            customImmunities: ['Psychic', 'Poison'],
+            customLanguages: ['Qualith'],
+            customProficiencies: ['Airships', 'Runesmith Tools'],
+          },
+          customFeatures: [
+            {
+              id: 'hb-fey-blink',
+              name: 'Fey Blink',
+              sourceLabel: 'Archfey Boon',
+              description: 'Teleport up to 15 feet to an unoccupied space you can see.',
+              actionType: 'bonus',
+              maxUses: 2,
+              recharge: 'short',
+            },
+            {
+              id: 'hb-passive-blessing',
+              name: 'Starlit Resilience',
+              description: 'You glow faintly in darkness.',
+              actionType: 'passive',
+            },
+          ],
+          customSpells: [
+            {
+              id: 'hb-starbolt',
+              name: 'Starbolt',
+              level: 2,
+              school: 'Evocation',
+              castingTime: '1 Action',
+              range: '120 feet',
+              components: 'V, S',
+              duration: 'Instantaneous',
+              description: 'Hurl a bolt of starlight.',
+              alwaysPrepared: true,
+              damageOrEffect: '3d8 Radiant',
+            },
+            {
+              id: 'hb-spark',
+              name: 'Aether Spark',
+              level: 0,
+              castingTime: '1 Action',
+              range: '60 feet',
+              components: 'V',
+              duration: 'Instantaneous',
+              description: 'A quick flicker of force.',
+            },
+          ],
+        },
+        expendedResources: {
+          'homebrew:hb-fey-blink': 1,
+        },
+      },
+      compendium
+    );
+
+    expect(wizWithBonus.armorClass).toBe(baseSheet.armorClass + 2);
+    expect(wizWithBonus.acFormula).toContain('Custom');
+    expect(wizWithBonus.maxHp).toBe(baseSheet.maxHp + 12);
+    expect(wizWithBonus.speed.walk).toBe(baseSheet.speed.walk + 10);
+    expect(wizWithBonus.initiative).toBe(baseSheet.initiative + 3);
+    for (const ab of ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const) {
+      expect(wizWithBonus.savingThrows[ab].bonus).toBe(baseSheet.savingThrows[ab].bonus + 2);
+      expect(wizWithBonus.savingThrows[ab].breakdown).toContain('Custom');
+    }
+    expect(wizWithBonus.spellcasting.casters[0].spellAttackBonus).toBe(
+      baseSheet.spellcasting.casters[0].spellAttackBonus + 2
+    );
+    expect(wizWithBonus.spellcasting.casters[0].spellSaveDC).toBe(
+      baseSheet.spellcasting.casters[0].spellSaveDC + 1
+    );
+    // Immunity supersedes resistance for Psychic
+    expect(wizWithBonus.defenses.immunities).toEqual(expect.arrayContaining(['Psychic', 'Poison']));
+    expect(wizWithBonus.defenses.resistances).toContain('Force');
+    expect(wizWithBonus.defenses.resistances).not.toContain('Psychic');
+    expect(wizWithBonus.proficiencies.languages).toContain('Qualith');
+    expect(wizWithBonus.proficiencies.custom).toEqual(['Airships', 'Runesmith Tools']);
+
+    // Custom Features, Actions & Short-Rest Resource tracking
+    expect(wizWithBonus.customFeatures).toHaveLength(2);
+    expect(wizWithBonus.customActions).toHaveLength(1);
+    expect(wizWithBonus.customActions[0]).toMatchObject({
+      name: 'Fey Blink',
+      actionType: 'Bonus Action',
+      resourceId: 'homebrew:hb-fey-blink',
+      usesLabel: '2/SR',
+    });
+    const hbRes = wizWithBonus.resources.find((r) => r.id === 'homebrew:hb-fey-blink');
+    expect(hbRes).toMatchObject({
+      name: 'Fey Blink',
+      sourceLabel: 'Archfey Boon',
+      max: 2,
+      expended: 1,
+      remaining: 1,
+      recharge: 'short',
+    });
+
+    // Clearing short-rest expended resources resets Fey Blink to 2/2
+    const afterShortRest = computeCharacterSheet(
+      { ...wizWithBonus.state, expendedResources: {} },
+      compendium
+    );
+    expect(
+      afterShortRest.resources.find((r) => r.id === 'homebrew:hb-fey-blink')?.remaining
+    ).toBe(2);
+
+    // Custom Spells sorted by level then name
+    expect(wizWithBonus.spellcasting.customSpells.map((s) => `${s.level}:${s.name}`)).toEqual([
+      '0:Aether Spark',
+      '2:Starbolt',
+    ]);
+
+    // Parity with includeChoiceSlots: false (Play Mode / Roster / Initiative)
+    const noSlots = computeCharacterSheet(wizWithBonus.state, compendium, {
+      includeChoiceSlots: false,
+    });
+    expect(noSlots.armorClass).toBe(wizWithBonus.armorClass);
+    expect(noSlots.maxHp).toBe(wizWithBonus.maxHp);
+    expect(noSlots.savingThrows).toEqual(wizWithBonus.savingThrows);
+    expect(noSlots.customActions).toEqual(wizWithBonus.customActions);
+    expect(noSlots.spellcasting.customSpells).toEqual(wizWithBonus.spellcasting.customSpells);
+
+    // 2. Hard acOverride takes precedence over acBonus; negative maxHpBonus/speedBonus clamp cleanly
+    const wizOverride = computeCharacterSheet(
+      {
+        ...wizBase,
+        homebrew: {
+          overrides: {
+            acOverride: 20,
+            acBonus: 5,
+            maxHpBonus: -500,
+            speedBonus: -60,
+          },
+        },
+      },
+      compendium
+    );
+    expect(wizOverride.armorClass).toBe(20);
+    expect(wizOverride.acFormula).toBe('Custom Override (20)');
+    expect(wizOverride.maxHp).toBe(1);
+    expect(wizOverride.speed.walk).toBe(0);
+
+    // 3. Non-caster Fighter with a Custom Spell enables spellcasting cleanly without crashing
+    const fighterWithCustomSpell = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        speciesId: 'human-xphb',
+        classes: [{ classId: 'fighter-xphb', subclassId: null, level: 3 }],
+        homebrew: {
+          customSpells: [
+            {
+              id: 'hb-iron-ward',
+              name: 'Iron Ward',
+              level: 1,
+              castingTime: '1 Reaction',
+              range: 'Self',
+              components: 'S',
+              duration: '1 round',
+              description: 'Brief spectral armor deflects an incoming strike.',
+              alwaysPrepared: true,
+            },
+          ],
+        },
+      }),
+      compendium
+    );
+    expect(fighterWithCustomSpell.spellcasting.enabled).toBe(true);
+    expect(fighterWithCustomSpell.spellcasting.casters).toEqual([]);
+    expect(fighterWithCustomSpell.spellcasting.customSpells).toHaveLength(1);
+    expect(fighterWithCustomSpell.spellcasting.customSpells[0].name).toBe('Iron Ward');
+  });
 });

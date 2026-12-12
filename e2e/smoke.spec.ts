@@ -329,4 +329,114 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     await copiedFilter.click();
     await expect(page.getByText('Detect Magic').first()).toBeVisible();
   });
+
+  test('7. Custom & Homebrew Escape Hatch: overrides, action/resource, custom spell, Short Rest & reload (3c)', async ({
+    page,
+  }) => {
+    await stubOfflineAndOpenStandalone(page, 'edit');
+    await page.getByRole('button', { name: '2024', exact: true }).click();
+
+    const nameInput = page.getByPlaceholder('Character name');
+    await nameInput.fill('Orin Forge');
+    await nameInput.blur();
+    await page.getByLabel('Class 1', { exact: true }).selectOption('fighter-xphb');
+
+    // Capture baseline Max HP and Armor Class before adding homebrew overrides
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Play$/i })
+      .click();
+    const baseMaxHp = Number(await page.getByLabel('Current').inputValue());
+    const acCard = page.locator('div').filter({ hasText: /^Armor Class\d+/ }).first();
+    await expect(acCard).toBeVisible();
+    const acMatch = (await acCard.textContent())?.match(/^Armor Class(\d+)/);
+    const baseAc = Number(acMatch?.[1]);
+    expect(baseAc).toBeGreaterThanOrEqual(10);
+
+    // Switch back to Edit Mode and expand Custom & Homebrew
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Edit$/i })
+      .click();
+
+    await page.getByRole('button', { name: /Custom & Homebrew/i }).click();
+
+    // 1. Stat Overrides: AC Bonus +2, Max HP Bonus +5
+    await page.getByLabel('AC Bonus').fill('2');
+    await page.getByLabel('Max HP Bonus').fill('5');
+
+    // 2. Custom Feature / Action with Short Rest uses
+    await page.getByRole('button', { name: /Features & Actions/i }).click();
+    await page.getByRole('button', { name: 'Add Feature' }).click();
+    await page.getByLabel('Feature Name').fill('Fey Blink');
+    await page.getByLabel('Action Economy').selectOption('bonus');
+    await page.getByLabel('Feature Max Uses').fill('2');
+    await page.getByLabel('Feature Recharge').selectOption('short');
+    await page.getByLabel('Feature Description').fill('Teleport 15 feet in a burst of mist.');
+    await page.getByRole('button', { name: 'Create Feature' }).click();
+    await expect(page.getByText('Fey Blink').first()).toBeVisible();
+
+    // 3. Custom Spell on a non-caster Fighter
+    await page.getByRole('button', { name: /Custom Spells/i }).click();
+    await page.getByRole('button', { name: 'Add Custom Spell' }).click();
+    await page.getByLabel('Spell Name').fill('Starbolt');
+    await page.getByLabel('Spell Level').selectOption('1');
+    await page.getByLabel('Spell Description').fill('A concentrated bolt of starlight.');
+    await page.getByRole('button', { name: 'Create Spell' }).click();
+    await expect(page.getByText('Starbolt').first()).toBeVisible();
+
+    // Switch to Play Mode and verify boosted AC, boosted Max HP, custom Bonus Action, and custom Spell
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Play$/i })
+      .click();
+
+    await expect(acCard).toContainText(`Armor Class${baseAc + 2}`);
+    await expect(page.getByText(`/ ${baseMaxHp + 5}`)).toBeVisible();
+    await expect(page.getByText('Fey Blink').first()).toBeVisible();
+
+    // Expend 1 pip of Fey Blink directly on its action row
+    const feyPip1 = page.getByRole('button', { name: 'Fey Blink use 1 (available)' });
+    await expect(feyPip1).toBeVisible();
+    await feyPip1.click();
+    await expect(page.getByRole('button', { name: 'Fey Blink use 1 (expended)' })).toBeVisible();
+
+    // Verify Custom Spell renders in Spellcasting tab even for a Fighter
+    await page
+      .getByRole('navigation', { name: 'Character sheet tabs' })
+      .getByRole('button', { name: /^Spellcasting/i })
+      .click();
+    await expect(page.getByText('Custom / Homebrew Spells')).toBeVisible();
+    await expect(page.getByText('Starbolt')).toBeVisible();
+
+    // Return to Combat tab, take a Short Rest, and verify Fey Blink pips reset
+    await page
+      .getByRole('navigation', { name: 'Character sheet tabs' })
+      .getByRole('button', { name: /^Combat/i })
+      .click();
+    await page.getByRole('button', { name: 'Short Rest' }).click();
+    await page.getByRole('button', { name: 'Complete Short Rest' }).click();
+    await expect(page.getByRole('button', { name: 'Fey Blink use 1 (available)' })).toBeVisible();
+
+    // Expend 1 pip again, save, reload, and verify full persistence
+    await page.getByRole('button', { name: 'Fey Blink use 1 (available)' }).click();
+    await expect(page.getByRole('button', { name: 'Fey Blink use 1 (expended)' })).toBeVisible();
+    await saveActiveCharacter(page);
+
+    await page.reload();
+    const standaloneBtn = page.getByRole('button', { name: /^Standalone/i });
+    await expect(standaloneBtn).toBeVisible({ timeout: 15_000 });
+    await standaloneBtn.click();
+
+    await expect(page.getByRole('heading', { name: 'Orin Forge' })).toBeVisible();
+    await expect(acCard).toContainText(`Armor Class${baseAc + 2}`);
+    await expect(page.getByText(`/ ${baseMaxHp + 5}`)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Fey Blink use 1 (expended)' })).toBeVisible();
+
+    await page
+      .getByRole('navigation', { name: 'Character sheet tabs' })
+      .getByRole('button', { name: /^Spellcasting/i })
+      .click();
+    await expect(page.getByText('Starbolt')).toBeVisible();
+  });
 });

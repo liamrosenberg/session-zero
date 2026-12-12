@@ -21,6 +21,7 @@ import {
   selectEntriesForRuleset,
 } from '../data/sources';
 import { ChoiceSlotCard } from './ChoiceSlotCard';
+import { HomebrewSection } from './HomebrewSection';
 import { InventoryPanel } from './InventoryPanel';
 import { WildShapeKnownFormsSection } from './WildShapeKnownFormsSection';
 import { WizardSpellPicker } from './shared/WizardSpellPicker';
@@ -1941,6 +1942,12 @@ export function BuilderPane({
               : {}),
           })
         }
+      />
+
+      {/* Custom & Homebrew Escape Hatch (Overrides, Features/Actions, Spells) */}
+      <HomebrewSection
+        homebrew={state.homebrew}
+        onChangeHomebrew={(nextHomebrew) => onPatchState({ homebrew: nextHomebrew })}
       />
 
       {/* Unlocked Choice Slots */}

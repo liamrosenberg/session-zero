@@ -184,6 +184,9 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
   const displayedInnateSpells = ritualsOnly
     ? sheet.spellcasting.innateSpells.filter((s) => s.ritual)
     : sheet.spellcasting.innateSpells;
+  const displayedCustomSpells = ritualsOnly
+    ? sheet.spellcasting.customSpells.filter((s) => s.ritual)
+    : sheet.spellcasting.customSpells;
 
   const totalRitualCount = [
     ...sheet.spellcasting.selectedCantrips,
@@ -193,6 +196,7 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
     ...sheet.spellcasting.subclassSpells,
     ...sheet.spellcasting.expandedPatronSpells,
     ...sheet.spellcasting.innateSpells,
+    ...sheet.spellcasting.customSpells,
   ].filter((s) => s.ritual).length;
 
   const hasAnyVisibleSpellsAfterFilter =
@@ -202,7 +206,8 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
     displayedSpellbook.length > 0 ||
     displayedSubclassSpells.length > 0 ||
     displayedPatronSpells.length > 0 ||
-    displayedInnateSpells.length > 0;
+    displayedInnateSpells.length > 0 ||
+    displayedCustomSpells.length > 0;
 
   return (
     <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
@@ -973,6 +978,40 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                 castMode="innate"
                 allowRitualCast={/ritual/i.test(sp.usage ?? '')}
                 innateUsage={sp.usage}
+                slotOptions={
+                  sp.level > 0
+                    ? castSlotOptionsByLevel[sp.level] ?? EMPTY_SLOT_OPTIONS
+                    : EMPTY_SLOT_OPTIONS
+                }
+              />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Custom / Homebrew Spells */}
+      {displayedCustomSpells.length > 0 && (
+        <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+          <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
+            <span>Custom / Homebrew Spells</span>
+            <span className="font-mono text-zinc-500">{displayedCustomSpells.length}</span>
+          </div>
+          <ul className="divide-y divide-zinc-800/50">
+            {displayedCustomSpells.map((sp) => (
+              <ExpandableSpellRow
+                key={`custom-spell-${sp.id}`}
+                spell={sp}
+                context={spellRowContext}
+                badge={sp.alwaysPrepared ? 'Custom · Always Prepared' : 'Custom'}
+                rightNote={sp.damageOrEffect}
+                castMode={
+                  sp.level === 0
+                    ? 'cantrip'
+                    : sheet.spellcasting.casters.length > 0
+                      ? 'standard'
+                      : 'innate'
+                }
+                allowRitualCast={Boolean(sp.ritual)}
                 slotOptions={
                   sp.level > 0
                     ? castSlotOptionsByLevel[sp.level] ?? EMPTY_SLOT_OPTIONS

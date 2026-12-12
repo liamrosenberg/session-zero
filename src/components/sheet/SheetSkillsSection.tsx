@@ -95,6 +95,7 @@ interface SheetSkillsSectionProps {
     weapons: string[];
     tools: string[];
     languages: string[];
+    custom?: string[];
   };
   /** Used in Edit Mode core grid alongside Skills */
   savingThrows?: Record<AbilityKey, ComputedSavingThrow>;
@@ -232,6 +233,12 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
                   {proficiencies.tools.length > 0 ? proficiencies.tools.join(', ') : 'None'}
                 </dd>
               </div>
+              {proficiencies.custom && proficiencies.custom.length > 0 && (
+                <div>
+                  <dt className="text-[11px] font-medium text-zinc-500">Custom Proficiencies</dt>
+                  <dd className="text-zinc-300">{proficiencies.custom.join(', ')}</dd>
+                </div>
+              )}
             </dl>
           </div>
         </div>
@@ -356,6 +363,12 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
               <dt className="text-[11px] font-medium text-zinc-500">Languages</dt>
               <dd className="text-zinc-300">{proficiencies.languages.join(', ')}</dd>
             </div>
+            {proficiencies.custom && proficiencies.custom.length > 0 && (
+              <div>
+                <dt className="text-[11px] font-medium text-zinc-500">Custom Proficiencies</dt>
+                <dd className="text-zinc-300">{proficiencies.custom.join(', ')}</dd>
+              </div>
+            )}
           </dl>
         </div>
       </div>

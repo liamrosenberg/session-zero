@@ -272,6 +272,28 @@ export function SheetPane({
 
   const featureAccordionEntries = useMemo<AccordionEntry[]>(
     () => [
+      ...sheet.customFeatures.map((feat) => {
+        const actionLabel =
+          feat.actionType === 'action'
+            ? 'Action'
+            : feat.actionType === 'bonus'
+              ? 'Bonus Action'
+              : feat.actionType === 'reaction'
+                ? 'Reaction'
+                : undefined;
+        const usesLabel =
+          feat.maxUses && feat.maxUses > 0
+            ? `${feat.maxUses}/${feat.recharge === 'short' ? 'SR' : 'LR'}`
+            : undefined;
+        return {
+          key: `hb-${feat.id}`,
+          title: feat.name,
+          meta: [feat.sourceLabel?.trim() || 'Custom', actionLabel, usesLabel]
+            .filter(Boolean)
+            .join(' · '),
+          description: feat.description || 'Custom feature.',
+        };
+      }),
       ...sheet.activeFightingStyles.map((fs) => ({
         key: `fs-${fs.id}`,
         title: fs.name,
@@ -300,6 +322,7 @@ export function SheetPane({
       })),
     ],
     [
+      sheet.customFeatures,
       sheet.activeFightingStyles,
       sheet.activeOptionalFeatures,
       sheet.activeFeats,
@@ -358,7 +381,10 @@ export function SheetPane({
           label: 'Combat',
           icon: Swords,
           count:
-            sheet.attacks.length + sheet.speciesActions.length + sheet.classActions.length,
+            sheet.attacks.length +
+            sheet.speciesActions.length +
+            sheet.classActions.length +
+            sheet.customActions.length,
         },
         {
           id: 'skills' as const,
@@ -373,7 +399,8 @@ export function SheetPane({
             ? sheet.spellcasting.selectedSpells.length +
               sheet.spellcasting.selectedCantrips.length +
               sheet.spellcasting.subclassSpells.length +
-              sheet.spellcasting.innateSpells.length
+              sheet.spellcasting.innateSpells.length +
+              sheet.spellcasting.customSpells.length
             : undefined,
         },
         {
@@ -403,11 +430,13 @@ export function SheetPane({
       sheet.attacks.length,
       sheet.speciesActions.length,
       sheet.classActions.length,
+      sheet.customActions.length,
       sheet.spellcasting.enabled,
       sheet.spellcasting.selectedSpells.length,
       sheet.spellcasting.selectedCantrips.length,
       sheet.spellcasting.subclassSpells.length,
       sheet.spellcasting.innateSpells.length,
+      sheet.spellcasting.customSpells.length,
       sheet.inventory.length,
       featureAccordionEntries.length,
       speciesAccordionEntries.length,

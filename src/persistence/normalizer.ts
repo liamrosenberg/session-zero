@@ -6,6 +6,7 @@ import type {
   BackgroundAbilityBonusChoice,
   CharacterClassEntry,
   CharacterCompanion,
+  CharacterHomebrew,
   CharacterRpNotes,
   CharacterState,
   CompanionCreatureType,
@@ -13,6 +14,10 @@ import type {
   CurrencyPouch,
   CustomItemDefinition,
   CustomResourceEntry,
+  HomebrewActionType,
+  HomebrewFeature,
+  HomebrewOverrides,
+  HomebrewSpell,
   HpMethod,
   InventoryItemEntry,
   PendingCharacterTransfer,
@@ -265,6 +270,180 @@ const VALID_COMPANION_ESSENCES = new Set<CompanionEssence>([
   'Lightning',
   'Poison',
 ]);
+
+const VALID_HOMEBREW_ACTION_TYPES = new Set<HomebrewActionType>([
+  'passive',
+  'action',
+  'bonus',
+  'reaction',
+]);
+const VALID_HOMEBREW_RECHARGES = new Set<'short' | 'long'>(['short', 'long']);
+
+function sanitizeStringTagList(raw: unknown, maxItems = 30, maxLen = 60): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim().slice(0, maxLen);
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+    if (out.length >= maxItems) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function sanitizeCharacterHomebrew(raw: unknown): CharacterHomebrew | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const hb = raw as RawAny;
+
+  let overrides: HomebrewOverrides | undefined;
+  if (hb.overrides && typeof hb.overrides === 'object') {
+    const ov = hb.overrides as RawAny;
+    const nextOv: HomebrewOverrides = {};
+    const acBonus = toOptionalFiniteInt(ov.acBonus, -30, 30);
+    if (acBonus !== undefined && acBonus !== 0) nextOv.acBonus = acBonus;
+    if (ov.acOverride === null) {
+      nextOv.acOverride = null;
+    } else {
+      const acOverride = toOptionalFiniteInt(ov.acOverride, 1, 40);
+      if (acOverride !== undefined) nextOv.acOverride = acOverride;
+    }
+    const maxHpBonus = toOptionalFiniteInt(ov.maxHpBonus, -500, 500);
+    if (maxHpBonus !== undefined && maxHpBonus !== 0) nextOv.maxHpBonus = maxHpBonus;
+    const speedBonus = toOptionalFiniteInt(ov.speedBonus, -60, 120);
+    if (speedBonus !== undefined && speedBonus !== 0) nextOv.speedBonus = speedBonus;
+    const initiativeBonus = toOptionalFiniteInt(ov.initiativeBonus, -30, 30);
+    if (initiativeBonus !== undefined && initiativeBonus !== 0) {
+      nextOv.initiativeBonus = initiativeBonus;
+    }
+    const allSavesBonus = toOptionalFiniteInt(ov.allSavesBonus, -30, 30);
+    if (allSavesBonus !== undefined && allSavesBonus !== 0) nextOv.allSavesBonus = allSavesBonus;
+    const spellAttackBonus = toOptionalFiniteInt(ov.spellAttackBonus, -30, 30);
+    if (spellAttackBonus !== undefined && spellAttackBonus !== 0) {
+      nextOv.spellAttackBonus = spellAttackBonus;
+    }
+    const spellSaveDcBonus = toOptionalFiniteInt(ov.spellSaveDcBonus, -30, 30);
+    if (spellSaveDcBonus !== undefined && spellSaveDcBonus !== 0) {
+      nextOv.spellSaveDcBonus = spellSaveDcBonus;
+    }
+    const customResistances = sanitizeStringTagList(ov.customResistances);
+    if (customResistances) nextOv.customResistances = customResistances;
+    const customImmunities = sanitizeStringTagList(ov.customImmunities);
+    if (customImmunities) nextOv.customImmunities = customImmunities;
+    const customLanguages = sanitizeStringTagList(ov.customLanguages);
+    if (customLanguages) nextOv.customLanguages = customLanguages;
+    const customProficiencies = sanitizeStringTagList(ov.customProficiencies);
+    if (customProficiencies) nextOv.customProficiencies = customProficiencies;
+
+    if (
+      Object.keys(nextOv).some(
+        (k) => nextOv[k as keyof HomebrewOverrides] !== undefined && nextOv[k as keyof HomebrewOverrides] !== null
+      )
+    ) {
+      overrides = nextOv;
+    }
+  }
+
+  let customFeatures: HomebrewFeature[] | undefined;
+  if (Array.isArray(hb.customFeatures)) {
+    const seenIds = new Set<string>();
+    const list: HomebrewFeature[] = [];
+    for (const entry of hb.customFeatures) {
+      if (!entry || typeof entry !== 'object') continue;
+      const f = entry as RawAny;
+      const name = typeof f.name === 'string' ? f.name.trim().slice(0, 120) : '';
+      if (!name) continue;
+      const rawId = typeof f.id === 'string' && f.id.trim() ? f.id.trim().slice(0, 80) : generateCharacterId();
+      const id = seenIds.has(rawId) ? generateCharacterId() : rawId;
+      seenIds.add(id);
+      const sourceLabel =
+        typeof f.sourceLabel === 'string' && f.sourceLabel.trim()
+          ? f.sourceLabel.trim().slice(0, 60)
+          : undefined;
+      const description =
+        typeof f.description === 'string' ? f.description.trim().slice(0, 4000) : '';
+      const actionType = pickEnum(f.actionType, VALID_HOMEBREW_ACTION_TYPES) ?? 'passive';
+      const maxUses = toOptionalFiniteInt(f.maxUses, 1, 99);
+      const recharge = pickEnum(f.recharge, VALID_HOMEBREW_RECHARGES);
+      list.push({
+        id,
+        name,
+        ...(sourceLabel ? { sourceLabel } : {}),
+        description,
+        actionType,
+        ...(maxUses !== undefined ? { maxUses, recharge: recharge ?? 'long' } : {}),
+      });
+      if (list.length >= 60) break;
+    }
+    if (list.length > 0) customFeatures = list;
+  }
+
+  let customSpells: HomebrewSpell[] | undefined;
+  if (Array.isArray(hb.customSpells)) {
+    const seenIds = new Set<string>();
+    const list: HomebrewSpell[] = [];
+    for (const entry of hb.customSpells) {
+      if (!entry || typeof entry !== 'object') continue;
+      const s = entry as RawAny;
+      const name = typeof s.name === 'string' ? s.name.trim().slice(0, 120) : '';
+      if (!name) continue;
+      const rawId = typeof s.id === 'string' && s.id.trim() ? s.id.trim().slice(0, 80) : generateCharacterId();
+      const id = seenIds.has(rawId) ? generateCharacterId() : rawId;
+      seenIds.add(id);
+      const level = toFiniteInt(s.level, 0, 0, 9);
+      const school =
+        typeof s.school === 'string' && s.school.trim() ? s.school.trim().slice(0, 40) : undefined;
+      const castingTime =
+        typeof s.castingTime === 'string' && s.castingTime.trim()
+          ? s.castingTime.trim().slice(0, 80)
+          : '1 Action';
+      const range =
+        typeof s.range === 'string' && s.range.trim() ? s.range.trim().slice(0, 80) : 'Self';
+      const components =
+        typeof s.components === 'string' && s.components.trim()
+          ? s.components.trim().slice(0, 80)
+          : 'V, S';
+      const duration =
+        typeof s.duration === 'string' && s.duration.trim()
+          ? s.duration.trim().slice(0, 80)
+          : 'Instantaneous';
+      const description =
+        typeof s.description === 'string' ? s.description.trim().slice(0, 4000) : '';
+      const damageOrEffect =
+        typeof s.damageOrEffect === 'string' && s.damageOrEffect.trim()
+          ? s.damageOrEffect.trim().slice(0, 120)
+          : undefined;
+      list.push({
+        id,
+        name,
+        level,
+        ...(school ? { school } : {}),
+        castingTime,
+        range,
+        components,
+        duration,
+        ...(s.concentration ? { concentration: true } : {}),
+        ...(s.ritual ? { ritual: true } : {}),
+        description,
+        ...(s.alwaysPrepared ? { alwaysPrepared: true } : {}),
+        ...(damageOrEffect ? { damageOrEffect } : {}),
+      });
+      if (list.length >= 60) break;
+    }
+    if (list.length > 0) customSpells = list;
+  }
+
+  if (!overrides && !customFeatures && !customSpells) return undefined;
+  return {
+    ...(overrides ? { overrides } : {}),
+    ...(customFeatures ? { customFeatures } : {}),
+    ...(customSpells ? { customSpells } : {}),
+  };
+}
 
 function sanitizeCharacterCompanions(raw: unknown): CharacterCompanion[] {
   if (!Array.isArray(raw)) return [];
@@ -664,6 +843,8 @@ export function normalizeCharacterState(
         })
     : [];
 
+  const sanitizedHomebrew = sanitizeCharacterHomebrew(raw.homebrew);
+
   return {
     id:
       typeof raw.id === 'string' && raw.id
@@ -977,5 +1158,6 @@ export function normalizeCharacterState(
         ? Math.max(10, Math.min(50, Math.floor(raw.relentlessRageDc)))
         : 10,
     companions: sanitizeCharacterCompanions(raw.companions),
+    ...(sanitizedHomebrew ? { homebrew: sanitizedHomebrew } : {}),
   };
 }

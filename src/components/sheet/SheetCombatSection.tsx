@@ -152,8 +152,22 @@ export const SheetCombatSection = memo(function SheetCombatSection({
         resourceId: ca.resourceId,
       });
     }
+    for (const ha of sheet.customActions) {
+      list.push({
+        item: {
+          id: ha.id,
+          name: ha.name,
+          originBadge: 'Custom',
+          actionType: ha.actionType,
+          rangeOrArea: ha.rangeOrArea,
+          summary: ha.summary,
+          usesLabel: ha.usesLabel,
+        },
+        resourceId: ha.resourceId,
+      });
+    }
     return list;
-  }, [sheet.speciesActions, sheet.classActions]);
+  }, [sheet.speciesActions, sheet.classActions, sheet.customActions]);
 
   const toggleMasteryNote = (instanceId: string) => {
     setExpandedMasteries((prev) => {

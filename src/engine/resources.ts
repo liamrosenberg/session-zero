@@ -9,6 +9,7 @@ import type {
   ComputedAbility,
   ComputedHitDiePool,
   ComputedResource,
+  HomebrewFeature,
 } from '../types/character';
 import { getMonkMartialArtsDie } from './constants';
 import { normalizeOverlayFeatureId } from './mechanicsOverlay';
@@ -49,7 +50,8 @@ export function computeClassResources(
   activeFeats: CompendiumFeat[] = [],
   proficiencyBonus = 2,
   magicChargeResources: MagicItemChargeResource[] = [],
-  signatureSpells: Array<{ id: string; name: string }> = []
+  signatureSpells: Array<{ id: string; name: string }> = [],
+  homebrewFeatures: HomebrewFeature[] = []
 ): ComputedResource[] {
   const resources: ComputedResource[] = [];
 
@@ -1161,6 +1163,19 @@ export function computeClassResources(
       recharge: 'long',
       note: itemRes.rechargeNote,
     });
+  }
+
+  // 14. Custom / Homebrew Feature Limited Uses
+  for (const hbFeat of homebrewFeatures) {
+    if (typeof hbFeat.maxUses === 'number' && Number.isFinite(hbFeat.maxUses) && hbFeat.maxUses > 0) {
+      push({
+        id: `homebrew:${hbFeat.id}`,
+        name: hbFeat.name,
+        sourceLabel: hbFeat.sourceLabel?.trim() || 'Custom',
+        max: Math.max(1, Math.min(99, Math.floor(hbFeat.maxUses))),
+        recharge: hbFeat.recharge === 'short' ? 'short' : 'long',
+      });
+    }
   }
 
   // R7: In 2014 PHB (p. 164), multiclass Cleric + Paladin share a single Channel Divinity pool

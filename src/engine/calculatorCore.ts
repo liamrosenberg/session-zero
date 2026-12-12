@@ -3526,10 +3526,51 @@ export function computeCharacterSheetCore(
   const exhaustion2014CheckDisadv = state.ruleset === '2014' && exhaustionLevel >= 1;
   const exhaustion2014AttackSaveDisadv = state.ruleset === '2014' && exhaustionLevel >= 3;
 
+  const hbOverrides = state.homebrew?.overrides;
+  const hbFeatures = state.homebrew?.customFeatures ?? [];
+  const hbSpells = state.homebrew?.customSpells ?? [];
+  const hbMaxHpBonus =
+    typeof hbOverrides?.maxHpBonus === 'number' && Number.isFinite(hbOverrides.maxHpBonus)
+      ? Math.floor(hbOverrides.maxHpBonus)
+      : 0;
+  const hbAcBonus =
+    typeof hbOverrides?.acBonus === 'number' && Number.isFinite(hbOverrides.acBonus)
+      ? Math.floor(hbOverrides.acBonus)
+      : 0;
+  const hbAcOverride =
+    typeof hbOverrides?.acOverride === 'number' && Number.isFinite(hbOverrides.acOverride)
+      ? Math.max(1, Math.floor(hbOverrides.acOverride))
+      : null;
+  const hbSpeedBonus =
+    typeof hbOverrides?.speedBonus === 'number' && Number.isFinite(hbOverrides.speedBonus)
+      ? Math.floor(hbOverrides.speedBonus)
+      : 0;
+  const hbInitBonus =
+    typeof hbOverrides?.initiativeBonus === 'number' && Number.isFinite(hbOverrides.initiativeBonus)
+      ? Math.floor(hbOverrides.initiativeBonus)
+      : 0;
+  const hbAllSavesBonus =
+    typeof hbOverrides?.allSavesBonus === 'number' && Number.isFinite(hbOverrides.allSavesBonus)
+      ? Math.floor(hbOverrides.allSavesBonus)
+      : 0;
+  const hbSpellAttackBonus =
+    typeof hbOverrides?.spellAttackBonus === 'number' &&
+    Number.isFinite(hbOverrides.spellAttackBonus)
+      ? Math.floor(hbOverrides.spellAttackBonus)
+      : 0;
+  const hbSpellSaveDcBonus =
+    typeof hbOverrides?.spellSaveDcBonus === 'number' &&
+    Number.isFinite(hbOverrides.spellSaveDcBonus)
+      ? Math.floor(hbOverrides.spellSaveDcBonus)
+      : 0;
+
   const overlayHpTotal = overlays.hpBonuses.reduce((sum, b) => sum + b.bonus, 0);
-  let maxHp = Math.max(1, baseHitDiceHp + overlayHpTotal);
+  let maxHp = Math.max(1, baseHitDiceHp + overlayHpTotal + hbMaxHpBonus);
   for (const b of overlays.hpBonuses) {
     hpBreakdown.push(`${b.label}: ${formatSigned(b.bonus)}`);
+  }
+  if (hbMaxHpBonus !== 0) {
+    hpBreakdown.push(`Custom Override: ${formatSigned(hbMaxHpBonus)}`);
   }
   if (state.ruleset === '2014' && exhaustionLevel >= 4) {
     maxHp = Math.max(1, Math.floor(maxHp / 2));
@@ -3643,15 +3684,19 @@ export function computeCharacterSheetCore(
     'Blessing of the Forge',
     'Soul of the Forge',
   ]);
-  const allFlatAcBonuses = [...overlays.acBonuses, ...customAcBonuses].filter(
-    (b) => !(moonWildShapeActive && ARMOR_ONLY_AC_LABELS.has(b.label))
-  );
+  const allFlatAcBonuses = [
+    ...overlays.acBonuses,
+    ...customAcBonuses,
+    ...(hbAcBonus !== 0 ? [{ label: 'Custom', bonus: hbAcBonus }] : []),
+  ].filter((b) => !(moonWildShapeActive && ARMOR_ONLY_AC_LABELS.has(b.label)));
   const acFlatBonus = allFlatAcBonuses.reduce((sum, b) => sum + b.bonus, 0);
-  const armorClass = bestAc + acFlatBonus;
+  const armorClass = hbAcOverride !== null ? hbAcOverride : bestAc + acFlatBonus;
   const acFormula =
-    allFlatAcBonuses.length > 0
-      ? `${bestFormula} + ${allFlatAcBonuses.map((b) => `${b.label} (${formatSigned(b.bonus)})`).join(' + ')}`
-      : bestFormula;
+    hbAcOverride !== null
+      ? `Custom Override (${hbAcOverride})`
+      : allFlatAcBonuses.length > 0
+        ? `${bestFormula} + ${allFlatAcBonuses.map((b) => `${b.label} (${formatSigned(b.bonus)})`).join(' + ')}`
+        : bestFormula;
 
   // 9. Attacks / Actions (including custom weapon magic bonuses)
   const equippedWeapons = resolvedInventoryEntries.filter(
@@ -4755,8 +4800,12 @@ export function computeCharacterSheetCore(
     };
   });
 
-  // 11. Saving Throws (including custom item save bonuses like Ring/Cloak of Protection)
-  const allSaveBonusesList = [...overlays.allSavesBonuses, ...customSaveBonuses];
+  // 11. Saving Throws (including custom item save bonuses like Ring/Cloak of Protection & Homebrew override)
+  const allSaveBonusesList = [
+    ...overlays.allSavesBonuses,
+    ...customSaveBonuses,
+    ...(hbAllSavesBonus !== 0 ? [{ label: 'Custom', bonus: hbAllSavesBonus }] : []),
+  ];
   const allSaveBonus = allSaveBonusesList.reduce((sum, b) => sum + b.bonus, 0);
   const savingThrows = {} as Record<AbilityKey, ComputedSavingThrow>;
 
@@ -5325,7 +5374,7 @@ export function computeCharacterSheetCore(
     overlays.initiativeBonuses.reduce((sum, b) => sum + b.bonus, 0) +
     (bestNonProfInitBonus?.bonus ?? 0) +
     subclassInitiativeBonuses.reduce((sum, b) => sum + b.bonus, 0);
-  const initiative = dexMod + initOverlayTotal - exhaustionD20Penalty2024;
+  const initiative = dexMod + initOverlayTotal + hbInitBonus - exhaustionD20Penalty2024;
   const initiativeBreakdown = [
     `DEX ${formatSigned(dexMod)}`,
     ...overlays.initiativeBonuses.map((b) => `${b.label} ${formatSigned(b.bonus)}`),
@@ -5333,6 +5382,7 @@ export function computeCharacterSheetCore(
       ? [`${bestNonProfInitBonus.label} ${formatSigned(bestNonProfInitBonus.bonus)}`]
       : []),
     ...subclassInitiativeBonuses.map((b) => `${b.label} ${formatSigned(b.bonus)}`),
+    ...(hbInitBonus !== 0 ? [`Custom ${formatSigned(hbInitBonus)}`] : []),
     ...(exhaustionD20Penalty2024 > 0 ? [`Exhaustion −${exhaustionD20Penalty2024}`] : []),
   ];
 
@@ -5369,7 +5419,8 @@ export function computeCharacterSheetCore(
       auraAlacrityBonus +
       infiltratorSpeedBonus +
       transmutationSpeedBonus +
-      adjustDensitySpeedDelta
+      adjustDensitySpeedDelta +
+      hbSpeedBonus
   );
   const speedBreakdown = [
     `${species ? species.name : 'Base'} ${mergedSpeciesSpeed.walk} ft`,
@@ -5384,6 +5435,7 @@ export function computeCharacterSheetCore(
       : adjustDensitySpeedDelta < 0
         ? ['Adjust Density (Double) −10 ft']
         : []),
+    ...(hbSpeedBonus !== 0 ? [`Custom ${formatSigned(hbSpeedBonus)} ft`] : []),
   ];
   const speedPenaltyNotes: string[] = [];
 
@@ -5975,9 +6027,14 @@ export function computeCharacterSheetCore(
           proficiencyBonus +
           spellMod +
           totalItemSpellSaveDcBonus +
+          hbSpellSaveDcBonus +
           (isSorcererInnateActive ? 1 : 0),
         spellAttackBonus:
-          proficiencyBonus + spellMod + totalItemSpellAttackBonus - exhaustionD20Penalty2024,
+          proficiencyBonus +
+          spellMod +
+          totalItemSpellAttackBonus +
+          hbSpellAttackBonus -
+          exhaustionD20Penalty2024,
         spellAttackAdvantage: isSorcererInnateActive ? 'Innate Sorcery' : undefined,
         canRitualCast,
         maxSpellLevel: singleProg.maxSpellLevel,
@@ -6527,6 +6584,25 @@ export function computeCharacterSheetCore(
         )
       : undefined;
 
+  const computedCustomSpells: ComputedSpellcasting['customSpells'] = hbSpells
+    .map((sp) => ({
+      id: `homebrew-spell-${sp.id}`,
+      name: sp.name,
+      level: sp.level,
+      school: sp.school,
+      castingTime: sp.castingTime,
+      range: sp.range,
+      components: sp.components,
+      duration: sp.duration,
+      concentration: sp.concentration,
+      ritual: sp.ritual,
+      description: sp.description,
+      alwaysPrepared: sp.alwaysPrepared,
+      damageOrEffect: sp.damageOrEffect,
+      sourceLabel: 'Custom',
+    }))
+    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+
   const spellcasting: ComputedSpellcasting = {
     enabled:
       casters.length > 0 ||
@@ -6534,7 +6610,8 @@ export function computeCharacterSheetCore(
       uniqueSubclassSpells.length > 0 ||
       uniqueExpandedSpells.length > 0 ||
       mysticArcanum.length > 0 ||
-      wizardSpellbook.length > 0,
+      wizardSpellbook.length > 0 ||
+      computedCustomSpells.length > 0,
     isMulticlassCaster: mcSlots.isMulticlassCaster,
     effectiveCasterLevel: mcSlots.effectiveCasterLevel,
     ability: primaryCaster?.ability ?? null,
@@ -6565,6 +6642,7 @@ export function computeCharacterSheetCore(
     expandedPatronSpells: uniqueExpandedSpells,
     mysticArcanum,
     wizardSpellbook,
+    customSpells: computedCustomSpells,
     wizardClassId,
     wizardLevel,
     wizardMaxSpellLevel,
@@ -6605,7 +6683,10 @@ export function computeCharacterSheetCore(
       .slice(0, spec.maxSelections);
     chosenLanguages.push(...picked);
   }
-  const customLanguages = (state.customLanguages ?? [])
+  const customLanguages = [
+    ...(state.customLanguages ?? []),
+    ...(hbOverrides?.customLanguages ?? []),
+  ]
     .map((l) => l.trim())
     .filter(Boolean);
   const finalLanguages = sortAndDedupeLanguages([
@@ -6679,7 +6760,8 @@ export function computeCharacterSheetCore(
     activeFeats,
     proficiencyBonus,
     magicChargeResources,
-    wizardSignatureSpells.map((s) => ({ id: s.id, name: s.name }))
+    wizardSignatureSpells.map((s) => ({ id: s.id, name: s.name })),
+    hbFeatures
   );
   const monkLevelForSpecies = classLevels.monk ?? 0;
   const { speciesActions, speciesResources } = computeSpeciesActionsAndResources({
@@ -6778,7 +6860,8 @@ export function computeCharacterSheetCore(
     subOption?.defenses?.immunities,
     overlays.defenses.immunities,
     pyromancerImm,
-    condPetrified ? ['Poison (Petrified)'] : []
+    condPetrified ? ['Poison (Petrified)'] : [],
+    hbOverrides?.customImmunities
   );
   const immunityLowerSet = new Set(mergedImmunities.map((im) => im.toLowerCase()));
   const rawResistances = mergeUnique(
@@ -6802,7 +6885,8 @@ export function computeCharacterSheetCore(
     fathomlessRes,
     vestigeRes,
     transmutationStoneRes,
-    condPetrified ? ['All Damage (Petrified)'] : []
+    condPetrified ? ['All Damage (Petrified)'] : [],
+    hbOverrides?.customResistances
   );
   // Immunity supersedes Resistance for the same exact damage type (e.g., Fire / Poison)
   const cleanedResistances = rawResistances.filter((r) => !immunityLowerSet.has(r.toLowerCase()));
@@ -7654,6 +7738,35 @@ export function computeCharacterSheetCore(
     });
   }
 
+  // Custom / Homebrew active combat actions (Action / Bonus Action / Reaction)
+  const customActions: ComputedClassAction[] = hbFeatures
+    .filter(
+      (f) => f.actionType === 'action' || f.actionType === 'bonus' || f.actionType === 'reaction'
+    )
+    .map((f) => {
+      const actionTypeLabel: ComputedClassAction['actionType'] =
+        f.actionType === 'bonus'
+          ? 'Bonus Action'
+          : f.actionType === 'reaction'
+            ? 'Reaction'
+            : 'Action';
+      const hasUses = typeof f.maxUses === 'number' && Number.isFinite(f.maxUses) && f.maxUses > 0;
+      const rechargeShort = f.recharge === 'short' ? 'SR' : 'LR';
+      return {
+        id: `homebrew-action-${f.id}`,
+        name: f.name,
+        sourceLabel: f.sourceLabel?.trim() || 'Custom',
+        actionType: actionTypeLabel,
+        ...(hasUses
+          ? {
+              resourceId: `homebrew:${f.id}`,
+              usesLabel: `${Math.floor(f.maxUses!)}/${rechargeShort}`,
+            }
+          : {}),
+        summary: f.description || f.sourceLabel?.trim() || 'Custom feature',
+      };
+    });
+
   // #16: 2024 Barbarian Lv 11 Relentless Rage Metadata (CON Save DC 10 + 5/trigger, recover 2 × Barbarian level HP)
   const relentlessRageMeta: ComputedRelentlessRageMeta | undefined = relentlessRageUnlocked
     ? {
@@ -7917,6 +8030,7 @@ export function computeCharacterSheetCore(
     attacks,
     speciesActions,
     classActions,
+    customActions,
     onHitBonuses,
     cantripBonuses,
     ...(brutalStrikeMeta ? { brutalStrikeMeta } : {}),
@@ -7926,6 +8040,7 @@ export function computeCharacterSheetCore(
     spellcasting,
     choiceSlots,
     activeFeatures,
+    customFeatures: hbFeatures,
     activeFeats: activeFeats.map((f) => ({ id: f.id, name: f.name, description: f.description })),
     activeFightingStyles,
     activeOptionalFeatures: activeOptionalFeatures.map((o) => ({
@@ -7943,6 +8058,9 @@ export function computeCharacterSheetCore(
       weapons: [...new Set(rawWeaponProfs)],
       tools: mergeUnique(rawToolProfs.map(formatToolProficiencyLabel)),
       languages: finalLanguages,
+      ...(hbOverrides?.customProficiencies && hbOverrides.customProficiencies.length > 0
+        ? { custom: mergeUnique(hbOverrides.customProficiencies) }
+        : {}),
     },
   };
 

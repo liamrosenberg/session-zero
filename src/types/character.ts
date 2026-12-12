@@ -247,6 +247,55 @@ export interface WildShapeKnownForm {
   ac?: number;
 }
 
+export type HomebrewActionType = 'passive' | 'action' | 'bonus' | 'reaction';
+
+export interface HomebrewOverrides {
+  acBonus?: number;
+  acOverride?: number | null;
+  maxHpBonus?: number;
+  speedBonus?: number;
+  initiativeBonus?: number;
+  allSavesBonus?: number;
+  spellAttackBonus?: number;
+  spellSaveDcBonus?: number;
+  customResistances?: string[];
+  customImmunities?: string[];
+  customLanguages?: string[];
+  customProficiencies?: string[];
+}
+
+export interface HomebrewFeature {
+  id: string;
+  name: string;
+  sourceLabel?: string;
+  description: string;
+  actionType?: HomebrewActionType;
+  maxUses?: number;
+  recharge?: 'short' | 'long';
+}
+
+export interface HomebrewSpell {
+  id: string;
+  name: string;
+  level: number;
+  school?: string;
+  castingTime: string;
+  range: string;
+  components: string;
+  duration: string;
+  concentration?: boolean;
+  ritual?: boolean;
+  description: string;
+  alwaysPrepared?: boolean;
+  damageOrEffect?: string;
+}
+
+export interface CharacterHomebrew {
+  overrides?: HomebrewOverrides;
+  customFeatures?: HomebrewFeature[];
+  customSpells?: HomebrewSpell[];
+}
+
 export interface CharacterCompanion {
   id: string;
   kind: 'familiar' | 'subclass_pet' | 'custom';
@@ -332,6 +381,8 @@ export interface CharacterState {
   relentlessRageDc?: number;
   /** Manually added custom / setting-specific languages (preserved across editions) */
   customLanguages?: string[];
+  /** Custom / Homebrew stat overrides, features/actions, and spells */
+  homebrew?: CharacterHomebrew;
   /** Subclass-specific live play trackers & configuration */
   subclassTrackers?: SubclassTrackerState;
   choices: CharacterChoices;
@@ -528,6 +579,14 @@ export interface ComputedSpellcasting {
       freeCastTooltip?: string;
       spellMasteryAtWill?: boolean;
       signatureResourceId?: string;
+    }
+  >;
+  /** Custom / Homebrew spells added via the Homebrew Escape Hatch */
+  customSpells: Array<
+    ComputedSpellEntry & {
+      alwaysPrepared?: boolean;
+      damageOrEffect?: string;
+      sourceLabel: string;
     }
   >;
   wizardClassId?: string | null;
@@ -1272,6 +1331,7 @@ export interface CharacterSheet {
   attacks: ComputedAttack[];
   speciesActions: ComputedSpeciesAction[];
   classActions: ComputedClassAction[];
+  customActions: ComputedClassAction[];
   onHitBonuses: ComputedOnHitBonus[];
   cantripBonuses: ComputedCantripBonus[];
   brutalStrikeMeta?: ComputedBrutalStrikeMeta;
@@ -1281,6 +1341,7 @@ export interface CharacterSheet {
   spellcasting: ComputedSpellcasting;
   choiceSlots: ChoiceSlot[];
   activeFeatures: Array<CompendiumFeature & { className: string }>;
+  customFeatures: HomebrewFeature[];
   activeFeats: Array<{ id: string; name: string; description: string }>;
   activeFightingStyles: Array<{ id: string; name: string; description: string }>;
   activeOptionalFeatures: Array<{
@@ -1298,5 +1359,6 @@ export interface CharacterSheet {
     weapons: string[];
     tools: string[];
     languages: string[];
+    custom?: string[];
   };
 }
