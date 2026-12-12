@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, BookOpen, Dices, Filter, Lock, Plus, Search, X } from 'lucide-react';
 import type { AbilityKey, CompendiumData, CompendiumItem, Ruleset } from '../types/compendium';
 import type {
@@ -41,6 +41,7 @@ import {
   computeWizardSpellbookBudget,
   getWizardSpellBudgetBlockReason,
 } from '../engine/spellCasting';
+import { resolveSheetChoiceSlots } from '../engine/choiceSlots';
 
 interface BuilderPaneProps {
   state: CharacterState;
@@ -89,7 +90,12 @@ interface BuilderPaneProps {
   onUpdateQuantity: (instanceId: string, delta: number) => void;
   onRemoveItem: (instanceId: string) => void;
   onUpdateCurrency: (key: keyof CurrencyPouch, value: number) => void;
-  onToggleSelection: (slotId: string, optionId: string, maxSelections: number) => void;
+  onToggleSelection: (
+    slotId: string,
+    optionId: string,
+    maxSelections: number,
+    disabledOptionIds?: string[]
+  ) => void;
   onUpdateAsi: (slotId: string, value: AsiChoiceValue) => void;
   onUpdateBackgroundAbility: (value: BackgroundAbilityBonusChoice) => void;
   onUpdateBonusFeatAbility: (ability: AbilityKey) => void;
@@ -364,21 +370,21 @@ export function BuilderPane({
   );
   const editionRaces = useMemo(
     () =>
-      selectEntriesForRuleset(compendium.races, state.ruleset).sort(
+      [...selectEntriesForRuleset(compendium.races, state.ruleset)].sort(
         (a, b) => a.name.localeCompare(b.name) || a.source.localeCompare(b.source)
       ),
     [compendium.races, state.ruleset]
   );
   const editionBackgrounds = useMemo(
     () =>
-      selectEntriesForRuleset(compendium.backgrounds, state.ruleset).sort(
+      [...selectEntriesForRuleset(compendium.backgrounds, state.ruleset)].sort(
         (a, b) => a.name.localeCompare(b.name) || a.source.localeCompare(b.source)
       ),
     [compendium.backgrounds, state.ruleset]
   );
   const editionFeats = useMemo(
     () =>
-      selectEntriesForRuleset(compendium.feats, state.ruleset).sort(
+      [...selectEntriesForRuleset(compendium.feats, state.ruleset)].sort(
         (a, b) => a.name.localeCompare(b.name) || a.source.localeCompare(b.source)
       ),
     [compendium.feats, state.ruleset]
@@ -498,14 +504,27 @@ export function BuilderPane({
     editionClasses.find((c) => c.id === sheet.state.classes[0]?.classId) ?? null;
   const remainingLevelBudget = 20 - sheet.totalLevel;
 
+  const resolvedChoiceSlots = useMemo(() => resolveSheetChoiceSlots(sheet), [sheet]);
+
   const backgroundAbilitySlot = useMemo(
-    () => sheet.choiceSlots.find((s) => s.kind === 'background-ability') ?? null,
-    [sheet.choiceSlots]
+    () => resolvedChoiceSlots.find((s) => s.kind === 'background-ability') ?? null,
+    [resolvedChoiceSlots]
   );
 
   const remainingChoiceSlots = useMemo(
-    () => sheet.choiceSlots.filter((s) => s.kind !== 'background-ability'),
-    [sheet.choiceSlots]
+    () => resolvedChoiceSlots.filter((s) => s.kind !== 'background-ability'),
+    [resolvedChoiceSlots]
+  );
+
+  const handleSlotToggleSelection = useCallback(
+    (slotId: string, optionId: string, maxSelections: number) => {
+      const slotMeta = resolvedChoiceSlots.find((s) => s.id === slotId);
+      const disabledOptionIds = (slotMeta?.options ?? [])
+        .filter((o) => o.disabled)
+        .map((o) => o.id);
+      onToggleSelection(slotId, optionId, maxSelections, disabledOptionIds);
+    },
+    [resolvedChoiceSlots, onToggleSelection]
   );
 
   const formatSpeciesMeta = () => {
@@ -1082,7 +1101,7 @@ export function BuilderPane({
               feats={editionFeats}
               effectiveSources={effectiveSourceSet}
               optionSourceMap={optionSourceMap}
-              onToggleSelection={onToggleSelection}
+              onToggleSelection={handleSlotToggleSelection}
               onUpdateAsi={onUpdateAsi}
               onUpdateBackgroundAbility={onUpdateBackgroundAbility}
               onUpdateBonusFeatAbility={onUpdateBonusFeatAbility}
@@ -2117,7 +2136,7 @@ export function BuilderPane({
               feats={editionFeats}
               effectiveSources={effectiveSourceSet}
               optionSourceMap={optionSourceMap}
-              onToggleSelection={onToggleSelection}
+              onToggleSelection={handleSlotToggleSelection}
               onUpdateAsi={onUpdateAsi}
               onUpdateBackgroundAbility={onUpdateBackgroundAbility}
               onUpdateBonusFeatAbility={onUpdateBonusFeatAbility}

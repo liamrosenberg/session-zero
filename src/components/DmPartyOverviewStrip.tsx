@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { BookOpen, ChevronDown, ChevronRight, ExternalLink, Shield, Users } from 'lucide-react';
 import type { CampaignCompanion } from '../types/campaign';
 import type { CharacterSheet } from '../types/character';
@@ -14,7 +14,7 @@ interface DmPartyOverviewStripProps {
   title?: string;
 }
 
-export function DmPartyOverviewStrip({
+export const DmPartyOverviewStrip = memo(function DmPartyOverviewStrip({
   rosterEntries,
   companions = [],
   onOpenCharacter,
@@ -307,4 +307,4 @@ export function DmPartyOverviewStrip({
       )}
     </div>
   );
-}
+});

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { BookOpen, Shield, Sparkles, X } from 'lucide-react';
 import type { MonsterEntryBlock, MonsterStatBlock } from '../types/monster';
 import { formatSigned, getAbilityModifier } from '../engine/constants';
@@ -64,7 +65,7 @@ function StatBlockSection({
   );
 }
 
-export function MonsterStatBlockPanel({
+export const MonsterStatBlockPanel = memo(function MonsterStatBlockPanel({
   combatantName,
   monsterId,
   statBlock,
@@ -374,4 +375,4 @@ export function MonsterStatBlockPanel({
       )}
     </aside>
   );
-}
+});

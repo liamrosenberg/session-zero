@@ -140,12 +140,18 @@ export function getEditionSources(
   });
 }
 
+const rulesetSelectionCache = new WeakMap<
+  readonly object[],
+  Partial<Record<Ruleset, readonly unknown[]>>
+>();
+
 /**
  * Filter a compendium list for the active ruleset:
  * - In `2014` mode: returns `edition === '2014'` entries.
  * - In `2024` mode: returns all `edition === '2024'` entries PLUS any `edition === '2014'`
  *   entries whose case-insensitive name does NOT already have a `2024` reprint (so the 2024
  *   version always wins when both exist, matching Subclasses and Magic Items).
+ * Unfiltered (`!allowedSourceSet`) results are cached per `(entries, ruleset)` via `WeakMap`.
  */
 export function selectEntriesForRuleset<
   T extends { name: string; edition: Ruleset; source: string }
@@ -154,25 +160,58 @@ export function selectEntriesForRuleset<
   ruleset: Ruleset,
   allowedSourceSet?: Set<string> | null
 ): T[] {
+  if (!allowedSourceSet) {
+    let byRuleset = rulesetSelectionCache.get(entries);
+    const cached = byRuleset?.[ruleset];
+    if (cached) return cached as T[];
+
+    let computed: T[];
+    if (ruleset !== '2024') {
+      computed = entries.filter((e) => e.edition === ruleset);
+    } else {
+      const has2024ByName = new Set<string>();
+      const out2024: T[] = [];
+      for (const e of entries) {
+        if (e.edition !== '2024') continue;
+        has2024ByName.add(e.name.trim().toLowerCase());
+        out2024.push(e);
+      }
+      const outLegacy: T[] = [];
+      for (const e of entries) {
+        if (e.edition !== '2014') continue;
+        if (has2024ByName.has(e.name.trim().toLowerCase())) continue;
+        outLegacy.push(e);
+      }
+      computed = [...out2024, ...outLegacy];
+    }
+
+    if (!byRuleset) {
+      byRuleset = {};
+      rulesetSelectionCache.set(entries, byRuleset);
+    }
+    byRuleset[ruleset] = computed;
+    return computed;
+  }
+
   if (ruleset !== '2024') {
     return entries.filter(
       (e) =>
         e.edition === ruleset &&
-        (!allowedSourceSet || isSourceAllowed(e.source, allowedSourceSet))
+        isSourceAllowed(e.source, allowedSourceSet)
     );
   }
   const has2024ByName = new Set<string>();
   const out2024: T[] = [];
   for (const e of entries) {
     if (e.edition !== '2024') continue;
-    if (allowedSourceSet && !isSourceAllowed(e.source, allowedSourceSet)) continue;
+    if (!isSourceAllowed(e.source, allowedSourceSet)) continue;
     has2024ByName.add(e.name.trim().toLowerCase());
     out2024.push(e);
   }
   const outLegacy: T[] = [];
   for (const e of entries) {
     if (e.edition !== '2014') continue;
-    if (allowedSourceSet && !isSourceAllowed(e.source, allowedSourceSet)) continue;
+    if (!isSourceAllowed(e.source, allowedSourceSet)) continue;
     if (has2024ByName.has(e.name.trim().toLowerCase())) continue;
     outLegacy.push(e);
   }

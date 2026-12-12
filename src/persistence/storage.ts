@@ -1243,6 +1243,108 @@ function normalizeCompanionVitalsBroadcast(
  * 2. Realtime Broadcast (`event: 'vitals-update'` & `event: 'companion-vitals-update'`) for instant cross-client HP / Temp HP sync
  * 3. Same-origin BroadcastChannel fallback for multi-tab local/offline reliability
  */
+type SharedCharacterRealtimeListener = {
+  onUpsert: (
+    record: StoredCharacterRecord,
+    meta: { eventType: string; oldCampaignId: string | null }
+  ) => void;
+  onDelete: (characterId: string) => void;
+};
+
+let sharedCharactersChannel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+const sharedCharactersListeners = new Set<SharedCharacterRealtimeListener>();
+const seenCharacterEventSignatures = new Map<string, string>();
+const MAX_SEEN_EVENT_SIGNATURES = 500;
+
+/**
+ * Record an `(id, updated_at)` signature as already processed (e.g. from a local save response)
+ * so duplicate or post-save Postgres WAL echoes are dropped immediately.
+ */
+export function markCharacterRealtimeEventSeen(characterId: string, updatedAt: string): void {
+  if (!characterId || !updatedAt) return;
+  if (seenCharacterEventSignatures.size >= MAX_SEEN_EVENT_SIGNATURES) {
+    const oldestKey = seenCharacterEventSignatures.keys().next().value;
+    if (oldestKey !== undefined) seenCharacterEventSignatures.delete(oldestKey);
+  }
+  seenCharacterEventSignatures.set(characterId, updatedAt);
+}
+
+/** Test-only helper to clear the shared Realtime hub between Vitest cases. */
+export function resetSharedCharactersRealtimeForTests(): void {
+  if (sharedCharactersChannel && supabase) {
+    try {
+      supabase.removeChannel(sharedCharactersChannel);
+    } catch {
+      // ignore
+    }
+  }
+  sharedCharactersChannel = null;
+  sharedCharactersListeners.clear();
+  seenCharacterEventSignatures.clear();
+}
+
+function subscribeToSharedCharactersTable(listener: SharedCharacterRealtimeListener): () => void {
+  if (!supabase || typeof supabase.channel !== 'function') return () => {};
+
+  sharedCharactersListeners.add(listener);
+
+  if (!sharedCharactersChannel) {
+    sharedCharactersChannel = supabase
+      .channel('characters-shared-sync')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'characters',
+        },
+        (payload) => {
+          if (payload.eventType === 'DELETE') {
+            const oldId = (payload.old as { id?: unknown } | null)?.id;
+            if (typeof oldId === 'string' && oldId) {
+              seenCharacterEventSignatures.delete(oldId);
+              deleteLocalRecord(oldId);
+              clearCharacterDirty(oldId);
+              for (const sub of sharedCharactersListeners) {
+                sub.onDelete(oldId);
+              }
+            }
+            return;
+          }
+
+          const norm = normalizeRecord(payload.new, true);
+          if (!norm) return;
+
+          // Deduplicate duplicate or already-applied `(id, updated_at)` deliveries
+          if (seenCharacterEventSignatures.get(norm.id) === norm.updated_at) {
+            return;
+          }
+          markCharacterRealtimeEventSeen(norm.id, norm.updated_at);
+
+          const rawOldCampId = (payload.old as { campaign_id?: unknown } | null)?.campaign_id;
+          const oldCampaignId = typeof rawOldCampId === 'string' ? rawOldCampId : null;
+          for (const sub of sharedCharactersListeners) {
+            sub.onUpsert(norm, { eventType: payload.eventType, oldCampaignId });
+          }
+        }
+      )
+      .subscribe((status, err) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.warn('[Session Zero] Shared characters Realtime subscription issue:', status, err);
+        }
+      });
+  }
+
+  return () => {
+    sharedCharactersListeners.delete(listener);
+    if (sharedCharactersListeners.size === 0 && sharedCharactersChannel && supabase) {
+      const ch = sharedCharactersChannel;
+      sharedCharactersChannel = null;
+      supabase.removeChannel(ch);
+    }
+  };
+}
+
 export function subscribeToCampaignSync(
   campaignId: string,
   handlers: {
@@ -1279,6 +1381,26 @@ export function subscribeToCampaignSync(
     }
   }
 
+  // Subscribe to the single shared `public.characters` postgres_changes hub (fan-out + dedup)
+  const unsubSharedChars = subscribeToSharedCharactersTable({
+    onUpsert: (norm, meta) => {
+      if (
+        norm.campaign_id === campaignId ||
+        meta.oldCampaignId === campaignId ||
+        meta.eventType === 'UPDATE'
+      ) {
+        if (norm.campaign_id === campaignId) {
+          upsertPreNormalizedLocalRecord(norm);
+        }
+        handlers.onUpsert(norm);
+      }
+    },
+    onDelete: (deletedId) => {
+      handlers.onDelete(deletedId);
+    },
+  });
+
+  // Dedicated Broadcast-only channel for instant sub-50ms vitals & companion vitals sync
   const channel =
     supabase && typeof supabase.channel === 'function'
       ? supabase
@@ -1287,39 +1409,6 @@ export function subscribeToCampaignSync(
               broadcast: { self: false, ack: false },
             },
           })
-          .on(
-            'postgres_changes',
-            {
-              event: '*',
-              schema: 'public',
-              table: 'characters',
-            },
-            (payload) => {
-              if (payload.eventType === 'DELETE') {
-                const oldId = (payload.old as { id?: unknown } | null)?.id;
-                if (typeof oldId === 'string' && oldId) {
-                  deleteLocalRecord(oldId);
-                  clearCharacterDirty(oldId);
-                  handlers.onDelete(oldId);
-                }
-                return;
-              }
-              const norm = normalizeRecord(payload.new, true);
-              if (!norm) return;
-              const oldCampId = (payload.old as { campaign_id?: unknown } | null)?.campaign_id;
-              // Filter client-side: propagate any row belonging to this campaign or any UPDATE
-              if (
-                norm.campaign_id === campaignId ||
-                oldCampId === campaignId ||
-                payload.eventType === 'UPDATE'
-              ) {
-                if (norm.campaign_id === campaignId) {
-                  upsertLocalRecord(norm.data);
-                }
-                handlers.onUpsert(norm);
-              }
-            }
-          )
           .on('broadcast', { event: 'vitals-update' }, (msg) => {
             const parsed = normalizeVitalsBroadcast(msg?.payload);
             if (!parsed || parsed.senderId === CLIENT_SYNC_SENDER_ID) return;
@@ -1396,6 +1485,7 @@ export function subscribeToCampaignSync(
     broadcastVitals,
     broadcastCompanionVitals,
     unsubscribe: () => {
+      unsubSharedChars();
       if (localBc) {
         try {
           localBc.close();
@@ -1412,7 +1502,8 @@ export function subscribeToCampaignSync(
 }
 
 /** Subscribe to live Supabase Realtime changes on `public.characters` relevant to `currentUsername`
- *  (owned characters, shared sheets, and incoming/cancelled/accepted/denied ownership transfers). */
+ *  (owned characters, shared sheets, and incoming/cancelled/accepted/denied ownership transfers).
+ *  Shares the single `public.characters` Realtime channel with `subscribeToCampaignSync`. */
 export function subscribeToUserCharacters(
   currentUsername: string,
   handlers: {
@@ -1423,49 +1514,23 @@ export function subscribeToUserCharacters(
   const cleanUser = currentUsername.trim();
   if (!cleanUser || !supabase || typeof supabase.channel !== 'function') return () => {};
 
-  const channelName = `user-chars-${cleanUser.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const channel = supabase
-    .channel(channelName)
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'characters',
-      },
-      (payload) => {
-        if (payload.eventType === 'DELETE') {
-          const oldId = (payload.old as { id?: unknown } | null)?.id;
-          if (typeof oldId === 'string' && oldId) {
-            deleteLocalRecord(oldId);
-            clearCharacterDirty(oldId);
-            handlers.onDelete(oldId);
-          }
-          return;
-        }
-        const norm = normalizeRecord(payload.new, true);
-        if (!norm) return;
-        const relevantNow =
-          isCharacterOwner(norm, cleanUser) ||
-          isCharacterEditor(norm, cleanUser) ||
-          isPendingTransferRecipient(norm, cleanUser);
-        if (relevantNow) {
-          upsertLocalRecord(norm.data);
-          handlers.onUpsert(norm);
-        } else if (payload.eventType === 'UPDATE') {
-          // Always propagate UPDATEs to React state handler so cancelled/accepted/denied transfers
-          // and campaign character updates sync immediately without requiring a refresh.
-          handlers.onUpsert(norm);
-        }
+  return subscribeToSharedCharactersTable({
+    onUpsert: (norm, meta) => {
+      const relevantNow =
+        isCharacterOwner(norm, cleanUser) ||
+        isCharacterEditor(norm, cleanUser) ||
+        isPendingTransferRecipient(norm, cleanUser);
+      if (relevantNow) {
+        upsertPreNormalizedLocalRecord(norm);
+        handlers.onUpsert(norm);
+      } else if (meta.eventType === 'UPDATE') {
+        // Always propagate UPDATEs to React state handler so cancelled/accepted/denied transfers
+        // and campaign character updates sync immediately without requiring a refresh.
+        handlers.onUpsert(norm);
       }
-    )
-    .subscribe((status, err) => {
-      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        console.warn('[Session Zero] User characters Realtime subscription issue:', status, err);
-      }
-    });
-
-  return () => {
-    supabase?.removeChannel(channel);
-  };
+    },
+    onDelete: (deletedId) => {
+      handlers.onDelete(deletedId);
+    },
+  });
 }

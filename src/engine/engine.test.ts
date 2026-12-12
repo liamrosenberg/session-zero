@@ -4,6 +4,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { CompendiumData } from '../types/compendium';
 import type { CharacterState } from '../types/character';
 import { computeCharacterSheet } from './calculator';
+import { computeCharacterSheetCore } from './calculatorCore';
+import { resolveSheetChoiceSlots } from './choiceSlots';
 import { getConditionSummary } from './constants';
 import { normalizeOverlayFeatureId } from './mechanicsOverlay';
 import {
@@ -6435,5 +6437,96 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     const msSlot = loreBard10.choiceSlots.find((s) => s.id === 'magical-secrets-bard-phb-lv-10')!;
     expect(msSlot.options.length).toBeGreaterThan(0);
     expect(msSlot.options.every((o) => Boolean(o.source))).toBe(true);
+  });
+
+  it('Pass 2: computeCharacterSheetCore / includeChoiceSlots:false matches full sheet and caches selectEntriesForRuleset', () => {
+    const wizArt2024 = makeBaseState({
+      ruleset: '2024',
+      speciesId: 'gnome-xphb',
+      backgroundId: 'sage-xphb',
+      classes: [
+        { classId: 'wizard-xphb', subclassId: 'wizard-diviner-xphb', level: 5 },
+        { classId: 'cleric-xphb', subclassId: null, level: 1 },
+      ],
+      baseAbilities: { str: 8, dex: 14, con: 14, int: 17, wis: 13, cha: 10 },
+      wizardSpellbook: ['shield-xphb', 'magic-missile-xphb', 'misty-step-xphb', 'fireball-xphb'],
+      copiedSpells: ['detect-magic-xphb'],
+      choices: {
+        selections: {
+          'wizard-prepared-wizard-xphb': ['shield-xphb', 'fireball-xphb'],
+          'cleric-divine-order': ['thaumaturge'],
+        },
+        asiChoices: {},
+      },
+    });
+
+    const full2024 = computeCharacterSheet(wizArt2024, compendium);
+    const noSlots2024 = computeCharacterSheet(wizArt2024, compendium, { includeChoiceSlots: false });
+    const core2024 = computeCharacterSheetCore(wizArt2024, compendium);
+
+    expect(full2024.choiceSlots.length).toBeGreaterThan(0);
+    expect(noSlots2024.choiceSlots).toEqual([]);
+    expect(core2024.choiceSlots).toEqual([]);
+
+    for (const candidate of [noSlots2024, core2024]) {
+      expect(candidate.abilities).toEqual(full2024.abilities);
+      expect(candidate.savingThrows).toEqual(full2024.savingThrows);
+      expect(candidate.skills).toEqual(full2024.skills);
+      expect(candidate.maxHp).toBe(full2024.maxHp);
+      expect(candidate.armorClass).toEqual(full2024.armorClass);
+      expect(candidate.initiative).toEqual(full2024.initiative);
+      expect(candidate.speed).toEqual(full2024.speed);
+      expect(candidate.attacks).toEqual(full2024.attacks);
+      expect(candidate.spellcasting).toEqual(full2024.spellcasting);
+      expect(candidate.resources).toEqual(full2024.resources);
+      expect(candidate.defenses).toEqual(full2024.defenses);
+      expect(candidate.speciesActions).toEqual(full2024.speciesActions);
+      expect(candidate.classActions).toEqual(full2024.classActions);
+      expect(candidate.subclassMeta).toEqual(full2024.subclassMeta);
+      expect(candidate.deathSaveMeta).toEqual(full2024.deathSaveMeta);
+      expect(candidate.activeMechanics).toEqual(full2024.activeMechanics);
+    }
+
+    // Lazy resolveSheetChoiceSlots on core sheet matches full calculation & caches result
+    const lazySlots1 = resolveSheetChoiceSlots(core2024);
+    const lazySlots2 = resolveSheetChoiceSlots(core2024);
+    expect(lazySlots1).toBe(lazySlots2);
+    expect(lazySlots1.map((s) => ({ id: s.id, maxSelections: s.maxSelections, count: s.options.length }))).toEqual(
+      full2024.choiceSlots.map((s) => ({ id: s.id, maxSelections: s.maxSelections, count: s.options.length }))
+    );
+
+    // 2014 parity check
+    const pal2014 = makeBaseState({
+      ruleset: '2014',
+      speciesId: 'dragonborn-phb',
+      classes: [{ classId: 'paladin-phb', subclassId: 'paladin-devotion-phb', level: 7 }],
+      baseAbilities: { str: 16, dex: 10, con: 14, int: 8, wis: 10, cha: 16 },
+    });
+    const full2014 = computeCharacterSheet(pal2014, compendium);
+    const core2014 = computeCharacterSheetCore(pal2014, compendium);
+    expect(core2014.choiceSlots).toEqual([]);
+    expect(core2014.savingThrows).toEqual(full2014.savingThrows);
+    expect(core2014.resources).toEqual(full2014.resources);
+    expect(core2014.spellcasting).toEqual(full2014.spellcasting);
+    expect(core2014.speciesActions).toEqual(full2014.speciesActions);
+    expect(resolveSheetChoiceSlots(core2014).map((s) => s.id)).toEqual(
+      full2014.choiceSlots.map((s) => s.id)
+    );
+
+    // Cached selectEntriesForRuleset: exact results for 2014 & 2024, reference reuse unfiltered, distinct when filtered
+    const spells2014A = selectEntriesForRuleset(compendium.spells, '2014');
+    const spells2014B = selectEntriesForRuleset(compendium.spells, '2014');
+    const spells2024A = selectEntriesForRuleset(compendium.spells, '2024');
+    const spells2024B = selectEntriesForRuleset(compendium.spells, '2024');
+    expect(spells2014A).toBe(spells2014B);
+    expect(spells2024A).toBe(spells2024B);
+    expect(spells2014A).not.toBe(spells2024A);
+    expect(spells2014A.every((s) => s.edition === '2014')).toBe(true);
+    expect(spells2024A.some((s) => s.edition === '2024')).toBe(true);
+
+    const phbOnly2014 = selectEntriesForRuleset(compendium.spells, '2014', new Set(['PHB']));
+    expect(phbOnly2014).not.toBe(spells2014A);
+    expect(phbOnly2014.length).toBeLessThan(spells2014A.length);
+    expect(phbOnly2014.every((s) => s.source === 'PHB')).toBe(true);
   });
 });

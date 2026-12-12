@@ -50,7 +50,9 @@ import {
   isPrimaryDm,
   normalizeEditorUsernames,
 } from '../persistence/campaigns';
-import { computeCharacterSheet, formatSigned, type CharacterVitalsAction } from '../engine';
+import { computeCharacterSheetCore } from '../engine/calculatorCore';
+import { formatSigned } from '../engine/constants';
+import type { CharacterVitalsAction } from '../engine/vitals';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
 import { CampaignCompanionsSection } from './CampaignCompanionsSection';
 
@@ -77,7 +79,7 @@ function getCachedRosterSheet(
   }
   const cached = byState.get(state);
   if (cached) return cached;
-  const computed = computeCharacterSheet(state, compendium);
+  const computed = computeCharacterSheetCore(state, compendium);
   byState.set(state, computed);
   return computed;
 }

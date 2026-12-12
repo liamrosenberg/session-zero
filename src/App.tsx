@@ -22,16 +22,18 @@ import type {
   SubclassTrackerState,
   WildShapeKnownForm,
 } from './types/character';
+import { computeCharacterSheetCore } from './engine/calculatorCore';
+import { copySheetChoiceSlotInput } from './engine/choiceSlotTypes';
 import {
-  applyCharacterVitalsAction,
   applyPersistentRageRefill,
-  computeCharacterSheet,
   computeHitDiceAfterLongRest,
+  incrementRelentlessRageDc,
+} from './engine/resources';
+import {
   computeWizardSpellbookBudget,
   getWizardSpellBudgetBlockReason,
-  incrementRelentlessRageDc,
-  type CharacterVitalsAction,
-} from './engine';
+} from './engine/spellCasting';
+import { applyCharacterVitalsAction, type CharacterVitalsAction } from './engine/vitals';
 import { computeCompanionStats, get2024WildShapeLimits } from './rules/companions';
 import { loadCompendiumData } from './data/loader';
 import {
@@ -56,6 +58,7 @@ import {
   isPendingTransferRecipient,
   isVisibleStandaloneCharacter,
   listCharacters,
+  markCharacterRealtimeEventSeen,
   requestCharacterTransfer,
   saveCharacter,
   subscribeToCampaignSync,
@@ -132,19 +135,6 @@ function haveCombatVitalsChanged(a: CharacterState, b: CharacterState): boolean 
     a.deathSaves.successes !== b.deathSaves.successes ||
     a.deathSaves.failures !== b.deathSaves.failures
   );
-}
-
-function patchSnapshotJsonFields(
-  snapshotJson: string | null,
-  patch: Partial<CharacterState>
-): string | null {
-  if (!snapshotJson || !snapshotJson.trim().startsWith('{')) return snapshotJson;
-  try {
-    const parsed = JSON.parse(snapshotJson) as Record<string, unknown>;
-    return JSON.stringify({ ...parsed, ...patch });
-  } catch {
-    return snapshotJson;
-  }
 }
 
 function haveMechanicalCharacterFieldsChanged(a: CharacterState, b: CharacterState): boolean {
@@ -243,7 +233,8 @@ export default function App() {
   const [campaignSubTab, setCampaignSubTab] = useState<CampaignSubTab>('roster');
 
   const [character, setCharacter] = useState<CharacterState | null>(null);
-  const [savedSnapshotJson, setSavedSnapshotJson] = useState<string | null>(null);
+  const [editVersion, setEditVersion] = useState<number>(0);
+  const [savedVersion, setSavedVersion] = useState<number>(0);
   const autoSaveTimerRef = useRef<number | null>(null);
   const autoSaveSeqRef = useRef<number>(0);
   const rpAutoSaveTimerRef = useRef<number | null>(null);
@@ -252,12 +243,54 @@ export default function App() {
   latestCharacterRef.current = character;
   const savedCharactersRef = useRef<StoredCharacterRecord[]>(savedCharacters);
   savedCharactersRef.current = savedCharacters;
-  const savedSnapshotJsonRef = useRef<string | null>(null);
-  savedSnapshotJsonRef.current = savedSnapshotJson;
+  const savedBaselineRef = useRef<CharacterState | null>(null);
   const editVersionRef = useRef<number>(0);
+  const savedVersionRef = useRef<number>(0);
+  const recentlySavedSigRef = useRef<Map<string, string>>(new Map());
+  const lastAppliedRealtimeSigRef = useRef<Map<string, string>>(new Map());
   const vitalsWriteSeqRef = useRef<Record<string, number>>({});
   const vitalsInFlightRef = useRef<Record<string, number>>({});
   const campaignSyncHandleRef = useRef<CampaignSyncHandle | null>(null);
+
+  const recordSavedSignature = useCallback((record: StoredCharacterRecord) => {
+    if (!record.id || !record.updated_at) return;
+    recentlySavedSigRef.current.set(record.id, record.updated_at);
+    lastAppliedRealtimeSigRef.current.set(record.id, record.updated_at);
+    markCharacterRealtimeEventSeen(record.id, record.updated_at);
+  }, []);
+
+  const setCleanCharacter = useCallback((next: CharacterState) => {
+    const nextVer = editVersionRef.current + 1;
+    editVersionRef.current = nextVer;
+    savedVersionRef.current = nextVer;
+    savedBaselineRef.current = next;
+    latestCharacterRef.current = next;
+    setCharacter(next);
+    setEditVersion(nextVer);
+    setSavedVersion(nextVer);
+  }, []);
+
+  const setDirtyNewCharacter = useCallback((next: CharacterState) => {
+    const nextVer = editVersionRef.current + 1;
+    editVersionRef.current = nextVer;
+    savedBaselineRef.current = null;
+    latestCharacterRef.current = next;
+    setCharacter(next);
+    setEditVersion(nextVer);
+  }, []);
+
+  const patchOpenCharacterPreservingDirty = useCallback(
+    (next: CharacterState, baselinePatch: Partial<CharacterState>) => {
+      latestCharacterRef.current = next;
+      setCharacter(next);
+      if (savedBaselineRef.current && savedBaselineRef.current.id === next.id) {
+        savedBaselineRef.current = { ...savedBaselineRef.current, ...baselinePatch };
+      } else if (editVersionRef.current === savedVersionRef.current) {
+        savedBaselineRef.current = next;
+      }
+    },
+    []
+  );
   const [concentrationPrompt, setConcentrationPrompt] =
     useState<ConcentrationPromptState | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -364,16 +397,11 @@ export default function App() {
     return players.sort((a, b) => a.localeCompare(b));
   }, [viewMode, activeCampaign, character?.campaignId, campaigns, savedCharacters]);
 
-  const currentSnapshotJson = useMemo(
-    () => (character ? JSON.stringify(character) : null),
-    [character]
-  );
-
   const hasUnsavedChanges = useMemo(() => {
     if (isReadOnlySheet) return false;
-    if (!currentSnapshotJson || savedSnapshotJson === null) return false;
-    return currentSnapshotJson !== savedSnapshotJson;
-  }, [currentSnapshotJson, savedSnapshotJson, isReadOnlySheet]);
+    if (!character) return false;
+    return editVersion !== savedVersion;
+  }, [character, editVersion, savedVersion, isReadOnlySheet]);
 
   const showingSheet =
     viewMode === 'standalone' ||
@@ -475,40 +503,34 @@ export default function App() {
 
   const discardUnsavedChanges = useCallback(() => {
     cancelPendingRpAutoSave();
-    const snap = savedSnapshotJsonRef.current;
-    if (snap && snap.trim().startsWith('{')) {
-      try {
-        const parsed = JSON.parse(snap);
-        const restored = normalizeCharacterState(parsed, latestCharacterRef.current?.id);
-        setCharacter(restored);
-        setSavedSnapshotJson(JSON.stringify(restored));
-      } catch {
-        // ignore malformed snapshot
-      }
+    const baseline = savedBaselineRef.current;
+    if (baseline) {
+      const restored = normalizeCharacterState(baseline, latestCharacterRef.current?.id);
+      setCleanCharacter(restored);
     }
     setConcentrationPrompt(null);
-  }, [cancelPendingRpAutoSave]);
+  }, [cancelPendingRpAutoSave, setCleanCharacter]);
 
-  const detachPrunedCampaignsInMemory = useCallback((prunedIds: string[]) => {
-    if (prunedIds.length === 0) return;
-    const prunedSet = new Set(prunedIds);
-    setSavedCharacters((prev) =>
-      prev.map((rec) =>
-        rec.campaign_id && prunedSet.has(rec.campaign_id)
-          ? { ...rec, campaign_id: null, data: { ...rec.data, campaignId: null } }
-          : rec
-      )
-    );
-    const currentChar = latestCharacterRef.current;
-    if (currentChar && currentChar.campaignId && prunedSet.has(currentChar.campaignId)) {
-      const prevJson = JSON.stringify(currentChar);
-      const detached = { ...currentChar, campaignId: null };
-      const detachedJson = JSON.stringify(detached);
-      setCharacter(detached);
-      setSavedSnapshotJson((snap) => (snap === prevJson ? detachedJson : snap));
-    }
-    setActiveCampaignId((prev) => (prev && prunedSet.has(prev) ? null : prev));
-  }, []);
+  const detachPrunedCampaignsInMemory = useCallback(
+    (prunedIds: string[]) => {
+      if (prunedIds.length === 0) return;
+      const prunedSet = new Set(prunedIds);
+      setSavedCharacters((prev) =>
+        prev.map((rec) =>
+          rec.campaign_id && prunedSet.has(rec.campaign_id)
+            ? { ...rec, campaign_id: null, data: { ...rec.data, campaignId: null } }
+            : rec
+        )
+      );
+      const currentChar = latestCharacterRef.current;
+      if (currentChar && currentChar.campaignId && prunedSet.has(currentChar.campaignId)) {
+        const detached = { ...currentChar, campaignId: null };
+        patchOpenCharacterPreservingDirty(detached, { campaignId: null });
+      }
+      setActiveCampaignId((prev) => (prev && prunedSet.has(prev) ? null : prev));
+    },
+    [patchOpenCharacterPreservingDirty]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -542,8 +564,7 @@ export default function App() {
         );
         if (visibleStandalone.length > 0) {
           const firstStandalone = visibleStandalone[0];
-          setCharacter(firstStandalone.data);
-          setSavedSnapshotJson(JSON.stringify(firstStandalone.data));
+          setCleanCharacter(firstStandalone.data);
           if (!readStoredSheetMode()) setSheetMode('play');
         } else {
           const starter = {
@@ -551,8 +572,7 @@ export default function App() {
             ownerUsername: bootUser,
             editorUsernames: [],
           };
-          setCharacter(starter);
-          setSavedSnapshotJson(JSON.stringify(starter));
+          setCleanCharacter(starter);
           if (!readStoredSheetMode()) setSheetMode('edit');
         }
 
@@ -572,8 +592,7 @@ export default function App() {
             ownerUsername: bootUser,
             editorUsernames: [],
           };
-          setCharacter(starter);
-          setSavedSnapshotJson(JSON.stringify(starter));
+          setCleanCharacter(starter);
           flashStatus(
             `Persistence warning: ${err instanceof Error ? err.message : 'could not load saved data'}. Working locally.`,
             7000
@@ -586,7 +605,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [flashStatus, detachPrunedCampaignsInMemory]);
+  }, [flashStatus, detachPrunedCampaignsInMemory, setCleanCharacter]);
 
   const broadcastSavedVitals = useCallback((record: StoredCharacterRecord) => {
     if (!record.campaign_id) return;
@@ -673,26 +692,11 @@ export default function App() {
 
     const openChar = latestCharacterRef.current;
     if (openChar && openChar.id === payload.characterId) {
-      const wasClean =
-        isReadOnlyRef.current || savedSnapshotJsonRef.current === JSON.stringify(openChar);
       const merged: CharacterState = {
         ...openChar,
         ...vitalsPatch,
       };
-      latestCharacterRef.current = merged;
-      setCharacter(merged);
-
-      if (wasClean) {
-        const mergedJson = JSON.stringify(merged);
-        savedSnapshotJsonRef.current = mergedJson;
-        setSavedSnapshotJson(mergedJson);
-      } else {
-        const patchedSnap = patchSnapshotJsonFields(savedSnapshotJsonRef.current, vitalsPatch);
-        if (patchedSnap !== null) {
-          savedSnapshotJsonRef.current = patchedSnap;
-          setSavedSnapshotJson(patchedSnap);
-        }
-      }
+      patchOpenCharacterPreservingDirty(merged, vitalsPatch);
 
       if (
         (payload.currentHp !== null && payload.currentHp <= 0) ||
@@ -701,12 +705,24 @@ export default function App() {
         setConcentrationPrompt(null);
       }
     }
-  }, []);
+  }, [patchOpenCharacterPreservingDirty]);
 
   const applyIncomingRealtimeCharacter = useCallback(
     (rec: StoredCharacterRecord, requireRelevance = false) => {
       // Skip our own in-flight vitals save echo so rapid local clicks are never clobbered
       if ((vitalsInFlightRef.current[rec.id] ?? 0) > 0) return;
+
+      // Drop duplicate / post-save Postgres WAL echoes already applied by `(id, updated_at)`
+      if (
+        rec.updated_at &&
+        (recentlySavedSigRef.current.get(rec.id) === rec.updated_at ||
+          lastAppliedRealtimeSigRef.current.get(rec.id) === rec.updated_at)
+      ) {
+        return;
+      }
+      if (rec.updated_at) {
+        lastAppliedRealtimeSigRef.current.set(rec.id, rec.updated_at);
+      }
 
       const prevRecords = savedCharactersRef.current;
       const exists = prevRecords.some((r) => r.id === rec.id);
@@ -730,14 +746,10 @@ export default function App() {
 
       const openChar = latestCharacterRef.current;
       if (openChar && openChar.id === rec.id) {
-        const prevJson = JSON.stringify(openChar);
-        const isClean = isReadOnlyRef.current || savedSnapshotJsonRef.current === prevJson;
+        const isClean =
+          isReadOnlyRef.current || editVersionRef.current === savedVersionRef.current;
         if (isClean) {
-          latestCharacterRef.current = rec.data;
-          setCharacter(rec.data);
-          const recJson = JSON.stringify(rec.data);
-          savedSnapshotJsonRef.current = recJson;
-          setSavedSnapshotJson(recJson);
+          setCleanCharacter(rec.data);
         } else {
           // Preserve other local unsaved builder edits while live-merging incoming combat vitals & metadata
           const livePatch: Partial<CharacterState> = {
@@ -753,13 +765,7 @@ export default function App() {
             ...openChar,
             ...livePatch,
           };
-          latestCharacterRef.current = merged;
-          setCharacter(merged);
-          const patchedSnap = patchSnapshotJsonFields(savedSnapshotJsonRef.current, livePatch);
-          if (patchedSnap !== null) {
-            savedSnapshotJsonRef.current = patchedSnap;
-            setSavedSnapshotJson(patchedSnap);
-          }
+          patchOpenCharacterPreservingDirty(merged, livePatch);
         }
         if (
           (rec.data.currentHp !== null && rec.data.currentHp <= 0) ||
@@ -769,7 +775,7 @@ export default function App() {
         }
       }
     },
-    [currentUsername]
+    [currentUsername, setCleanCharacter, patchOpenCharacterPreservingDirty]
   );
 
   // U4: Subscribe to Supabase Realtime UPDATE/DELETE on the active (or open-character's) campaign
@@ -915,11 +921,9 @@ export default function App() {
       isReadOnlySheet ||
       !showingSheet ||
       !character ||
-      savedSnapshotJson === null ||
-      currentSnapshotJson === null ||
-      currentSnapshotJson === savedSnapshotJson
+      editVersion === savedVersion
     ) {
-      if (currentSnapshotJson !== null && currentSnapshotJson === savedSnapshotJson) {
+      if (editVersion === savedVersion) {
         setAutoSaveStatus((prev) => (prev === 'error' ? 'idle' : prev));
       }
       return;
@@ -935,11 +939,12 @@ export default function App() {
         isReadOnlyRef.current ||
         !latest ||
         latest.id !== scheduledCharId ||
-        savedSnapshotJsonRef.current === JSON.stringify(latest)
+        editVersionRef.current === savedVersionRef.current
       ) {
         return;
       }
 
+      const prevBaseline = savedBaselineRef.current;
       const seq = autoSaveSeqRef.current + 1;
       autoSaveSeqRef.current = seq;
       vitalsInFlightRef.current[scheduledCharId] =
@@ -950,6 +955,7 @@ export default function App() {
         try {
           const res = await saveCharacter(latest, currentUsername);
           setStorageMode(res.backend);
+          recordSavedSignature(res.record);
 
           // Drop stale completion if user switched characters, manually saved, or turned auto-save off
           if (autoSaveSeqRef.current !== seq || latestCharacterRef.current?.id !== scheduledCharId) {
@@ -964,8 +970,16 @@ export default function App() {
             return;
           }
 
+          const unchangedLive =
+            editVersionRef.current === scheduledEditVersion &&
+            latestCharacterRef.current?.id === res.record.id &&
+            !res.detachedFromMissingCampaign;
+          const recordForList: StoredCharacterRecord =
+            unchangedLive && latestCharacterRef.current
+              ? { ...res.record, data: latestCharacterRef.current }
+              : res.record;
           const syncedRecords = [
-            res.record,
+            recordForList,
             ...savedCharactersRef.current.filter((r) => r.id !== res.record.id),
           ];
           savedCharactersRef.current = syncedRecords;
@@ -978,15 +992,24 @@ export default function App() {
             detachPrunedCampaignsInMemory([deadId]);
           }
 
-          const persistedJson = JSON.stringify(res.record.data);
           if (editVersionRef.current === scheduledEditVersion) {
-            latestCharacterRef.current = res.record.data;
-            setCharacter(res.record.data);
+            savedVersionRef.current = scheduledEditVersion;
+            setSavedVersion(scheduledEditVersion);
+            savedBaselineRef.current =
+              unchangedLive && latestCharacterRef.current
+                ? latestCharacterRef.current
+                : res.record.data;
+            if (res.detachedFromMissingCampaign) {
+              latestCharacterRef.current = res.record.data;
+              setCharacter(res.record.data);
+            }
+          } else {
+            savedBaselineRef.current = res.record.data;
           }
-          savedSnapshotJsonRef.current = persistedJson;
-          setSavedSnapshotJson(persistedJson);
           setAutoSaveStatus('saved');
-          broadcastSavedVitals(res.record);
+          if (!prevBaseline || haveCombatVitalsChanged(prevBaseline, res.record.data)) {
+            broadcastSavedVitals(res.record);
+          }
 
           if (res.notice) {
             flashStatus(res.notice, 6000);
@@ -1019,9 +1042,10 @@ export default function App() {
     isReadOnlySheet,
     showingSheet,
     character?.id,
-    currentSnapshotJson,
-    savedSnapshotJson,
+    editVersion,
+    savedVersion,
     currentUsername,
+    recordSavedSignature,
     broadcastSavedVitals,
     detachPrunedCampaignsInMemory,
     flashStatus,
@@ -1043,6 +1067,9 @@ export default function App() {
     ) {
       const nextSheet =
         cached.state === character ? cached.sheet : { ...cached.sheet, state: character };
+      if (nextSheet !== cached.sheet) {
+        copySheetChoiceSlotInput(cached.sheet, nextSheet);
+      }
       mechanicalSheetCacheRef.current = {
         compendium,
         state: character,
@@ -1050,7 +1077,7 @@ export default function App() {
       };
       return nextSheet;
     }
-    const computed = computeCharacterSheet(character, compendium);
+    const computed = computeCharacterSheetCore(character, compendium);
     mechanicalSheetCacheRef.current = {
       compendium,
       state: character,
@@ -1073,11 +1100,13 @@ export default function App() {
           ? savedCharactersRef.current.find((r) => r.id === next.id)
           : undefined;
       const wasClean =
-        Boolean(existingSaved) && savedSnapshotJsonRef.current === JSON.stringify(cur);
+        Boolean(existingSaved) && editVersionRef.current === savedVersionRef.current;
 
-      editVersionRef.current += 1;
+      const nextVer = editVersionRef.current + 1;
+      editVersionRef.current = nextVer;
       latestCharacterRef.current = next;
       setCharacter(next);
+      setEditVersion(nextVer);
 
       if (!vitalsChanged || !existingSaved) return;
 
@@ -1098,15 +1127,11 @@ export default function App() {
           };
 
       if (wasClean) {
-        const nextJson = JSON.stringify(next);
-        savedSnapshotJsonRef.current = nextJson;
-        setSavedSnapshotJson(nextJson);
-      } else {
-        const patchedSnap = patchSnapshotJsonFields(savedSnapshotJsonRef.current, vitalsPatch);
-        if (patchedSnap !== null) {
-          savedSnapshotJsonRef.current = patchedSnap;
-          setSavedSnapshotJson(patchedSnap);
-        }
+        savedVersionRef.current = nextVer;
+        savedBaselineRef.current = next;
+        setSavedVersion(nextVer);
+      } else if (savedBaselineRef.current && savedBaselineRef.current.id === next.id) {
+        savedBaselineRef.current = { ...savedBaselineRef.current, ...vitalsPatch };
       }
 
       const optimisticRec: StoredCharacterRecord = {
@@ -1124,38 +1149,42 @@ export default function App() {
       const seq = (vitalsWriteSeqRef.current[charId] ?? 0) + 1;
       vitalsWriteSeqRef.current[charId] = seq;
       vitalsInFlightRef.current[charId] = (vitalsInFlightRef.current[charId] ?? 0) + 1;
-      const saveEditVersion = editVersionRef.current;
+      const saveEditVersion = nextVer;
 
       void (async () => {
         try {
           const res = await saveCharacter(stateToSave, currentUsername);
           setStorageMode(res.backend);
+          recordSavedSignature(res.record);
           if (vitalsWriteSeqRef.current[charId] !== seq) return;
 
+          const preserveLiveRef =
+            wasClean &&
+            editVersionRef.current === saveEditVersion &&
+            latestCharacterRef.current?.id === res.record.id;
+          const syncedRec: StoredCharacterRecord =
+            preserveLiveRef && latestCharacterRef.current
+              ? { ...res.record, data: latestCharacterRef.current }
+              : res.record;
           const syncedRecords = savedCharactersRef.current.map((r) =>
-            r.id === res.record.id ? res.record : r
+            r.id === res.record.id ? syncedRec : r
           );
           savedCharactersRef.current = syncedRecords;
           setSavedCharacters(syncedRecords);
 
           if (latestCharacterRef.current?.id === res.record.id) {
-            if (wasClean && editVersionRef.current === saveEditVersion) {
-              latestCharacterRef.current = res.record.data;
-              setCharacter(res.record.data);
-              const syncedJson = JSON.stringify(res.record.data);
-              savedSnapshotJsonRef.current = syncedJson;
-              setSavedSnapshotJson(syncedJson);
-            } else {
-              const patchedSnap = patchSnapshotJsonFields(savedSnapshotJsonRef.current, {
+            if (preserveLiveRef) {
+              savedVersionRef.current = saveEditVersion;
+              setSavedVersion(saveEditVersion);
+              savedBaselineRef.current = latestCharacterRef.current;
+            } else if (savedBaselineRef.current && savedBaselineRef.current.id === res.record.id) {
+              savedBaselineRef.current = {
+                ...savedBaselineRef.current,
                 currentHp: res.record.data.currentHp,
                 tempHp: res.record.data.tempHp,
                 deathSaves: { ...res.record.data.deathSaves },
                 concentratingSpell: res.record.data.concentratingSpell,
-              });
-              if (patchedSnap !== null) {
-                savedSnapshotJsonRef.current = patchedSnap;
-                setSavedSnapshotJson(patchedSnap);
-              }
+              };
             }
           }
 
@@ -1179,7 +1208,7 @@ export default function App() {
         }
       })();
     },
-    [currentUsername, broadcastSavedVitals, flashStatus]
+    [currentUsername, recordSavedSignature, broadcastSavedVitals, flashStatus]
   );
 
   const buildCampaignSourceSet = useCallback(
@@ -2157,7 +2186,7 @@ export default function App() {
         sheet && sheet.state.id === cur.id
           ? sheet.maxHp
           : compendium
-            ? computeCharacterSheet(cur, compendium).maxHp
+            ? computeCharacterSheetCore(cur, compendium).maxHp
             : Math.max(1, cur.currentHp ?? 1);
       updateCharacter((prev) => applyCharacterVitalsAction(prev, maxHp, action));
     },
@@ -2953,11 +2982,13 @@ export default function App() {
   );
 
   const handleToggleSelection = useCallback(
-    (slotId: string, optionId: string, maxSelections: number) => {
-      const slotMeta = sheet?.choiceSlots.find((s) => s.id === slotId);
-      const disabledOptionIds = new Set(
-        (slotMeta?.options ?? []).filter((o) => o.disabled).map((o) => o.id)
-      );
+    (
+      slotId: string,
+      optionId: string,
+      maxSelections: number,
+      disabledOptionIdsList?: string[]
+    ) => {
+      const disabledOptionIds = new Set(disabledOptionIdsList ?? []);
 
       updateCharacter((prev) => {
         const existing = prev.choices.selections[slotId] ?? [];
@@ -2989,7 +3020,7 @@ export default function App() {
         };
       });
     },
-    [sheet?.choiceSlots, updateCharacter]
+    [updateCharacter]
   );
 
   const handleUpdateAsi = useCallback(
@@ -3040,25 +3071,42 @@ export default function App() {
     // U2: Track edit version so edits typed while the save request is in flight are never clobbered
     const saveVersion = editVersionRef.current;
     const savedCharId = character.id;
+    const prevBaseline = savedBaselineRef.current;
     vitalsInFlightRef.current[savedCharId] = (vitalsInFlightRef.current[savedCharId] ?? 0) + 1;
     setIsBusy(true);
     try {
       const res = await saveCharacter(character, currentUsername);
       setStorageMode(res.backend);
+      recordSavedSignature(res.record);
+      const unchangedLive =
+        editVersionRef.current === saveVersion &&
+        latestCharacterRef.current?.id === savedCharId &&
+        !res.detachedFromMissingCampaign;
+      const recordForList: StoredCharacterRecord =
+        unchangedLive && latestCharacterRef.current
+          ? { ...res.record, data: latestCharacterRef.current }
+          : res.record;
       const nextRecords = [
-        res.record,
+        recordForList,
         ...savedCharactersRef.current.filter((r) => r.id !== res.record.id),
       ];
       savedCharactersRef.current = nextRecords;
       setSavedCharacters(nextRecords);
       if (latestCharacterRef.current?.id === savedCharId) {
         if (editVersionRef.current === saveVersion) {
-          latestCharacterRef.current = res.record.data;
-          setCharacter(res.record.data);
+          savedVersionRef.current = saveVersion;
+          setSavedVersion(saveVersion);
+          savedBaselineRef.current =
+            unchangedLive && latestCharacterRef.current
+              ? latestCharacterRef.current
+              : res.record.data;
+          if (res.detachedFromMissingCampaign) {
+            latestCharacterRef.current = res.record.data;
+            setCharacter(res.record.data);
+          }
+        } else {
+          savedBaselineRef.current = res.record.data;
         }
-        const savedJson = JSON.stringify(res.record.data);
-        savedSnapshotJsonRef.current = savedJson;
-        setSavedSnapshotJson(savedJson);
       }
 
       if (res.detachedFromMissingCampaign && res.detachedCampaignId) {
@@ -3069,7 +3117,7 @@ export default function App() {
       }
 
       setAutoSaveStatus(res.warning ? 'error' : 'saved');
-      if (!res.warning) {
+      if (!res.warning && (!prevBaseline || haveCombatVitalsChanged(prevBaseline, res.record.data))) {
         broadcastSavedVitals(res.record);
       }
 
@@ -3094,6 +3142,7 @@ export default function App() {
     isReadOnlySheet,
     cancelPendingRpAutoSave,
     currentUsername,
+    recordSavedSignature,
     broadcastSavedVitals,
     detachPrunedCampaignsInMemory,
     flashStatus,
@@ -3119,8 +3168,7 @@ export default function App() {
       if (character) {
         const refreshed = res.records.find((r) => r.id === character.id);
         if (refreshed) {
-          setCharacter(refreshed.data);
-          setSavedSnapshotJson(JSON.stringify(refreshed.data));
+          setCleanCharacter(refreshed.data);
           setConcentrationPrompt(null);
         } else if (previouslySaved && compendium) {
           // U4: Handle open character having been deleted remotely
@@ -3129,8 +3177,7 @@ export default function App() {
             isVisibleStandaloneCharacter(r, currentUsername)
           );
           if (fallback) {
-            setCharacter(fallback.data);
-            setSavedSnapshotJson(JSON.stringify(fallback.data));
+            setCleanCharacter(fallback.data);
           } else {
             const fresh: CharacterState = {
               ...createDefaultCharacter(compendium, '2024'),
@@ -3138,8 +3185,7 @@ export default function App() {
               ownerUsername: currentUsername,
               editorUsernames: [],
             };
-            setCharacter(fresh);
-            setSavedSnapshotJson(JSON.stringify(fresh));
+            setCleanCharacter(fresh);
           }
           if (viewMode === 'campaigns' && campaignSubTab === 'sheet') {
             setCampaignSubTab('roster');
@@ -3195,14 +3241,20 @@ export default function App() {
       const found = savedCharacters.find((r) => r.id === id);
       if (found) {
         cancelPendingRpAutoSave();
-        setCharacter(found.data);
-        setSavedSnapshotJson(JSON.stringify(found.data));
+        setCleanCharacter(found.data);
         setConcentrationPrompt(null);
         setSheetMode(readStoredSheetMode() ?? 'play');
         flashStatus(`Loaded "${found.name}".`);
       }
     },
-    [character?.id, hasUnsavedChanges, savedCharacters, cancelPendingRpAutoSave, flashStatus]
+    [
+      character?.id,
+      hasUnsavedChanges,
+      savedCharacters,
+      cancelPendingRpAutoSave,
+      setCleanCharacter,
+      flashStatus,
+    ]
   );
 
   const handleCreateNew = useCallback(() => {
@@ -3219,8 +3271,7 @@ export default function App() {
       campaignId: null,
       ownerUsername: currentUsername,
     };
-    setCharacter(next);
-    setSavedSnapshotJson('');
+    setDirtyNewCharacter(next);
     setConcentrationPrompt(null);
     setSheetMode('edit');
   }, [
@@ -3229,6 +3280,7 @@ export default function App() {
     currentUsername,
     hasUnsavedChanges,
     cancelPendingRpAutoSave,
+    setDirtyNewCharacter,
   ]);
 
   const handleDelete = useCallback(async () => {
@@ -3249,8 +3301,7 @@ export default function App() {
 
       const fallback = remaining.find((r) => isVisibleStandaloneCharacter(r, currentUsername));
       if (fallback) {
-        setCharacter(fallback.data);
-        setSavedSnapshotJson(JSON.stringify(fallback.data));
+        setCleanCharacter(fallback.data);
       } else {
         const fresh: CharacterState = {
           ...createDefaultCharacter(compendium, '2024'),
@@ -3258,8 +3309,7 @@ export default function App() {
           ownerUsername: currentUsername,
           editorUsernames: [],
         };
-        setCharacter(fresh);
-        setSavedSnapshotJson(JSON.stringify(fresh));
+        setCleanCharacter(fresh);
       }
       flashStatus(res.warning ?? `Deleted "${character.name}".`);
     } finally {
@@ -3331,15 +3381,13 @@ export default function App() {
               : stillInActiveCampaign);
           if (keepCurrent && currentSaved) {
             // Refresh clean snapshot so any discarded edits cannot linger
-            setCharacter(currentSaved.data);
-            setSavedSnapshotJson(JSON.stringify(currentSaved.data));
+            setCleanCharacter(currentSaved.data);
           } else {
             const nextVisible = latestRecords.find((r) =>
               isVisibleStandaloneCharacter(r, savedUser)
             );
             if (nextVisible) {
-              setCharacter(nextVisible.data);
-              setSavedSnapshotJson(JSON.stringify(nextVisible.data));
+              setCleanCharacter(nextVisible.data);
             } else {
               const fresh: CharacterState = {
                 ...createDefaultCharacter(compendium, '2024'),
@@ -3347,8 +3395,7 @@ export default function App() {
                 ownerUsername: savedUser,
                 editorUsernames: [],
               };
-              setCharacter(fresh);
-              setSavedSnapshotJson(JSON.stringify(fresh));
+              setCleanCharacter(fresh);
             }
             setConcentrationPrompt(null);
           }
@@ -3402,8 +3449,7 @@ export default function App() {
           isVisibleStandaloneCharacter(r, currentUsername)
         );
         if (standalone) {
-          setCharacter(standalone.data);
-          setSavedSnapshotJson(JSON.stringify(standalone.data));
+          setCleanCharacter(standalone.data);
         } else if (character?.campaignId) {
           const fresh: CharacterState = {
             ...createDefaultCharacter(compendium, '2024'),
@@ -3411,8 +3457,7 @@ export default function App() {
             ownerUsername: currentUsername,
             editorUsernames: [],
           };
-          setCharacter(fresh);
-          setSavedSnapshotJson(JSON.stringify(fresh));
+          setCleanCharacter(fresh);
         }
       }
       setConcentrationPrompt(null);
@@ -3770,16 +3815,16 @@ export default function App() {
                 ),
               };
             }
+            const metaPatch: Partial<CharacterState> = {};
             if (detachedSet.has(cur.id)) {
               nextChar = { ...nextChar, campaignId: null };
+              metaPatch.campaignId = null;
             }
             if (transferredSet.has(cur.id)) {
               nextChar = { ...nextChar, ownerUsername: dmOwner };
+              metaPatch.ownerUsername = dmOwner;
             }
-            const prevJson = JSON.stringify(cur);
-            const nextJson = JSON.stringify(nextChar);
-            setCharacter(nextChar);
-            setSavedSnapshotJson((snap) => (snap === prevJson ? nextJson : snap));
+            patchOpenCharacterPreservingDirty(nextChar, metaPatch);
           }
         }
         flashStatus(
@@ -3892,8 +3937,7 @@ export default function App() {
       campaignId: activeCampaign.id,
       ownerUsername: currentUsername,
     };
-    setCharacter(next);
-    setSavedSnapshotJson('');
+    setDirtyNewCharacter(next);
     setConcentrationPrompt(null);
     setSheetMode('edit');
     setCampaignSubTab('sheet');
@@ -3947,12 +3991,12 @@ export default function App() {
       setIsBusy(true);
       try {
         const res = await updateCharacterCampaign(recordToMove, targetCampaignId);
+        recordSavedSignature(res.record);
         setSavedCharacters((prev) =>
           prev.map((r) => (r.id === res.record.id ? res.record : r))
         );
         if (isMovingActive) {
-          setCharacter(res.record.data);
-          setSavedSnapshotJson(JSON.stringify(res.record.data));
+          setCleanCharacter(res.record.data);
           // U2: When moving the open character out of Standalone into a campaign, follow it cleanly
           if (viewMode === 'standalone' && targetCampaignId && res.record.campaign_id === targetCampaignId) {
             setViewMode('campaigns');
@@ -4034,16 +4078,16 @@ export default function App() {
             return false;
           }
           const updatedRecord = res.record;
+          recordSavedSignature(updatedRecord);
           setSavedCharacters((prev) =>
             prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r))
           );
           const curChar = latestCharacterRef.current;
           if (curChar && curChar.id === updatedRecord.id) {
-            const prevJson = JSON.stringify(curChar);
             const nextChar = { ...curChar, editorUsernames: updatedRecord.editor_usernames };
-            const nextJson = JSON.stringify(nextChar);
-            setCharacter(nextChar);
-            setSavedSnapshotJson((snap) => (snap === prevJson ? nextJson : snap));
+            patchOpenCharacterPreservingDirty(nextChar, {
+              editorUsernames: updatedRecord.editor_usernames,
+            });
           }
           // Auto-sync newly added character editors into campaigns.member_usernames
           if (targetCampaign && updatedRecord.campaign_id === targetCampaign.id) {
@@ -4082,12 +4126,12 @@ export default function App() {
             currentUsername
           );
           setStorageMode(res.backend);
+          recordSavedSignature(res.record);
           setSavedCharacters((prev) => [
             res.record,
             ...prev.filter((r) => r.id !== res.record.id),
           ]);
-          setCharacter(res.record.data);
-          setSavedSnapshotJson(JSON.stringify(res.record.data));
+          setCleanCharacter(res.record.data);
           if (
             targetCampaign &&
             res.record.campaign_id === targetCampaign.id &&
@@ -4140,19 +4184,15 @@ export default function App() {
             return false;
           }
           const updatedRecord = res.record;
+          recordSavedSignature(updatedRecord);
           setSavedCharacters((prev) =>
             prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r))
           );
           const curChar = latestCharacterRef.current;
           if (curChar && curChar.id === updatedRecord.id) {
-            const prevJson = JSON.stringify(curChar);
-            const nextChar = {
-              ...curChar,
-              pendingTransfer: updatedRecord.data.pendingTransfer ?? null,
-            };
-            const nextJson = JSON.stringify(nextChar);
-            setCharacter(nextChar);
-            setSavedSnapshotJson((snap) => (snap === prevJson ? nextJson : snap));
+            const nextTransfer = updatedRecord.data.pendingTransfer ?? null;
+            const nextChar = { ...curChar, pendingTransfer: nextTransfer };
+            patchOpenCharacterPreservingDirty(nextChar, { pendingTransfer: nextTransfer });
           }
           flashStatus(`Transfer request for "${updatedRecord.name}" sent to @${cleanTarget}.`);
           return true;
@@ -4181,12 +4221,12 @@ export default function App() {
             currentUsername
           );
           setStorageMode(res.backend);
+          recordSavedSignature(res.record);
           setSavedCharacters((prev) => [
             res.record,
             ...prev.filter((r) => r.id !== res.record.id),
           ]);
-          setCharacter(res.record.data);
-          setSavedSnapshotJson(JSON.stringify(res.record.data));
+          setCleanCharacter(res.record.data);
           flashStatus(
             res.warning ?? `Saved & sent transfer request for "${res.record.name}" to @${cleanTarget}.`,
             res.warning ? 6500 : 4000
@@ -4217,16 +4257,14 @@ export default function App() {
           return false;
         }
         const updatedRecord = res.record;
+        recordSavedSignature(updatedRecord);
         setSavedCharacters((prev) =>
           prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r))
         );
         const curChar = latestCharacterRef.current;
         if (curChar && curChar.id === updatedRecord.id) {
-          const prevJson = JSON.stringify(curChar);
           const nextChar = { ...curChar, pendingTransfer: null };
-          const nextJson = JSON.stringify(nextChar);
-          setCharacter(nextChar);
-          setSavedSnapshotJson((snap) => (snap === prevJson ? nextJson : snap));
+          patchOpenCharacterPreservingDirty(nextChar, { pendingTransfer: null });
         }
         flashStatus(`Cancelled ownership transfer for "${updatedRecord.name}".`);
         return true;
@@ -4260,8 +4298,7 @@ export default function App() {
 
         const curChar = latestCharacterRef.current;
         if (curChar && curChar.id === updatedRecord.id) {
-          setCharacter(updatedRecord.data);
-          setSavedSnapshotJson(JSON.stringify(updatedRecord.data));
+          setCleanCharacter(updatedRecord.data);
         }
 
         // If the transferred character belongs to a campaign, ensure new owner is in campaigns.member_usernames
@@ -4313,16 +4350,14 @@ export default function App() {
           return false;
         }
         const updatedRecord = res.record;
+        recordSavedSignature(updatedRecord);
         setSavedCharacters((prev) =>
           prev.map((r) => (r.id === updatedRecord.id ? updatedRecord : r))
         );
         const curChar = latestCharacterRef.current;
         if (curChar && curChar.id === updatedRecord.id) {
-          const prevJson = JSON.stringify(curChar);
           const nextChar = { ...curChar, pendingTransfer: null };
-          const nextJson = JSON.stringify(nextChar);
-          setCharacter(nextChar);
-          setSavedSnapshotJson((snap) => (snap === prevJson ? nextJson : snap));
+          patchOpenCharacterPreservingDirty(nextChar, { pendingTransfer: null });
         }
         flashStatus('Transfer declined');
         return true;
@@ -4347,8 +4382,7 @@ export default function App() {
         return;
       }
       cancelPendingRpAutoSave();
-      setCharacter(record.data);
-      setSavedSnapshotJson(JSON.stringify(record.data));
+      setCleanCharacter(record.data);
       setConcentrationPrompt(null);
       if (record.campaign_id && campaigns.some((c) => c.id === record.campaign_id)) {
         setViewMode('campaigns');
@@ -4420,12 +4454,12 @@ export default function App() {
       try {
         const res = await saveCharacter(parsed.character, currentUsername);
         setStorageMode(res.backend);
+        recordSavedSignature(res.record);
         setSavedCharacters((prev) => [
           res.record,
           ...prev.filter((r) => r.id !== res.record.id),
         ]);
-        setCharacter(res.record.data);
-        setSavedSnapshotJson(JSON.stringify(res.record.data));
+        setCleanCharacter(res.record.data);
         setConcentrationPrompt(null);
 
         // U12: Handle missing-campaign detachment cleanly on import
@@ -4559,8 +4593,7 @@ export default function App() {
       const found = savedCharacters.find((r) => r.id === charId);
       if (!found) return;
       cancelPendingRpAutoSave();
-      setCharacter(found.data);
-      setSavedSnapshotJson(JSON.stringify(found.data));
+      setCleanCharacter(found.data);
       setConcentrationPrompt(null);
       setSheetMode(readStoredSheetMode() ?? 'play');
       setCampaignSubTab('sheet');
@@ -4603,10 +4636,10 @@ export default function App() {
       const openMatches = openChar?.id === characterId;
       const openWasClean =
         Boolean(openMatches && openChar) &&
-        savedSnapshotJsonRef.current === JSON.stringify(openChar);
+        editVersionRef.current === savedVersionRef.current;
 
       const baseForSave = openMatches && openWasClean && openChar ? openChar : targetRec.data;
-      const maxHp = computeCharacterSheet(baseForSave, compendium).maxHp;
+      const maxHp = computeCharacterSheetCore(baseForSave, compendium).maxHp;
       const nextState = applyCharacterVitalsAction(baseForSave, maxHp, action);
       if (nextState === baseForSave) return;
 
@@ -4626,7 +4659,8 @@ export default function App() {
       savedCharactersRef.current = nextRecords;
       setSavedCharacters(nextRecords);
 
-      // Keep currently open character & savedSnapshotJson synchronized so no false unsaved warning fires
+      // Keep currently open character & baseline synchronized so no false unsaved warning fires
+      let saveEditVersion = editVersionRef.current;
       if (openMatches && openChar) {
         const vitalsPatch: Partial<CharacterState> = {
           currentHp: nextState.currentHp,
@@ -4635,20 +4669,11 @@ export default function App() {
           concentratingSpell: nextState.concentratingSpell,
         };
         if (openWasClean) {
-          latestCharacterRef.current = nextState;
-          setCharacter(nextState);
-          const nextJson = JSON.stringify(nextState);
-          savedSnapshotJsonRef.current = nextJson;
-          setSavedSnapshotJson(nextJson);
+          setCleanCharacter(nextState);
+          saveEditVersion = editVersionRef.current;
         } else {
           const mergedOpen: CharacterState = { ...openChar, ...vitalsPatch };
-          latestCharacterRef.current = mergedOpen;
-          setCharacter(mergedOpen);
-          const patchedSnap = patchSnapshotJsonFields(savedSnapshotJsonRef.current, vitalsPatch);
-          if (patchedSnap !== null) {
-            savedSnapshotJsonRef.current = patchedSnap;
-            setSavedSnapshotJson(patchedSnap);
-          }
+          patchOpenCharacterPreservingDirty(mergedOpen, vitalsPatch);
         }
         if (nextState.currentHp !== null && nextState.currentHp <= 0) {
           setConcentrationPrompt(null);
@@ -4658,33 +4683,36 @@ export default function App() {
       try {
         const res = await saveCharacter(nextState, currentUsername);
         setStorageMode(res.backend);
+        recordSavedSignature(res.record);
         if (vitalsWriteSeqRef.current[characterId] !== seq) return;
 
+        const preserveLiveRef =
+          openWasClean &&
+          editVersionRef.current === saveEditVersion &&
+          latestCharacterRef.current?.id === res.record.id;
+        const syncedRec: StoredCharacterRecord =
+          preserveLiveRef && latestCharacterRef.current
+            ? { ...res.record, data: latestCharacterRef.current }
+            : res.record;
         const syncedRecords = savedCharactersRef.current.map((r) =>
-          r.id === res.record.id ? res.record : r
+          r.id === res.record.id ? syncedRec : r
         );
         savedCharactersRef.current = syncedRecords;
         setSavedCharacters(syncedRecords);
 
         if (latestCharacterRef.current?.id === res.record.id) {
-          if (openWasClean) {
-            latestCharacterRef.current = res.record.data;
-            setCharacter(res.record.data);
-            const syncedJson = JSON.stringify(res.record.data);
-            savedSnapshotJsonRef.current = syncedJson;
-            setSavedSnapshotJson(syncedJson);
-          } else {
-            const vitalsPatch: Partial<CharacterState> = {
+          if (preserveLiveRef) {
+            savedVersionRef.current = saveEditVersion;
+            setSavedVersion(saveEditVersion);
+            savedBaselineRef.current = latestCharacterRef.current;
+          } else if (savedBaselineRef.current && savedBaselineRef.current.id === res.record.id) {
+            savedBaselineRef.current = {
+              ...savedBaselineRef.current,
               currentHp: res.record.data.currentHp,
               tempHp: res.record.data.tempHp,
               deathSaves: { ...res.record.data.deathSaves },
               concentratingSpell: res.record.data.concentratingSpell,
             };
-            const patchedSnap = patchSnapshotJsonFields(savedSnapshotJsonRef.current, vitalsPatch);
-            if (patchedSnap !== null) {
-              savedSnapshotJsonRef.current = patchedSnap;
-              setSavedSnapshotJson(patchedSnap);
-            }
           }
         }
 
@@ -4707,7 +4735,17 @@ export default function App() {
         );
       }
     },
-    [compendium, campaigns, activeCampaign, currentUsername, broadcastSavedVitals, flashStatus]
+    [
+      compendium,
+      campaigns,
+      activeCampaign,
+      currentUsername,
+      setCleanCharacter,
+      patchOpenCharacterPreservingDirty,
+      recordSavedSignature,
+      broadcastSavedVitals,
+      flashStatus,
+    ]
   );
 
   const handleRefreshActiveCampaign = useCallback(async () => {

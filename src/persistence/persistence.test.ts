@@ -25,11 +25,15 @@ class MemoryStorage implements Storage {
 }
 
 const mockFrom = vi.fn();
+const mockChannel = vi.fn();
+const mockRemoveChannel = vi.fn();
 
 vi.mock('./supabaseClient', () => ({
   isSupabaseConfigured: true,
   supabase: {
     from: (...args: unknown[]) => mockFrom(...args),
+    channel: (...args: unknown[]) => mockChannel(...args),
+    removeChannel: (...args: unknown[]) => mockRemoveChannel(...args),
   },
 }));
 
@@ -46,11 +50,15 @@ import {
   isPendingTransferRecipient,
   isVisibleStandaloneCharacter,
   listCharacters,
+  markCharacterRealtimeEventSeen,
   normalizeCampaignId,
   normalizeCharacterEditors,
   requestCharacterTransfer,
+  resetSharedCharactersRealtimeForTests,
   resetSupabaseSchemaProbe,
   saveCharacter,
+  subscribeToCampaignSync,
+  subscribeToUserCharacters,
   updateCharacterEditors,
   type StoredCharacterRecord,
 } from './storage';
@@ -2055,5 +2063,116 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
       { roll: null, used: true },
       { roll: 17, used: false },
     ]);
+  });
+
+  it('consolidates public.characters Realtime into one shared subscription with fan-out and (id, updated_at) deduplication', () => {
+    resetSharedCharactersRealtimeForTests();
+
+    type FakeChannel = {
+      name: string;
+      pgHandlers: Array<(payload: Record<string, unknown>) => void>;
+      on: (
+        kind: string,
+        filter: Record<string, unknown>,
+        cb: (payload: Record<string, unknown>) => void
+      ) => FakeChannel;
+      subscribe: (cb?: (status: string) => void) => FakeChannel;
+      send: ReturnType<typeof vi.fn>;
+    };
+
+    const createdChannels: FakeChannel[] = [];
+    mockChannel.mockImplementation((name: string) => {
+      const ch: FakeChannel = {
+        name,
+        pgHandlers: [],
+        on(kind, _filter, cb) {
+          if (kind === 'postgres_changes') this.pgHandlers.push(cb);
+          return this;
+        },
+        subscribe(cb) {
+          cb?.('SUBSCRIBED');
+          return this;
+        },
+        send: vi.fn().mockResolvedValue('ok'),
+      };
+      createdChannels.push(ch);
+      return ch;
+    });
+
+    const campaignUpserts: StoredCharacterRecord[] = [];
+    const userUpserts: StoredCharacterRecord[] = [];
+    const campaignDeletes: string[] = [];
+    const userDeletes: string[] = [];
+
+    const campHandle = subscribeToCampaignSync('camp-rt-1', {
+      onUpsert: (rec) => campaignUpserts.push(rec),
+      onDelete: (id) => campaignDeletes.push(id),
+      onVitalsBroadcast: () => {},
+    });
+    const unsubUser = subscribeToUserCharacters('liam', {
+      onUpsert: (rec) => userUpserts.push(rec),
+      onDelete: (id) => userDeletes.push(id),
+    });
+
+    try {
+      // Only ONE postgres_changes channel should exist on public.characters
+      const sharedChannels = createdChannels.filter((c) => c.name === 'characters-shared-sync');
+      expect(sharedChannels).toHaveLength(1);
+      expect(sharedChannels[0].pgHandlers).toHaveLength(1);
+
+      const emitPg = (payload: Record<string, unknown>) => {
+        for (const h of sharedChannels[0].pgHandlers) h(payload);
+      };
+
+      const rowV1 = {
+        id: 'char-rt-1',
+        name: 'Lyra',
+        campaign_id: 'camp-rt-1',
+        username: 'liam',
+        editor_usernames: [],
+        data: makeTestCharacter({ id: 'char-rt-1', campaignId: 'camp-rt-1', currentHp: 18 }),
+        updated_at: '2026-06-01T10:00:00.000Z',
+      };
+
+      // 1. Single event fans out to BOTH campaign and user subscribers
+      emitPg({ eventType: 'UPDATE', new: rowV1, old: { id: 'char-rt-1', campaign_id: 'camp-rt-1' } });
+      expect(campaignUpserts).toHaveLength(1);
+      expect(userUpserts).toHaveLength(1);
+
+      // 2. Duplicate delivery with identical (id, updated_at) is dropped immediately
+      emitPg({ eventType: 'UPDATE', new: rowV1, old: { id: 'char-rt-1', campaign_id: 'camp-rt-1' } });
+      expect(campaignUpserts).toHaveLength(1);
+      expect(userUpserts).toHaveLength(1);
+
+      // 3. Pre-marked local save signature suppresses the delayed Postgres WAL self-echo
+      const rowV2 = {
+        ...rowV1,
+        data: makeTestCharacter({ id: 'char-rt-1', campaignId: 'camp-rt-1', currentHp: 12 }),
+        updated_at: '2026-06-01T10:00:05.000Z',
+      };
+      markCharacterRealtimeEventSeen(rowV2.id, rowV2.updated_at);
+      emitPg({ eventType: 'UPDATE', new: rowV2, old: { id: 'char-rt-1', campaign_id: 'camp-rt-1' } });
+      expect(campaignUpserts).toHaveLength(1);
+      expect(userUpserts).toHaveLength(1);
+
+      // 4. Genuine remote update with newer updated_at is delivered to both subscribers
+      const rowV3 = {
+        ...rowV1,
+        data: makeTestCharacter({ id: 'char-rt-1', campaignId: 'camp-rt-1', currentHp: 9 }),
+        updated_at: '2026-06-01T10:00:10.000Z',
+      };
+      emitPg({ eventType: 'UPDATE', new: rowV3, old: { id: 'char-rt-1', campaign_id: 'camp-rt-1' } });
+      expect(campaignUpserts).toHaveLength(2);
+      expect(userUpserts).toHaveLength(2);
+      expect(campaignUpserts[1].data.currentHp).toBe(9);
+
+      // 5. Unsubscribing one subscriber keeps the shared channel alive; unsubscribing both removes it
+      unsubUser();
+      expect(mockRemoveChannel).not.toHaveBeenCalledWith(sharedChannels[0]);
+      campHandle.unsubscribe();
+      expect(mockRemoveChannel).toHaveBeenCalledWith(sharedChannels[0]);
+    } finally {
+      resetSharedCharactersRealtimeForTests();
+    }
   });
 });

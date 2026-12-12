@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, ChevronUp, Search, X } from 'lucide-react';
 import type { AbilityKey, CompendiumFeat } from '../types/compendium';
 import type {
@@ -25,7 +25,7 @@ interface ChoiceSlotCardProps {
   onUpdateBonusFeatAbility: (ability: AbilityKey) => void;
 }
 
-export function ChoiceSlotCard({
+export const ChoiceSlotCard = memo(function ChoiceSlotCard({
   slot,
   state,
   abilities,
@@ -967,4 +967,4 @@ export function ChoiceSlotCard({
       )}
     </div>
   );
-}
+});
