@@ -541,9 +541,23 @@ export function BuilderPane({
       {/* Identity, Ruleset, Species (+ Sub-Option/Lineage) & Background */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
         <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Character
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+              Character
+            </h2>
+            {sheet.multiclassWarnings.length > 0 && (
+              <span
+                title={sheet.multiclassWarnings.join(' · ')}
+                className="inline-flex items-center gap-1 rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200"
+              >
+                <AlertTriangle className="h-2.5 w-2.5 text-zinc-300" />
+                <span>
+                  {sheet.multiclassWarnings.length} Multiclass{' '}
+                  {sheet.multiclassWarnings.length === 1 ? 'Warning' : 'Warnings'}
+                </span>
+              </span>
+            )}
+          </div>
 
           <div className="flex items-center gap-2">
             {/* Compact Sourcebook Filter Popover */}
@@ -741,6 +755,7 @@ export function BuilderPane({
               )}
             </div>
             <select
+              aria-label="Species / Race"
               value={sheet.state.speciesId ?? ''}
               onChange={(e) => onChangeSpecies(e.target.value || null)}
               className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
@@ -768,6 +783,7 @@ export function BuilderPane({
               )}
             </div>
             <select
+              aria-label="Background"
               value={sheet.state.backgroundId ?? ''}
               onChange={(e) => onChangeBackground(e.target.value || null)}
               className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
@@ -986,6 +1002,7 @@ export function BuilderPane({
                   <div className="flex items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-1 sm:col-span-3">
                     <button
                       type="button"
+                      aria-label={`Decrease Class ${idx + 1} level`}
                       disabled={entry.level <= 1}
                       onClick={() =>
                         onUpdateClassEntry(idx, { level: Math.max(1, entry.level - 1) })
@@ -999,6 +1016,7 @@ export function BuilderPane({
                     </span>
                     <button
                       type="button"
+                      aria-label={`Increase Class ${idx + 1} level`}
                       disabled={entry.level >= maxForThisRow}
                       onClick={() =>
                         onUpdateClassEntry(idx, {
@@ -1020,6 +1038,29 @@ export function BuilderPane({
             );
           })}
         </div>
+
+        {sheet.multiclassWarnings.length > 0 && (
+          <div
+            role="alert"
+            aria-label="Multiclass prerequisite warnings"
+            className="mt-3 rounded-lg border border-zinc-600/90 bg-zinc-950/90 px-3 py-2.5 text-xs text-zinc-200"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-medium text-zinc-100">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-zinc-300" />
+                <span>Multiclass Prerequisites Unmet</span>
+              </div>
+              <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-500">
+                Informational · DM Waiver OK
+              </span>
+            </div>
+            <ul className="mt-1.5 space-y-0.5 pl-5 text-[11px] text-zinc-300 list-disc">
+              {sheet.multiclassWarnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       {/* Base Ability Scores */}

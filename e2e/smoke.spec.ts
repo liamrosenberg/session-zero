@@ -1,0 +1,332 @@
+import fs from 'node:fs/promises';
+import { expect, test, type Page } from '@playwright/test';
+
+async function stubOfflineAndOpenStandalone(page: Page, mode: 'edit' | 'play' = 'edit') {
+  // Never allow any external Supabase traffic during E2E runs
+  await page.route(/supabase\.(co|in)/i, (route) => route.abort());
+
+  await page.goto('/');
+
+  // Wait for compendium to finish loading and top nav to mount
+  const standaloneBtn = page.getByRole('button', { name: /^Standalone/i });
+  await expect(standaloneBtn).toBeVisible({ timeout: 15_000 });
+  await standaloneBtn.click();
+
+  const modeGroup = page.getByRole('group', { name: 'Character sheet mode' });
+  await expect(modeGroup).toBeVisible();
+
+  if (mode === 'edit') {
+    await modeGroup.getByRole('button', { name: /^Edit$/i }).click();
+    await expect(page.getByPlaceholder('Character name')).toBeVisible();
+  } else {
+    await modeGroup.getByRole('button', { name: /^Play$/i }).click();
+  }
+}
+
+async function saveActiveCharacter(page: Page) {
+  const saveBtn = page.getByRole('button', { name: /^(Save|Saved|Saving…)$/ });
+  await expect(saveBtn).toBeVisible();
+  const label = (await saveBtn.textContent())?.trim();
+  if (label === 'Save') {
+    await saveBtn.click();
+  }
+  await expect(page.getByRole('button', { name: /^Saved$/ })).toBeVisible();
+}
+
+test.describe('Session Zero Core E2E Smoke Suite', () => {
+  test('1. Boot & Character Creation (zero console/page errors)', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => {
+      pageErrors.push(err.message);
+    });
+
+    await stubOfflineAndOpenStandalone(page, 'edit');
+
+    // Create a fresh 2024 character
+    await page.getByRole('button', { name: /^New$/i }).click();
+    await page.getByRole('button', { name: '2024', exact: true }).click();
+
+    const nameInput = page.getByPlaceholder('Character name');
+    await nameInput.fill('Elandra Voss');
+    await nameInput.blur();
+
+    await page.getByLabel('Species / Race').selectOption('elf-xphb');
+    await page.getByLabel('Class 1', { exact: true }).selectOption('fighter-xphb');
+
+    // Verify computed sheet reflects updated identity, class, and core stats
+    await expect(page.getByRole('heading', { name: 'Elandra Voss' })).toBeVisible();
+    await expect(page.getByText(/Fighter 1/)).toBeVisible();
+    await expect(page.getByText(/\+2/).first()).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('2. Multiclass Warning Banner appears on unmet prereqs and clears when met (1d)', async ({
+    page,
+  }) => {
+    await stubOfflineAndOpenStandalone(page, 'edit');
+    await page.getByRole('button', { name: '2024', exact: true }).click();
+
+    // Ensure starting Fighter with STR 15 and INT 12 (fails Wizard INT 13+ prerequisite)
+    await page.getByLabel('Class 1', { exact: true }).selectOption('fighter-xphb');
+    const intInput = page.getByLabel('INT base score');
+    await intInput.fill('12');
+    await intInput.press('Enter');
+
+    // Add Wizard as second class
+    await page.getByRole('button', { name: 'Add Class' }).click();
+    await page.getByLabel('Class 2', { exact: true }).selectOption('wizard-xphb');
+
+    const warningAlert = page.getByRole('alert', { name: 'Multiclass prerequisite warnings' });
+    await expect(warningAlert).toBeVisible();
+    await expect(warningAlert).toContainText(/Multiclass Prerequisites Unmet/i);
+    await expect(warningAlert).toContainText(/Wizard.*INT 13/i);
+    await expect(page.getByText(/1 Multiclass Warning/i)).toBeVisible();
+
+    // Raise INT to 13 -> warning clears automatically
+    await intInput.fill('13');
+    await intInput.press('Enter');
+
+    await expect(warningAlert).toBeHidden();
+    await expect(page.getByText(/1 Multiclass Warning/i)).toBeHidden();
+  });
+
+  test('3. Play Mode <-> Edit Mode, live HP/resource tracking, rest & reload persistence', async ({
+    page,
+  }) => {
+    await stubOfflineAndOpenStandalone(page, 'edit');
+    await page.getByRole('button', { name: '2024', exact: true }).click();
+
+    const nameInput = page.getByPlaceholder('Character name');
+    await nameInput.fill('Kaelen Stone');
+    await nameInput.blur();
+    await page.getByLabel('Class 1', { exact: true }).selectOption('fighter-xphb');
+
+    // Switch to Play Mode
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Play$/i })
+      .click();
+
+    const currentHpInput = page.getByLabel('Current');
+    await expect(currentHpInput).toBeVisible();
+    const initialHp = Number(await currentHpInput.inputValue());
+    expect(initialHp).toBeGreaterThanOrEqual(8);
+
+    // Apply 5 damage, then heal 2
+    const deltaInput = page.getByLabel('Damage or Heal amount');
+    await deltaInput.fill('5');
+    await page.getByRole('button', { name: 'Damage', exact: true }).click();
+    await expect(currentHpInput).toHaveValue(String(initialHp - 5));
+
+    await deltaInput.fill('2');
+    await page.getByRole('button', { name: 'Heal', exact: true }).click();
+    await expect(currentHpInput).toHaveValue(String(initialHp - 3));
+
+    // Expend 1 class resource pip (Fighter Second Wind)
+    const availablePip = page.getByTitle('Available — click to expend').first();
+    await expect(availablePip).toBeVisible();
+    await availablePip.click();
+    await expect(page.getByTitle('Expended — click to restore').first()).toBeVisible();
+
+    // Save and reload page -> state persists via localStorage
+    await saveActiveCharacter(page);
+    await page.reload();
+
+    const standaloneBtn = page.getByRole('button', { name: /^Standalone/i });
+    await expect(standaloneBtn).toBeVisible({ timeout: 15_000 });
+    await standaloneBtn.click();
+
+    await expect(page.getByRole('heading', { name: 'Kaelen Stone' })).toBeVisible();
+    await expect(page.getByLabel('Current')).toHaveValue(String(initialHp - 3));
+    await expect(page.getByTitle('Expended — click to restore').first()).toBeVisible();
+
+    // Long Rest restores HP and expended resource pips
+    await page.getByRole('button', { name: 'Long Rest' }).click();
+    await expect(page.getByLabel('Current')).toHaveValue(String(initialHp));
+    await expect(page.getByTitle('Expended — click to restore')).toHaveCount(0);
+  });
+
+  test('4. Wizard Dual Spellbook (Edit Mode cap) & Play Mode Scroll Copy', async ({ page }) => {
+    await stubOfflineAndOpenStandalone(page, 'edit');
+    await page.getByRole('button', { name: '2024', exact: true }).click();
+
+    const nameInput = page.getByPlaceholder('Character name');
+    await nameInput.fill('Talia Quill');
+    await nameInput.blur();
+    await page.getByLabel('Class 1', { exact: true }).selectOption('wizard-xphb');
+
+    // Verify Level-Up Spellbook cap & picker in Edit Mode
+    await expect(page.getByRole('heading', { name: 'Level-Up Spellbook' })).toBeVisible();
+    await expect(page.getByText('0 / 6 Spells')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Add Level-Up Spell' }).click();
+    await page.getByPlaceholder('Search Wizard level-up spells...').fill('Shield');
+    await page.getByTitle('Add Shield to Level-Up Spellbook').first().click();
+
+    await expect(page.getByText('1 / 6 Spells')).toBeVisible();
+
+    // Switch to Play Mode -> Spellcasting tab -> transcribe scroll via Copy Spell
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Play$/i })
+      .click();
+    await page
+      .getByRole('navigation', { name: 'Character sheet tabs' })
+      .getByRole('button', { name: /^Spellcasting/i })
+      .click();
+
+    await page.getByRole('button', { name: 'Copy Spell' }).click();
+    await page
+      .getByPlaceholder('Search Wizard spells to transcribe from scroll or book...')
+      .fill('Detect Magic');
+    await page.getByRole('button', { name: /^Copy$/ }).first().click();
+
+    const copiedTab = page.getByRole('button', { name: /^Copied \(1\)$/ });
+    await expect(copiedTab).toBeVisible();
+    await copiedTab.click();
+    await expect(page.getByText('Detect Magic').first()).toBeVisible();
+  });
+
+  test('5. Druid Wild Shape Known Forms picker, lazy stat block & Transform / Revert', async ({
+    page,
+  }) => {
+    await stubOfflineAndOpenStandalone(page, 'edit');
+    await page.getByRole('button', { name: '2024', exact: true }).click();
+
+    const nameInput = page.getByPlaceholder('Character name');
+    await nameInput.fill('Rowan Moss');
+    await nameInput.blur();
+
+    // Build Level 2 2024 Druid to unlock Wild Shape Known Forms
+    await page.getByLabel('Class 1', { exact: true }).selectOption('druid-xphb');
+    await page.getByLabel('Increase Class 1 level').click();
+
+    // Switch to Play Mode so Transform / Revert controls are visible
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Play$/i })
+      .click();
+
+    await expect(page.getByRole('heading', { name: 'Wild Shape Known Forms' })).toBeVisible();
+    await expect(page.getByText(/Known Forms: 0 \/ 4/)).toBeVisible();
+
+    // Open Beast picker, search Wolf, and add it
+    await page.getByRole('button', { name: 'Add Beast Form' }).click();
+    const beastSearch = page.getByPlaceholder(/Search eligible Beasts/i);
+    await expect(beastSearch).toBeVisible();
+    await beastSearch.fill('Wolf');
+
+    const wolfOption = page.getByRole('button', { name: /^Wolf\b/i }).first();
+    await expect(wolfOption).toBeVisible();
+    await wolfOption.click();
+
+    await expect(page.getByText(/Known Forms: 1 \/ 4/)).toBeVisible();
+
+    // Open lazy-loaded Beast stat block
+    await page.getByRole('button', { name: 'Stat Block' }).first().click();
+    await expect(page.getByText(/Bite/i).first()).toBeVisible();
+
+    // Transform -> Active Wild Shape banner appears -> Revert clears it
+    await page.getByRole('button', { name: 'Transform', exact: true }).first().click();
+    await expect(page.getByText('Active Wild Shape')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Revert', exact: true }).first().click();
+    await expect(page.getByText('Active Wild Shape')).toBeHidden();
+  });
+
+  test('6. JSON Export & Import round-trip preserves HP edits and Copied Spells', async ({
+    page,
+  }, testInfo) => {
+    await stubOfflineAndOpenStandalone(page, 'edit');
+    await page.getByRole('button', { name: '2024', exact: true }).click();
+
+    const nameInput = page.getByPlaceholder('Character name');
+    await nameInput.fill('Vespera Night');
+    await nameInput.blur();
+    await page.getByLabel('Class 1', { exact: true }).selectOption('wizard-xphb');
+
+    // Add a Level-Up spell
+    await page.getByRole('button', { name: 'Add Level-Up Spell' }).click();
+    await page.getByPlaceholder('Search Wizard level-up spells...').fill('Magic Missile');
+    await page.getByTitle('Add Magic Missile to Level-Up Spellbook').first().click();
+
+    // Switch to Play Mode, apply damage, and transcribe a Copied Spell
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Play$/i })
+      .click();
+
+    const currentHpInput = page.getByLabel('Current');
+    const startHp = Number(await currentHpInput.inputValue());
+    await page.getByLabel('Damage or Heal amount').fill('3');
+    await page.getByRole('button', { name: 'Damage', exact: true }).click();
+    const expectedHp = startHp - 3;
+    await expect(currentHpInput).toHaveValue(String(expectedHp));
+
+    await page
+      .getByRole('navigation', { name: 'Character sheet tabs' })
+      .getByRole('button', { name: /^Spellcasting/i })
+      .click();
+    await page.getByRole('button', { name: 'Copy Spell' }).click();
+    await page
+      .getByPlaceholder('Search Wizard spells to transcribe from scroll or book...')
+      .fill('Detect Magic');
+    await page.getByRole('button', { name: /^Copy$/ }).first().click();
+    await expect(page.getByRole('button', { name: /^Copied \(1\)$/ })).toBeVisible();
+
+    await saveActiveCharacter(page);
+
+    // Export JSON via TopBar More menu
+    await page.getByRole('button', { name: 'More character actions' }).click();
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('menuitem', { name: 'Export JSON' }).click();
+    const download = await downloadPromise;
+
+    const exportPath = testInfo.outputPath('vespera-night.json');
+    await download.saveAs(exportPath);
+    const exportedJson = JSON.parse(await fs.readFile(exportPath, 'utf8'));
+    expect(exportedJson.data.name).toBe('Vespera Night');
+    expect(exportedJson.data.currentHp).toBe(expectedHp);
+    expect(exportedJson.data.copiedSpells.length).toBe(1);
+
+    // Wipe localStorage and reload to prove clean-slate import restores everything from the JSON alone
+    await page.evaluate(() => window.localStorage.clear());
+    await page.reload();
+
+    const standaloneBtn = page.getByRole('button', { name: /^Standalone/i });
+    await expect(standaloneBtn).toBeVisible({ timeout: 15_000 });
+    await standaloneBtn.click();
+    await expect(page.getByRole('heading', { name: 'Vespera Night' })).toBeHidden();
+
+    // Import the exported JSON via TopBar More menu
+    await page.getByRole('button', { name: 'More character actions' }).click();
+    const fileChooserPromise = page.waitForEvent('filechooser');
+    await page.getByRole('menuitem', { name: 'Import JSON' }).click();
+    const fileChooser = await fileChooserPromise;
+    await fileChooser.setFiles(exportPath);
+
+    // Verify imported character retains name, HP edit, and Copied Spell without data loss
+    await expect(page.getByRole('heading', { name: 'Vespera Night' })).toBeVisible();
+    await expect(page.getByLabel('Current')).toHaveValue(String(expectedHp));
+
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Play$/i })
+      .click();
+    await page
+      .getByRole('navigation', { name: 'Character sheet tabs' })
+      .getByRole('button', { name: /^Spellcasting/i })
+      .click();
+    const copiedFilter = page.getByRole('button', { name: /^Copied \(1\)$/ });
+    await expect(copiedFilter).toBeVisible();
+    await copiedFilter.click();
+    await expect(page.getByText('Detect Magic').first()).toBeVisible();
+  });
+});

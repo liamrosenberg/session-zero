@@ -19,3 +19,5 @@ dist-ssr/
 Thumbs.db
 .vite/
 coverage/
+playwright-report/
+test-results/
