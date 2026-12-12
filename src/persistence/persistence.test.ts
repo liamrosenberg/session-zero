@@ -2023,4 +2023,37 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     ]);
     expect(tierOverflowWiz.copiedSpells).toEqual(['l2_5', 'l2_6', 'l3_illegal']);
   });
+
+  it('rejects Infinity / -Infinity in normalizer numeric fields (moonBeastHp, companionHp, companionHpById, portentDice)', () => {
+    const normalized = normalizeCharacterState({
+      ...makeTestCharacter(),
+      subclassTrackers: {
+        moonBeastHpCurrent: Infinity,
+        moonBeastHpMax: -Infinity,
+        companionHp: Infinity,
+        companionHpById: {
+          'steel-defender': Infinity,
+          'wildfire-spirit': -Infinity,
+          'drake-companion': 25,
+        },
+        portentDice: [
+          { roll: Infinity, used: false },
+          { roll: -Infinity, used: true },
+          { roll: 17, used: false },
+        ],
+      },
+    });
+
+    expect(normalized.subclassTrackers?.moonBeastHpCurrent).toBeUndefined();
+    expect(normalized.subclassTrackers?.moonBeastHpMax).toBeUndefined();
+    expect(normalized.subclassTrackers?.companionHp).toBeUndefined();
+    expect(normalized.subclassTrackers?.companionHpById).toEqual({
+      'drake-companion': 25,
+    });
+    expect(normalized.subclassTrackers?.portentDice).toEqual([
+      { roll: null, used: false },
+      { roll: null, used: true },
+      { roll: 17, used: false },
+    ]);
+  });
 });

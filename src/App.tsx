@@ -103,11 +103,13 @@ import {
   parseImportedCharacterJson,
 } from './persistence/exportImport';
 import { TopBar, type AppViewMode, type SheetMode } from './components/TopBar';
-import { SheetPane } from './components/SheetPane';
 import { CampaignHub } from './components/CampaignHub';
 import { SplitFlapLoader } from './components/SplitFlapLoader';
 import type { CampaignSubTab } from './components/CampaignView';
 
+const SheetPane = lazy(() =>
+  import('./components/SheetPane').then((m) => ({ default: m.SheetPane }))
+);
 const BuilderPane = lazy(() =>
   import('./components/BuilderPane').then((m) => ({ default: m.BuilderPane }))
 );
@@ -4809,41 +4811,49 @@ export default function App() {
               : ''}
             {' '}or shared sheet editors can edit).
           </div>
-          <SheetPane
-            key={`ro-${character.id}`}
-            sheet={sheet}
-            concentrationPrompt={null}
-            layoutMode="play"
-            readOnly
-            campaignAllowedSources={activeCharacterCampaign?.allowed_sources ?? null}
-            onExportCharacter={() => handleExportCharacter(character)}
-            onToggleHeroicInspiration={NOOP}
-            onToggleBuff={NOOP}
-            onToggleConcentration={NOOP}
-            onDropConcentration={NOOP}
-            onDismissConcentrationPrompt={NOOP}
-            onSetCurrentHp={NOOP}
-            onSetTempHp={NOOP}
-            onApplyDamage={NOOP}
-            onApplyHeal={NOOP}
-            onToggleDeathSave={NOOP}
-            onResetDeathSaves={NOOP}
-            onAddCondition={NOOP}
-            onRemoveCondition={NOOP}
-            onSetExhaustion={NOOP}
-            onSetResourceExpended={NOOP}
-            onAddCustomResource={NOOP}
-            onUpdateCustomResource={NOOP}
-            onDeleteCustomResource={NOOP}
-            onSpendHitDie={NOOP}
-            onAdjustHitDie={NOOP}
-            onToggleSpellSlot={NOOP}
-            onTogglePactSlot={NOOP}
-            onToggleMysticArcanum={NOOP}
-            onToggleWizardPrepared={NOOP}
-            onShortRest={NOOP}
-            onLongRest={NOOP}
-          />
+          <Suspense
+            fallback={
+              <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+                Loading character sheet...
+              </div>
+            }
+          >
+            <SheetPane
+              key={`ro-${character.id}`}
+              sheet={sheet}
+              concentrationPrompt={null}
+              layoutMode="play"
+              readOnly
+              campaignAllowedSources={activeCharacterCampaign?.allowed_sources ?? null}
+              onExportCharacter={() => handleExportCharacter(character)}
+              onToggleHeroicInspiration={NOOP}
+              onToggleBuff={NOOP}
+              onToggleConcentration={NOOP}
+              onDropConcentration={NOOP}
+              onDismissConcentrationPrompt={NOOP}
+              onSetCurrentHp={NOOP}
+              onSetTempHp={NOOP}
+              onApplyDamage={NOOP}
+              onApplyHeal={NOOP}
+              onToggleDeathSave={NOOP}
+              onResetDeathSaves={NOOP}
+              onAddCondition={NOOP}
+              onRemoveCondition={NOOP}
+              onSetExhaustion={NOOP}
+              onSetResourceExpended={NOOP}
+              onAddCustomResource={NOOP}
+              onUpdateCustomResource={NOOP}
+              onDeleteCustomResource={NOOP}
+              onSpendHitDie={NOOP}
+              onAdjustHitDie={NOOP}
+              onToggleSpellSlot={NOOP}
+              onTogglePactSlot={NOOP}
+              onToggleMysticArcanum={NOOP}
+              onToggleWizardPrepared={NOOP}
+              onShortRest={NOOP}
+              onLongRest={NOOP}
+            />
+          </Suspense>
         </div>
       );
     }
@@ -4851,8 +4861,15 @@ export default function App() {
     if (effectiveSheetMode === 'play') {
       return (
         <div className="mx-auto max-w-5xl">
-          <SheetPane
-            key={`play-${character.id}`}
+          <Suspense
+            fallback={
+              <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+                Loading character sheet...
+              </div>
+            }
+          >
+            <SheetPane
+              key={`play-${character.id}`}
             sheet={sheet}
             concentrationPrompt={concentrationPrompt}
             layoutMode="play"
@@ -4933,7 +4950,8 @@ export default function App() {
             onResetResourceWithNotice={handleResetResourceWithNotice}
             onShortRest={handleShortRest}
             onLongRest={handleLongRest}
-          />
+            />
+          </Suspense>
         </div>
       );
     }
@@ -4994,8 +5012,15 @@ export default function App() {
         </div>
 
         <div className="lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-height,96px)+0.75rem)] lg:z-10 lg:max-h-[calc(100vh-var(--topbar-height,96px)-1.5rem)] lg:overflow-y-auto lg:pr-1">
-          <SheetPane
-            key={`edit-${character.id}`}
+          <Suspense
+            fallback={
+              <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+                Loading character sheet...
+              </div>
+            }
+          >
+            <SheetPane
+              key={`edit-${character.id}`}
               sheet={sheet}
               concentrationPrompt={concentrationPrompt}
               layoutMode="edit"
@@ -5061,6 +5086,7 @@ export default function App() {
               onShortRest={handleShortRest}
               onLongRest={handleLongRest}
             />
+          </Suspense>
         </div>
       </div>
     );
@@ -5242,7 +5268,7 @@ export default function App() {
             onUpdateInitiative={handleUpdateInitiative}
             onUpdateLinkedCharacterVitals={handleUpdateLinkedCharacterVitals}
             onRefreshCampaign={handleRefreshActiveCampaign}
-            sheetSlot={renderCharacterWorkspace(isReadOnlySheet)}
+            sheetSlot={campaignSubTab === 'sheet' ? renderCharacterWorkspace(isReadOnlySheet) : null}
           />
         </Suspense>
       ) : (

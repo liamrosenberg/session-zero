@@ -8,6 +8,7 @@ import type {
   Ruleset,
   SpeciesSubOption,
 } from '../types/compendium';
+import { applyCrossSlotDeduplication } from '../engine/constants';
 import type { ChoiceOption, ChoiceSlot } from '../types/character';
 
 /** 2024 (5.5e) Standard Languages */
@@ -447,24 +448,7 @@ export function buildLanguageChoiceSlots(
     [...fixedLanguages, ...customLanguages].map((l) => normalizeLanguageName(l).toLowerCase())
   );
 
-  // Gather selections per language slot so a pick in slot A disables that language in slot B
-  const chosenBySlot = new Map<string, Set<string>>();
-  for (const spec of choiceSpecs) {
-    const picked = (selections[spec.id] ?? [])
-      .map(normalizeLanguageName)
-      .filter((l) => l && !isPlaceholderLanguageString(l))
-      .slice(0, spec.maxSelections);
-    chosenBySlot.set(spec.id, new Set(picked.map((l) => l.toLowerCase())));
-  }
-
-  return choiceSpecs.map((spec): ChoiceSlot => {
-    const mySelected = chosenBySlot.get(spec.id) ?? new Set<string>();
-    const chosenElsewhere = new Set<string>();
-    for (const [otherId, set] of chosenBySlot.entries()) {
-      if (otherId === spec.id) continue;
-      for (const langLower of set) chosenElsewhere.add(langLower);
-    }
-
+  const slots: ChoiceSlot[] = choiceSpecs.map((spec): ChoiceSlot => {
     let rawOptions: Array<{ name: string; group: 'Standard' | 'Rare' | 'Exotic' }> = [];
 
     if (spec.pool === 'restricted' && spec.from && spec.from.length > 0) {
@@ -485,24 +469,11 @@ export function buildLanguageChoiceSlots(
       rawOptions = [...std, ...sec];
     }
 
-    const options: ChoiceOption[] = rawOptions.map(({ name, group }) => {
-      const lower = name.toLowerCase();
-      const isSelectedHere = mySelected.has(lower);
-      const alreadyFixed = fixedLower.has(lower);
-      const alreadyElsewhere = chosenElsewhere.has(lower);
-      const disabled = !isSelectedHere && (alreadyFixed || alreadyElsewhere);
-      return {
-        id: name,
-        label: name,
-        group,
-        disabled,
-        disabledReason: alreadyFixed
-          ? 'Already known'
-          : alreadyElsewhere
-            ? 'Selected in another language slot'
-            : undefined,
-      };
-    });
+    const options: ChoiceOption[] = rawOptions.map(({ name, group }) => ({
+      id: name,
+      label: name,
+      group,
+    }));
 
     const hasSecondary = options.some((o) => o.group !== 'Standard');
     const secondaryCollapsible =
@@ -527,4 +498,18 @@ export function buildLanguageChoiceSlots(
       },
     };
   });
+
+  applyCrossSlotDeduplication(slots, selections, {
+    normalize: (l) => {
+      const norm = normalizeLanguageName(l);
+      return !norm || isPlaceholderLanguageString(norm) ? '' : norm.toLowerCase();
+    },
+    fixedSet: fixedLower,
+    fixedReason: 'Already known',
+    elsewhereReason: 'Selected in another language slot',
+    preserveSelectedHere: true,
+    capToMaxSelections: true,
+  });
+
+  return slots;
 }

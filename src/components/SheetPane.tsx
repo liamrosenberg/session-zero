@@ -39,10 +39,7 @@ import type {
 } from '../types/character';
 import type { MonsterStatBlock } from '../types/monster';
 import { loadMonsterStatBlock } from '../data/monsters';
-import {
-  computeWildShapeEffectiveAc,
-  get2024WildShapeLimits,
-} from '../rules/companions';
+import { computeWildShapeEffectiveAc } from '../rules/companions';
 import { filterAndRankBySearch } from '../utils/search';
 import {
   ABILITY_ORDER,
@@ -74,9 +71,12 @@ import {
 import type { CastSpellRequest, ConcentrationPromptState, ShortRestRequest } from '../App';
 import { CharacterCompanionsPanel } from './CharacterCompanionsPanel';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
-import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
 import { PlayModeInventoryTab } from './PlayModeInventoryTab';
 import { PlayModeNotesTab } from './PlayModeNotesTab';
+
+const MonsterStatBlockPanel = lazy(() =>
+  import('./MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
+);
 
 const ArcaneWardHudStrip = lazy(() =>
   import('./SubclassTrackers').then((m) => ({ default: m.ArcaneWardHudStrip }))
@@ -1294,6 +1294,31 @@ export function SheetPane({
   const [playCopySearch, setPlayCopySearch] = useState('');
   const [playCopyLevelFilter, setPlayCopyLevelFilter] = useState<'all' | number>('all');
 
+  const playCopyResults = useMemo(() => {
+    if (!playCopySpellOpen || !wizardCopyableSpells) return [];
+    const wizMaxLv = sheet.spellcasting.wizardMaxSpellLevel ?? 1;
+    const effectiveLv =
+      playCopyLevelFilter !== 'all' && playCopyLevelFilter > wizMaxLv
+        ? 'all'
+        : playCopyLevelFilter;
+    return filterAndRankBySearch(
+      wizardCopyableSpells.filter((sp) => effectiveLv === 'all' || sp.level === effectiveLv),
+      playCopySearch,
+      (sp) => sp.name,
+      {
+        getSecondary: (sp) => `${sp.school} ${sp.source}`,
+        getBoost: (sp) => (sp.edition === sheet.state.ruleset ? 10 : 0),
+      }
+    );
+  }, [
+    playCopySpellOpen,
+    wizardCopyableSpells,
+    playCopyLevelFilter,
+    playCopySearch,
+    sheet.spellcasting.wizardMaxSpellLevel,
+    sheet.state.ruleset,
+  ]);
+
   // Short Rest Hit Dice selector modal state
   const [shortRestOpen, setShortRestOpen] = useState(false);
   const [shortRestCounts, setShortRestCounts] = useState<Record<string, number>>({});
@@ -1411,7 +1436,7 @@ export function SheetPane({
   }, [sheet.state.id, hasSpellcastingBlockers]);
 
   // 2024 Druid Active Wild Shape state & lazy-loaded Beast stat block
-  const wildShapeLimits = useMemo(() => get2024WildShapeLimits(sheet), [sheet]);
+  const wildShapeLimits = sheet.wildShapeLimits2024;
   const activeWildShapeFormId = wildShapeLimits.unlocked
     ? sheet.state.activeWildShapeFormId ?? null
     : null;
@@ -1729,15 +1754,23 @@ export function SheetPane({
 
           {wildShapeBannerStatOpen && (
             <div className="mt-3 rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-              <MonsterStatBlockPanel
-                embedded
-                showDmBadge={false}
-                combatantName={activeWildShapeBlock?.name ?? activeWildShapeForm.name}
-                monsterId={activeWildShapeForm.monsterId}
-                statBlock={activeWildShapeBlock}
-                isLoading={activeWildShapeLoading}
-                error={activeWildShapeError}
-              />
+              <Suspense
+                fallback={
+                  <div className="py-4 text-center text-xs text-zinc-500">
+                    Loading stat block...
+                  </div>
+                }
+              >
+                <MonsterStatBlockPanel
+                  embedded
+                  showDmBadge={false}
+                  combatantName={activeWildShapeBlock?.name ?? activeWildShapeForm.name}
+                  monsterId={activeWildShapeForm.monsterId}
+                  statBlock={activeWildShapeBlock}
+                  isLoading={activeWildShapeLoading}
+                  error={activeWildShapeError}
+                />
+              </Suspense>
             </div>
           )}
         </div>
@@ -2223,32 +2256,19 @@ export function SheetPane({
                   <span className="font-medium uppercase tracking-wider text-[10px] text-zinc-500">
                     Death Saves
                   </span>
-                  {sheet.state.ruleset === '2014' && sheet.state.exhaustion >= 3 && (
+                  {sheet.deathSaveMeta.badges.map((badge) => (
                     <span
-                      title={`Disadvantage on Death Saves (Exhaustion Lv ${sheet.state.exhaustion})`}
-                      className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+                      key={badge.label}
+                      title={badge.title}
+                      className={`rounded border bg-zinc-900 px-1 font-mono text-[9px] ${
+                        badge.emphasis
+                          ? 'border-zinc-500 text-zinc-100'
+                          : 'border-zinc-600 text-zinc-200'
+                      }`}
                     >
-                      Disadv
+                      {badge.label}
                     </span>
-                  )}
-                  {sheet.state.ruleset === '2024' && sheet.state.exhaustion > 0 && (
-                    <span
-                      title={`Exhaustion Lv ${sheet.state.exhaustion}: −${sheet.state.exhaustion * 2} penalty to Death Saves`}
-                      className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
-                    >
-                      −{sheet.state.exhaustion * 2}
-                    </span>
-                  )}
-                  {sheet.classes.some(
-                    (c) => c.className.toLowerCase() === 'monk' && c.level >= 14
-                  ) && (
-                    <span
-                      title={`Proficient in Death Saves (+${sheet.proficiencyBonus} PB)`}
-                      className="rounded border border-zinc-500 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-100"
-                    >
-                      +{sheet.proficiencyBonus}
-                    </span>
-                  )}
+                  ))}
                 </div>
 
                 <div className="flex items-center gap-1" title="Successes">
@@ -3435,15 +3455,23 @@ export function SheetPane({
             </div>
             {wildShapeCombatStatOpen && (
               <div className="mt-2 rounded border border-zinc-800 bg-zinc-950 p-2.5">
-                <MonsterStatBlockPanel
-                  embedded
-                  showDmBadge={false}
-                  combatantName={activeWildShapeBlock?.name ?? activeWildShapeForm.name}
-                  monsterId={activeWildShapeForm.monsterId}
-                  statBlock={activeWildShapeBlock}
-                  isLoading={activeWildShapeLoading}
-                  error={activeWildShapeError}
-                />
+                <Suspense
+                  fallback={
+                    <div className="py-4 text-center text-xs text-zinc-500">
+                      Loading stat block...
+                    </div>
+                  }
+                >
+                  <MonsterStatBlockPanel
+                    embedded
+                    showDmBadge={false}
+                    combatantName={activeWildShapeBlock?.name ?? activeWildShapeForm.name}
+                    monsterId={activeWildShapeForm.monsterId}
+                    statBlock={activeWildShapeBlock}
+                    isLoading={activeWildShapeLoading}
+                    error={activeWildShapeError}
+                  />
+                </Suspense>
               </div>
             )}
           </div>
@@ -5054,21 +5082,6 @@ export function SheetPane({
                 playCopyLevelFilter !== 'all' && playCopyLevelFilter > wizMaxLv
                   ? 'all'
                   : playCopyLevelFilter;
-              const playCopyResults =
-                playCopySpellOpen && wizardCopyableSpells
-                  ? filterAndRankBySearch(
-                      wizardCopyableSpells.filter(
-                        (sp) =>
-                          effectivePlayCopyLv === 'all' || sp.level === effectivePlayCopyLv
-                      ),
-                      playCopySearch,
-                      (sp) => sp.name,
-                      {
-                        getSecondary: (sp) => `${sp.school} ${sp.source}`,
-                        getBoost: (sp) => (sp.edition === sheet.state.ruleset ? 10 : 0),
-                      }
-                    )
-                  : [];
               const savantSchool = sheet.spellcasting.wizardSavantSchool ?? null;
               const savantIs2024 = Boolean(sheet.spellcasting.wizardSavantIs2024);
 
@@ -5080,11 +5093,7 @@ export function SheetPane({
                         Wizard Spellbook{' '}
                         <span className="font-normal text-zinc-500">
                           (Prepared{' '}
-                          {
-                            sheet.spellcasting.wizardSpellbook.filter(
-                              (s) => s.prepared && !s.alwaysPreparedReason
-                            ).length
-                          }
+                          {sheet.spellcasting.wizardPreparedCount ?? 0}
                           /{sheet.spellcasting.wizardPreparedLimit ?? 0})
                         </span>
                       </span>

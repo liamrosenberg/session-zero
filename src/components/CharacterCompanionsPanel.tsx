@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronDown,
@@ -34,15 +34,18 @@ import {
   createCompanionFromTemplate,
   detectSuggestedCompanions,
   detectWildCompanionAccess,
-  get2024WildShapeLimits,
   getFamiliarMonsterId,
   isMonsterEligibleForWildCompanion,
   type SubclassPetTemplateId,
 } from '../rules/companions';
-import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
 import { WildShapeKnownFormsSection } from './WildShapeKnownFormsSection';
-import { isSourceAllowed, normalizeAllowedSources } from '../data/sources';
+import { buildBestiarySourceSet, isSourceAllowed } from '../data/sources';
+import { applyHpDelta } from '../engine/vitals';
 import { filterAndRankBySearch } from '../utils/search';
+
+const MonsterStatBlockPanel = lazy(() =>
+  import('./MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
+);
 
 interface CharacterCompanionsPanelProps {
   sheet: CharacterSheet;
@@ -78,7 +81,7 @@ export function CharacterCompanionsPanel({
   const companions = sheet.state.companions ?? [];
   const suggestedTemplates = useMemo(() => detectSuggestedCompanions(sheet), [sheet]);
   const hasWildCompanion = useMemo(() => detectWildCompanionAccess(sheet), [sheet]);
-  const wildShapeLimits = useMemo(() => get2024WildShapeLimits(sheet), [sheet]);
+  const wildShapeLimits = sheet.wildShapeLimits2024;
   const wildShapeRes = sheet.resources.find((r) => r.id === 'druid-wild-shape') ?? null;
 
   // Add Companion drawer state
@@ -131,14 +134,10 @@ export function CharacterCompanionsPanel({
       .finally(() => setMonsterLoading(false));
   };
 
-  const allowedSourceSet = useMemo(() => {
-    const normalized = normalizeAllowedSources(campaignAllowedSources);
-    if (!normalized) return null;
-    const set = new Set(normalized.map((s) => s.toUpperCase()));
-    if (set.has('XPHB')) set.add('XMM');
-    if (set.has('PHB')) set.add('MM');
-    return set;
-  }, [campaignAllowedSources]);
+  const allowedSourceSet = useMemo(
+    () => buildBestiarySourceSet(campaignAllowedSources),
+    [campaignAllowedSources]
+  );
 
   const filteredMonsters = useMemo(() => {
     if (!monsterIndex) return [];
@@ -284,15 +283,15 @@ export function CharacterCompanionsPanel({
     onUpdateCompanions((prev) =>
       prev.map((c) => {
         if (c.id !== comp.id) return c;
-        let nextHp = Math.min(effectiveMaxHp, c.currentHp);
-        let nextTemp = Math.max(0, c.tempHp || 0);
-        if (sign < 0) {
-          const absorbed = Math.min(nextTemp, amt);
-          nextTemp -= absorbed;
-          nextHp = Math.max(0, nextHp - (amt - absorbed));
-        } else {
-          nextHp = Math.min(effectiveMaxHp, nextHp + amt);
-        }
+        const { currentHp: nextHp, tempHp: nextTemp } = applyHpDelta(
+          {
+            currentHp: Math.min(effectiveMaxHp, c.currentHp),
+            maxHp: effectiveMaxHp,
+            tempHp: Math.max(0, c.tempHp || 0),
+          },
+          sign < 0 ? 'damage' : 'heal',
+          amt
+        );
         return { ...c, currentHp: nextHp, maxHp: effectiveMaxHp, tempHp: nextTemp };
       })
     );
@@ -1288,15 +1287,23 @@ export function CharacterCompanionsPanel({
 
                     {isStatExpanded && (
                       <div className="mt-2 rounded-lg border border-zinc-800 bg-zinc-950 p-3">
-                        <MonsterStatBlockPanel
-                          embedded
-                          showDmBadge={false}
-                          combatantName={comp.name}
-                          monsterId={computed.monsterId}
-                          statBlock={loadedBlocks[computed.monsterId] ?? null}
-                          isLoading={loadingStatId === comp.id}
-                          error={statError}
-                        />
+                        <Suspense
+                          fallback={
+                            <div className="py-4 text-center text-xs text-zinc-500">
+                              Loading stat block...
+                            </div>
+                          }
+                        >
+                          <MonsterStatBlockPanel
+                            embedded
+                            showDmBadge={false}
+                            combatantName={comp.name}
+                            monsterId={computed.monsterId}
+                            statBlock={loadedBlocks[computed.monsterId] ?? null}
+                            isLoading={loadingStatId === comp.id}
+                            error={statError}
+                          />
+                        </Suspense>
                       </div>
                     )}
                   </div>

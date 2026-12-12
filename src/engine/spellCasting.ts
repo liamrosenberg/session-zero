@@ -1,4 +1,9 @@
-import type { CharacterSheet, ComputedSpellEntry } from '../types/character';
+import type {
+  CharacterSheet,
+  ComputedSpellEntry,
+  WizardSpellbookBudget,
+} from '../types/character';
+export type { WizardSpellbookBudget };
 import {
   isAlchemicalSavantSpell,
   isEvocationDamageSpell,
@@ -446,30 +451,6 @@ export function getDefaultCastSlotOption(
     return a.kind === 'standard' ? -1 : 1;
   });
   return available[0];
-}
-
-export interface WizardSpellbookBudget {
-  wizardLevel: number;
-  maxWizardSpellLevel: number;
-  totalCap: number;
-  totalUsed: number;
-  totalRemaining: number;
-  /** Minimum number of Lv 1 spells required when filling totalCap (totalCap - capAtLeast[2]) */
-  minRequiredLevel1: number;
-  /** Cumulative capacity for spells of level >= k (keys 1..9) */
-  capAtLeast: Record<number, number>;
-  /** Count of currently selected spells with level >= k (keys 1..9) */
-  usedAtLeast: Record<number, number>;
-  /** Signed remaining capacity capAtLeast[k] - usedAtLeast[k] (negative when over-cap) */
-  remAtLeast: Record<number, number>;
-  /** Maximum additional spells of exact level m currently allowed: max(0, min(remAtLeast[1..m])) */
-  remainingForLevel: Record<number, number>;
-  /** Convenience boolean map: true iff a candidate spell of level m can currently be added */
-  canAddLevel: Record<number, boolean>;
-  /** True if any tier k (1..9) currently exceeds capAtLeast[k] */
-  isOverCap: boolean;
-  /** Tiers k (1..9) where usedAtLeast[k] > capAtLeast[k] */
-  overCapTiers: number[];
 }
 
 function buildCumulativeBudget(

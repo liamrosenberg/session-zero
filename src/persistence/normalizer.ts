@@ -22,6 +22,19 @@ import type {
 } from '../types/character';
 import { generateCharacterId } from '../data/defaultCharacter';
 import { migrateWizardSpellbookByBudget } from '../engine/spellCasting';
+import {
+  ASCENDANT_DRAGON_ELEMENTS,
+  DIVINE_SOUL_AFFINITIES,
+  DRAKE_ESSENCE_TYPES,
+  ELEMENTAL_DAMAGE_TYPES,
+  GENIE_KINDS,
+  LUNAR_PHASES,
+  SCION_DREAD_ALLEGIANCES,
+  TRANSMUTERS_STONE_MODES,
+  VESTIGE_COMPANION_TYPES,
+  VESTIGE_DOMAINS,
+} from '../engine/subclassMechanics';
+import { normalizeUsernameList } from './sanitize';
 
 export type SpellLevelLookup =
   | Record<string, number>
@@ -73,6 +86,58 @@ function toFiniteInt(
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, Math.floor(n)));
 }
+
+function toOptionalFiniteInt(
+  value: unknown,
+  min = 0,
+  max = Number.MAX_SAFE_INTEGER
+): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.max(min, Math.min(max, Math.floor(value)));
+}
+
+function pickEnum<T extends string>(value: unknown, allowed: ReadonlySet<T>): T | undefined {
+  return typeof value === 'string' && allowed.has(value as T) ? (value as T) : undefined;
+}
+
+const VALID_ZEALOT_DAMAGE_TYPES = new Set<'Radiant' | 'Necrotic'>(['Radiant', 'Necrotic']);
+const VALID_ELEMENTAL_DAMAGE_TYPES = new Set<string>(ELEMENTAL_DAMAGE_TYPES);
+const VALID_ASCENDANT_DRAGON_ELEMENTS = new Set<string>([
+  'Bludgeoning',
+  ...ASCENDANT_DRAGON_ELEMENTS,
+]);
+const VALID_DRAKE_ESSENCES = new Set<string>(DRAKE_ESSENCE_TYPES);
+const VALID_BEAST_WEAPONS = new Set<'bite' | 'claws' | 'tail'>(['bite', 'claws', 'tail']);
+const VALID_STORM_HERALD_AURAS = new Set<'desert' | 'sea' | 'tundra'>(['desert', 'sea', 'tundra']);
+const VALID_ARMORER_MODELS = new Set<'guardian' | 'infiltrator'>(['guardian', 'infiltrator']);
+const VALID_ARTILLERIST_MODES = new Set<'flamethrower' | 'force-ballista' | 'protector'>([
+  'flamethrower',
+  'force-ballista',
+  'protector',
+]);
+const VALID_FORGE_MODES = new Set<'none' | 'armor' | 'weapon'>(['none', 'armor', 'weapon']);
+const VALID_SHEPHERD_TOTEMS = new Set<'bear' | 'hawk' | 'unicorn'>(['bear', 'hawk', 'unicorn']);
+const VALID_SWARMKEEPER_MODES = new Set<'damage' | 'push' | 'move'>(['damage', 'push', 'move']);
+const VALID_SCION_ALLEGIANCES = new Set<string>(Object.keys(SCION_DREAD_ALLEGIANCES));
+const VALID_DIVINE_SOUL_AFFINITIES = new Set<string>(Object.keys(DIVINE_SOUL_AFFINITIES));
+const VALID_LUNAR_PHASES = new Set<string>(Object.keys(LUNAR_PHASES));
+const VALID_GENIE_KINDS = new Set<string>(Object.keys(GENIE_KINDS));
+const VALID_TRANSMUTERS_STONES = new Set<string>(Object.keys(TRANSMUTERS_STONE_MODES));
+const VALID_ADJUST_DENSITY_MODES = new Set<'halve' | 'double'>(['halve', 'double']);
+const VALID_STARRY_FORMS = new Set<'archer' | 'chalice' | 'dragon'>([
+  'archer',
+  'chalice',
+  'dragon',
+]);
+const VALID_BEAST_MASTER_FORMS = new Set<'land' | 'sky' | 'sea'>(['land', 'sky', 'sea']);
+const VALID_VESTIGE_DOMAINS = new Set<string>(Object.keys(VESTIGE_DOMAINS));
+const VALID_VESTIGE_TYPES = new Set<string>(Object.keys(VESTIGE_COMPANION_TYPES));
+const VALID_BRUTAL_STRIKE_RIDERS = new Set<'forceful' | 'hamstring' | 'staggering' | 'sundering'>([
+  'forceful',
+  'hamstring',
+  'staggering',
+  'sundering',
+]);
 
 function toOptionalFiniteNumber(
   value: unknown,
@@ -613,28 +678,14 @@ export function normalizeCharacterState(
       typeof raw.ownerUsername === 'string' && raw.ownerUsername.trim()
         ? raw.ownerUsername.trim()
         : null,
-    editorUsernames: (() => {
-      const source = Array.isArray(raw.editorUsernames)
+    editorUsernames: normalizeUsernameList(
+      Array.isArray(raw.editorUsernames)
         ? raw.editorUsernames
         : Array.isArray(raw.editor_usernames)
           ? raw.editor_usernames
-          : [];
-      const ownerLower =
-        typeof raw.ownerUsername === 'string' ? raw.ownerUsername.trim().toLowerCase() : '';
-      const seen = new Set<string>();
-      const out: string[] = [];
-      for (const item of source) {
-        if (typeof item !== 'string') continue;
-        const cleaned = item.trim().replace(/^@+/, '').trim();
-        if (!cleaned) continue;
-        const lower = cleaned.toLowerCase();
-        if (ownerLower && lower === ownerLower) continue;
-        if (seen.has(lower)) continue;
-        seen.add(lower);
-        out.push(cleaned);
-      }
-      return out;
-    })(),
+          : [],
+      typeof raw.ownerUsername === 'string' ? raw.ownerUsername : null
+    ),
     pendingTransfer: ((): PendingCharacterTransfer | null => {
       const pt = raw.pendingTransfer;
       if (!pt || typeof pt !== 'object') return null;
@@ -713,216 +764,122 @@ export function normalizeCharacterState(
       if (typeof st.barbarianBearAspect === 'boolean') {
         out.barbarianBearAspect = st.barbarianBearAspect;
       }
-      if (st.zealotDamageType === 'Radiant' || st.zealotDamageType === 'Necrotic') {
-        out.zealotDamageType = st.zealotDamageType;
+      const zealotDamageType = pickEnum(st.zealotDamageType, VALID_ZEALOT_DAMAGE_TYPES);
+      if (zealotDamageType) out.zealotDamageType = zealotDamageType;
+      const giantElementType = pickEnum(st.giantElementType, VALID_ELEMENTAL_DAMAGE_TYPES);
+      if (giantElementType) {
+        out.giantElementType = giantElementType as SubclassTrackerState['giantElementType'];
       }
-      if (
-        st.giantElementType === 'Acid' ||
-        st.giantElementType === 'Cold' ||
-        st.giantElementType === 'Fire' ||
-        st.giantElementType === 'Lightning' ||
-        st.giantElementType === 'Thunder'
-      ) {
-        out.giantElementType = st.giantElementType;
-      }
-      if (
-        typeof st.wildMagicSurgeRoll === 'number' &&
-        st.wildMagicSurgeRoll >= 1 &&
-        st.wildMagicSurgeRoll <= 8
-      ) {
-        out.wildMagicSurgeRoll = Math.floor(st.wildMagicSurgeRoll);
+      const surgeRoll = toOptionalFiniteInt(st.wildMagicSurgeRoll, 1, 8);
+      if (surgeRoll !== undefined && st.wildMagicSurgeRoll >= 1 && st.wildMagicSurgeRoll <= 8) {
+        out.wildMagicSurgeRoll = surgeRoll;
       } else if (st.wildMagicSurgeRoll === null) {
         out.wildMagicSurgeRoll = null;
       }
-      if (
-        st.beastFormWeapon === 'bite' ||
-        st.beastFormWeapon === 'claws' ||
-        st.beastFormWeapon === 'tail'
-      ) {
-        out.beastFormWeapon = st.beastFormWeapon;
-      }
-      if (
-        st.stormHeraldAura === 'desert' ||
-        st.stormHeraldAura === 'sea' ||
-        st.stormHeraldAura === 'tundra'
-      ) {
-        out.stormHeraldAura = st.stormHeraldAura;
-      }
+      const beastFormWeapon = pickEnum(st.beastFormWeapon, VALID_BEAST_WEAPONS);
+      if (beastFormWeapon) out.beastFormWeapon = beastFormWeapon;
+      const stormHeraldAura = pickEnum(st.stormHeraldAura, VALID_STORM_HERALD_AURAS);
+      if (stormHeraldAura) out.stormHeraldAura = stormHeraldAura;
       if (Array.isArray(st.alchemistElixirs)) {
         out.alchemistElixirs = st.alchemistElixirs
           .filter((e: RawAny) => Boolean(e && typeof e === 'object'))
           .slice(0, 12)
           .map((e: RawAny): AlchemistElixirEntry => ({
             id: typeof e.id === 'string' && e.id ? e.id : generateCharacterId(),
-            roll: Math.max(1, Math.min(6, Math.floor(Number(e.roll) || 1))),
+            roll: toFiniteInt(e.roll, 1, 1, 6),
             used: Boolean(e.used),
           }));
       }
-      if (st.armorerModel === 'guardian' || st.armorerModel === 'infiltrator') {
-        out.armorerModel = st.armorerModel;
-      }
+      const armorerModel = pickEnum(st.armorerModel, VALID_ARMORER_MODELS);
+      if (armorerModel) out.armorerModel = armorerModel;
+      const artilleristCannonMode = pickEnum(st.artilleristCannonMode, VALID_ARTILLERIST_MODES);
+      if (artilleristCannonMode) out.artilleristCannonMode = artilleristCannonMode;
+      const spiritsRoll = toOptionalFiniteInt(st.spiritsActiveTaleRoll, 1, 12);
       if (
-        st.artilleristCannonMode === 'flamethrower' ||
-        st.artilleristCannonMode === 'force-ballista' ||
-        st.artilleristCannonMode === 'protector'
-      ) {
-        out.artilleristCannonMode = st.artilleristCannonMode;
-      }
-      if (
-        typeof st.spiritsActiveTaleRoll === 'number' &&
+        spiritsRoll !== undefined &&
         st.spiritsActiveTaleRoll >= 1 &&
         st.spiritsActiveTaleRoll <= 12
       ) {
-        out.spiritsActiveTaleRoll = Math.floor(st.spiritsActiveTaleRoll);
+        out.spiritsActiveTaleRoll = spiritsRoll;
       } else if (st.spiritsActiveTaleRoll === null) {
         out.spiritsActiveTaleRoll = null;
       }
-      if (
-        st.forgeBlessingMode === 'none' ||
-        st.forgeBlessingMode === 'armor' ||
-        st.forgeBlessingMode === 'weapon'
-      ) {
-        out.forgeBlessingMode = st.forgeBlessingMode;
-      }
+      const forgeBlessingMode = pickEnum(st.forgeBlessingMode, VALID_FORGE_MODES);
+      if (forgeBlessingMode) out.forgeBlessingMode = forgeBlessingMode;
       if (typeof st.landDruidTerrain === 'string' && st.landDruidTerrain.trim()) {
         out.landDruidTerrain = st.landDruidTerrain.trim().toLowerCase();
       }
-      if (
-        st.shepherdTotem === 'bear' ||
-        st.shepherdTotem === 'hawk' ||
-        st.shepherdTotem === 'unicorn'
-      ) {
-        out.shepherdTotem = st.shepherdTotem;
+      const shepherdTotem = pickEnum(st.shepherdTotem, VALID_SHEPHERD_TOTEMS);
+      if (shepherdTotem) out.shepherdTotem = shepherdTotem;
+      const nobleGeniesAuraElement = pickEnum(
+        st.nobleGeniesAuraElement,
+        VALID_ELEMENTAL_DAMAGE_TYPES
+      );
+      if (nobleGeniesAuraElement) {
+        out.nobleGeniesAuraElement =
+          nobleGeniesAuraElement as SubclassTrackerState['nobleGeniesAuraElement'];
       }
-      if (
-        st.nobleGeniesAuraElement === 'Acid' ||
-        st.nobleGeniesAuraElement === 'Cold' ||
-        st.nobleGeniesAuraElement === 'Fire' ||
-        st.nobleGeniesAuraElement === 'Lightning' ||
-        st.nobleGeniesAuraElement === 'Thunder'
-      ) {
-        out.nobleGeniesAuraElement = st.nobleGeniesAuraElement;
+      const monkElementType = pickEnum(st.monkElementType, VALID_ELEMENTAL_DAMAGE_TYPES);
+      if (monkElementType) {
+        out.monkElementType = monkElementType as SubclassTrackerState['monkElementType'];
       }
-      if (
-        st.monkElementType === 'Acid' ||
-        st.monkElementType === 'Cold' ||
-        st.monkElementType === 'Fire' ||
-        st.monkElementType === 'Lightning' ||
-        st.monkElementType === 'Thunder'
-      ) {
-        out.monkElementType = st.monkElementType;
+      const ascendantDragonElement = pickEnum(
+        st.ascendantDragonElement,
+        VALID_ASCENDANT_DRAGON_ELEMENTS
+      );
+      if (ascendantDragonElement) {
+        out.ascendantDragonElement =
+          ascendantDragonElement as SubclassTrackerState['ascendantDragonElement'];
       }
-      if (
-        st.ascendantDragonElement === 'Bludgeoning' ||
-        st.ascendantDragonElement === 'Acid' ||
-        st.ascendantDragonElement === 'Cold' ||
-        st.ascendantDragonElement === 'Fire' ||
-        st.ascendantDragonElement === 'Lightning' ||
-        st.ascendantDragonElement === 'Poison'
-      ) {
-        out.ascendantDragonElement = st.ascendantDragonElement;
-      }
-      if (
-        st.swarmkeeperMode === 'damage' ||
-        st.swarmkeeperMode === 'push' ||
-        st.swarmkeeperMode === 'move'
-      ) {
-        out.swarmkeeperMode = st.swarmkeeperMode;
-      }
+      const swarmkeeperMode = pickEnum(st.swarmkeeperMode, VALID_SWARMKEEPER_MODES);
+      if (swarmkeeperMode) out.swarmkeeperMode = swarmkeeperMode;
       if (typeof st.phantomWhisperProficiency === 'string' && st.phantomWhisperProficiency.trim()) {
         out.phantomWhisperProficiency = st.phantomWhisperProficiency.trim();
       }
-      if (
-        st.scionAllegiance === 'bane' ||
-        st.scionAllegiance === 'bhaal' ||
-        st.scionAllegiance === 'myrkul'
-      ) {
-        out.scionAllegiance = st.scionAllegiance;
+      const scionAllegiance = pickEnum(st.scionAllegiance, VALID_SCION_ALLEGIANCES);
+      if (scionAllegiance) {
+        out.scionAllegiance = scionAllegiance as SubclassTrackerState['scionAllegiance'];
       }
-      if (
-        st.divineSoulAffinity === 'good' ||
-        st.divineSoulAffinity === 'evil' ||
-        st.divineSoulAffinity === 'law' ||
-        st.divineSoulAffinity === 'chaos' ||
-        st.divineSoulAffinity === 'neutral'
-      ) {
-        out.divineSoulAffinity = st.divineSoulAffinity;
+      const divineSoulAffinity = pickEnum(st.divineSoulAffinity, VALID_DIVINE_SOUL_AFFINITIES);
+      if (divineSoulAffinity) {
+        out.divineSoulAffinity = divineSoulAffinity as SubclassTrackerState['divineSoulAffinity'];
       }
-      if (st.lunarPhase === 'full' || st.lunarPhase === 'new' || st.lunarPhase === 'crescent') {
-        out.lunarPhase = st.lunarPhase;
+      const lunarPhase = pickEnum(st.lunarPhase, VALID_LUNAR_PHASES);
+      if (lunarPhase) out.lunarPhase = lunarPhase as SubclassTrackerState['lunarPhase'];
+      const genieKind = pickEnum(st.genieKind, VALID_GENIE_KINDS);
+      if (genieKind) out.genieKind = genieKind as SubclassTrackerState['genieKind'];
+      const transmutersStone = pickEnum(st.transmutersStone, VALID_TRANSMUTERS_STONES);
+      if (transmutersStone) {
+        out.transmutersStone = transmutersStone as SubclassTrackerState['transmutersStone'];
       }
-      if (
-        st.genieKind === 'dao' ||
-        st.genieKind === 'djinni' ||
-        st.genieKind === 'efreeti' ||
-        st.genieKind === 'marid'
-      ) {
-        out.genieKind = st.genieKind;
-      }
-      if (
-        st.transmutersStone === 'darkvision' ||
-        st.transmutersStone === 'speed' ||
-        st.transmutersStone === 'con-save' ||
-        st.transmutersStone === 'acid' ||
-        st.transmutersStone === 'cold' ||
-        st.transmutersStone === 'fire' ||
-        st.transmutersStone === 'lightning' ||
-        st.transmutersStone === 'thunder'
-      ) {
-        out.transmutersStone = st.transmutersStone;
-      }
-      if (st.adjustDensityMode === 'halve' || st.adjustDensityMode === 'double') {
-        out.adjustDensityMode = st.adjustDensityMode;
-      }
-      if (typeof st.moonBeastHpCurrent === 'number' && !Number.isNaN(st.moonBeastHpCurrent)) {
-        out.moonBeastHpCurrent = Math.max(0, Math.floor(st.moonBeastHpCurrent));
-      }
-      if (typeof st.moonBeastHpMax === 'number' && !Number.isNaN(st.moonBeastHpMax)) {
-        out.moonBeastHpMax = Math.max(1, Math.floor(st.moonBeastHpMax));
-      }
+      const adjustDensityMode = pickEnum(st.adjustDensityMode, VALID_ADJUST_DENSITY_MODES);
+      if (adjustDensityMode) out.adjustDensityMode = adjustDensityMode;
+      const moonBeastHpCurrent = toOptionalFiniteInt(st.moonBeastHpCurrent, 0, 9999);
+      if (moonBeastHpCurrent !== undefined) out.moonBeastHpCurrent = moonBeastHpCurrent;
+      const moonBeastHpMax = toOptionalFiniteInt(st.moonBeastHpMax, 1, 9999);
+      if (moonBeastHpMax !== undefined) out.moonBeastHpMax = moonBeastHpMax;
       if (typeof st.moonBeastFormName === 'string') {
         out.moonBeastFormName = st.moonBeastFormName;
       }
-      if (
-        st.starryForm === 'archer' ||
-        st.starryForm === 'chalice' ||
-        st.starryForm === 'dragon' ||
-        st.starryForm === null
-      ) {
-        out.starryForm = st.starryForm;
-      }
-      if (typeof st.companionHp === 'number' && !Number.isNaN(st.companionHp)) {
-        out.companionHp = Math.max(0, Math.floor(st.companionHp));
-      } else if (st.companionHp === null) {
-        out.companionHp = null;
-      }
+      const starryForm = pickEnum(st.starryForm, VALID_STARRY_FORMS);
+      if (starryForm) out.starryForm = starryForm;
+      else if (st.starryForm === null) out.starryForm = null;
+      const companionHp = toOptionalFiniteInt(st.companionHp, 0, 9999);
+      if (companionHp !== undefined) out.companionHp = companionHp;
+      else if (st.companionHp === null) out.companionHp = null;
       if (st.companionHpById && typeof st.companionHpById === 'object') {
         const hpMap: Record<string, number | null> = {};
         for (const [k, v] of Object.entries(st.companionHpById as RawAny)) {
-          if (typeof v === 'number' && !Number.isNaN(v)) {
-            hpMap[k] = Math.max(0, Math.floor(v));
-          } else if (v === null) {
-            hpMap[k] = null;
-          }
+          const validHp = toOptionalFiniteInt(v, 0, 9999);
+          if (validHp !== undefined) hpMap[k] = validHp;
+          else if (v === null) hpMap[k] = null;
         }
         out.companionHpById = hpMap;
       }
-      if (
-        st.beastMasterForm === 'land' ||
-        st.beastMasterForm === 'sky' ||
-        st.beastMasterForm === 'sea'
-      ) {
-        out.beastMasterForm = st.beastMasterForm;
-      }
-      if (
-        st.drakeEssence === 'Acid' ||
-        st.drakeEssence === 'Cold' ||
-        st.drakeEssence === 'Fire' ||
-        st.drakeEssence === 'Lightning' ||
-        st.drakeEssence === 'Poison'
-      ) {
-        out.drakeEssence = st.drakeEssence;
-      }
+      const beastMasterForm = pickEnum(st.beastMasterForm, VALID_BEAST_MASTER_FORMS);
+      if (beastMasterForm) out.beastMasterForm = beastMasterForm;
+      const drakeEssence = pickEnum(st.drakeEssence, VALID_DRAKE_ESSENCES);
+      if (drakeEssence) out.drakeEssence = drakeEssence as SubclassTrackerState['drakeEssence'];
       if (st.sorcererBonusSpellSwaps && typeof st.sorcererBonusSpellSwaps === 'object') {
         const swaps: Record<string, string> = {};
         for (const [k, v] of Object.entries(st.sorcererBonusSpellSwaps as RawAny)) {
@@ -932,42 +889,31 @@ export function normalizeCharacterState(
         }
         out.sorcererBonusSpellSwaps = swaps;
       }
-      if (typeof st.arcaneWardHp === 'number' && Number.isFinite(st.arcaneWardHp)) {
-        out.arcaneWardHp = Math.max(0, Math.min(9999, Math.floor(st.arcaneWardHp)));
-      } else if (st.arcaneWardHp === null) {
-        out.arcaneWardHp = null;
-      }
+      const arcaneWardHp = toOptionalFiniteInt(st.arcaneWardHp, 0, 9999);
+      if (arcaneWardHp !== undefined) out.arcaneWardHp = arcaneWardHp;
+      else if (st.arcaneWardHp === null) out.arcaneWardHp = null;
       if (Array.isArray(st.portentDice)) {
         out.portentDice = st.portentDice.slice(0, 3).map((d: RawAny): PortentDieEntry => {
           const r =
-            typeof d?.roll === 'number' && d.roll >= 1 && d.roll <= 20
+            typeof d?.roll === 'number' &&
+            Number.isFinite(d.roll) &&
+            d.roll >= 1 &&
+            d.roll <= 20
               ? Math.floor(d.roll)
               : null;
           return { roll: r, used: Boolean(d?.used) };
         });
       }
-      if (
-        st.vestigeDomain === 'life' ||
-        st.vestigeDomain === 'light' ||
-        st.vestigeDomain === 'trickery' ||
-        st.vestigeDomain === 'war'
-      ) {
-        out.vestigeDomain = st.vestigeDomain;
-      }
-      if (
-        st.vestigeType === 'celestial' ||
-        st.vestigeType === 'fiend' ||
-        st.vestigeType === 'undead'
-      ) {
-        out.vestigeType = st.vestigeType;
-      }
+      const vestigeDomain = pickEnum(st.vestigeDomain, VALID_VESTIGE_DOMAINS);
+      if (vestigeDomain) out.vestigeDomain = vestigeDomain as SubclassTrackerState['vestigeDomain'];
+      const vestigeType = pickEnum(st.vestigeType, VALID_VESTIGE_TYPES);
+      if (vestigeType) out.vestigeType = vestigeType as SubclassTrackerState['vestigeType'];
       if (Array.isArray(st.brutalStrikeRiders)) {
-        const validRiders = new Set(['forceful', 'hamstring', 'staggering', 'sundering']);
         out.brutalStrikeRiders = [
           ...new Set(
             st.brutalStrikeRiders.filter(
               (r: unknown): r is 'forceful' | 'hamstring' | 'staggering' | 'sundering' =>
-                typeof r === 'string' && validRiders.has(r)
+                pickEnum(r, VALID_BRUTAL_STRIKE_RIDERS) !== undefined
             )
           ),
         ].slice(0, 2);

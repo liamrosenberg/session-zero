@@ -1,5 +1,52 @@
 import type { CharacterState } from '../types/character';
 
+export interface HpVitalsSnapshot {
+  currentHp: number;
+  maxHp: number;
+  tempHp: number;
+}
+
+/**
+ * Pure D&D 5e/5.5e HP delta helper shared across PCs, Character Companions, Campaign Companions, and Initiative combatants:
+ * - `'damage'` absorbs `tempHp` first before reducing `currentHp` (clamped >= 0).
+ * - `'heal'` restores `currentHp` capped at `maxHp` without modifying `tempHp`.
+ */
+export function applyHpDelta(
+  vitals: HpVitalsSnapshot,
+  kind: 'damage' | 'heal',
+  amount: number
+): { currentHp: number; tempHp: number } {
+  const safeMaxHp = Math.max(1, Math.floor(vitals.maxHp));
+  const curTemp = Math.max(0, Math.floor(vitals.tempHp || 0));
+  const curHp = Math.max(0, Math.floor(vitals.currentHp));
+  if (!Number.isFinite(amount)) {
+    return { currentHp: curHp, tempHp: curTemp };
+  }
+  const delta = Math.floor(amount);
+  if (delta <= 0) {
+    return { currentHp: curHp, tempHp: curTemp };
+  }
+  if (kind === 'damage') {
+    const tempAbsorbed = Math.min(curTemp, delta);
+    const remainingDmg = delta - tempAbsorbed;
+    return {
+      currentHp: Math.max(0, curHp - remainingDmg),
+      tempHp: curTemp - tempAbsorbed,
+    };
+  }
+  return {
+    currentHp: Math.min(safeMaxHp, curHp + delta),
+    tempHp: curTemp,
+  };
+}
+
+/** D&D 5e/5.5e RAW non-stacking Temp HP: keep the higher of existing vs. newly granted Temp HP. */
+export function resolveNonStackingTempHp(currentTempHp: number, grantedTempHp: number): number {
+  const cur = Number.isFinite(currentTempHp) ? Math.max(0, Math.floor(currentTempHp)) : 0;
+  const incoming = Number.isFinite(grantedTempHp) ? Math.max(0, Math.floor(grantedTempHp)) : 0;
+  return Math.max(cur, incoming);
+}
+
 export type CharacterVitalsAction =
   | { kind: 'damage'; amount: number }
   | { kind: 'heal'; amount: number }
@@ -29,32 +76,33 @@ export function applyCharacterVitalsAction(
 
   switch (action.kind) {
     case 'damage': {
-      if (!Number.isFinite(action.amount)) return prev;
-      const dmg = Math.floor(action.amount);
-      if (dmg <= 0) return prev;
-      const curTemp = Math.max(0, prev.tempHp || 0);
+      if (!Number.isFinite(action.amount) || Math.floor(action.amount) <= 0) return prev;
       const curHp = prev.currentHp === null ? safeMaxHp : prev.currentHp;
-      const tempAbsorbed = Math.min(curTemp, dmg);
-      const remainingDmg = dmg - tempAbsorbed;
-      const nextHp = Math.max(0, curHp - remainingDmg);
+      const next = applyHpDelta(
+        { currentHp: curHp, maxHp: safeMaxHp, tempHp: prev.tempHp || 0 },
+        'damage',
+        action.amount
+      );
       return {
         ...prev,
-        tempHp: curTemp - tempAbsorbed,
-        currentHp: nextHp,
-        concentratingSpell: nextHp <= 0 ? null : prev.concentratingSpell,
+        tempHp: next.tempHp,
+        currentHp: next.currentHp,
+        concentratingSpell: next.currentHp <= 0 ? null : prev.concentratingSpell,
       };
     }
 
     case 'heal': {
-      if (!Number.isFinite(action.amount)) return prev;
-      const heal = Math.floor(action.amount);
-      if (heal <= 0) return prev;
+      if (!Number.isFinite(action.amount) || Math.floor(action.amount) <= 0) return prev;
       const curHp = prev.currentHp === null ? safeMaxHp : prev.currentHp;
-      const nextHp = Math.min(safeMaxHp, curHp + heal);
+      const next = applyHpDelta(
+        { currentHp: curHp, maxHp: safeMaxHp, tempHp: prev.tempHp || 0 },
+        'heal',
+        action.amount
+      );
       return {
         ...prev,
-        currentHp: nextHp,
-        deathSaves: nextHp > 0 ? { successes: 0, failures: 0 } : prev.deathSaves,
+        currentHp: next.currentHp,
+        deathSaves: next.currentHp > 0 ? { successes: 0, failures: 0 } : prev.deathSaves,
       };
     }
 

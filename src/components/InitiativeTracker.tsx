@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
@@ -41,13 +41,18 @@ import {
   loadMonsterStatBlock,
   rollMonsterHpFormula,
 } from '../data/monsters';
-import { isSourceAllowed, normalizeAllowedSources } from '../data/sources';
+import { buildBestiarySourceSet, isSourceAllowed } from '../data/sources';
 import { sortCombatants } from '../persistence/campaigns';
 import { STANDARD_CONDITIONS, formatSigned } from '../engine/constants';
-import type { CharacterVitalsAction } from '../engine/vitals';
+import { applyHpDelta, type CharacterVitalsAction } from '../engine/vitals';
 import { filterAndRankBySearch } from '../utils/search';
 import { DmPartyOverviewStrip } from './DmPartyOverviewStrip';
-import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
+
+const MonsterStatBlockPanel = lazy(() =>
+  import('./MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
+);
+
+const EMPTY_COMPANIONS: CampaignCompanion[] = [];
 
 interface InitiativeTrackerProps {
   campaign: CampaignRecord;
@@ -134,7 +139,7 @@ export function InitiativeTracker({
     return map;
   }, [rosterEntries]);
 
-  const campaignCompanions = campaign.shared_data.companions ?? [];
+  const campaignCompanions = campaign.shared_data.companions ?? EMPTY_COMPANIONS;
 
   const companionById = useMemo(() => {
     const map = new Map<string, CampaignCompanion>();
@@ -361,15 +366,10 @@ export function InitiativeTracker({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [companionsModalOpen, canEdit]);
 
-  const allowedSourceSet = useMemo(() => {
-    const normalized = normalizeAllowedSources(campaign.allowed_sources);
-    if (!normalized) return null;
-    const set = new Set(normalized.map((s) => s.toUpperCase()));
-    // Automatically include core Monster Manuals when core PHB is enabled so existing campaigns work immediately
-    if (set.has('XPHB')) set.add('XMM');
-    if (set.has('PHB')) set.add('MM');
-    return set;
-  }, [campaign.allowed_sources]);
+  const allowedSourceSet = useMemo(
+    () => buildBestiarySourceSet(campaign.allowed_sources),
+    [campaign.allowed_sources]
+  );
 
   const ensureMonsterIndexLoaded = () => {
     if (!canEdit || monsterIndex !== null || monsterIndexLoading) return;
@@ -390,7 +390,7 @@ export function InitiativeTracker({
   };
 
   const filteredMonsters = useMemo(() => {
-    if (!monsterIndex) return [];
+    if (!monsterPickerOpen || !monsterIndex) return [];
     const enforceSources = Boolean(allowedSourceSet && !showAllMonsterSources);
     const sourcePool = enforceSources && allowedSourceSet
       ? monsterIndex.filter((m) => isSourceAllowed(m.source, allowedSourceSet))
@@ -406,7 +406,7 @@ export function InitiativeTracker({
       },
       limit: 40,
     });
-  }, [monsterIndex, monsterQuery, allowedSourceSet, showAllMonsterSources]);
+  }, [monsterPickerOpen, monsterIndex, monsterQuery, allowedSourceSet, showAllMonsterSources]);
 
   const openMonsterStatBlockPanel = (
     targetKey: string,
@@ -1115,15 +1115,15 @@ export function InitiativeTracker({
     if (linkedComp && onSaveSharedData) {
       if (!canEdit) return;
       ensureBackfilledCompanionLink(combatant, linkedComp.id);
-      let nextHp = linkedComp.currentHp;
-      let nextTemp = linkedComp.tempHp;
-      if (sign < 0) {
-        const absorbed = Math.min(nextTemp, amt);
-        nextTemp -= absorbed;
-        nextHp = Math.max(0, nextHp - (amt - absorbed));
-      } else {
-        nextHp = Math.min(linkedComp.maxHp, nextHp + amt);
-      }
+      const { currentHp: nextHp, tempHp: nextTemp } = applyHpDelta(
+        {
+          currentHp: linkedComp.currentHp,
+          maxHp: linkedComp.maxHp,
+          tempHp: linkedComp.tempHp,
+        },
+        sign < 0 ? 'damage' : 'heal',
+        amt
+      );
       updateLinkedCompanionVitals(linkedComp, nextHp, nextTemp);
       return;
     }
@@ -1132,18 +1132,15 @@ export function InitiativeTracker({
     const cur = combatant.currentHp ?? combatant.maxHp ?? 0;
     const curTemp = combatant.tempHp ?? 0;
     const max = combatant.maxHp ?? Math.max(cur, cur + amt);
-    if (sign < 0) {
-      const absorbed = Math.min(curTemp, amt);
-      const nextTemp = curTemp - absorbed;
-      const nextHp = Math.max(0, cur - (amt - absorbed));
-      handleUpdateCombatant(combatant.id, {
-        currentHp: nextHp,
-        ...(curTemp > 0 ? { tempHp: nextTemp } : {}),
-      });
-    } else {
-      const nextHp = Math.min(max, cur + amt);
-      handleUpdateCombatant(combatant.id, { currentHp: nextHp });
-    }
+    const { currentHp: nextHp, tempHp: nextTemp } = applyHpDelta(
+      { currentHp: cur, maxHp: max, tempHp: curTemp },
+      sign < 0 ? 'damage' : 'heal',
+      amt
+    );
+    handleUpdateCombatant(combatant.id, {
+      currentHp: nextHp,
+      ...(sign < 0 && curTemp > 0 ? { tempHp: nextTemp } : {}),
+    });
   };
 
   const commitDirectHpDraft = (
@@ -2704,9 +2701,24 @@ export function InitiativeTracker({
                   {linkedRoster && displayDeathSaves && displayCurrentHp <= 0 && (
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-2">
                       <div className="flex flex-wrap items-center gap-3">
-                        <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
-                          Death Saves
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                            Death Saves
+                          </span>
+                          {linkedRoster.sheet.deathSaveMeta.badges.map((badge) => (
+                            <span
+                              key={badge.label}
+                              title={badge.title}
+                              className={`rounded border bg-zinc-900 px-1 font-mono text-[9px] ${
+                                badge.emphasis
+                                  ? 'border-zinc-500 text-zinc-100'
+                                  : 'border-zinc-600 text-zinc-200'
+                              }`}
+                            >
+                              {badge.label}
+                            </span>
+                          ))}
+                        </div>
 
                         <div className="flex items-center gap-1" title="Death Save Successes">
                           <span className="font-mono text-[10px] text-zinc-500">S</span>
@@ -2888,14 +2900,22 @@ export function InitiativeTracker({
 
       {activeStatBlockTarget && (
         <div className="xl:col-span-5 xl:sticky xl:top-24">
-          <MonsterStatBlockPanel
-            combatantName={activeStatBlockTarget.combatantName}
-            monsterId={activeStatBlockTarget.monsterId}
-            statBlock={activeStatBlock}
-            isLoading={statBlockLoading}
-            error={statBlockError}
-            onClose={() => setActiveStatBlockTarget(null)}
-          />
+          <Suspense
+            fallback={
+              <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-6 text-center text-xs text-zinc-500">
+                Loading stat block...
+              </div>
+            }
+          >
+            <MonsterStatBlockPanel
+              combatantName={activeStatBlockTarget.combatantName}
+              monsterId={activeStatBlockTarget.monsterId}
+              statBlock={activeStatBlock}
+              isLoading={statBlockLoading}
+              error={statBlockError}
+              onClose={() => setActiveStatBlockTarget(null)}
+            />
+          </Suspense>
         </div>
       )}
       </div>

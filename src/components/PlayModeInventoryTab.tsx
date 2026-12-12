@@ -14,6 +14,7 @@ import {
   Star,
 } from 'lucide-react';
 import type { CharacterSheet, ComputedInventoryItem, CurrencyPouch } from '../types/character';
+import { CURRENCY_KEYS } from '../engine/constants';
 
 interface PlayModeInventoryTabProps {
   sheet: CharacterSheet;
@@ -25,14 +26,6 @@ interface PlayModeInventoryTabProps {
   onUpdateItemQuantity?: (instanceId: string, delta: number) => void;
   onQuickAddQuestItem?: (name: string, note: string) => void;
 }
-
-const CURRENCY_KEYS: Array<{ key: keyof CurrencyPouch; label: string }> = [
-  { key: 'pp', label: 'PP' },
-  { key: 'gp', label: 'GP' },
-  { key: 'ep', label: 'EP' },
-  { key: 'sp', label: 'SP' },
-  { key: 'cp', label: 'CP' },
-];
 
 const CONSUMABLE_PATTERN =
   /\b(potion|scroll|elixir|oil|poison|antitoxin|ration|torch|arrow|bolt|bullet|dart|needle|vial|flask|acid|alchemist|holy water|caltrop|ball bearing|healer|chalk|candle|tinderbox|incense|bomb|dust|salve|ointment|philter|feather token|bead of|ammunition)\b/i;

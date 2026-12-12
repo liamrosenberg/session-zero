@@ -34,6 +34,7 @@ import type {
   ComputedClassAction,
   ComputedClassSpellcasting,
   ComputedClassSummary,
+  ComputedDeathSaveMeta,
   ComputedRelentlessRageMeta,
   ComputedCompanionStatblock,
   ComputedHitDiePool,
@@ -42,6 +43,7 @@ import type {
   ComputedOnHitBonus,
   ComputedSavingThrow,
   ComputedSkill,
+  ComputedSorcererBonusSwapMeta,
   ComputedSpeciesInfo,
   ComputedSpellEntry,
   ComputedSpellcasting,
@@ -49,6 +51,7 @@ import type {
   ConcentrationMeta,
   CustomItemDefinition,
   PortentDieEntry,
+  WizardSpellbookBudget,
 } from '../types/character';
 import {
   ABILITY_LABELS,
@@ -73,10 +76,11 @@ import {
   getMonkMartialArtsDie,
   getProficiencyBonus,
   getStartingClassFixedToolProfs,
+  isWeaponProficient,
 } from './constants';
 import { computeClassResources, type MagicItemChargeResource } from './resources';
 import { buildChoiceSlots, getWeaponMasteryCount, type ResolvedClassSlotMeta } from './choiceSlots';
-import { findOverCapWizardSpellIds } from './spellCasting';
+import { computeWizardSpellbookBudget, findOverCapWizardSpellIds } from './spellCasting';
 import {
   buildLanguageChoiceSlots,
   collectLanguageGrants,
@@ -85,6 +89,10 @@ import {
   sortAndDedupeLanguages,
 } from '../rules/languages';
 import { computeSpeciesActionsAndResources } from '../rules/speciesActions';
+import {
+  compute2024WildShapeLimits,
+  computeSubclassPetStatblock,
+} from '../rules/companions';
 import {
   BARBARIAN_WILD_MAGIC_TABLE,
   DIVINE_SOUL_AFFINITIES,
@@ -97,6 +105,8 @@ import {
   SCION_DREAD_ALLEGIANCES,
   VESTIGE_COMPANION_TYPES,
   VESTIGE_DOMAINS,
+  get2024HuntersMarkFreeCasts,
+  getBarbarianRageDamage,
   getBardicInspirationDie,
   getEffectiveSubclassUnlockLevel,
   getPaladinChannelDivinityActions,
@@ -104,6 +114,7 @@ import {
   getWizardLevelUpSpellbookCap,
   getWizardSavant2024FreeSpellCount,
   getWizardSavantSchool,
+  isClass2024,
   isSubclass2024,
   matchClassSubclass,
   type DivineSoulAffinityKey,
@@ -409,31 +420,6 @@ function computeArmorProficiencies(
   }
 
   return flags;
-}
-
-function isWeaponProficient(item: UnifiedItemRecord, weaponProfStrings: string[]): boolean {
-  const lowerProfs = weaponProfStrings.map((s) => s.toLowerCase());
-  const itemName = item.name.toLowerCase();
-  const propText = (item.properties ?? []).join(' ').toLowerCase();
-  const isFinesse = propText.includes('finesse');
-  const isLight = propText.includes('light');
-
-  for (const p of lowerProfs) {
-    if (item.weaponCategory === 'simple' && p.includes('simple')) return true;
-    if (item.weaponCategory === 'martial' && p.includes('martial')) {
-      // Handle 2024 conditional martial proficiencies (e.g., Rogue: Finesse or Light; Monk: Light)
-      if (p.includes('that have') || p.includes('finesse') || p.includes('light')) {
-        if (p.includes('finesse') && isFinesse) return true;
-        if (p.includes('light') && isLight) return true;
-        continue;
-      }
-      return true;
-    }
-    if (!p.includes('that have') && (p.includes(itemName) || itemName.includes(p.replace(/s$/, '')))) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function customItemToUnified(def: CustomItemDefinition, ruleset: '2014' | '2024'): UnifiedItemRecord {
@@ -841,11 +827,7 @@ export function computeCharacterSheet(
 
   // Barbarian Lv 20 Primal Champion (+4 STR & +4 CON; cap 24 in 2014, cap 25 in 2024)
   const barbClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'barbarian') ?? null;
-  const barbarianIs2024 = barbClassEntry
-    ? barbClassEntry.cls.edition
-      ? barbClassEntry.cls.edition === '2024'
-      : state.ruleset === '2024'
-    : state.ruleset === '2024';
+  const barbarianIs2024 = isClass2024(barbClassEntry?.cls, state.ruleset);
   const hasPrimalChampion = (classLevels['barbarian'] ?? 0) >= 20;
   if (hasPrimalChampion) {
     abilityBonuses.str.total += 4;
@@ -856,11 +838,7 @@ export function computeCharacterSheet(
 
   // 2024 Monk Lv 20 Body and Mind (+4 DEX & +4 WIS, cap 25)
   const monkClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'monk') ?? null;
-  const monkIs2024 = monkClassEntry
-    ? monkClassEntry.cls.edition
-      ? monkClassEntry.cls.edition === '2024'
-      : state.ruleset === '2024'
-    : state.ruleset === '2024';
+  const monkIs2024 = isClass2024(monkClassEntry?.cls, state.ruleset);
   const hasBodyAndMind = monkIs2024 && (classLevels['monk'] ?? 0) >= 20;
   if (hasBodyAndMind) {
     abilityBonuses.dex.total += 4;
@@ -1198,17 +1176,9 @@ export function computeCharacterSheet(
   const draconicSorcEntry = findUnlockedSubclass('sorcerer', /draconic/);
   const draconicIs2024 = isSubclass2024(draconicSorcEntry?.subclass, state.ruleset);
   const warlockClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'warlock') ?? null;
-  const warlockIs2024 = warlockClassEntry
-    ? warlockClassEntry.cls.edition
-      ? warlockClassEntry.cls.edition === '2024'
-      : state.ruleset === '2024'
-    : state.ruleset === '2024';
+  const warlockIs2024 = isClass2024(warlockClassEntry?.cls, state.ruleset);
   const sorcererClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'sorcerer') ?? null;
-  const sorcererIs2024 = sorcererClassEntry
-    ? sorcererClassEntry.cls.edition
-      ? sorcererClassEntry.cls.edition === '2024'
-      : state.ruleset === '2024'
-    : state.ruleset === '2024';
+  const sorcererIs2024 = isClass2024(sorcererClassEntry?.cls, state.ruleset);
 
   const overlays = evaluateMechanicsOverlays(overlayIds, {
     ruleset: state.ruleset,
@@ -1602,17 +1572,9 @@ export function computeCharacterSheet(
   );
 
   const rangerClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'ranger') ?? null;
-  const rangerIs2024 = rangerClassEntry
-    ? rangerClassEntry.cls.edition
-      ? rangerClassEntry.cls.edition === '2024'
-      : state.ruleset === '2024'
-    : state.ruleset === '2024';
+  const rangerIs2024 = isClass2024(rangerClassEntry?.cls, state.ruleset);
   const rogueClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'rogue') ?? null;
-  const rogueIs2024 = rogueClassEntry
-    ? rogueClassEntry.cls.edition
-      ? rogueClassEntry.cls.edition === '2024'
-      : state.ruleset === '2024'
-    : state.ruleset === '2024';
+  const rogueIs2024 = isClass2024(rogueClassEntry?.cls, state.ruleset);
   const hasDiamondSoul = (classLevels['monk'] ?? 0) >= 14;
   const hasSlipperyMind = (classLevels['rogue'] ?? 0) >= 15;
   const huntersMarkDie = rangerIs2024 && rangerLevel >= 20 ? '1d10' : '1d6';
@@ -1621,45 +1583,24 @@ export function computeCharacterSheet(
   const hasInnateSorcery = Boolean(sorcererClassEntry && sorcererIs2024 && sorcererClassEntry.level >= 1);
   const innateSorceryActive = hasInnateSorcery && rawBuffSet.has('innate-sorcery');
 
-  const rageDamageBonus = barbLevel >= 16 ? 4 : barbLevel >= 9 ? 3 : 2;
+  const rageDamageBonus = getBarbarianRageDamage(barbLevel);
   const sneakAttackDice = rogueLevel > 0 ? Math.ceil(rogueLevel / 2) : 0;
   const bladesongBonus = Math.max(1, abilities.int.modifier);
 
-  const barbIs2024 = barbClassEntry
-    ? barbClassEntry.cls.edition
-      ? barbClassEntry.cls.edition === '2024'
-      : state.ruleset === '2024'
-    : state.ruleset === '2024';
   const clericClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'cleric') ?? null;
-  const clericIs2024 = clericClassEntry
-    ? clericClassEntry.cls.edition
-      ? clericClassEntry.cls.edition === '2024'
-      : state.ruleset === '2024'
-    : state.ruleset === '2024';
+  const clericIs2024 = isClass2024(clericClassEntry?.cls, state.ruleset);
   const druidClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'druid') ?? null;
-  const druidIs2024 = druidClassEntry
-    ? druidClassEntry.cls.edition
-      ? druidClassEntry.cls.edition === '2024'
-      : state.ruleset === '2024'
-    : state.ruleset === '2024';
+  const druidIs2024 = isClass2024(druidClassEntry?.cls, state.ruleset);
   const paladinClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'paladin') ?? null;
-  const paladinIs2024 = paladinClassEntry
-    ? paladinClassEntry.cls.edition
-      ? paladinClassEntry.cls.edition === '2024'
-      : state.ruleset === '2024'
-    : state.ruleset === '2024';
+  const paladinIs2024 = isClass2024(paladinClassEntry?.cls, state.ruleset);
   const bardClassEntry = resolvedClasses.find((e) => e.cls.name.toLowerCase() === 'bard') ?? null;
-  const bardIs2024 = bardClassEntry
-    ? bardClassEntry.cls.edition
-      ? bardClassEntry.cls.edition === '2024'
-      : state.ruleset === '2024'
-    : state.ruleset === '2024';
+  const bardIs2024 = isClass2024(bardClassEntry?.cls, state.ruleset);
 
   const rageToggled = barbLevel >= 1 && rawBuffSet.has('rage');
   // R5: Per 2014 & 2024 PHB RAW, Barbarian Rage provides no benefits while wearing Heavy Armor
   const rageBlockedByHeavyArmor = rageToggled && effectiveArmorCategory === 'heavy';
   const rageActive = rageToggled && !rageBlockedByHeavyArmor;
-  const brutalStrikeUnlocked = Boolean(barbClassEntry && barbIs2024 && barbLevel >= 9);
+  const brutalStrikeUnlocked = Boolean(barbClassEntry && barbarianIs2024 && barbLevel >= 9);
   const brutalStrikeActive = brutalStrikeUnlocked && rawBuffSet.has('brutal-strike');
   const brutalStrikeDie: '1d10' | '2d10' = barbLevel >= 17 ? '2d10' : '1d10';
   const brutalStrikeMaxRiders: 1 | 2 = barbLevel >= 17 ? 2 : 1;
@@ -1903,8 +1844,8 @@ export function computeCharacterSheet(
     Boolean(graviturgyEntry) && rawBuffSet.has('graviturgy-adjust-density');
 
   const availableBuffs: AvailableCombatBuff[] = [];
-  const hasPersistentRage2024 = Boolean(barbClassEntry && barbIs2024 && barbLevel >= 15);
-  const relentlessRageUnlocked = Boolean(barbClassEntry && barbIs2024 && barbLevel >= 11);
+  const hasPersistentRage2024 = Boolean(barbClassEntry && barbarianIs2024 && barbLevel >= 15);
+  const relentlessRageUnlocked = Boolean(barbClassEntry && barbarianIs2024 && barbLevel >= 11);
   const relentlessRageDc =
     typeof state.relentlessRageDc === 'number' && Number.isFinite(state.relentlessRageDc)
       ? Math.max(10, Math.min(50, Math.floor(state.relentlessRageDc)))
@@ -4045,9 +3986,6 @@ export function computeCharacterSheet(
       name: item.name,
       attackBonus,
       damage: `${baseDmg}${dmgSuffix}${extraDiceSuffix}`,
-      versatileDamage: item.versatileDamage
-        ? `${item.versatileDamage}${dmgSuffix}${extraDiceSuffix}`
-        : undefined,
       damageType: item.damageType ?? 'Bludgeoning',
       abilityUsed,
       proficient,
@@ -6002,9 +5940,7 @@ export function computeCharacterSheet(
         }
       }
 
-      const entryIs2024 = entry.cls.edition
-        ? entry.cls.edition === '2024'
-        : state.ruleset === '2024';
+      const entryIs2024 = isClass2024(entry.cls, state.ruleset);
       const clsLowerName = entry.cls.name.toLowerCase();
       const hasRitualCasterFeat = activeFeats.some(
         (f) => normalizeOverlayFeatureId(f.id || f.name) === 'ritual-caster'
@@ -6215,8 +6151,7 @@ export function computeCharacterSheet(
     const clsIs2024 = state.ruleset === '2024' || entry.cls.edition === '2024';
 
     if (clsLower === 'ranger' && clsIs2024 && entry.level >= 1) {
-      const hmUses =
-        entry.level >= 17 ? 6 : entry.level >= 13 ? 5 : entry.level >= 9 ? 4 : entry.level >= 5 ? 3 : 2;
+      const hmUses = get2024HuntersMarkFreeCasts(entry.level);
       const hmSpell =
         compendium.spells.find((s) => s.id === 'hunters-mark-xphb') ??
         lookupSpellByName("Hunter's Mark");
@@ -6412,9 +6347,6 @@ export function computeCharacterSheet(
       .map((f) => f.id),
   ];
   const normalizedFsIds = new Set(activeFightingStyleIds.map(normalizeOverlayFeatureId));
-  const normalizedFeatIds = new Set(
-    activeFeats.map((f) => normalizeOverlayFeatureId(f.id || f.name))
-  );
 
   const pushCrossListSpells = (slotId: string, limit: number, sourceLabel: string, usage: string) => {
     const chosenIds = readSelection(state.choices.selections, slotId).slice(0, limit);
@@ -6443,7 +6375,7 @@ export function computeCharacterSheet(
       pushCrossListSpells('pact-of-tome-rituals', 2, 'Pact of the Tome', 'Ritual');
     }
   }
-  if (normalizedFeatIds.has('magic-initiate')) {
+  if (activeFeatNormSet.has('magic-initiate')) {
     pushCrossListSpells('magic-initiate-cantrips', 2, 'Magic Initiate', 'Cantrip');
     pushCrossListSpells('magic-initiate-spell', 1, 'Magic Initiate', '1/Long Rest');
   }
@@ -6465,7 +6397,7 @@ export function computeCharacterSheet(
   }
 
   // Fey Touched & Shadow Touched (Misty Step / Invisibility + Lv 1 chosen spell)
-  if (normalizedFeatIds.has('fey-touched')) {
+  if (activeFeatNormSet.has('fey-touched')) {
     const feyAb = readSelection(state.choices.selections, 'fey-touched-ability')[0];
     const feyTag = feyAb ? `Fey Touched (${feyAb.toUpperCase()})` : 'Fey Touched';
     rawInnateGrants.push({
@@ -6476,7 +6408,7 @@ export function computeCharacterSheet(
     });
     pushCrossListSpells('fey-touched-spell', 1, feyTag, '1/Long Rest');
   }
-  if (normalizedFeatIds.has('shadow-touched')) {
+  if (activeFeatNormSet.has('shadow-touched')) {
     const shAb = readSelection(state.choices.selections, 'shadow-touched-ability')[0];
     const shTag = shAb ? `Shadow Touched (${shAb.toUpperCase()})` : 'Shadow Touched';
     rawInnateGrants.push({
@@ -6557,7 +6489,7 @@ export function computeCharacterSheet(
   const primaryCaster = casters[0] ?? null;
   const globalCanRitualCast =
     casters.some((c) => c.canRitualCast) ||
-    normalizedFeatIds.has('ritual-caster') ||
+    activeFeatNormSet.has('ritual-caster') ||
     (state.ruleset === '2024' && normalizedOptIds.has('pact-of-the-tome'));
 
   const druidCantripRangeBoostFt =
@@ -6570,6 +6502,18 @@ export function computeCharacterSheet(
     if (!Number.isFinite(baseFt) || baseFt < 10) return range;
     return `${baseFt + druidCantripRangeBoostFt} feet (+${druidCantripRangeBoostFt} ft)`;
   };
+
+  const wizardPreparedCount =
+    wizardClassId !== undefined
+      ? wizardSpellbook.filter((s) => s.prepared && !s.alwaysPreparedReason).length
+      : undefined;
+  const wizardLevelUpBudget: WizardSpellbookBudget | undefined =
+    wizardClassId !== undefined && wizardLevel !== undefined
+      ? computeWizardSpellbookBudget(
+          wizardLevel,
+          wizardSpellbook.filter((s) => s.origin === 'level-up').map((s) => s.level)
+        )
+      : undefined;
 
   const spellcasting: ComputedSpellcasting = {
     enabled:
@@ -6620,6 +6564,8 @@ export function computeCharacterSheet(
     wizardSavantSchool,
     wizardSavantIs2024,
     wizardPreparedLimit,
+    wizardPreparedCount,
+    wizardLevelUpBudget,
   };
 
   // 14b. Edition-Aware Language Grants (2024 vs 2014) + Custom Languages
@@ -6927,284 +6873,127 @@ export function computeCharacterSheet(
     return maxHp;
   };
 
+  const resolveCasterStats = (className: string, ability: AbilityKey) => {
+    const caster = casters.find((c) => c.className.toLowerCase() === className);
+    const abilityMod = abilities[ability].modifier;
+    return {
+      spellAttack: caster?.spellAttackBonus ?? abilityMod + proficiencyBonus,
+      spellDC: caster?.spellSaveDC ?? 8 + proficiencyBonus + abilityMod,
+      abilityMod,
+    };
+  };
+
   if (artilleristEntry) {
-    const alv = artilleristEntry.level;
-    const maxHp = 5 * alv;
-    const artCaster = casters.find((c) => c.className.toLowerCase() === 'artificer');
-    const atkBonus = artCaster?.spellAttackBonus ?? abilities.int.modifier + proficiencyBonus;
-    const saveDc = artCaster?.spellSaveDC ?? 8 + proficiencyBonus + abilities.int.modifier;
-    const cannonDice = alv >= 9 ? '3d8' : '2d8';
-    const protectorDiceCount = artilleristIs2024 && alv >= 9 ? 2 : 1;
-    const protectorIntBonus = Math.max(1, abilities.int.modifier);
-    const modeSpec =
-      artilleristCannonMode === 'flamethrower'
-        ? {
-            name: 'Eldritch Cannon (Flamethrower)',
-            attackName: 'Flamethrower (15 ft Cone)',
-            damage: `${cannonDice} Fire (DEX DC ${saveDc})`,
-            specialTitle: 'Explosive Cone',
-            specialSummary: 'Ignites flammable objects; half damage on successful DEX save',
-            tempHpAction: undefined,
-          }
-        : artilleristCannonMode === 'protector'
-          ? {
-              name: 'Eldritch Cannon (Protector)',
-              attackName: 'Protective Pulse (10 ft Aura)',
-              damage: `${protectorDiceCount}d8 + ${protectorIntBonus} Temp HP`,
-              specialTitle: 'Bonus Action Shield',
-              specialSummary: `Grants ${protectorDiceCount}d8 + ${protectorIntBonus} (INT) Temp HP to you and allies within 10 ft`,
-              tempHpAction: {
-                dieCount: protectorDiceCount,
-                dieFaces: 8,
-                flatBonus: protectorIntBonus,
-                label: `${protectorDiceCount}d8 + ${protectorIntBonus} Temp HP`,
-              },
-            }
-          : {
-              name: 'Eldritch Cannon (Force Ballista)',
-              attackName: 'Force Ballista (Ranged 120 ft)',
-              damage: `${cannonDice} Force`,
-              specialTitle: 'Knockback',
-              specialSummary: 'Ranged spell attack; pushes target 5 ft away on hit',
-              tempHpAction: undefined,
-            };
-    const compId = `eldritch-cannon-${artilleristCannonMode}`;
-    companions.push({
-      id: compId,
-      kind: 'eldritch-cannon',
-      name: modeSpec.name,
-      subtitle: 'Small or Tiny Object · Artillerist',
-      maxHp,
-      currentHp: resolveCompanionHp(compId, maxHp),
-      ac: 18,
-      speed: '15 ft (walk / climb)',
-      attackName: modeSpec.attackName,
-      attackBonus: atkBonus,
-      attackDamage: modeSpec.damage,
-      specialTitle: modeSpec.specialTitle,
-      specialSummary: modeSpec.specialSummary,
-      variantKind: 'artillerist-cannon',
-      activeVariant: artilleristCannonMode,
-      tempHpAction: modeSpec.tempHpAction,
-    });
+    companions.push(
+      computeSubclassPetStatblock('artillerist-cannon', {
+        level: artilleristEntry.level,
+        pb: proficiencyBonus,
+        ruleset: state.ruleset,
+        is2024: artilleristIs2024,
+        ...resolveCasterStats('artificer', 'int'),
+        form: artilleristCannonMode,
+        resolveHp: resolveCompanionHp,
+      })
+    );
   }
   if (battleSmithEntry) {
-    const alv = battleSmithEntry.level;
-    const maxHp = 2 + abilities.int.modifier + 5 * alv;
-    const artCaster = casters.find((c) => c.className.toLowerCase() === 'artificer');
-    const atkBonus = artCaster?.spellAttackBonus ?? abilities.int.modifier + proficiencyBonus;
-    const compId = 'steel-defender';
-    companions.push({
-      id: compId,
-      kind: 'steel-defender',
-      name: 'Steel Defender',
-      subtitle: 'Medium Construct · Battle Smith',
-      maxHp,
-      currentHp: resolveCompanionHp(compId, maxHp),
-      ac: 15,
-      speed: '40 ft',
-      attackName: 'Force-Empowered Rend',
-      attackBonus: atkBonus,
-      attackDamage: `1d8 + ${proficiencyBonus} Force`,
-      specialTitle: 'Deflect Attack & Repair (3/Day)',
-      specialSummary: 'Reaction (5 ft): impose Disadvantage on an attack against another creature · Repair restores 2d8 + PB HP',
-    });
+    companions.push(
+      computeSubclassPetStatblock('battle-smith-defender', {
+        level: battleSmithEntry.level,
+        pb: proficiencyBonus,
+        ruleset: state.ruleset,
+        is2024: isSubclass2024(battleSmithEntry.subclass, state.ruleset),
+        ...resolveCasterStats('artificer', 'int'),
+        resolveHp: resolveCompanionHp,
+      })
+    );
   }
   if (creationBardEntry && creationBardEntry.level >= 6) {
-    const blv = creationBardEntry.level;
-    const maxHp = 10 + 5 * blv;
-    const bardCaster = casters.find((c) => c.className.toLowerCase() === 'bard');
-    const atkBonus = bardCaster?.spellAttackBonus ?? abilities.cha.modifier + proficiencyBonus;
-    const compId = 'dancing-item';
-    companions.push({
-      id: compId,
-      kind: 'dancing-item',
-      name: 'Dancing Item',
-      subtitle: 'Large or Smaller Construct · College of Creation',
-      maxHp,
-      currentHp: resolveCompanionHp(compId, maxHp),
-      ac: 16,
-      speed: '30 ft · Fly 30 ft (hover)',
-      attackName: 'Force-Empowered Slam',
-      attackBonus: atkBonus,
-      attackDamage: `1d10 + ${proficiencyBonus} Force`,
-      specialTitle: 'Irrepressible Dance (10 ft Aura)',
-      specialSummary: 'Allies starting turn within 10 ft gain +10 ft speed; enemies suffer −10 ft speed',
-    });
+    companions.push(
+      computeSubclassPetStatblock('creation-dancing-item', {
+        level: creationBardEntry.level,
+        pb: proficiencyBonus,
+        ruleset: state.ruleset,
+        is2024: isSubclass2024(creationBardEntry.subclass, state.ruleset),
+        ...resolveCasterStats('bard', 'cha'),
+        resolveHp: resolveCompanionHp,
+      })
+    );
   }
   if (wildfireDruidEntry) {
-    const dlv = wildfireDruidEntry.level;
-    const maxHp = 5 + 5 * dlv;
-    const druidCaster = casters.find((c) => c.className.toLowerCase() === 'druid');
-    const atkBonus = druidCaster?.spellAttackBonus ?? abilities.wis.modifier + proficiencyBonus;
-    const saveDc = druidCaster?.spellSaveDC ?? 8 + proficiencyBonus + abilities.wis.modifier;
-    const compId = 'wildfire-spirit';
-    companions.push({
-      id: compId,
-      kind: 'wildfire-spirit',
-      name: 'Wildfire Spirit',
-      subtitle: 'Small Elemental · Circle of Wildfire',
-      maxHp,
-      currentHp: resolveCompanionHp(compId, maxHp),
-      ac: 13,
-      speed: '30 ft · Fly 30 ft (hover)',
-      attackName: 'Flame Seed (Ranged 60 ft)',
-      attackBonus: atkBonus,
-      attackDamage: `1d6 + ${proficiencyBonus} Fire`,
-      specialTitle: 'Fiery Teleportation',
-      specialSummary: `Teleport spirit & willing allies within 5 ft up to 15 ft; 5 ft burst deals 1d6 + ${proficiencyBonus} Fire (DEX save DC ${saveDc})`,
-    });
+    companions.push(
+      computeSubclassPetStatblock('wildfire-spirit', {
+        level: wildfireDruidEntry.level,
+        pb: proficiencyBonus,
+        ruleset: state.ruleset,
+        is2024: isSubclass2024(wildfireDruidEntry.subclass, state.ruleset),
+        ...resolveCasterStats('druid', 'wis'),
+        resolveHp: resolveCompanionHp,
+      })
+    );
   }
   if (beastMasterEntry) {
-    const rlv = beastMasterEntry.level;
-    const form = trackers.beastMasterForm ?? 'land';
-    const maxHp = form === 'sky' ? 4 + 4 * rlv : 5 + 5 * rlv;
-    const rangerCaster = casters.find((c) => c.className.toLowerCase() === 'ranger');
-    const atkBonus = rangerCaster?.spellAttackBonus ?? abilities.wis.modifier + proficiencyBonus;
-    // 2024 PHB Primal Companion scales AC & damage off WIS modifier; 2014 TCoE scales off PB
-    const bmBonus = beastMasterIs2024 ? abilities.wis.modifier : proficiencyBonus;
-    const bmDmg = (die: string, flat: number) =>
-      bmBonus >= 0
-        ? `${die} + ${flat} + ${bmBonus}`
-        : `${die}${flat + bmBonus >= 0 ? ` + ${flat + bmBonus}` : ` - ${Math.abs(flat + bmBonus)}`}`;
-    const formSpec =
-      form === 'sky'
-        ? {
-            name: 'Beast of the Sky',
-            speed: '10 ft · Fly 60 ft',
-            attackName: 'Shred',
-            damage: `${bmDmg('1d4', 3)} Slashing`,
-            specialTitle: 'Flyby',
-            specialSummary: "Doesn't provoke Opportunity Attacks when flying out of enemy reach",
-          }
-        : form === 'sea'
-          ? {
-              name: 'Beast of the Sea',
-              speed: '5 ft · Swim 60 ft',
-              attackName: 'Binding Strike',
-              damage: `${bmDmg('1d6', 2)} Piercing/Bludgeoning`,
-              specialTitle: 'Amphibious & Grapple',
-              specialSummary: 'Breathes air & water; target is Grappled on hit',
-            }
-          : {
-              name: 'Beast of the Land',
-              speed: '40 ft · Climb 40 ft',
-              attackName: 'Maul',
-              damage: `${bmDmg('1d8', 2)} Slashing`,
-              specialTitle: 'Charge',
-              specialSummary: 'Move 20 ft straight before hit: +1d6 damage & Prone (STR save)',
-            };
-    const compId = `primal-companion-${form}`;
-    companions.push({
-      id: compId,
-      kind: 'primal-companion',
-      name: formSpec.name,
-      subtitle: 'Primal Companion · Beast Master',
-      maxHp,
-      currentHp: resolveCompanionHp(compId, maxHp),
-      ac: 13 + bmBonus,
-      speed: formSpec.speed,
-      attackName: formSpec.attackName,
-      attackBonus: atkBonus,
-      attackDamage: formSpec.damage,
-      specialTitle: formSpec.specialTitle,
-      specialSummary: formSpec.specialSummary,
-      variantKind: 'beast-master',
-      activeVariant: form,
-    });
+    companions.push(
+      computeSubclassPetStatblock('beast-master-primal', {
+        level: beastMasterEntry.level,
+        pb: proficiencyBonus,
+        ruleset: state.ruleset,
+        is2024: beastMasterIs2024,
+        ...resolveCasterStats('ranger', 'wis'),
+        form: trackers.beastMasterForm ?? 'land',
+        resolveHp: resolveCompanionHp,
+      })
+    );
   }
   if (drakewardenEntry) {
-    const rlv = drakewardenEntry.level;
-    const essence = trackers.drakeEssence ?? 'Fire';
-    const maxHp = 5 + 5 * rlv;
-    const extraEssenceDice =
-      rlv >= 15 ? ` + 2d6 ${essence}` : rlv >= 7 ? ` + 1d6 ${essence}` : '';
-    const compId = 'drake-companion';
-    companions.push({
-      id: compId,
-      kind: 'drake-companion',
-      name: `Drake Companion (${essence})`,
-      subtitle: `${rlv >= 15 ? 'Large' : rlv >= 7 ? 'Medium' : 'Small'} Dragon · Drakewarden`,
-      maxHp,
-      currentHp: resolveCompanionHp(compId, maxHp),
-      ac: 14 + proficiencyBonus,
-      speed: rlv >= 7 ? '40 ft · Fly 40 ft' : '40 ft',
-      attackName: 'Bite',
-      attackBonus: 3 + proficiencyBonus,
-      attackDamage: `1d6 + ${proficiencyBonus} Piercing${extraEssenceDice}`,
-      specialTitle: 'Infused Strikes (Reaction)',
-      specialSummary: `Add +1d6 ${essence} damage to a weapon hit within 30 ft; Drake is immune to ${essence}`,
-      variantKind: 'drakewarden',
-      activeVariant: essence,
-    });
+    companions.push(
+      computeSubclassPetStatblock('drakewarden-drake', {
+        level: drakewardenEntry.level,
+        pb: proficiencyBonus,
+        ruleset: state.ruleset,
+        is2024: isSubclass2024(drakewardenEntry.subclass, state.ruleset),
+        ...resolveCasterStats('ranger', 'wis'),
+        essence: trackers.drakeEssence ?? 'Fire',
+        resolveHp: resolveCompanionHp,
+      })
+    );
   }
   if (shadowSorcEntry && shadowSorcEntry.level >= 6) {
-    const slv = shadowSorcEntry.level;
-    const houndTemp = Math.floor(slv / 2);
-    const maxHp = 37;
-    const compId = 'hound-of-ill-omen';
-    companions.push({
-      id: compId,
-      kind: 'hound-of-ill-omen',
-      name: 'Hound of Ill Omen',
-      subtitle: 'Medium Monstrosity (Dire Wolf) · Shadow Magic',
-      maxHp,
-      currentHp: resolveCompanionHp(compId, maxHp),
-      ac: 14,
-      speed: '50 ft (moves through creatures/objects)',
-      attackName: 'Bite (Prone DC 13 STR)',
-      attackBonus: 5,
-      attackDamage: '2d6 + 3 Piercing',
-      specialTitle: `Shadow Hound (3 Sorcery Points · +${houndTemp} Temp HP)`,
-      specialSummary:
-        'While the Hound is within 5 ft of its target, the target has Disadvantage on saving throws against any spell you cast.',
-    });
+    companions.push(
+      computeSubclassPetStatblock('shadow-hound', {
+        level: shadowSorcEntry.level,
+        pb: proficiencyBonus,
+        ruleset: state.ruleset,
+        is2024: isSubclass2024(shadowSorcEntry.subclass, state.ruleset),
+        ...resolveCasterStats('sorcerer', 'cha'),
+        resolveHp: resolveCompanionHp,
+      })
+    );
   }
   if (scribesEntry && scribesEntry.level >= 6) {
-    const wizCaster = casters.find((c) => c.className.toLowerCase() === 'wizard');
-    const atkBonus = wizCaster?.spellAttackBonus ?? abilities.int.modifier + proficiencyBonus;
-    companions.push({
-      id: 'manifest-mind',
-      kind: 'manifest-mind',
-      name: 'Manifest Mind',
-      subtitle: 'Tiny Spectral Object · Order of Scribes',
-      maxHp: 1,
-      currentHp: 1,
-      ac: 10,
-      speed: '30 ft Fly (Hover · up to 300 ft away)',
-      attackName: 'Cast Wizard Spell from Mind',
-      attackBonus: atkBonus,
-      attackDamage: `${proficiencyBonus}/Long Rest`,
-      specialTitle: 'Spectral Senses & Spell Projection',
-      specialSummary:
-        'Intangible, Darkvision 60 ft, sheds 10 ft dim light. Telepathically share its senses and cast Wizard spells as if in its space (PB/LR).',
-    });
+    companions.push(
+      computeSubclassPetStatblock('manifest-mind', {
+        level: scribesEntry.level,
+        pb: proficiencyBonus,
+        ruleset: state.ruleset,
+        is2024: isSubclass2024(scribesEntry.subclass, state.ruleset),
+        ...resolveCasterStats('wizard', 'int'),
+        resolveHp: resolveCompanionHp,
+      })
+    );
   }
   if (vestigeWarlockEntry) {
-    const wlv = vestigeWarlockEntry.level;
-    const maxHp = 5 + 5 * wlv;
-    const warlockCaster = casters.find((c) => c.className.toLowerCase() === 'warlock');
-    const atkBonus = warlockCaster?.spellAttackBonus ?? abilities.cha.modifier + proficiencyBonus;
-    const compId = `vestige-companion-${vestigeType}`;
-    companions.push({
-      id: compId,
-      kind: 'vestige-companion',
-      name: `Vestige Companion (${vestigeTypeSpec.label})`,
-      subtitle: `Small ${vestigeTypeSpec.label} · Vestige Patron`,
-      maxHp,
-      currentHp: resolveCompanionHp(compId, maxHp),
-      ac: 13 + proficiencyBonus,
-      speed: '5 ft · Fly 30 ft (hover)',
-      attackName: "Vestige's Strike",
-      attackBonus: atkBonus,
-      attackDamage: `1d8 + ${proficiencyBonus} ${vestigeTypeSpec.damageType}`,
-      specialTitle: 'Divine Power & Vestige Bond',
-      specialSummary: `Command with Bonus Action or replace 1 Attack · Resistant to ${vestigeTypeSpec.damageType}${
-        wlv >= 6 ? ' (shared within 30 ft)' : ''
-      } · Divine Power recharges on ${wlv >= 6 ? 'SR/LR or Magical Cunning' : 'Long Rest'}.`,
-      variantKind: 'vestige-type',
-      activeVariant: vestigeType,
-    });
+    companions.push(
+      computeSubclassPetStatblock('vestige-companion', {
+        level: vestigeWarlockEntry.level,
+        pb: proficiencyBonus,
+        ruleset: state.ruleset,
+        is2024: isSubclass2024(vestigeWarlockEntry.subclass, state.ruleset),
+        ...resolveCasterStats('warlock', 'cha'),
+        vestigeType,
+        resolveHp: resolveCompanionHp,
+      })
+    );
   }
   const companion: ComputedCompanionStatblock | null = companions[0] ?? null;
 
@@ -7388,8 +7177,6 @@ export function computeCharacterSheet(
         }
       : undefined,
     graveDomain: Boolean(graveClericEntry) || undefined,
-    tempestDomain: Boolean(tempestClericEntry) || undefined,
-    warDomain: Boolean(warClericEntry) || undefined,
     knowledgeDomain: knowledgeClericEntry
       ? {
           hasVisionsOfThePast: knowledgeClericEntry.level >= 17,
@@ -7766,7 +7553,6 @@ export function computeCharacterSheet(
         remaining: Math.max(0, total - expended),
       };
     });
-  const hitDiceLabel = hitDicePools.map((p) => `${p.total}${p.die}`).join(' + ');
 
   const speciesInfo: ComputedSpeciesInfo | null = species
     ? {
@@ -7965,6 +7751,93 @@ export function computeCharacterSheet(
     return [consolidatedAuraCard, ...filtered];
   })();
 
+  // Precomputed Death Save metadata (Monk Lv 14 Disciplined Survivor / Diamond Soul + 2014/2024 Exhaustion)
+  const deathSaveMeta: ComputedDeathSaveMeta = (() => {
+    const proficient = hasDiamondSoul;
+    const exhaustionPenalty = state.ruleset === '2024' && state.exhaustion > 0 ? state.exhaustion * 2 : 0;
+    const disadvantage = state.ruleset === '2014' && state.exhaustion >= 3;
+    const disadvantageReason = disadvantage ? `Exhaustion Lv ${state.exhaustion}` : undefined;
+    const bonus = (proficient ? proficiencyBonus : 0) - exhaustionPenalty;
+    const badges: ComputedDeathSaveMeta['badges'] = [];
+    if (disadvantage) {
+      badges.push({
+        label: 'Disadv',
+        title: `Disadvantage on Death Saves (Exhaustion Lv ${state.exhaustion})`,
+      });
+    }
+    if (exhaustionPenalty > 0) {
+      badges.push({
+        label: `−${exhaustionPenalty}`,
+        title: `Exhaustion Lv ${state.exhaustion}: −${exhaustionPenalty} penalty to Death Saves`,
+      });
+    }
+    if (proficient) {
+      badges.push({
+        label: `+${proficiencyBonus}`,
+        title: `Proficient in Death Saves (+${proficiencyBonus} PB)`,
+        emphasis: true,
+      });
+    }
+    return {
+      proficient,
+      bonus,
+      disadvantage,
+      ...(disadvantageReason ? { disadvantageReason } : {}),
+      exhaustionPenalty,
+      badges,
+    };
+  })();
+
+  // Precomputed 2024 Druid Wild Shape Known Forms limits
+  const wildShapeLimits2024 = compute2024WildShapeLimits({
+    ruleset: state.ruleset,
+    classes: classSummaries,
+    wisMod: abilities.wis.modifier,
+  });
+
+  // Precomputed Sorcerer Clockwork Soul / Aberrant Mind Bonus Spell Swap metadata
+  const sorcererBonusSwapMeta: ComputedSorcererBonusSwapMeta | null = (() => {
+    for (const cEntry of resolvedClasses) {
+      if (cEntry.cls.name.toLowerCase() !== 'sorcerer') continue;
+      if (
+        !cEntry.subclass ||
+        cEntry.level < getEffectiveSubclassUnlockLevel(cEntry.cls, state.ruleset)
+      ) {
+        continue;
+      }
+      const rules = getSorcererBonusSwapRules(cEntry.subclass);
+      if (!rules || !cEntry.subclass.additionalSpells) continue;
+
+      const unlockedGrants = cEntry.subclass.additionalSpells
+        .filter((g) => (g.mode === 'prepared' || g.mode === 'known') && cEntry.level >= g.unlockLevel)
+        .map((g) => {
+          const matched = lookupSpellByName(g.spellName);
+          return {
+            spellName: g.spellName,
+            level: matched?.level ?? 1,
+          };
+        })
+        .filter((g) => g.level >= 1);
+
+      const allowedSchools = new Set(rules.schools.map((s) => s.toLowerCase()));
+      const allowedClasses = new Set(rules.classes.map((c) => c.toLowerCase()));
+      const eligibleSpells = selectEntriesForRuleset(compendium.spells, state.ruleset).filter(
+        (sp) =>
+          sp.level >= 1 &&
+          allowedSchools.has(sp.school.toLowerCase()) &&
+          sp.classes.some((c) => allowedClasses.has(c.toLowerCase()))
+      );
+
+      return {
+        subclassName: cEntry.subclass.name,
+        rules,
+        unlockedGrants,
+        eligibleSpells,
+      };
+    }
+    return null;
+  })();
+
   return {
     state: {
       ...state,
@@ -7980,7 +7853,6 @@ export function computeCharacterSheet(
     totalLevel,
     classes: classSummaries,
     classSummaryLabel,
-    hitDiceLabel,
     hitDicePools,
     levelHitDice,
     resources,
@@ -8004,6 +7876,9 @@ export function computeCharacterSheet(
     speed,
     speedBreakdown,
     speedPenaltyNote,
+    deathSaveMeta,
+    wildShapeLimits2024,
+    sorcererBonusSwapMeta,
     passivePerception,
     passiveInsight,
     passiveInvestigation,

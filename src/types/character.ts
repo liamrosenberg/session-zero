@@ -2,6 +2,7 @@ import type {
   AbilityKey,
   ArmorCategory,
   CompendiumFeature,
+  CompendiumSpell,
   DefenseProfile,
   Ruleset,
   SkillKey,
@@ -540,6 +541,68 @@ export interface ComputedSpellcasting {
   wizardSavantSchool?: string | null;
   wizardSavantIs2024?: boolean;
   wizardPreparedLimit?: number;
+  /** Count of manually prepared Wizard Spellbook spells (excluding Always Prepared Spell Mastery / Signature Spells) */
+  wizardPreparedCount?: number;
+  /** Precomputed cumulative per-spell-level budget for the Wizard's Level-Up Spellbook */
+  wizardLevelUpBudget?: WizardSpellbookBudget;
+}
+
+export interface WizardSpellbookBudget {
+  wizardLevel: number;
+  maxWizardSpellLevel: number;
+  totalCap: number;
+  totalUsed: number;
+  totalRemaining: number;
+  /** Minimum number of Lv 1 spells required when filling totalCap (totalCap - capAtLeast[2]) */
+  minRequiredLevel1: number;
+  /** Cumulative capacity for spells of level >= k (keys 1..9) */
+  capAtLeast: Record<number, number>;
+  /** Count of currently selected spells with level >= k (keys 1..9) */
+  usedAtLeast: Record<number, number>;
+  /** Signed remaining capacity capAtLeast[k] - usedAtLeast[k] (negative when over-cap) */
+  remAtLeast: Record<number, number>;
+  /** Maximum additional spells of exact level m currently allowed: max(0, min(remAtLeast[1..m])) */
+  remainingForLevel: Record<number, number>;
+  /** Convenience boolean map: true iff a candidate spell of level m can currently be added */
+  canAddLevel: Record<number, boolean>;
+  /** True if any tier k (1..9) currently exceeds capAtLeast[k] */
+  isOverCap: boolean;
+  /** Tiers k (1..9) where usedAtLeast[k] > capAtLeast[k] */
+  overCapTiers: number[];
+}
+
+export interface WildShapeLimits2024 {
+  unlocked: boolean;
+  druidLevel: number;
+  isCircleOfTheMoon: boolean;
+  maxKnownForms: number;
+  maxCrNumeric: number;
+  maxCrLabel: string;
+  allowFlySpeed: boolean;
+  tempHp: number;
+  durationHours: number;
+  moonAcFloor: number | null;
+}
+
+export interface ComputedDeathSaveMeta {
+  proficient: boolean;
+  bonus: number;
+  disadvantage: boolean;
+  disadvantageReason?: string;
+  exhaustionPenalty: number;
+  /** Summary chips (e.g., "+5 (Disciplined Survivor)", "Disadv (Exhaustion 3+)", "−4 (Exhaustion)") */
+  badges: Array<{ label: string; title: string; emphasis?: boolean }>;
+}
+
+export interface ComputedSorcererBonusSwapMeta {
+  subclassName: string;
+  rules: {
+    label: string;
+    schools: string[];
+    classes: string[];
+  };
+  unlockedGrants: Array<{ spellName: string; level: number }>;
+  eligibleSpells: CompendiumSpell[];
 }
 
 export interface ComputedAttack {
@@ -548,7 +611,6 @@ export interface ComputedAttack {
   name: string;
   attackBonus: number;
   damage: string;
-  versatileDamage?: string;
   damageType: string;
   abilityUsed: AbilityKey;
   proficient: boolean;
@@ -796,7 +858,6 @@ export interface ComputedSubclassMeta {
   hasWildHeartBear?: boolean;
   wildHeartIs2024?: boolean;
   bearAspectActive?: boolean;
-  bear2024Resistances?: string[];
   /** Barbarian Zealot */
   zealot?: {
     level: number;
@@ -887,10 +948,6 @@ export interface ComputedSubclassMeta {
   };
   /** Cleric Grave Domain */
   graveDomain?: boolean;
-  /** Cleric Tempest Domain */
-  tempestDomain?: boolean;
-  /** Cleric War Domain */
-  warDomain?: boolean;
   /** Cleric Knowledge Domain */
   knowledgeDomain?: {
     hasVisionsOfThePast: boolean;
@@ -1170,7 +1227,6 @@ export interface CharacterSheet {
   totalLevel: number;
   classes: ComputedClassSummary[];
   classSummaryLabel: string;
-  hitDiceLabel: string;
   hitDicePools: ComputedHitDiePool[];
   /** Ordered hit die sizes for each character level 1..totalLevel (for Rolled HP UI) */
   levelHitDice: Array<{ level: number; className: string; hitDie: number; defaultRoll: number }>;
@@ -1207,6 +1263,9 @@ export interface CharacterSheet {
   multiclassWarnings: string[];
   availableBuffs: AvailableCombatBuff[];
   concentrationMeta: ConcentrationMeta;
+  deathSaveMeta: ComputedDeathSaveMeta;
+  wildShapeLimits2024: WildShapeLimits2024;
+  sorcererBonusSwapMeta?: ComputedSorcererBonusSwapMeta | null;
   passivePerception: number;
   passiveInsight: number;
   passiveInvestigation: number;

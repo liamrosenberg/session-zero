@@ -32,7 +32,6 @@ import {
   VESTIGE_COMPANION_TYPES,
   VESTIGE_DOMAINS,
   getEffectiveSubclassUnlockLevel,
-  getSorcererBonusSwapRules,
   type DivineSoulAffinityKey,
   type GenieKindKey,
   type VestigeCompanionType,
@@ -328,10 +327,10 @@ export function BuilderPane({
       setNameDraft(state.name);
       return;
     }
-    if (pendingNameRef.current === null && state.name !== nameDraft) {
-      setNameDraft(state.name);
+    if (pendingNameRef.current === null) {
+      setNameDraft((prev) => (prev === state.name ? prev : state.name));
     }
-  }, [state.id, state.name, nameDraft]);
+  }, [state.id, state.name]);
 
   useEffect(() => {
     return () => {
@@ -423,56 +422,8 @@ export function BuilderPane({
 
   const wizardMaxSpellLevel = sheet.spellcasting.wizardMaxSpellLevel ?? 1;
 
-  // Sorcerer Clockwork Soul / Aberrant Mind Bonus Spell Swap metadata
-  const sorcererBonusSwapMeta = useMemo(() => {
-    for (const cEntry of state.classes) {
-      const cls = compendium.classes.find((c) => c.id === cEntry.classId);
-      if (!cls || cls.name.toLowerCase() !== 'sorcerer') continue;
-      if (!cEntry.subclassId || cEntry.level < getEffectiveSubclassUnlockLevel(cls, state.ruleset)) {
-        continue;
-      }
-      const subclass = cls.subclasses.find((sc) => sc.id === cEntry.subclassId);
-      const rules = getSorcererBonusSwapRules(subclass);
-      if (!subclass || !rules || !subclass.additionalSpells) continue;
-
-      const unlockedGrants = subclass.additionalSpells
-        .filter((g) => (g.mode === 'prepared' || g.mode === 'known') && cEntry.level >= g.unlockLevel)
-        .map((g) => {
-          const matched =
-            compendium.spells.find(
-              (sp) =>
-                sp.edition === state.ruleset &&
-                sp.name.toLowerCase() === g.spellName.toLowerCase()
-            ) ??
-            compendium.spells.find(
-              (sp) => sp.name.toLowerCase() === g.spellName.toLowerCase()
-            );
-          return {
-            originalName: g.spellName,
-            spellLevel: matched?.level ?? 1,
-          };
-        })
-        .filter((g) => g.spellLevel >= 1);
-
-      const allowedSchools = new Set(rules.schools.map((s) => s.toLowerCase()));
-      const allowedClasses = new Set(rules.classes.map((c) => c.toLowerCase()));
-
-      const editionSpells = selectEntriesForRuleset(compendium.spells, state.ruleset).filter(
-        (sp) =>
-          sp.level >= 1 &&
-          allowedSchools.has(sp.school.toLowerCase()) &&
-          sp.classes.some((c) => allowedClasses.has(c.toLowerCase()))
-      );
-
-      return {
-        subclassName: subclass.name,
-        rules,
-        unlockedGrants,
-        eligibleSpells: editionSpells,
-      };
-    }
-    return null;
-  }, [state.classes, state.ruleset, compendium.classes, compendium.spells]);
+  // Precomputed Sorcerer Clockwork Soul / Aberrant Mind Bonus Spell Swap metadata from CharacterSheet
+  const sorcererBonusSwapMeta = sheet.sorcererBonusSwapMeta ?? null;
   const effectiveSpellbookLevelFilter =
     spellbookLevelFilter !== 'all' && spellbookLevelFilter > wizardMaxSpellLevel
       ? 'all'
@@ -483,7 +434,7 @@ export function BuilderPane({
       : copiedSpellLevelFilter;
 
   const wizardEligibleBaseSpells = useMemo(() => {
-    if (!sheet.spellcasting.wizardClassId) return [];
+    if (!sheet.spellcasting.wizardClassId || (!spellbookOpen && !copiedSpellOpen)) return [];
     const inBook = new Set(sheet.spellcasting.wizardSpellbook.map((s) => s.id));
     return selectEntriesForRuleset(compendium.spells, state.ruleset, effectiveSourceSet).filter(
       (sp) => {
@@ -500,9 +451,12 @@ export function BuilderPane({
     sheet.spellcasting.wizardClassId,
     sheet.spellcasting.wizardSpellbook,
     wizardMaxSpellLevel,
+    spellbookOpen,
+    copiedSpellOpen,
   ]);
 
   const wizardLevelUpCatalog = useMemo(() => {
+    if (!spellbookOpen) return [];
     const byLevel =
       effectiveSpellbookLevelFilter === 'all'
         ? wizardEligibleBaseSpells
@@ -512,6 +466,7 @@ export function BuilderPane({
       getBoost: (sp) => (sp.edition === state.ruleset ? 10 : 0),
     });
   }, [
+    spellbookOpen,
     wizardEligibleBaseSpells,
     effectiveSpellbookLevelFilter,
     spellbookSearch,
@@ -519,6 +474,7 @@ export function BuilderPane({
   ]);
 
   const wizardCopiedCatalog = useMemo(() => {
+    if (!copiedSpellOpen) return [];
     const byLevel =
       effectiveCopiedLevelFilter === 'all'
         ? wizardEligibleBaseSpells
@@ -528,6 +484,7 @@ export function BuilderPane({
       getBoost: (sp) => (sp.edition === state.ruleset ? 10 : 0),
     });
   }, [
+    copiedSpellOpen,
     wizardEligibleBaseSpells,
     effectiveCopiedLevelFilter,
     copiedSpellSearch,
@@ -1357,13 +1314,13 @@ export function BuilderPane({
 
           <div className="space-y-1.5">
             {sorcererBonusSwapMeta.unlockedGrants.map((grant) => {
-              const swapKey = grant.originalName.toLowerCase();
+              const swapKey = grant.spellName.toLowerCase();
               const currentSwapId =
                 state.subclassTrackers?.sorcererBonusSpellSwaps?.[swapKey] ?? '';
               const options = sorcererBonusSwapMeta.eligibleSpells
                 .filter(
                   (sp) =>
-                    sp.level === grant.spellLevel &&
+                    sp.level === grant.level &&
                     (sp.id === currentSwapId || isSourceAllowed(sp.source, effectiveSourceSet))
                 )
                 .sort((a, b) => a.name.localeCompare(b.name));
@@ -1375,13 +1332,13 @@ export function BuilderPane({
                 >
                   <div className="flex items-center gap-1.5">
                     <span className="font-mono text-[10px] text-zinc-500">
-                      L{grant.spellLevel}
+                      L{grant.level}
                     </span>
-                    <span className="text-[11px] text-zinc-300">{grant.originalName}</span>
+                    <span className="text-[11px] text-zinc-300">{grant.spellName}</span>
                   </div>
 
                   <select
-                    aria-label={`Swap ${grant.originalName}`}
+                    aria-label={`Swap ${grant.spellName}`}
                     value={currentSwapId}
                     onChange={(e) => {
                       const nextId = e.target.value;
@@ -1399,7 +1356,7 @@ export function BuilderPane({
                     }}
                     className="max-w-[230px] rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100 outline-none focus:border-zinc-500"
                   >
-                    <option value="">Default: {grant.originalName}</option>
+                    <option value="">Default: {grant.spellName}</option>
                     {options.map((sp) => (
                       <option key={sp.id} value={sp.id}>
                         {sp.name} ({sp.school.slice(0, 4)} · {sp.source})
@@ -1591,10 +1548,12 @@ export function BuilderPane({
           sheet.spellcasting.wizardLevel ??
           sheet.classes.find((c) => c.className.toLowerCase() === 'wizard')?.level ??
           1;
-        const levelUpBudget = computeWizardSpellbookBudget(
-          wizardClassLevel,
-          levelUpSpells.map((s) => s.level)
-        );
+        const levelUpBudget =
+          sheet.spellcasting.wizardLevelUpBudget ??
+          computeWizardSpellbookBudget(
+            wizardClassLevel,
+            levelUpSpells.map((s) => s.level)
+          );
         const levelUpAtCap = levelUpBudget.totalRemaining <= 0;
         const savantSchool = sheet.spellcasting.wizardSavantSchool ?? null;
         const savantIs2024 = Boolean(sheet.spellcasting.wizardSavantIs2024);

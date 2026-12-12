@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronLeft,
@@ -14,9 +14,12 @@ import type { CompendiumData, Ruleset } from '../types/compendium';
 import type { MonsterIndexEntry, MonsterStatBlock } from '../types/monster';
 import { STANDARD_CONDITIONS, WEAPON_MASTERY_DESCRIPTIONS } from '../engine/constants';
 import { loadMonsterIndex, loadMonsterStatBlock } from '../data/monsters';
-import { isSourceAllowed, normalizeAllowedSources } from '../data/sources';
+import { buildBestiarySourceSet, isSourceAllowed } from '../data/sources';
 import { normalizeSearchText, scoreNormalizedMatch } from '../utils/search';
-import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
+
+const MonsterStatBlockPanel = lazy(() =>
+  import('./MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
+);
 
 export type QuickSearchCategory =
   | 'all'
@@ -388,15 +391,10 @@ export function CompendiumSearchModal({
   const statBlockSeqRef = useRef(0);
   const statBlockTimerRef = useRef<number | null>(null);
 
-  const effectiveSourceSet = useMemo(() => {
-    const normalized = normalizeAllowedSources(allowedSources);
-    if (!normalized) return null;
-    const set = new Set(normalized.map((s) => s.toUpperCase()));
-    // Automatically include core Monster Manuals when core PHB is enabled
-    if (set.has('XPHB')) set.add('XMM');
-    if (set.has('PHB')) set.add('MM');
-    return set;
-  }, [allowedSources]);
+  const effectiveSourceSet = useMemo(
+    () => buildBestiarySourceSet(allowedSources),
+    [allowedSources]
+  );
 
   // Lazy-load monsters-index.json when modal opens (cached after first fetch)
   useEffect(() => {
@@ -784,18 +782,26 @@ export function CompendiumSearchModal({
           {/* Detail Pane */}
           <div className="min-h-0 flex-1 overflow-y-auto bg-zinc-950/80 p-4 md:col-span-7">
             {activeEntry?.monsterId ? (
-              <MonsterStatBlockPanel
-                embedded
-                showDmBadge={false}
-                combatantName={activeEntry.title}
-                monsterId={activeEntry.monsterId}
-                statBlock={loadedMonsterBlocks[activeEntry.monsterId] ?? null}
-                isLoading={
-                  statBlockLoadingId === activeEntry.monsterId ||
-                  (!(activeEntry.monsterId in loadedMonsterBlocks) && !statBlockError)
+              <Suspense
+                fallback={
+                  <div className="py-8 text-center text-xs text-zinc-500">
+                    Loading stat block...
+                  </div>
                 }
-                error={statBlockError}
-              />
+              >
+                <MonsterStatBlockPanel
+                  embedded
+                  showDmBadge={false}
+                  combatantName={activeEntry.title}
+                  monsterId={activeEntry.monsterId}
+                  statBlock={loadedMonsterBlocks[activeEntry.monsterId] ?? null}
+                  isLoading={
+                    statBlockLoadingId === activeEntry.monsterId ||
+                    (!(activeEntry.monsterId in loadedMonsterBlocks) && !statBlockError)
+                  }
+                  error={statBlockError}
+                />
+              </Suspense>
             ) : activeEntry ? (
               <div className="space-y-3">
                 <div className="border-b border-zinc-800/80 pb-3">

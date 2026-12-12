@@ -13,6 +13,7 @@ import type {
 } from '../types/campaign';
 import { generateCharacterId } from '../data/defaultCharacter';
 import { normalizeAllowedSources } from '../data/sources';
+import { normalizeUsernameList } from './sanitize';
 import { supabase } from './supabaseClient';
 import {
   detachCampaignCharacters,
@@ -469,21 +470,7 @@ export function normalizeInitiativeState(raw: unknown): InitiativeState {
 
 /** Clean, deduplicate (case-insensitive), and strip optional leading `@` from editor usernames */
 export function normalizeEditorUsernames(raw: unknown, dmUsername?: string): string[] {
-  if (!Array.isArray(raw)) return [];
-  const dmLower = dmUsername?.trim().toLowerCase() ?? '';
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const item of raw) {
-    if (typeof item !== 'string') continue;
-    const cleaned = item.trim().replace(/^@+/, '').trim();
-    if (!cleaned) continue;
-    const lower = cleaned.toLowerCase();
-    if (dmLower && lower === dmLower) continue;
-    if (seen.has(lower)) continue;
-    seen.add(lower);
-    result.push(cleaned);
-  }
-  return result;
+  return normalizeUsernameList(raw, dmUsername);
 }
 
 /** True if username matches the campaign's primary DM (case-insensitive) */
@@ -657,22 +644,25 @@ function normalizeCampaignRecord(raw: unknown): CampaignRecord | null {
   };
 }
 
-function readLocalCampaigns(): CampaignRecord[] {
+function readRawLocalCampaigns(): unknown[] {
   try {
     const raw = window.localStorage.getItem(LOCAL_CAMPAIGNS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map(normalizeCampaignRecord)
-      .filter((c): c is CampaignRecord => c !== null)
-      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
-function writeLocalCampaigns(campaigns: CampaignRecord[]): void {
+function readLocalCampaigns(): CampaignRecord[] {
+  return readRawLocalCampaigns()
+    .map(normalizeCampaignRecord)
+    .filter((c): c is CampaignRecord => c !== null)
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+}
+
+function writeLocalCampaigns(campaigns: unknown[]): void {
   try {
     window.localStorage.setItem(LOCAL_CAMPAIGNS_KEY, JSON.stringify(campaigns));
   } catch {
@@ -681,7 +671,9 @@ function writeLocalCampaigns(campaigns: CampaignRecord[]): void {
 }
 
 function upsertLocalCampaign(campaign: CampaignRecord): void {
-  const existing = readLocalCampaigns().filter((c) => c.id !== campaign.id);
+  const existing = readRawLocalCampaigns().filter(
+    (c) => !(c && typeof c === 'object' && (c as { id?: unknown }).id === campaign.id)
+  );
   writeLocalCampaigns([campaign, ...existing]);
 }
 
@@ -790,12 +782,28 @@ export async function listUserCampaigns(
   if (supabase) {
     const existingMap = new Map<string, CampaignRecord>();
 
-    // 1. Fetch campaigns DM'd by this user (escape %/_ wildcards so usernames like '%' cannot dump all rows)
-    const dmRes = await supabase
+    // Run independent DM, Co-DM editor, and member queries concurrently via Promise.all
+    const dmQuery = supabase
       .from('campaigns')
       .select('*')
       .ilike('dm_username', escapeLikePattern(currentUsername.trim()))
       .order('updated_at', { ascending: false });
+
+    const editorQuery = (() => {
+      if (!lowerUser) return Promise.resolve(null);
+      const sel = supabase.from('campaigns').select('*');
+      if (typeof sel.neq !== 'function') return Promise.resolve(null);
+      return sel.neq('editor_usernames', '{}').order('updated_at', { ascending: false });
+    })();
+
+    const memberQuery = (() => {
+      if (!lowerUser) return Promise.resolve(null);
+      const sel = supabase.from('campaigns').select('*');
+      if (typeof sel.neq !== 'function') return Promise.resolve(null);
+      return sel.neq('member_usernames', '{}').order('updated_at', { ascending: false });
+    })();
+
+    const [dmRes, editorRes, memberRes] = await Promise.all([dmQuery, editorQuery, memberQuery]);
 
     if (dmRes.error) {
       const local = localCampaigns
@@ -814,39 +822,23 @@ export async function listUserCampaigns(
       if (norm) existingMap.set(norm.id, norm);
     }
 
-    // 2. Fetch campaigns where this user is listed in `editor_usernames` (case-insensitive)
-    if (lowerUser) {
-      const editorSelect = supabase.from('campaigns').select('*');
-      if (typeof editorSelect.neq === 'function') {
-        const editorRes = await editorSelect
-          .neq('editor_usernames', '{}')
-          .order('updated_at', { ascending: false });
-        if (!editorRes.error && Array.isArray(editorRes.data)) {
-          for (const row of editorRes.data) {
-            const norm = normalizeCampaignRecord(row);
-            if (norm && isCampaignEditor(norm, currentUsername)) {
-              existingMap.set(norm.id, norm);
-            }
-          }
+    if (editorRes && !editorRes.error && Array.isArray(editorRes.data)) {
+      for (const row of editorRes.data) {
+        const norm = normalizeCampaignRecord(row);
+        if (norm && isCampaignEditor(norm, currentUsername)) {
+          existingMap.set(norm.id, norm);
         }
       }
+    }
 
-      // 3. Fetch campaigns where this user is listed in `member_usernames` (case-insensitive)
-      const memberSelect = supabase.from('campaigns').select('*');
-      if (typeof memberSelect.neq === 'function') {
-        const memberRes = await memberSelect
-          .neq('member_usernames', '{}')
-          .order('updated_at', { ascending: false });
-        if (!memberRes.error && Array.isArray(memberRes.data)) {
-          for (const row of memberRes.data) {
-            const norm = normalizeCampaignRecord(row);
-            if (
-              norm &&
-              norm.member_usernames.some((u) => u.trim().toLowerCase() === lowerUser)
-            ) {
-              existingMap.set(norm.id, norm);
-            }
-          }
+    if (memberRes && !memberRes.error && Array.isArray(memberRes.data)) {
+      for (const row of memberRes.data) {
+        const norm = normalizeCampaignRecord(row);
+        if (
+          norm &&
+          norm.member_usernames.some((u) => u.trim().toLowerCase() === lowerUser)
+        ) {
+          existingMap.set(norm.id, norm);
         }
       }
     }
@@ -1767,15 +1759,6 @@ export async function fetchCampaignByIdWithStatus(
     campaign: found && currentUsername ? sanitizeCampaignForUser(found, currentUsername) : found,
     backend: 'local',
   };
-}
-
-/** Fetch the latest campaign record (thin wrapper over fetchCampaignByIdWithStatus). */
-export async function fetchCampaignById(
-  campaignId: string,
-  currentUsername?: string
-): Promise<CampaignRecord | null> {
-  const res = await fetchCampaignByIdWithStatus(campaignId, currentUsername);
-  return res.campaign;
 }
 
 /** Persist updated initiative_state to Supabase campaigns row (and local cache) */

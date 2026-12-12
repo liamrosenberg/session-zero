@@ -299,3 +299,19 @@ export function isSourceAllowed(
   if (!source || !source.trim()) return true;
   return effectiveUpperSet.has(source.trim().toUpperCase());
 }
+
+/**
+ * Build the effective uppercase bestiary source allowlist from a campaign's `allowed_sources`.
+ * Automatically expands core Player's Handbooks to their matching Monster Manuals (`XPHB` -> `XMM`, `PHB` -> `MM`).
+ * Returns `null` when all sources are allowed.
+ */
+export function buildBestiarySourceSet(
+  allowedSources: string[] | null | undefined
+): Set<string> | null {
+  const norm = normalizeAllowedSources(allowedSources);
+  if (!norm) return null;
+  const set = new Set(norm.map((s) => s.toUpperCase()));
+  if (set.has('XPHB')) set.add('XMM');
+  if (set.has('PHB')) set.add('MM');
+  return set;
+}

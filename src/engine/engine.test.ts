@@ -12,7 +12,11 @@ import {
   incrementRelentlessRageDc,
 } from './resources';
 import { isHealingSpell } from './subclassMechanics';
-import { applyCharacterVitalsAction } from './vitals';
+import {
+  applyCharacterVitalsAction,
+  applyHpDelta,
+  resolveNonStackingTempHp,
+} from './vitals';
 import {
   computeCompanionStats,
   computeWildShapeEffectiveAc,
@@ -6256,5 +6260,180 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     const overFlagged = overCapWiz4.spellcasting.wizardSpellbook.filter((s) => s.overBudget);
     expect(overFlagged).toHaveLength(2);
     expect(overFlagged.every((s) => s.level === 2)).toBe(true);
+  });
+
+  it('harmonizes subclass pet formulas across calculator and companions panel, computes deathSaveMeta, emits source on all spell choiceSlots, and applies applyHpDelta', () => {
+    // 1. Beast Master Primal Companion: 2024 (XPHB) uses WIS (+4), 2014 (PHB) uses PB (+3) on BOTH sheet & companions panel
+    const bm2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'ranger-xphb', subclassId: 'ranger-beast-master-xphb', level: 5 }],
+        baseAbilities: { str: 10, dex: 14, con: 12, int: 10, wis: 18, cha: 10 },
+      }),
+      compendium
+    );
+    const bm2024Panel = computeCompanionStats(
+      { ...createCompanionFromTemplate('beast-master-primal', bm2024), form: 'land' },
+      bm2024
+    );
+    expect(bm2024.subclassMeta.companion?.ac).toBe(17); // 13 + WIS(4)
+    expect(bm2024Panel.ac).toBe(17);
+    expect(bm2024.subclassMeta.companion?.attackDamage).toContain('1d8 + 2 + 4');
+    expect(bm2024Panel.attacks[0].damage).toContain('1d8 + 6');
+
+    const bm2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'ranger-phb', subclassId: 'ranger-beast-master-phb', level: 5 }],
+        baseAbilities: { str: 10, dex: 14, con: 12, int: 10, wis: 18, cha: 10 },
+      }),
+      compendium
+    );
+    const bm2014Panel = computeCompanionStats(
+      { ...createCompanionFromTemplate('beast-master-primal', bm2014), form: 'land' },
+      bm2014
+    );
+    expect(bm2014.subclassMeta.companion?.ac).toBe(16); // 13 + PB(3)
+    expect(bm2014Panel.ac).toBe(16);
+    expect(bm2014.subclassMeta.companion?.attackDamage).toContain('1d8 + 2 + 3');
+    expect(bm2014Panel.attacks[0].damage).toContain('1d8 + 5');
+
+    // 2. Battle Smith Steel Defender: 2014 (TCE) AC 15 -> 17 at Lv 15; 2024 (EFA) AC 12 + INT on BOTH sheet & panel
+    const bs2014Lv5 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-battle-smith-tce', level: 5 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 18, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    expect(bs2014Lv5.subclassMeta.companion?.ac).toBe(15);
+    expect(
+      computeCompanionStats(createCompanionFromTemplate('battle-smith-defender', bs2014Lv5), bs2014Lv5).ac
+    ).toBe(15);
+
+    const bs2014Lv15 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-battle-smith-tce', level: 15 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 20, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    expect(bs2014Lv15.subclassMeta.companion?.ac).toBe(17);
+    expect(
+      computeCompanionStats(createCompanionFromTemplate('battle-smith-defender', bs2014Lv15), bs2014Lv15).ac
+    ).toBe(17);
+
+    const bs2024Lv5 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'artificer-efa', subclassId: 'artificer-battle-smith-efa', level: 5 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 18, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    expect(bs2024Lv5.subclassMeta.companion?.ac).toBe(16); // 12 + INT(4)
+    expect(
+      computeCompanionStats(createCompanionFromTemplate('battle-smith-defender', bs2024Lv5), bs2024Lv5).ac
+    ).toBe(16);
+
+    // 3. Artillerist Protector Cannon: 2024 (EFA) Lv 9 -> 2d8 + INT on BOTH sheet & panel; 2014 (TCE) Lv 9 -> 1d8 + INT
+    const art2024Lv9 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'artificer-efa', subclassId: 'artificer-artillerist-efa', level: 9 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 18, wis: 10, cha: 10 },
+        subclassTrackers: { artilleristCannonMode: 'protector' },
+      }),
+      compendium
+    );
+    const art2024Panel = computeCompanionStats(
+      { ...createCompanionFromTemplate('artillerist-cannon', art2024Lv9), form: 'protector' },
+      art2024Lv9
+    );
+    expect(art2024Lv9.subclassMeta.companion?.attackDamage).toBe('2d8 + 4 Temp HP');
+    expect(art2024Panel.attacks[0].damage).toBe('2d8 + 4 Temp HP');
+
+    const art2014Lv9 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-artillerist-tce', level: 9 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 18, wis: 10, cha: 10 },
+        subclassTrackers: { artilleristCannonMode: 'protector' },
+      }),
+      compendium
+    );
+    const art2014Panel = computeCompanionStats(
+      { ...createCompanionFromTemplate('artillerist-cannon', art2014Lv9), form: 'protector' },
+      art2014Lv9
+    );
+    expect(art2014Lv9.subclassMeta.companion?.attackDamage).toBe('1d8 + 4 Temp HP');
+    expect(art2014Panel.attacks[0].damage).toBe('1d8 + 4 Temp HP');
+
+    // 4. Shared applyHpDelta & resolveNonStackingTempHp
+    expect(applyHpDelta({ currentHp: 20, maxHp: 30, tempHp: 7 }, 'damage', 10)).toEqual({
+      currentHp: 17,
+      tempHp: 0,
+    });
+    expect(applyHpDelta({ currentHp: 5, maxHp: 30, tempHp: 2 }, 'damage', 12)).toEqual({
+      currentHp: 0,
+      tempHp: 0,
+    });
+    expect(applyHpDelta({ currentHp: 25, maxHp: 30, tempHp: 4 }, 'heal', 12)).toEqual({
+      currentHp: 30,
+      tempHp: 4,
+    });
+    expect(resolveNonStackingTempHp(8, 5)).toBe(8);
+    expect(resolveNonStackingTempHp(8, 12)).toBe(12);
+
+    // 5. Precomputed deathSaveMeta (Monk Lv 14 + Exhaustion 2014/2024)
+    const monk14Exh2024 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'monk-xphb', subclassId: null, level: 14 }],
+        exhaustion: 2,
+      }),
+      compendium
+    );
+    expect(monk14Exh2024.deathSaveMeta.proficient).toBe(true);
+    expect(monk14Exh2024.deathSaveMeta.exhaustionPenalty).toBe(4);
+    expect(monk14Exh2024.deathSaveMeta.bonus).toBe(1); // +5 PB - 4 exhaustion
+    expect(monk14Exh2024.deathSaveMeta.badges.map((b) => b.label)).toEqual(['−4', '+5']);
+
+    const exh3_2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'fighter-phb', subclassId: null, level: 5 }],
+        exhaustion: 3,
+      }),
+      compendium
+    );
+    expect(exh3_2014.deathSaveMeta.disadvantage).toBe(true);
+    expect(exh3_2014.deathSaveMeta.badges.map((b) => b.label)).toEqual(['Disadv']);
+
+    // 6. All spell/cantrip choiceSlots include `source` (including formerly missing Thaumaturge & Magical Secrets)
+    const thaumCleric = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2024',
+        classes: [{ classId: 'cleric-xphb', subclassId: null, level: 1 }],
+        choices: { selections: { 'cleric-divine-order': ['thaumaturge'] }, asiChoices: {} },
+      }),
+      compendium
+    );
+    const thaumSlot = thaumCleric.choiceSlots.find((s) => s.id === 'cleric-thaumaturge-cantrip')!;
+    expect(thaumSlot.options.length).toBeGreaterThan(0);
+    expect(thaumSlot.options.every((o) => Boolean(o.source))).toBe(true);
+
+    const loreBard10 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        classes: [{ classId: 'bard-phb', subclassId: 'bard-lore-phb', level: 10 }],
+      }),
+      compendium
+    );
+    const msSlot = loreBard10.choiceSlots.find((s) => s.id === 'magical-secrets-bard-phb-lv-10')!;
+    expect(msSlot.options.length).toBeGreaterThan(0);
+    expect(msSlot.options.every((o) => Boolean(o.source))).toBe(true);
   });
 });

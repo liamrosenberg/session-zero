@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { AlertTriangle, Package, Pencil, Plus, Search, Sparkles, X } from 'lucide-react';
 import type {
   CompendiumItem,
@@ -10,8 +10,12 @@ import type {
   CurrencyPouch,
   CustomItemDefinition,
 } from '../types/character';
-import { CustomItemModal } from './CustomItemModal';
+import { CURRENCY_KEYS, isItemProficientForSheet } from '../engine/constants';
 import { filterAndRankBySearch } from '../utils/search';
+
+const CustomItemModal = lazy(() =>
+  import('./CustomItemModal').then((m) => ({ default: m.CustomItemModal }))
+);
 
 interface InventoryPanelProps {
   sheet: CharacterSheet;
@@ -55,14 +59,6 @@ const CATEGORIES: Array<{ id: 'all' | ItemCategory; label: string }> = [
   { id: 'shield', label: 'Shields' },
   { id: 'weapon', label: 'Weapons' },
   { id: 'gear', label: 'Gear' },
-];
-
-const CURRENCY_KEYS: Array<{ key: keyof CurrencyPouch; label: string }> = [
-  { key: 'pp', label: 'PP' },
-  { key: 'gp', label: 'GP' },
-  { key: 'ep', label: 'EP' },
-  { key: 'sp', label: 'SP' },
-  { key: 'cp', label: 'CP' },
 ];
 
 export function InventoryPanel({
@@ -134,29 +130,11 @@ export function InventoryPanel({
   );
   const customMap = useMemo(() => new Map(customItems.map((c) => [c.id, c])), [customItems]);
 
-  const lowerWeaponProfs = useMemo(
-    () => sheet.proficiencies.weapons.map((w) => w.toLowerCase()),
-    [sheet.proficiencies.weapons]
-  );
-
   const isItemProficient = (item: CompendiumItem): boolean | null => {
-    if (item.category === 'armor' && item.armorCategory) {
-      return sheet.armorProficiencies[item.armorCategory];
+    if (item.category !== 'armor' && item.category !== 'shield' && item.category !== 'weapon') {
+      return null;
     }
-    if (item.category === 'shield') {
-      return sheet.armorProficiencies.shield;
-    }
-    if (item.category === 'weapon') {
-      const name = item.name.toLowerCase();
-      return lowerWeaponProfs.some(
-        (p) =>
-          (item.weaponCategory === 'simple' && p.includes('simple')) ||
-          (item.weaponCategory === 'martial' && p.includes('martial')) ||
-          p.includes(name) ||
-          name.includes(p.replace(/s$/, ''))
-      );
-    }
-    return null;
+    return isItemProficientForSheet(item, sheet.armorProficiencies, sheet.proficiencies.weapons);
   };
 
   const filteredCatalog = useMemo(() => {
@@ -751,22 +729,26 @@ export function InventoryPanel({
       </div>
 
       {showCustomModal && (
-        <CustomItemModal
-          onClose={() => setShowCustomModal(false)}
-          onSave={onCreateCustomItem}
-        />
+        <Suspense fallback={null}>
+          <CustomItemModal
+            onClose={() => setShowCustomModal(false)}
+            onSave={onCreateCustomItem}
+          />
+        </Suspense>
       )}
 
       {editingEntry && (
-        <CustomItemModal
-          initialItem={editingEntry.def}
-          initialQuantity={editingEntry.quantity}
-          onClose={() => setEditingEntry(null)}
-          onSave={(updatedDef, qty) => {
-            onUpdateCustomItem(editingEntry.instanceId, updatedDef, qty);
-            setEditingEntry(null);
-          }}
-        />
+        <Suspense fallback={null}>
+          <CustomItemModal
+            initialItem={editingEntry.def}
+            initialQuantity={editingEntry.quantity}
+            onClose={() => setEditingEntry(null)}
+            onSave={(updatedDef, qty) => {
+              onUpdateCustomItem(editingEntry.instanceId, updatedDef, qty);
+              setEditingEntry(null);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

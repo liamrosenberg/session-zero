@@ -27,6 +27,7 @@ import type {
 import type { CharacterSheet, CurrencyPouch } from '../types/character';
 import type { StoredCharacterRecord } from '../persistence/storage';
 import { generateCharacterId } from '../data/defaultCharacter';
+import { CURRENCY_KEYS } from '../engine/constants';
 import { DmPartyOverviewStrip } from './DmPartyOverviewStrip';
 
 type SharedSubSection = 'recaps' | 'handouts' | 'loot' | 'dm-screen';
@@ -46,14 +47,6 @@ interface CampaignSharedHubProps {
   ) => Promise<boolean>;
   onRefresh: () => void;
 }
-
-const CURRENCY_KEYS: Array<{ key: keyof CurrencyPouch; label: string }> = [
-  { key: 'pp', label: 'PP' },
-  { key: 'gp', label: 'GP' },
-  { key: 'ep', label: 'EP' },
-  { key: 'sp', label: 'SP' },
-  { key: 'cp', label: 'CP' },
-];
 
 export function CampaignSharedHub({
   campaign,

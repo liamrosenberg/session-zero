@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -24,10 +24,14 @@ import type {
 import type { MonsterIndexEntry, MonsterStatBlock } from '../types/monster';
 import { generateCharacterId } from '../data/defaultCharacter';
 import { loadMonsterIndex, loadMonsterStatBlock } from '../data/monsters';
-import { isSourceAllowed, normalizeAllowedSources } from '../data/sources';
+import { buildBestiarySourceSet, isSourceAllowed } from '../data/sources';
 import { sortCombatants } from '../persistence/campaigns';
+import { applyHpDelta } from '../engine/vitals';
 import { filterAndRankBySearch } from '../utils/search';
-import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
+
+const MonsterStatBlockPanel = lazy(() =>
+  import('./MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
+);
 
 interface CampaignCompanionsSectionProps {
   campaign: CampaignRecord;
@@ -91,14 +95,10 @@ export function CampaignCompanionsSection({
   const [statError, setStatError] = useState<string | null>(null);
   const statSeqRef = useRef(0);
 
-  const allowedSourceSet = useMemo(() => {
-    const normalized = normalizeAllowedSources(campaign.allowed_sources);
-    if (!normalized) return null;
-    const set = new Set(normalized.map((s) => s.toUpperCase()));
-    if (set.has('XPHB')) set.add('XMM');
-    if (set.has('PHB')) set.add('MM');
-    return set;
-  }, [campaign.allowed_sources]);
+  const allowedSourceSet = useMemo(
+    () => buildBestiarySourceSet(campaign.allowed_sources),
+    [campaign.allowed_sources]
+  );
 
   const ensureMonsterIndex = () => {
     if (!canManage || monsterIndex !== null || monsterLoading) return;
@@ -222,15 +222,11 @@ export function CampaignCompanionsSection({
     const amt = Math.max(0, Math.floor(Number(raw) || 0));
     if (amt <= 0) return;
 
-    let nextHp = comp.currentHp;
-    let nextTemp = comp.tempHp;
-    if (sign < 0) {
-      const absorbed = Math.min(nextTemp, amt);
-      nextTemp -= absorbed;
-      nextHp = Math.max(0, nextHp - (amt - absorbed));
-    } else {
-      nextHp = Math.min(comp.maxHp, nextHp + amt);
-    }
+    const { currentHp: nextHp, tempHp: nextTemp } = applyHpDelta(
+      { currentHp: comp.currentHp, maxHp: comp.maxHp, tempHp: comp.tempHp },
+      sign < 0 ? 'damage' : 'heal',
+      amt
+    );
     void persistCompanions(
       allCompanions.map((c) =>
         c.id === comp.id ? { ...c, currentHp: nextHp, tempHp: nextTemp } : c
@@ -951,14 +947,22 @@ export function CampaignCompanionsSection({
 
       {/* Lazy-Loaded Stat Block Drawer (DM/Co-DM or player-shared companion) */}
       {statTarget && (
-        <MonsterStatBlockPanel
-          combatantName={statTarget.name}
-          monsterId={statTarget.monsterId}
-          statBlock={statBlock}
-          isLoading={statLoading}
-          error={statError}
-          onClose={() => setStatTarget(null)}
-        />
+        <Suspense
+          fallback={
+            <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-6 text-center text-xs text-zinc-500">
+              Loading stat block...
+            </div>
+          }
+        >
+          <MonsterStatBlockPanel
+            combatantName={statTarget.name}
+            monsterId={statTarget.monsterId}
+            statBlock={statBlock}
+            isLoading={statLoading}
+            error={statError}
+            onClose={() => setStatTarget(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

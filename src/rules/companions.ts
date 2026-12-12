@@ -3,11 +3,20 @@ import type {
   CharacterSheet,
   CompanionCreatureType,
   CompanionEssence,
+  ComputedCompanionStatblock,
+  WildShapeLimits2024,
 } from '../types/character';
 import type { MonsterIndexEntry } from '../types/monster';
 import type { Ruleset } from '../types/compendium';
 import { generateCharacterId } from '../data/defaultCharacter';
 import { formatSigned } from '../engine/constants';
+import {
+  VESTIGE_COMPANION_TYPES,
+  isSubclassId2024,
+  type VestigeCompanionType,
+} from '../engine/subclassMechanics';
+
+export type { WildShapeLimits2024 };
 
 export interface FamiliarFormOption {
   id: string;
@@ -79,21 +88,19 @@ export type SubclassPetTemplateId =
   | 'creation-dancing-item'
   | 'shadow-hound';
 
+export type SubclassPetSpecKey =
+  | 'artillerist-cannon'
+  | 'battle-smith-defender'
+  | 'beast-master-primal'
+  | 'drakewarden-drake'
+  | 'wildfire-spirit'
+  | 'creation-dancing-item'
+  | 'shadow-hound'
+  | 'manifest-mind'
+  | 'vestige-companion';
+
 export const WILD_COMPANION_NOTE =
   'Summoned via Wild Companion (Magic action: 1 Wild Shape use or spell slot) • Disappears after a Long Rest';
-
-export interface WildShapeLimits2024 {
-  unlocked: boolean;
-  druidLevel: number;
-  isCircleOfTheMoon: boolean;
-  maxKnownForms: number;
-  maxCrNumeric: number;
-  maxCrLabel: string;
-  allowFlySpeed: boolean;
-  tempHp: number;
-  durationHours: number;
-  moonAcFloor: number | null;
-}
 
 /** Parse a 5etools CR string ("0", "1/8", "1/4", "1/2", "1", "2", ...) into a numeric value. */
 export function parseCrNumeric(cr: string | null | undefined): number {
@@ -111,12 +118,18 @@ export function parseCrNumeric(cr: string | null | undefined): number {
   return Number.isFinite(n) ? n : Infinity;
 }
 
-/** Compute 2024 (XPHB) Druid Wild Shape Known Forms caps, CR limits, fly eligibility, Temp HP, and Circle of the Moon overrides. */
-export function get2024WildShapeLimits(sheet: CharacterSheet): WildShapeLimits2024 {
-  const druidEntry = sheet.classes.find((c) => c.className.toLowerCase() === 'druid') ?? null;
+/**
+ * Pure computation of 2024 (XPHB) Druid Wild Shape Known Forms caps, CR limits,
+ * fly eligibility, Temp HP, and Circle of the Moon overrides.
+ */
+export function compute2024WildShapeLimits(input: {
+  ruleset: Ruleset;
+  classes: ReadonlyArray<{ className: string; subclassName: string | null; level: number }>;
+  wisMod: number;
+}): WildShapeLimits2024 {
+  const druidEntry = input.classes.find((c) => c.className.toLowerCase() === 'druid') ?? null;
   const druidLevel = druidEntry?.level ?? 0;
-  const is2024 = sheet.state.ruleset === '2024';
-  const unlocked = Boolean(is2024 && druidLevel >= 2);
+  const unlocked = Boolean(input.ruleset === '2024' && druidLevel >= 2);
 
   if (!unlocked) {
     return {
@@ -157,7 +170,7 @@ export function get2024WildShapeLimits(sheet: CharacterSheet): WildShapeLimits20
   const allowFlySpeed = druidLevel >= 8;
   const tempHp = isCircleOfTheMoon ? 3 * druidLevel : druidLevel;
   const durationHours = Math.max(1, Math.floor(druidLevel / 2));
-  const moonAcFloor = isCircleOfTheMoon ? 13 + sheet.abilities.wis.modifier : null;
+  const moonAcFloor = isCircleOfTheMoon ? 13 + input.wisMod : null;
 
   return {
     unlocked: true,
@@ -171,6 +184,15 @@ export function get2024WildShapeLimits(sheet: CharacterSheet): WildShapeLimits20
     durationHours,
     moonAcFloor,
   };
+}
+
+/** Compute 2024 (XPHB) Druid Wild Shape Known Forms limits from a CharacterSheet. */
+export function get2024WildShapeLimits(sheet: CharacterSheet): WildShapeLimits2024 {
+  return compute2024WildShapeLimits({
+    ruleset: sheet.state.ruleset,
+    classes: sheet.classes,
+    wisMod: sheet.abilities.wis.modifier,
+  });
 }
 
 /** True if a MonsterIndexEntry is a legal 2024 Wild Shape Beast form under the Druid's current limits. */
@@ -264,7 +286,7 @@ function hasSubclassMatch(
   classMatch: RegExp,
   subclassMatch: RegExp,
   minLevel: number
-): { matched: boolean; level: number } {
+): { matched: boolean; level: number; subclassId: string | null } {
   for (const c of sheet.classes) {
     if (
       classMatch.test(c.className) &&
@@ -272,10 +294,631 @@ function hasSubclassMatch(
       subclassMatch.test(c.subclassName) &&
       c.level >= minLevel
     ) {
-      return { matched: true, level: c.level };
+      return { matched: true, level: c.level, subclassId: c.subclassId };
     }
   }
-  return { matched: false, level: 0 };
+  return { matched: false, level: 0, subclassId: null };
+}
+
+export interface SubclassPetContext {
+  level: number;
+  pb: number;
+  ruleset: Ruleset;
+  is2024: boolean;
+  spellAttack: number;
+  spellDC: number;
+  abilityMod: number;
+  form?: string;
+  essence?: CompanionEssence;
+  vestigeType?: VestigeCompanionType;
+  monsterIdOverride?: string;
+  resolveHp?: (compId: string, maxHp: number) => number;
+}
+
+export interface SubclassPetComputedBundle {
+  statblock: ComputedCompanionStatblock;
+  panel: Omit<ComputedCompanionStats, 'companion'>;
+}
+
+export type SubclassPetSpecFn = (ctx: SubclassPetContext) => SubclassPetComputedBundle;
+
+/** Canonical registry of all subclass-granted companion/pet formulas shared by calculator.ts and companions.ts. */
+export const SUBCLASS_PET_SPECS: Record<SubclassPetSpecKey, SubclassPetSpecFn> = {
+  'artillerist-cannon': (ctx) => {
+    const alv = Math.max(3, ctx.level);
+    const maxHp = 5 * alv;
+    const ac = 18;
+    const mode =
+      ctx.form === 'force-ballista' || ctx.form === 'protector' ? ctx.form : 'flamethrower';
+    const cannonDice = alv >= 9 ? '3d8' : '2d8';
+    const protectorDiceCount = ctx.is2024 && alv >= 9 ? 2 : 1;
+    const protectorIntBonus = Math.max(1, ctx.abilityMod);
+    const compId = `eldritch-cannon-${mode}`;
+
+    const modeSpec =
+      mode === 'flamethrower'
+        ? {
+            label: 'Flamethrower',
+            name: 'Eldritch Cannon (Flamethrower)',
+            attackName: 'Flamethrower (15 ft Cone)',
+            statblockDamage: `${cannonDice} Fire (DEX DC ${ctx.spellDC})`,
+            specialTitle: 'Explosive Cone',
+            specialSummary: 'Ignites flammable objects; half damage on successful DEX save',
+            tempHpAction: undefined,
+            panelAttack: {
+              name: 'Flamethrower',
+              damage: `${cannonDice} fire`,
+              notes: `15-ft. cone, DEX save DC ${ctx.spellDC} (half on success).`,
+            } as ComputedCompanionAttack,
+          }
+        : mode === 'protector'
+          ? {
+              label: 'Protector',
+              name: 'Eldritch Cannon (Protector)',
+              attackName: 'Protective Pulse (10 ft Aura)',
+              statblockDamage: `${protectorDiceCount}d8 + ${protectorIntBonus} Temp HP`,
+              specialTitle: 'Bonus Action Shield',
+              specialSummary: `Grants ${protectorDiceCount}d8 + ${protectorIntBonus} (INT) Temp HP to you and allies within 10 ft`,
+              tempHpAction: {
+                dieCount: protectorDiceCount,
+                dieFaces: 8,
+                flatBonus: protectorIntBonus,
+                label: `${protectorDiceCount}d8 + ${protectorIntBonus} Temp HP`,
+              },
+              panelAttack: {
+                name: 'Protector Pulse',
+                damage: `${protectorDiceCount}d8 + ${protectorIntBonus} Temp HP`,
+                notes: 'Self & chosen creatures within 10 ft. gain Temporary HP.',
+              } as ComputedCompanionAttack,
+            }
+          : {
+              label: 'Force Ballista',
+              name: 'Eldritch Cannon (Force Ballista)',
+              attackName: 'Force Ballista (Ranged 120 ft)',
+              statblockDamage: `${cannonDice} Force`,
+              specialTitle: 'Knockback',
+              specialSummary: 'Ranged spell attack; pushes target 5 ft away on hit',
+              tempHpAction: undefined,
+              panelAttack: {
+                name: 'Force Ballista',
+                toHit: formatSigned(ctx.spellAttack),
+                damage: `${cannonDice} force`,
+                notes: 'Ranged 120 ft. Pushes target 5 ft. away.',
+              } as ComputedCompanionAttack,
+            };
+
+    return {
+      statblock: {
+        id: compId,
+        kind: 'eldritch-cannon',
+        name: modeSpec.name,
+        subtitle: 'Small or Tiny Object · Artillerist',
+        maxHp,
+        currentHp: ctx.resolveHp ? ctx.resolveHp(compId, maxHp) : maxHp,
+        ac,
+        speed: '15 ft (walk / climb)',
+        attackName: modeSpec.attackName,
+        attackBonus: ctx.spellAttack,
+        attackDamage: modeSpec.statblockDamage,
+        specialTitle: modeSpec.specialTitle,
+        specialSummary: modeSpec.specialSummary,
+        variantKind: 'artillerist-cannon',
+        activeVariant: mode,
+        tempHpAction: modeSpec.tempHpAction,
+      },
+      panel: {
+        ac,
+        maxHp,
+        speed: '15 ft. (legs)',
+        typeBadge: `Construct · ${modeSpec.label} Cannon`,
+        formOptions: [
+          { value: 'flamethrower', label: 'Flamethrower' },
+          { value: 'force-ballista', label: 'Force Ballista' },
+          { value: 'protector', label: 'Protector' },
+        ],
+        immunities: ['Poison', 'Psychic'],
+        attacks: [modeSpec.panelAttack],
+        traits: [
+          {
+            name: 'Bonus Action Activation',
+            text: 'Activate within 60 ft. as a Bonus Action. Mending restores 2d6 HP. Lasts 1 hour.',
+            kind: 'trait',
+          },
+          ...(alv >= 9
+            ? [
+                {
+                  name: 'Explosive Cannon',
+                  text: `Action to detonate (20-ft. radius, DEX save DC ${ctx.spellDC}, 3d8 force, half on save).`,
+                  kind: 'action' as const,
+                },
+              ]
+            : []),
+        ],
+      },
+    };
+  },
+
+  'battle-smith-defender': (ctx) => {
+    const alv = Math.max(3, ctx.level);
+    const intMod = ctx.abilityMod;
+    const improved = alv >= 15;
+    // 2024 (EFA) Steel Defender uses AC 12 + INT mod; 2014 (TCE) uses AC 15 (17 at Lv 15 Improved Defender)
+    const ac = ctx.is2024 ? 12 + intMod : improved ? 17 : 15;
+    const maxHp = Math.max(1, 2 + intMod + 5 * alv);
+    const compId = 'steel-defender';
+
+    return {
+      statblock: {
+        id: compId,
+        kind: 'steel-defender',
+        name: 'Steel Defender',
+        subtitle: 'Medium Construct · Battle Smith',
+        maxHp,
+        currentHp: ctx.resolveHp ? ctx.resolveHp(compId, maxHp) : maxHp,
+        ac,
+        speed: '40 ft',
+        attackName: 'Force-Empowered Rend',
+        attackBonus: ctx.spellAttack,
+        attackDamage: `1d8 + ${ctx.pb} Force`,
+        specialTitle: 'Deflect Attack & Repair (3/Day)',
+        specialSummary: improved
+          ? `Reaction (5 ft): impose Disadvantage on an attack against another creature & deal 1d4 + ${intMod} Force · Repair restores 2d8 + PB HP`
+          : 'Reaction (5 ft): impose Disadvantage on an attack against another creature · Repair restores 2d8 + PB HP',
+      },
+      panel: {
+        ac,
+        maxHp,
+        speed: '40 ft.',
+        typeBadge: 'Construct · Steel Defender',
+        immunities: ['Poison', 'Charmed', 'Exhaustion', 'Poisoned'],
+        attacks: [
+          {
+            name: 'Force-Empowered Rend',
+            toHit: formatSigned(ctx.spellAttack),
+            damage: `1d8 + ${ctx.pb} force`,
+          },
+        ],
+        traits: [
+          {
+            name: 'Repair (3/Day)',
+            text: `Magical mechanism restores 2d8 + ${ctx.pb} HP to itself or one construct/object within 5 ft.`,
+            kind: 'action',
+          },
+          {
+            name: 'Deflect Attack',
+            text: improved
+              ? `Impose disadvantage on an attack roll against another target within 5 ft., dealing 1d4 + ${intMod} force damage to the attacker.`
+              : 'Impose disadvantage on the attack roll of one creature it can see within 5 ft. attacking a target other than the defender.',
+            kind: 'reaction',
+          },
+          {
+            name: 'Vigilant',
+            text: 'The defender cannot be surprised. Mending restores 2d6 HP.',
+            kind: 'trait',
+          },
+        ],
+      },
+    };
+  },
+
+  'beast-master-primal': (ctx) => {
+    const rlv = Math.max(3, ctx.level);
+    const form = ctx.form === 'sky' || ctx.form === 'sea' ? ctx.form : 'land';
+    // 2024 PHB Primal Companion scales AC & damage off WIS modifier; 2014 TCoE scales off PB
+    const bmBonus = ctx.is2024 ? ctx.abilityMod : ctx.pb;
+    const ac = 13 + bmBonus;
+    const maxHp = form === 'sky' ? 4 + 4 * rlv : 5 + 5 * rlv;
+    const bmDmg = (die: string, flat: number) =>
+      bmBonus >= 0
+        ? `${die} + ${flat} + ${bmBonus}`
+        : `${die}${flat + bmBonus >= 0 ? ` + ${flat + bmBonus}` : ` - ${Math.abs(flat + bmBonus)}`}`;
+    const bmPanelDmg = (die: string, flat: number) => {
+      const total = flat + bmBonus;
+      return `${die}${total >= 0 ? ` + ${total}` : ` - ${Math.abs(total)}`}`;
+    };
+    const compId = `primal-companion-${form}`;
+
+    const formSpec =
+      form === 'sky'
+        ? {
+            name: 'Beast of the Sky',
+            speed: '10 ft · Fly 60 ft',
+            panelSpeed: '10 ft., fly 60 ft.',
+            attackName: 'Shred',
+            damage: `${bmDmg('1d4', 3)} Slashing`,
+            panelDamage: `${bmPanelDmg('1d4', 3)} slashing`,
+            specialTitle: 'Flyby',
+            specialSummary: "Doesn't provoke Opportunity Attacks when flying out of enemy reach",
+            panelNotes: 'Flyby: does not provoke opportunity attacks when flying out of reach.',
+          }
+        : form === 'sea'
+          ? {
+              name: 'Beast of the Sea',
+              speed: '5 ft · Swim 60 ft',
+              panelSpeed: '5 ft., swim 60 ft.',
+              attackName: 'Binding Strike',
+              damage: `${bmDmg('1d6', 2)} Piercing/Bludgeoning`,
+              panelDamage: `${bmPanelDmg('1d6', 2)} piercing/bludgeoning`,
+              specialTitle: 'Amphibious & Grapple',
+              specialSummary: 'Breathes air & water; target is Grappled on hit',
+              panelNotes: `On hit, target is Grappled (escape DC ${ctx.spellDC}).`,
+            }
+          : {
+              name: 'Beast of the Land',
+              speed: '40 ft · Climb 40 ft',
+              panelSpeed: '40 ft., climb 40 ft.',
+              attackName: 'Maul',
+              damage: `${bmDmg('1d8', 2)} Slashing`,
+              panelDamage: `${bmPanelDmg('1d8', 2)} slashing`,
+              specialTitle: 'Charge',
+              specialSummary: 'Move 20 ft straight before hit: +1d6 damage & Prone (STR save)',
+              panelNotes: `Charge: if beast moved 20+ ft. straight, +1d6 slashing & STR save DC ${ctx.spellDC} or Prone.`,
+            };
+
+    return {
+      statblock: {
+        id: compId,
+        kind: 'primal-companion',
+        name: formSpec.name,
+        subtitle: 'Primal Companion · Beast Master',
+        maxHp,
+        currentHp: ctx.resolveHp ? ctx.resolveHp(compId, maxHp) : maxHp,
+        ac,
+        speed: formSpec.speed,
+        attackName: formSpec.attackName,
+        attackBonus: ctx.spellAttack,
+        attackDamage: formSpec.damage,
+        specialTitle: formSpec.specialTitle,
+        specialSummary: formSpec.specialSummary,
+        variantKind: 'beast-master',
+        activeVariant: form,
+      },
+      panel: {
+        ac,
+        maxHp,
+        speed: formSpec.panelSpeed,
+        typeBadge: `Primal Companion · Beast of the ${form.charAt(0).toUpperCase() + form.slice(1)}`,
+        formOptions: [
+          { value: 'land', label: 'Beast of the Land' },
+          { value: 'sky', label: 'Beast of the Sky' },
+          { value: 'sea', label: 'Beast of the Sea' },
+        ],
+        attacks: [
+          {
+            name: formSpec.attackName,
+            toHit: formatSigned(ctx.spellAttack),
+            damage: formSpec.panelDamage,
+            notes: formSpec.panelNotes,
+          },
+        ],
+        traits: [
+          {
+            name: 'Primal Bond',
+            text: `Add your Proficiency Bonus (${formatSigned(ctx.pb)}) to any ability check or saving throw the beast makes.`,
+            kind: 'trait',
+          },
+          ...(rlv >= 7
+            ? [
+                {
+                  name: 'Exceptional Training',
+                  text: 'Bonus Action: Dash, Disengage, or Help. Attacks count as magical / Force damage.',
+                  kind: 'trait' as const,
+                },
+              ]
+            : []),
+        ],
+      },
+    };
+  },
+
+  'drakewarden-drake': (ctx) => {
+    const rlv = Math.max(3, ctx.level);
+    const essence: CompanionEssence = ctx.essence ?? 'Fire';
+    const ac = 14 + ctx.pb;
+    const maxHp = 5 + 5 * rlv;
+    const extraEssenceDice =
+      rlv >= 15 ? ` + 2d6 ${essence}` : rlv >= 7 ? ` + 1d6 ${essence}` : '';
+    const biteDamage = `1d6 + ${ctx.pb} Piercing${extraEssenceDice}`;
+    const compId = 'drake-companion';
+
+    return {
+      statblock: {
+        id: compId,
+        kind: 'drake-companion',
+        name: `Drake Companion (${essence})`,
+        subtitle: `${rlv >= 15 ? 'Large' : rlv >= 7 ? 'Medium' : 'Small'} Dragon · Drakewarden`,
+        maxHp,
+        currentHp: ctx.resolveHp ? ctx.resolveHp(compId, maxHp) : maxHp,
+        ac,
+        speed: rlv >= 7 ? '40 ft · Fly 40 ft' : '40 ft',
+        attackName: 'Bite',
+        attackBonus: 3 + ctx.pb,
+        attackDamage: biteDamage,
+        specialTitle: 'Infused Strikes (Reaction)',
+        specialSummary: `Add +1d6 ${essence} damage to a weapon hit within 30 ft; Drake is immune to ${essence}`,
+        variantKind: 'drakewarden',
+        activeVariant: essence,
+      },
+      panel: {
+        ac,
+        maxHp,
+        speed: rlv >= 7 ? '40 ft., fly 40 ft.' : '40 ft.',
+        typeBadge: `Dragon · ${essence} Drake`,
+        supportsEssence: true,
+        immunities: [essence],
+        attacks: [
+          {
+            name: 'Bite',
+            toHit: formatSigned(3 + ctx.pb),
+            damage: biteDamage,
+          },
+        ],
+        traits: [
+          {
+            name: 'Infused Strikes',
+            text: `When another creature within 30 ft. hits with a weapon attack, infuse it with an extra 1d6 ${essence.toLowerCase()} damage.`,
+            kind: 'reaction',
+          },
+          {
+            name: 'Draconic Essence',
+            text: `Immune to ${essence} damage. Speaks Draconic and understands your languages.`,
+            kind: 'trait',
+          },
+        ],
+      },
+    };
+  },
+
+  'wildfire-spirit': (ctx) => {
+    const dlv = Math.max(2, ctx.level);
+    const ac = 13;
+    const maxHp = 5 + 5 * dlv;
+    const compId = 'wildfire-spirit';
+
+    return {
+      statblock: {
+        id: compId,
+        kind: 'wildfire-spirit',
+        name: 'Wildfire Spirit',
+        subtitle: 'Small Elemental · Circle of Wildfire',
+        maxHp,
+        currentHp: ctx.resolveHp ? ctx.resolveHp(compId, maxHp) : maxHp,
+        ac,
+        speed: '30 ft · Fly 30 ft (hover)',
+        attackName: 'Flame Seed (Ranged 60 ft)',
+        attackBonus: ctx.spellAttack,
+        attackDamage: `1d6 + ${ctx.pb} Fire`,
+        specialTitle: 'Fiery Teleportation',
+        specialSummary: `Teleport spirit & willing allies within 5 ft up to 15 ft; 5 ft burst deals 1d6 + ${ctx.pb} Fire (DEX save DC ${ctx.spellDC})`,
+      },
+      panel: {
+        ac,
+        maxHp,
+        speed: '30 ft., fly 30 ft. (hover)',
+        typeBadge: 'Elemental · Wildfire Spirit',
+        immunities: ['Fire', 'Charmed', 'Frightened', 'Grappled', 'Prone', 'Restrained'],
+        attacks: [
+          {
+            name: 'Flame Seed',
+            toHit: formatSigned(ctx.spellAttack),
+            damage: `1d6 + ${ctx.pb} fire`,
+            notes: 'Ranged 60 ft.',
+          },
+        ],
+        traits: [
+          {
+            name: 'Fiery Teleportation',
+            text: `Spirit and each willing creature within 5 ft. teleport up to 15 ft.; each creature left within 5 ft. makes a DEX save (DC ${ctx.spellDC}) or takes 1d6 + ${ctx.pb} fire damage.`,
+            kind: 'action',
+          },
+        ],
+      },
+    };
+  },
+
+  'creation-dancing-item': (ctx) => {
+    const blv = Math.max(6, ctx.level);
+    const ac = 16;
+    const maxHp = 10 + 5 * blv;
+    const compId = 'dancing-item';
+
+    return {
+      statblock: {
+        id: compId,
+        kind: 'dancing-item',
+        name: 'Dancing Item',
+        subtitle: 'Large or Smaller Construct · College of Creation',
+        maxHp,
+        currentHp: ctx.resolveHp ? ctx.resolveHp(compId, maxHp) : maxHp,
+        ac,
+        speed: '30 ft · Fly 30 ft (hover)',
+        attackName: 'Force-Empowered Slam',
+        attackBonus: ctx.spellAttack,
+        attackDamage: `1d10 + ${ctx.pb} Force`,
+        specialTitle: 'Irrepressible Dance (10 ft Aura)',
+        specialSummary: 'Allies starting turn within 10 ft gain +10 ft speed; enemies suffer −10 ft speed',
+      },
+      panel: {
+        ac,
+        maxHp,
+        speed: '30 ft., fly 30 ft. (hover)',
+        typeBadge: 'Construct · Dancing Item',
+        immunities: ['Poison', 'Psychic', 'Charmed', 'Exhaustion', 'Poisoned', 'Frightened'],
+        attacks: [
+          {
+            name: 'Force-Empowered Slam',
+            toHit: formatSigned(ctx.spellAttack),
+            damage: `1d10 + ${ctx.pb} force`,
+          },
+        ],
+        traits: [
+          {
+            name: 'Irrepressible Dance',
+            text: 'Creatures starting their turn within 10 ft. have speed increased by 10 ft. (allies) or reduced by 10 ft. (hostile).',
+            kind: 'trait',
+          },
+          {
+            name: 'Immutable Form',
+            text: 'Immune to any spell or effect that would alter its form.',
+            kind: 'trait',
+          },
+        ],
+      },
+    };
+  },
+
+  'shadow-hound': (ctx) => {
+    const slv = Math.max(6, ctx.level);
+    const bonusTempHp = Math.max(1, Math.floor(slv / 2));
+    const ac = 14;
+    const maxHp = 37;
+    const monsterId =
+      ctx.monsterIdOverride || (ctx.ruleset === '2024' ? 'Dire Wolf|XMM' : 'Dire Wolf|MM');
+    const compId = 'hound-of-ill-omen';
+
+    return {
+      statblock: {
+        id: compId,
+        kind: 'hound-of-ill-omen',
+        name: 'Hound of Ill Omen',
+        subtitle: 'Medium Monstrosity (Dire Wolf) · Shadow Magic',
+        maxHp,
+        currentHp: ctx.resolveHp ? ctx.resolveHp(compId, maxHp) : maxHp,
+        ac,
+        speed: '50 ft (moves through creatures/objects)',
+        attackName: 'Bite (Prone DC 13 STR)',
+        attackBonus: 5,
+        attackDamage: '2d6 + 3 Piercing',
+        specialTitle: `Shadow Hound (3 Sorcery Points · +${bonusTempHp} Temp HP)`,
+        specialSummary:
+          'While the Hound is within 5 ft of its target, the target has Disadvantage on saving throws against any spell you cast.',
+      },
+      panel: {
+        ac,
+        maxHp,
+        recommendedTempHp: bonusTempHp,
+        speed: '50 ft.',
+        typeBadge: 'Monstrosity · Hound of Ill Omen',
+        attacks: [
+          {
+            name: 'Bite',
+            toHit: '+5',
+            damage: '2d6 + 3 piercing',
+            notes: 'Target makes DC 13 STR save or is knocked Prone.',
+          },
+        ],
+        traits: [
+          {
+            name: 'Ill Omen',
+            text: 'While the hound is within 5 ft. of its target, the target has disadvantage on saving throws against any spell you cast.',
+            kind: 'trait',
+          },
+          {
+            name: 'Shadow Form',
+            text: `Starts with +${bonusTempHp} Temp HP (floor(Sorcerer Lv / 2)). Can move through creatures and objects as difficult terrain (5 force damage if ending turn inside).`,
+            kind: 'trait',
+          },
+        ],
+        monsterId,
+      },
+    };
+  },
+
+  'manifest-mind': (ctx) => {
+    const ac = 10;
+    const maxHp = 1;
+    return {
+      statblock: {
+        id: 'manifest-mind',
+        kind: 'manifest-mind',
+        name: 'Manifest Mind',
+        subtitle: 'Tiny Spectral Object · Order of Scribes',
+        maxHp,
+        currentHp: maxHp,
+        ac,
+        speed: '30 ft Fly (Hover · up to 300 ft away)',
+        attackName: 'Cast Wizard Spell from Mind',
+        attackBonus: ctx.spellAttack,
+        attackDamage: `${ctx.pb}/Long Rest`,
+        specialTitle: 'Spectral Senses & Spell Projection',
+        specialSummary:
+          'Intangible, Darkvision 60 ft, sheds 10 ft dim light. Telepathically share its senses and cast Wizard spells as if in its space (PB/LR).',
+      },
+      panel: {
+        ac,
+        maxHp,
+        speed: '30 ft., fly 30 ft. (hover)',
+        typeBadge: 'Object · Manifest Mind',
+        attacks: [],
+        traits: [
+          {
+            name: 'Spectral Senses & Spell Projection',
+            text: `Intangible, Darkvision 60 ft., sheds 10 ft. dim light. Cast Wizard spells as if in its space (${ctx.pb}/Long Rest).`,
+            kind: 'trait',
+          },
+        ],
+      },
+    };
+  },
+
+  'vestige-companion': (ctx) => {
+    const wlv = Math.max(3, ctx.level);
+    const maxHp = 5 + 5 * wlv;
+    const ac = 13 + ctx.pb;
+    const vestigeType = ctx.vestigeType ?? 'celestial';
+    const vestigeTypeSpec = VESTIGE_COMPANION_TYPES[vestigeType] ?? VESTIGE_COMPANION_TYPES.celestial;
+    const compId = `vestige-companion-${vestigeType}`;
+
+    return {
+      statblock: {
+        id: compId,
+        kind: 'vestige-companion',
+        name: `Vestige Companion (${vestigeTypeSpec.label})`,
+        subtitle: `Small ${vestigeTypeSpec.label} · Vestige Patron`,
+        maxHp,
+        currentHp: ctx.resolveHp ? ctx.resolveHp(compId, maxHp) : maxHp,
+        ac,
+        speed: '5 ft · Fly 30 ft (hover)',
+        attackName: "Vestige's Strike",
+        attackBonus: ctx.spellAttack,
+        attackDamage: `1d8 + ${ctx.pb} ${vestigeTypeSpec.damageType}`,
+        specialTitle: 'Divine Power & Vestige Bond',
+        specialSummary: `Command with Bonus Action or replace 1 Attack · Resistant to ${vestigeTypeSpec.damageType}${
+          wlv >= 6 ? ' (shared within 30 ft)' : ''
+        } · Divine Power recharges on ${wlv >= 6 ? 'SR/LR or Magical Cunning' : 'Long Rest'}.`,
+        variantKind: 'vestige-type',
+        activeVariant: vestigeType,
+      },
+      panel: {
+        ac,
+        maxHp,
+        speed: '5 ft., fly 30 ft. (hover)',
+        typeBadge: `${vestigeTypeSpec.label} · Vestige Companion`,
+        attacks: [
+          {
+            name: "Vestige's Strike",
+            toHit: formatSigned(ctx.spellAttack),
+            damage: `1d8 + ${ctx.pb} ${vestigeTypeSpec.damageType.toLowerCase()}`,
+          },
+        ],
+        traits: [
+          {
+            name: 'Divine Power & Vestige Bond',
+            text: `Resistant to ${vestigeTypeSpec.damageType}${wlv >= 6 ? ' (shared within 30 ft.)' : ''}.`,
+            kind: 'trait',
+          },
+        ],
+      },
+    };
+  },
+};
+
+/** Compute a canonical ComputedCompanionStatblock for calculator.ts from SUBCLASS_PET_SPECS. */
+export function computeSubclassPetStatblock(
+  key: SubclassPetSpecKey,
+  ctx: SubclassPetContext
+): ComputedCompanionStatblock {
+  return SUBCLASS_PET_SPECS[key](ctx).statblock;
 }
 
 function getSpellAttackAndDc(
@@ -398,12 +1041,18 @@ export function detectSuggestedCompanions(sheet: CharacterSheet): SuggestedCompa
 
   const battleSmith = hasSubclassMatch(sheet, /^artificer$/i, /battle\s*smith/i, 3);
   if (battleSmith.matched) {
+    const bsIs2024 = isSubclassId2024(battleSmith.subclassId, sheet.state.ruleset);
+    const bsAc = bsIs2024
+      ? 12 + sheet.abilities.int.modifier
+      : battleSmith.level >= 15
+        ? 17
+        : 15;
     out.push({
       templateId: 'battle-smith-defender',
       kind: 'subclass_pet',
       label: 'Steel Defender',
       buttonLabel: 'Summon Steel Defender',
-      subtitle: `Battle Smith Lv ${battleSmith.level} · AC 15, Force-Empowered Rend, Deflect Attack`,
+      subtitle: `Battle Smith Lv ${battleSmith.level} · AC ${bsAc}, Force-Empowered Rend, Deflect Attack`,
     });
   }
 
@@ -553,331 +1202,97 @@ export function computeCompanionStats(
     };
   }
 
-  // 2. Beast Master Ranger — Primal Companion (Land / Sky / Sea)
-  if (templateId === 'beast-master-primal') {
-    const rangerLevel = Math.max(3, getClassLevel(sheet, /^ranger$/i) || sheet.totalLevel);
-    const { spellAttack, spellDC } = getSpellAttackAndDc(sheet, 'wis');
-    const form =
-      companion.form === 'sky' || companion.form === 'sea' ? companion.form : 'land';
-    const ac = 13 + pb;
-    const maxHp = form === 'sky' ? 4 + 4 * rangerLevel : 5 + 5 * rangerLevel;
-    const speed =
-      form === 'sky'
-        ? '10 ft., fly 60 ft.'
-        : form === 'sea'
-          ? '5 ft., swim 60 ft.'
-          : '40 ft., climb 40 ft.';
+  // 2–8. Canonical Subclass Pet Specs (shared with calculator.ts)
+  const petTemplateMap: Partial<
+    Record<
+      SubclassPetTemplateId,
+      {
+        specKey: SubclassPetSpecKey;
+        classMatch: RegExp;
+        subclassMatch: RegExp;
+        minLevel: number;
+        ability?: 'int' | 'wis' | 'cha';
+      }
+    >
+  > = {
+    'beast-master-primal': {
+      specKey: 'beast-master-primal',
+      classMatch: /^ranger$/i,
+      subclassMatch: /beast\s*master/i,
+      minLevel: 3,
+      ability: 'wis',
+    },
+    'battle-smith-defender': {
+      specKey: 'battle-smith-defender',
+      classMatch: /^artificer$/i,
+      subclassMatch: /battle\s*smith/i,
+      minLevel: 3,
+      ability: 'int',
+    },
+    'drakewarden-drake': {
+      specKey: 'drakewarden-drake',
+      classMatch: /^ranger$/i,
+      subclassMatch: /drakewarden/i,
+      minLevel: 3,
+      ability: 'wis',
+    },
+    'wildfire-spirit': {
+      specKey: 'wildfire-spirit',
+      classMatch: /^druid$/i,
+      subclassMatch: /wildfire/i,
+      minLevel: 2,
+      ability: 'wis',
+    },
+    'artillerist-cannon': {
+      specKey: 'artillerist-cannon',
+      classMatch: /^artificer$/i,
+      subclassMatch: /artillerist/i,
+      minLevel: 3,
+      ability: 'int',
+    },
+    'creation-dancing-item': {
+      specKey: 'creation-dancing-item',
+      classMatch: /^bard$/i,
+      subclassMatch: /creation/i,
+      minLevel: 6,
+      ability: 'cha',
+    },
+    'shadow-hound': {
+      specKey: 'shadow-hound',
+      classMatch: /^sorcerer$/i,
+      subclassMatch: /shadow/i,
+      minLevel: 6,
+      ability: 'cha',
+    },
+  };
 
-    const attack: ComputedCompanionAttack =
-      form === 'sky'
-        ? {
-            name: 'Shred',
-            toHit: formatSigned(spellAttack),
-            damage: `1d4 + ${3 + pb} slashing`,
-            notes: 'Flyby: does not provoke opportunity attacks when flying out of reach.',
-          }
-        : form === 'sea'
-          ? {
-              name: 'Binding Strike',
-              toHit: formatSigned(spellAttack),
-              damage: `1d6 + ${2 + pb} piercing/bludgeoning`,
-              notes: `On hit, target is Grappled (escape DC ${spellDC}).`,
-            }
-          : {
-              name: 'Maul',
-              toHit: formatSigned(spellAttack),
-              damage: `1d8 + ${2 + pb} slashing`,
-              notes: `Charge: if beast moved 20+ ft. straight, +1d6 slashing & STR save DC ${spellDC} or Prone.`,
-            };
-
-    return {
-      companion,
-      ac,
-      maxHp,
-      speed,
-      typeBadge: `Primal Companion · Beast of the ${form.charAt(0).toUpperCase() + form.slice(1)}`,
-      formOptions: [
-        { value: 'land', label: 'Beast of the Land' },
-        { value: 'sky', label: 'Beast of the Sky' },
-        { value: 'sea', label: 'Beast of the Sea' },
-      ],
-      attacks: [attack],
-      traits: [
-        {
-          name: 'Primal Bond',
-          text: `Add your Proficiency Bonus (${formatSigned(pb)}) to any ability check or saving throw the beast makes.`,
-          kind: 'trait',
-        },
-        ...(rangerLevel >= 7
-          ? [
-              {
-                name: 'Exceptional Training',
-                text: 'Bonus Action: Dash, Disengage, or Help. Attacks count as magical / Force damage.',
-                kind: 'trait' as const,
-              },
-            ]
-          : []),
-      ],
-    };
-  }
-
-  // 3. Battle Smith Artificer — Steel Defender
-  if (templateId === 'battle-smith-defender') {
-    const artLevel = Math.max(3, getClassLevel(sheet, /^artificer$/i) || sheet.totalLevel);
-    const { spellAttack, abilityMod: intMod } = getSpellAttackAndDc(sheet, 'int');
-    const improved = artLevel >= 15;
-    const ac = improved ? 17 : 15;
-    const maxHp = Math.max(1, 2 + intMod + 5 * artLevel);
-
-    return {
-      companion,
-      ac,
-      maxHp,
-      speed: '40 ft.',
-      typeBadge: 'Construct · Steel Defender',
-      immunities: ['Poison', 'Charmed', 'Exhaustion', 'Poisoned'],
-      attacks: [
-        {
-          name: 'Force-Empowered Rend',
-          toHit: formatSigned(spellAttack),
-          damage: `1d8 + ${pb} force`,
-        },
-      ],
-      traits: [
-        {
-          name: 'Repair (3/Day)',
-          text: `Magical mechanism restores 2d8 + ${pb} HP to itself or one construct/object within 5 ft.`,
-          kind: 'action',
-        },
-        {
-          name: 'Deflect Attack',
-          text: improved
-            ? `Impose disadvantage on an attack roll against another target within 5 ft., dealing 1d4 + ${intMod} force damage to the attacker.`
-            : 'Impose disadvantage on the attack roll of one creature it can see within 5 ft. attacking a target other than the defender.',
-          kind: 'reaction',
-        },
-        {
-          name: 'Vigilant',
-          text: 'The defender cannot be surprised. Mending restores 2d6 HP.',
-          kind: 'trait',
-        },
-      ],
-    };
-  }
-
-  // 4. Drakewarden Ranger — Drake Companion
-  if (templateId === 'drakewarden-drake') {
-    const rangerLevel = Math.max(3, getClassLevel(sheet, /^ranger$/i) || sheet.totalLevel);
-    const essence: CompanionEssence = companion.essence ?? 'Fire';
-    const ac = 14 + pb;
-    const maxHp = 5 + 5 * rangerLevel;
-    const speed = rangerLevel >= 7 ? '40 ft., fly 40 ft.' : '40 ft.';
-    const extraDice = rangerLevel >= 15 ? '2d6' : '1d6';
-
-    return {
-      companion,
-      ac,
-      maxHp,
-      speed,
-      typeBadge: `Dragon · ${essence} Drake`,
-      supportsEssence: true,
-      immunities: [essence],
-      attacks: [
-        {
-          name: 'Bite',
-          toHit: formatSigned(3 + pb),
-          damage: `1d6 + ${pb} piercing + ${extraDice} ${essence.toLowerCase()}`,
-        },
-      ],
-      traits: [
-        {
-          name: 'Infused Strikes',
-          text: `When another creature within 30 ft. hits with a weapon attack, infuse it with an extra 1d6 ${essence.toLowerCase()} damage.`,
-          kind: 'reaction',
-        },
-        {
-          name: 'Draconic Essence',
-          text: `Immune to ${essence} damage. Speaks Draconic and understands your languages.`,
-          kind: 'trait',
-        },
-      ],
-    };
-  }
-
-  // 5. Circle of Wildfire Druid — Wildfire Spirit
-  if (templateId === 'wildfire-spirit') {
-    const druidLevel = Math.max(2, getClassLevel(sheet, /^druid$/i) || sheet.totalLevel);
-    const { spellAttack, spellDC } = getSpellAttackAndDc(sheet, 'wis');
-    const ac = 13;
-    const maxHp = 5 + 5 * druidLevel;
-
-    return {
-      companion,
-      ac,
-      maxHp,
-      speed: '30 ft., fly 30 ft. (hover)',
-      typeBadge: 'Elemental · Wildfire Spirit',
-      immunities: ['Fire', 'Charmed', 'Frightened', 'Grappled', 'Prone', 'Restrained'],
-      attacks: [
-        {
-          name: 'Flame Seed',
-          toHit: formatSigned(spellAttack),
-          damage: `1d6 + ${pb} fire`,
-          notes: 'Ranged 60 ft.',
-        },
-      ],
-      traits: [
-        {
-          name: 'Fiery Teleportation',
-          text: `Spirit and each willing creature within 5 ft. teleport up to 15 ft.; each creature left within 5 ft. makes a DEX save (DC ${spellDC}) or takes 1d6 + ${pb} fire damage.`,
-          kind: 'action',
-        },
-      ],
-    };
-  }
-
-  // 6. Artillerist Artificer — Eldritch Cannon
-  if (templateId === 'artillerist-cannon') {
-    const artLevel = Math.max(3, getClassLevel(sheet, /^artificer$/i) || sheet.totalLevel);
-    const { spellAttack, spellDC, abilityMod: intMod } = getSpellAttackAndDc(sheet, 'int');
-    const mode =
-      companion.form === 'force-ballista' || companion.form === 'protector'
-        ? companion.form
-        : 'flamethrower';
-    const diceCount = artLevel >= 9 ? 3 : 2;
-    const ac = 18;
-    const maxHp = 5 * artLevel;
-
-    const attack: ComputedCompanionAttack =
-      mode === 'force-ballista'
-        ? {
-            name: 'Force Ballista',
-            toHit: formatSigned(spellAttack),
-            damage: `${diceCount}d8 force`,
-            notes: 'Ranged 120 ft. Pushes target 5 ft. away.',
-          }
-        : mode === 'protector'
-          ? {
-              name: 'Protector Pulse',
-              damage: `1d8 + ${Math.max(1, intMod)} Temp HP`,
-              notes: 'Self & chosen creatures within 10 ft. gain Temporary HP.',
-            }
-          : {
-              name: 'Flamethrower',
-              damage: `${diceCount}d8 fire`,
-              notes: `15-ft. cone, DEX save DC ${spellDC} (half on success).`,
-            };
-
-    const modeLabel =
-      mode === 'force-ballista'
-        ? 'Force Ballista'
-        : mode === 'protector'
-          ? 'Protector'
-          : 'Flamethrower';
-
-    return {
-      companion,
-      ac,
-      maxHp,
-      speed: '15 ft. (legs)',
-      typeBadge: `Construct · ${modeLabel} Cannon`,
-      formOptions: [
-        { value: 'flamethrower', label: 'Flamethrower' },
-        { value: 'force-ballista', label: 'Force Ballista' },
-        { value: 'protector', label: 'Protector' },
-      ],
-      immunities: ['Poison', 'Psychic'],
-      attacks: [attack],
-      traits: [
-        {
-          name: 'Bonus Action Activation',
-          text: 'Activate within 60 ft. as a Bonus Action. Mending restores 2d6 HP. Lasts 1 hour.',
-          kind: 'trait',
-        },
-        ...(artLevel >= 9
-          ? [
-              {
-                name: 'Explosive Cannon',
-                text: `Action to detonate (20-ft. radius, DEX save DC ${spellDC}, 3d8 force, half on save).`,
-                kind: 'action' as const,
-              },
-            ]
-          : []),
-      ],
-    };
-  }
-
-  // 7. College of Creation Bard — Dancing Item
-  if (templateId === 'creation-dancing-item') {
-    const bardLevel = Math.max(6, getClassLevel(sheet, /^bard$/i) || sheet.totalLevel);
-    const { spellAttack } = getSpellAttackAndDc(sheet, 'cha');
-    const ac = 16;
-    const maxHp = 10 + 5 * bardLevel;
-
-    return {
-      companion,
-      ac,
-      maxHp,
-      speed: '30 ft., fly 30 ft. (hover)',
-      typeBadge: 'Construct · Dancing Item',
-      immunities: ['Poison', 'Psychic', 'Charmed', 'Exhaustion', 'Poisoned', 'Frightened'],
-      attacks: [
-        {
-          name: 'Force-Empowered Slam',
-          toHit: formatSigned(spellAttack),
-          damage: `1d10 + ${pb} force`,
-        },
-      ],
-      traits: [
-        {
-          name: 'Irrepressible Dance',
-          text: 'Creatures starting their turn within 10 ft. have speed increased by 10 ft. (allies) or reduced by 10 ft. (hostile).',
-          kind: 'trait',
-        },
-        {
-          name: 'Immutable Form',
-          text: 'Immune to any spell or effect that would alter its form.',
-          kind: 'trait',
-        },
-      ],
-    };
-  }
-
-  // 8. Shadow Magic Sorcerer — Hound of Ill Omen
-  if (templateId === 'shadow-hound') {
-    const sorcLevel = Math.max(6, getClassLevel(sheet, /^sorcerer$/i) || sheet.totalLevel);
-    const bonusTempHp = Math.max(1, Math.floor(sorcLevel / 2));
-    const monsterId = companion.monsterId || (ruleset === '2024' ? 'Dire Wolf|XMM' : 'Dire Wolf|MM');
-
-    return {
-      companion,
-      ac: 14,
-      maxHp: 37,
-      recommendedTempHp: bonusTempHp,
-      speed: '50 ft.',
-      typeBadge: 'Monstrosity · Hound of Ill Omen',
-      attacks: [
-        {
-          name: 'Bite',
-          toHit: '+5',
-          damage: '2d6 + 3 piercing',
-          notes: 'Target makes DC 13 STR save or is knocked Prone.',
-        },
-      ],
-      traits: [
-        {
-          name: 'Ill Omen',
-          text: 'While the hound is within 5 ft. of its target, the target has disadvantage on saving throws against any spell you cast.',
-          kind: 'trait',
-        },
-        {
-          name: 'Shadow Form',
-          text: `Starts with +${bonusTempHp} Temp HP (floor(Sorcerer Lv / 2)). Can move through creatures and objects as difficult terrain (5 force damage if ending turn inside).`,
-          kind: 'trait',
-        },
-      ],
-      monsterId,
-    };
+  const petEntry = templateId ? petTemplateMap[templateId] : undefined;
+  if (petEntry) {
+    const matched = hasSubclassMatch(
+      sheet,
+      petEntry.classMatch,
+      petEntry.subclassMatch,
+      petEntry.minLevel
+    );
+    const level = Math.max(
+      petEntry.minLevel,
+      matched.matched ? matched.level : getClassLevel(sheet, petEntry.classMatch) || sheet.totalLevel
+    );
+    const { spellAttack, spellDC, abilityMod } = getSpellAttackAndDc(sheet, petEntry.ability);
+    const is2024 = isSubclassId2024(matched.subclassId, ruleset);
+    const { panel } = SUBCLASS_PET_SPECS[petEntry.specKey]({
+      level,
+      pb,
+      ruleset,
+      is2024,
+      spellAttack,
+      spellDC,
+      abilityMod,
+      form: companion.form,
+      essence: companion.essence,
+      monsterIdOverride: companion.monsterId,
+    });
+    return { companion, ...panel };
   }
 
   // 9. Custom / Mount / 5etools Monster Companion

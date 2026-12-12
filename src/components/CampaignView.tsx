@@ -53,8 +53,10 @@ import {
 import { computeCharacterSheet, formatSigned, type CharacterVitalsAction } from '../engine';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
 import { CampaignCompanionsSection } from './CampaignCompanionsSection';
-import { InitiativeTracker } from './InitiativeTracker';
 
+const InitiativeTracker = lazy(() =>
+  import('./InitiativeTracker').then((m) => ({ default: m.InitiativeTracker }))
+);
 const CampaignSharedHub = lazy(() =>
   import('./CampaignSharedHub').then((m) => ({ default: m.CampaignSharedHub }))
 );
@@ -1245,19 +1247,27 @@ export function CampaignView({
 
       {/* Tab 2: Live Initiative Tracker */}
       {subTab === 'initiative' && (
-        <InitiativeTracker
-          campaign={campaign}
-          rosterEntries={rosterEntries}
-          currentUsername={currentUsername}
-          canEdit={canManage}
-          isSupabaseMode={isSupabaseMode}
-          isSyncing={isBusy}
-          onUpdateInitiative={onUpdateInitiative}
-          onUpdateLinkedCharacterVitals={onUpdateLinkedCharacterVitals}
-          onSaveSharedData={onSaveSharedData}
-          onOpenCharacter={onOpenCharacter}
-          onRefresh={onRefreshCampaign}
-        />
+        <Suspense
+          fallback={
+            <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+              Loading initiative tracker...
+            </div>
+          }
+        >
+          <InitiativeTracker
+            campaign={campaign}
+            rosterEntries={rosterEntries}
+            currentUsername={currentUsername}
+            canEdit={canManage}
+            isSupabaseMode={isSupabaseMode}
+            isSyncing={isBusy}
+            onUpdateInitiative={onUpdateInitiative}
+            onUpdateLinkedCharacterVitals={onUpdateLinkedCharacterVitals}
+            onSaveSharedData={onSaveSharedData}
+            onOpenCharacter={onOpenCharacter}
+            onRefresh={onRefreshCampaign}
+          />
+        </Suspense>
       )}
 
       {/* Tab 3: Shared Hub (Recaps, Handouts, Party Loot & DM Screen) */}

@@ -1,6 +1,6 @@
 import { BookOpen, Shield, Sparkles, X } from 'lucide-react';
 import type { MonsterEntryBlock, MonsterStatBlock } from '../types/monster';
-import { formatSigned } from '../engine/constants';
+import { formatSigned, getAbilityModifier } from '../engine/constants';
 
 interface MonsterStatBlockPanelProps {
   combatantName?: string;
@@ -23,10 +23,6 @@ const ABILITY_META: Array<{ key: keyof MonsterStatBlock['abilities']; label: str
   { key: 'wis', label: 'WIS' },
   { key: 'cha', label: 'CHA' },
 ];
-
-function abilityMod(score: number): number {
-  return Math.floor((score - 10) / 2);
-}
 
 function ordinalLevel(level: number): string {
   if (level === 0) return 'Cantrips (at will)';
@@ -194,7 +190,7 @@ export function MonsterStatBlockPanel({
           <div className="grid grid-cols-6 gap-1.5">
             {ABILITY_META.map(({ key, label }) => {
               const score = statBlock.abilities[key];
-              const mod = abilityMod(score);
+              const mod = getAbilityModifier(score);
               return (
                 <div
                   key={key}

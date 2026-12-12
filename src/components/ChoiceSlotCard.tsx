@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, ChevronUp, Search, X } from 'lucide-react';
 import type { AbilityKey, CompendiumFeat } from '../types/compendium';
 import type {
@@ -61,6 +61,42 @@ export function ChoiceSlotCard({
     const src = getOptionSource(optId, explicitSource);
     return isSourceAllowed(src, effectiveSources);
   };
+
+  const isCollapsiblePickerKind =
+    slot.kind === 'optional-feature' ||
+    slot.kind === 'fighting-style' ||
+    slot.kind === 'origin-feat' ||
+    slot.kind === 'cantrips' ||
+    slot.kind === 'spells' ||
+    slot.kind === 'weapon-mastery' ||
+    slot.kind === 'tool-proficiency';
+  const pickerSelectedIds = state.choices.selections[slot.id] ?? [];
+
+  const pickerSelectedOptions = useMemo(() => {
+    if (!isCollapsiblePickerKind) return [];
+    const selSet = new Set(pickerSelectedIds);
+    return slot.options.filter((o) => selSet.has(o.id));
+  }, [isCollapsiblePickerKind, slot.options, pickerSelectedIds]);
+
+  const pickerSourceFilteredOptions = useMemo(() => {
+    if (!isCollapsiblePickerKind || !pickerOpen) return [];
+    const selSet = new Set(pickerSelectedIds);
+    return slot.options.filter((o) => {
+      if (selSet.has(o.id)) return true;
+      if (!effectiveSources) return true;
+      const src = o.source ?? optionSourceMap?.get(o.id);
+      return isSourceAllowed(src, effectiveSources);
+    });
+  }, [isCollapsiblePickerKind, pickerOpen, slot.options, pickerSelectedIds, effectiveSources, optionSourceMap]);
+
+  const pickerVisibleOptions = useMemo(() => {
+    if (!isCollapsiblePickerKind || !pickerOpen) return [];
+    return search.trim()
+      ? filterAndRankBySearch(pickerSourceFilteredOptions, search, (o) => o.label, {
+          getSecondary: (o) => o.subtitle,
+        })
+      : pickerSourceFilteredOptions;
+  }, [isCollapsiblePickerKind, pickerOpen, pickerSourceFilteredOptions, search]);
 
   // 1. 2024 Background Ability Score Distribution
   if (slot.kind === 'background-ability') {
@@ -488,24 +524,9 @@ export function ChoiceSlotCard({
   const isComplete = validSelectedCount >= slot.maxSelections;
 
   // 3. Compact Collapsible / Searchable Dropdown Picker for Invocations, Fighting Styles, Origin Feats, Weapon Masteries, Tools & Spells
-  if (
-    slot.kind === 'optional-feature' ||
-    slot.kind === 'fighting-style' ||
-    slot.kind === 'origin-feat' ||
-    slot.kind === 'cantrips' ||
-    slot.kind === 'spells' ||
-    slot.kind === 'weapon-mastery' ||
-    slot.kind === 'tool-proficiency'
-  ) {
-    const selectedOptions = slot.options.filter((o) => selectedIds.includes(o.id));
-    const sourceFilteredOptions = slot.options.filter(
-      (o) => selectedIds.includes(o.id) || isOptionInFilter(o.id, o.source)
-    );
-    const visibleOptions = search.trim()
-      ? filterAndRankBySearch(sourceFilteredOptions, search, (o) => o.label, {
-          getSecondary: (o) => o.subtitle,
-        })
-      : sourceFilteredOptions;
+  if (isCollapsiblePickerKind) {
+    const selectedOptions = pickerSelectedOptions;
+    const visibleOptions = pickerVisibleOptions;
 
     return (
       <div className="rounded-lg border border-zinc-800/90 bg-zinc-950/60 p-3">

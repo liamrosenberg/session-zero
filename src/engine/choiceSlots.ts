@@ -11,7 +11,7 @@ import type {
   SkillKey,
   SpeciesSubOption,
 } from '../types/compendium';
-import type { CharacterState, ChoiceSlot } from '../types/character';
+import type { CharacterState, ChoiceOption, ChoiceSlot } from '../types/character';
 import {
   ABILITY_LABELS,
   ABILITY_ORDER,
@@ -19,6 +19,7 @@ import {
   BARBARIAN_PRIMAL_KNOWLEDGE_SKILLS,
   SKILLS,
   WIZARD_SCHOLAR_SKILLS,
+  applyCrossSlotDeduplication,
   doesSubOptionReplaceBaseAbilities,
   formatToolProficiencyLabel,
   getBackgroundToolChoiceSpecs,
@@ -26,6 +27,7 @@ import {
   getEffectiveAsiLevels,
   getEffectiveExpertiseLevels,
   getFeatToolChoiceSpecs,
+  isWeaponProficient,
 } from './constants';
 import { normalizeOverlayFeatureId } from './mechanicsOverlay';
 import {
@@ -43,6 +45,93 @@ import {
 import { selectEntriesForRuleset } from '../data/sources';
 
 const SKILL_LOOKUP = Object.fromEntries(SKILLS.map((s) => [s.key, s]));
+
+/** Canonical ChoiceOption builder for spells — ALWAYS includes `source: sp.source`. */
+function toSpellChoiceOption(
+  sp: CompendiumSpell,
+  opts?: {
+    label?: string;
+    subtitle?: string;
+    showLevel?: boolean;
+    showRitual?: boolean;
+    showConc?: boolean;
+    disabled?: boolean;
+    disabledReason?: string;
+  }
+): ChoiceOption {
+  const label =
+    opts?.label ??
+    `${sp.name}${opts?.showLevel ? ` (Lv ${sp.level})` : ''}${opts?.showRitual && sp.ritual ? ' · Ritual' : ''}`;
+  const subtitle =
+    opts?.subtitle ??
+    `${sp.school} · ${sp.castingTime}${opts?.showConc && sp.concentration ? ' · Conc.' : ''}`;
+  return {
+    id: sp.id,
+    label,
+    subtitle,
+    source: sp.source,
+    description: sp.description,
+    ...(opts?.disabled ? { disabled: true, disabledReason: opts.disabledReason } : {}),
+  };
+}
+
+/** Shared spell pool filter for class/school/level/ritual pickers. */
+function filterSpells(
+  spells: CompendiumSpell[],
+  opts: {
+    level?: number;
+    className?: string;
+    allowEmptyClasses?: boolean;
+    school?: string;
+    schools?: readonly string[];
+    ritual?: boolean;
+    sortByName?: boolean;
+  }
+): CompendiumSpell[] {
+  const clsLower = opts.className?.toLowerCase();
+  const schoolLower = opts.school?.toLowerCase();
+  const schoolsLower = opts.schools?.map((s) => s.toLowerCase());
+  const out = spells.filter((sp) => {
+    if (opts.level !== undefined && sp.level !== opts.level) return false;
+    if (opts.ritual && !sp.ritual) return false;
+    if (clsLower) {
+      const hasClass =
+        (opts.allowEmptyClasses && sp.classes.length === 0) ||
+        sp.classes.some((c) => c.toLowerCase() === clsLower);
+      if (!hasClass) return false;
+    }
+    if (schoolLower && sp.school.toLowerCase() !== schoolLower) return false;
+    if (schoolsLower && !schoolsLower.includes(sp.school.toLowerCase())) return false;
+    return true;
+  });
+  return opts.sortByName ? out.sort((a, b) => a.name.localeCompare(b.name)) : out;
+}
+
+/** Shared skill ChoiceOption builder for proficiency & expertise pickers. */
+function buildSkillChoiceOptions(
+  keys: readonly SkillKey[],
+  opts?: {
+    disabledSet?: Set<SkillKey>;
+    selectedHere?: Set<string>;
+    idPrefix?: string;
+    subtitlePrefix?: string;
+    subtitleSuffix?: string;
+  }
+): ChoiceOption[] {
+  return keys.map((sk) => {
+    const def = SKILL_LOOKUP[sk];
+    const optId = opts?.idPrefix ? `${opts.idPrefix}${sk}` : sk;
+    const taken = Boolean(opts?.disabledSet?.has(sk) && !opts?.selectedHere?.has(optId));
+    const abil = def ? def.ability.toUpperCase() : '';
+    const subtitle = [opts?.subtitlePrefix, abil, opts?.subtitleSuffix].filter(Boolean).join(' · ') || undefined;
+    return {
+      id: optId,
+      label: def ? def.label : sk,
+      subtitle,
+      ...(taken ? { disabled: true, disabledReason: 'Already proficient' } : {}),
+    };
+  });
+}
 
 function getFightingStyleCodeForClass(className: string): string {
   const lower = className.toLowerCase();
@@ -473,31 +562,6 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       return true;
     });
 
-    // R9: Disable Fighting Styles already chosen in another Fighting Style slot (cannot take the same style twice)
-    const decorateFightingStyleOptions = (
-      slotId: string,
-      baseOptions: typeof fightingStyleOptions
-    ) => {
-      const takenElsewhere = new Set<string>();
-      for (const [k, vals] of Object.entries(state.choices.selections)) {
-        if (!k.startsWith('fighting-style-') || k === slotId) continue;
-        for (const v of vals ?? []) {
-          takenElsewhere.add(normalizeOverlayFeatureId(v));
-        }
-      }
-      return baseOptions.map((o) => {
-        const normId = normalizeOverlayFeatureId(o.id);
-        if (takenElsewhere.has(normId)) {
-          return {
-            ...o,
-            disabled: true,
-            disabledReason: 'Already selected in another Fighting Style slot',
-          };
-        }
-        return o;
-      });
-    };
-
     for (const fsLevel of cls.fightingStyleLevels) {
       if (level >= fsLevel) {
         const slotId = `fighting-style-${cls.id}-lv-${fsLevel}`;
@@ -508,7 +572,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           sourceLabel: `${cls.name} Lv ${fsLevel}`,
           unlockLevel: fsLevel,
           maxSelections: 1,
-          options: decorateFightingStyleOptions(slotId, fightingStyleOptions),
+          options: fightingStyleOptions,
         });
       }
     }
@@ -535,7 +599,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           sourceLabel: 'College of Swords Lv 3',
           unlockLevel: 3,
           maxSelections: 1,
-          options: decorateFightingStyleOptions(slotId, swordsStyles),
+          options: swordsStyles,
         });
       }
     }
@@ -547,13 +611,11 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       entry.subclass &&
       /\bmoon\b/i.test(`${entry.subclass.id} ${entry.subclass.name}`)
     ) {
-      const druidCantrips = spellsForRuleset
-        .filter(
-          (sp) =>
-            sp.level === 0 &&
-            sp.classes.some((c) => c.toLowerCase() === 'druid')
-        )
-        .sort((a, b) => a.name.localeCompare(b.name));
+      const druidCantrips = filterSpells(spellsForRuleset, {
+        level: 0,
+        className: 'druid',
+        sortByName: true,
+      });
       if (druidCantrips.length > 0) {
         slots.push({
           id: `cantrip-moon-bard-${cls.id}`,
@@ -562,13 +624,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           sourceLabel: 'College of the Moon Lv 3',
           unlockLevel: 3,
           maxSelections: 1,
-          options: druidCantrips.map((sp) => ({
-            id: sp.id,
-            label: sp.name,
-            subtitle: `${sp.school} · Druid Cantrip`,
-            source: sp.source,
-            description: sp.description,
-          })),
+          options: druidCantrips.map((sp) =>
+            toSpellChoiceOption(sp, { subtitle: `${sp.school} · Druid Cantrip` })
+          ),
         });
       }
 
@@ -587,17 +645,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         sourceLabel: 'College of the Moon Lv 3',
         unlockLevel: 3,
         maxSelections: 1,
-        options: primalSkills.map((sk) => {
-          const def = SKILL_LOOKUP[sk];
-          const taken = fixedSkills.has(sk);
-          return {
-            id: sk,
-            label: def.label,
-            subtitle: def.ability.toUpperCase(),
-            disabled: taken,
-            disabledReason: taken ? 'Already proficient' : undefined,
-          };
-        }),
+        options: buildSkillChoiceOptions(primalSkills, { disabledSet: fixedSkills }),
       });
     }
 
@@ -614,25 +662,16 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           sourceLabel: 'Knowledge Domain',
           unlockLevel: subclassUnlockLevel,
           maxSelections: 2,
-          options: knowledgeSkills.map((sk) => {
-            const def = SKILL_LOOKUP[sk];
-            return {
-              id: sk,
-              label: def.label,
-              subtitle: `${def.ability.toUpperCase()} · Expertise`,
-            };
-          }),
+          options: buildSkillChoiceOptions(knowledgeSkills, { subtitleSuffix: 'Expertise' }),
         });
       }
 
       if (/\bnature\b/.test(subSlug)) {
-        const druidCantrips = spellsForRuleset
-          .filter(
-            (sp) =>
-              sp.level === 0 &&
-              sp.classes.some((c) => c.toLowerCase() === 'druid')
-          )
-          .sort((a, b) => a.name.localeCompare(b.name));
+        const druidCantrips = filterSpells(spellsForRuleset, {
+          level: 0,
+          className: 'druid',
+          sortByName: true,
+        });
         if (druidCantrips.length > 0) {
           slots.push({
             id: `cantrip-nature-cleric-${cls.id}`,
@@ -641,13 +680,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             sourceLabel: 'Nature Domain',
             unlockLevel: cls.subclassLevel,
             maxSelections: 1,
-            options: druidCantrips.map((sp) => ({
-              id: sp.id,
-              label: sp.name,
-              subtitle: `${sp.school} · Druid Cantrip`,
-              source: sp.source,
-              description: sp.description,
-            })),
+            options: druidCantrips.map((sp) =>
+              toSpellChoiceOption(sp, { subtitle: `${sp.school} · Druid Cantrip` })
+            ),
           });
         }
         const natureSkills: SkillKey[] = ['animal_handling', 'nature', 'survival'];
@@ -658,28 +693,16 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           sourceLabel: 'Nature Domain',
           unlockLevel: cls.subclassLevel,
           maxSelections: 1,
-          options: natureSkills.map((sk) => {
-            const def = SKILL_LOOKUP[sk];
-            const taken = fixedSkills.has(sk);
-            return {
-              id: sk,
-              label: def.label,
-              subtitle: def.ability.toUpperCase(),
-              disabled: taken,
-              disabledReason: taken ? 'Already proficient' : undefined,
-            };
-          }),
+          options: buildSkillChoiceOptions(natureSkills, { disabledSet: fixedSkills }),
         });
       }
 
       if (/\barcana\b/.test(subSlug)) {
-        const wizardCantrips = spellsForRuleset
-          .filter(
-            (sp) =>
-              sp.level === 0 &&
-              sp.classes.some((c) => c.toLowerCase() === 'wizard')
-          )
-          .sort((a, b) => a.name.localeCompare(b.name));
+        const wizardCantrips = filterSpells(spellsForRuleset, {
+          level: 0,
+          className: 'wizard',
+          sortByName: true,
+        });
         if (wizardCantrips.length > 0) {
           slots.push({
             id: `cantrip-arcana-cleric-${cls.id}`,
@@ -688,24 +711,18 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             sourceLabel: 'Arcana Domain',
             unlockLevel: cls.subclassLevel,
             maxSelections: 2,
-            options: wizardCantrips.map((sp) => ({
-              id: sp.id,
-              label: sp.name,
-              subtitle: `${sp.school} · Wizard Cantrip`,
-              source: sp.source,
-              description: sp.description,
-            })),
+            options: wizardCantrips.map((sp) =>
+              toSpellChoiceOption(sp, { subtitle: `${sp.school} · Wizard Cantrip` })
+            ),
           });
         }
         if (level >= 17) {
           for (const spLv of [6, 7, 8, 9] as const) {
-            const wizSp = spellsForRuleset
-              .filter(
-                (sp) =>
-                  sp.level === spLv &&
-                  sp.classes.some((c) => c.toLowerCase() === 'wizard')
-              )
-              .sort((a, b) => a.name.localeCompare(b.name));
+            const wizSp = filterSpells(spellsForRuleset, {
+              level: spLv,
+              className: 'wizard',
+              sortByName: true,
+            });
             if (wizSp.length > 0) {
               slots.push({
                 id: `arcane-mastery-${cls.id}-lv-${spLv}`,
@@ -714,13 +731,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
                 sourceLabel: 'Arcana Domain Lv 17',
                 unlockLevel: 17,
                 maxSelections: 1,
-                options: wizSp.map((sp) => ({
-                  id: sp.id,
-                  label: sp.name,
-                  subtitle: `Lv ${sp.level} ${sp.school} · Wizard`,
-                  source: sp.source,
-                  description: sp.description,
-                })),
+                options: wizSp.map((sp) =>
+                  toSpellChoiceOption(sp, { subtitle: `Lv ${sp.level} ${sp.school} · Wizard` })
+                ),
               });
             }
           }
@@ -728,13 +741,11 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       }
 
       if (/\bdeath\b/.test(subSlug)) {
-        const necroCantrips = spellsForRuleset
-          .filter(
-            (sp) =>
-              sp.level === 0 &&
-              sp.school.toLowerCase() === 'necromancy'
-          )
-          .sort((a, b) => a.name.localeCompare(b.name));
+        const necroCantrips = filterSpells(spellsForRuleset, {
+          level: 0,
+          school: 'necromancy',
+          sortByName: true,
+        });
         if (necroCantrips.length > 0) {
           slots.push({
             id: `cantrip-death-cleric-${cls.id}`,
@@ -743,13 +754,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             sourceLabel: 'Death Domain',
             unlockLevel: cls.subclassLevel,
             maxSelections: 1,
-            options: necroCantrips.map((sp) => ({
-              id: sp.id,
-              label: sp.name,
-              subtitle: 'Necromancy Cantrip',
-              source: sp.source,
-              description: sp.description,
-            })),
+            options: necroCantrips.map((sp) =>
+              toSpellChoiceOption(sp, { subtitle: 'Necromancy Cantrip' })
+            ),
           });
         }
       }
@@ -770,17 +777,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         sourceLabel: 'Oath of the Noble Genies Lv 3',
         unlockLevel: 3,
         maxSelections: 1,
-        options: genieSkills.map((sk) => {
-          const def = SKILL_LOOKUP[sk];
-          const taken = fixedSkills.has(sk);
-          return {
-            id: sk,
-            label: def.label,
-            subtitle: def.ability.toUpperCase(),
-            disabled: taken,
-            disabledReason: taken ? 'Already proficient' : undefined,
-          };
-        }),
+        options: buildSkillChoiceOptions(genieSkills, { disabledSet: fixedSkills }),
       });
     }
 
@@ -890,16 +887,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         sourceLabel: `${cls.name} Lv 3 (2024)`,
         unlockLevel: 3,
         maxSelections: 1,
-        options: BARBARIAN_PRIMAL_KNOWLEDGE_SKILLS.map((skillKey) => {
-          const def = SKILL_LOOKUP[skillKey];
-          const alreadyProficient = allProficientSkills.has(skillKey) && !pkSelected.has(skillKey);
-          return {
-            id: skillKey,
-            label: def ? def.label : skillKey,
-            subtitle: def ? def.ability.toUpperCase() : undefined,
-            disabled: alreadyProficient,
-            disabledReason: alreadyProficient ? 'Already proficient' : undefined,
-          };
+        options: buildSkillChoiceOptions(BARBARIAN_PRIMAL_KNOWLEDGE_SKILLS, {
+          disabledSet: allProficientSkills,
+          selectedHere: pkSelected,
         }),
       });
     }
@@ -907,11 +897,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     // 4c. Expertise
     for (const exp of getEffectiveExpertiseLevels(cls, state.ruleset)) {
       if (level >= exp.level) {
-        const proficientOptions = SKILLS.filter((s) => allProficientSkills.has(s.key)).map((s) => ({
-          id: s.key,
-          label: s.label,
-          subtitle: s.ability.toUpperCase(),
-        }));
+        const proficientOptions = buildSkillChoiceOptions(
+          SKILLS.filter((s) => allProficientSkills.has(s.key)).map((s) => s.key)
+        );
 
         slots.push({
           id: `expertise-${cls.id}-lv-${exp.level}`,
@@ -931,16 +919,11 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       cls.name.toLowerCase() === 'wizard' &&
       level >= 2
     ) {
-      const scholarOptions = WIZARD_SCHOLAR_SKILLS.filter(
-        (sk) => allProficientSkills.has(sk) && !nonScholarExpertiseSkills?.has(sk)
-      ).map((sk) => {
-        const def = SKILL_LOOKUP[sk];
-        return {
-          id: sk,
-          label: def ? def.label : sk,
-          subtitle: def ? def.ability.toUpperCase() : undefined,
-        };
-      });
+      const scholarOptions = buildSkillChoiceOptions(
+        WIZARD_SCHOLAR_SKILLS.filter(
+          (sk) => allProficientSkills.has(sk) && !nonScholarExpertiseSkills?.has(sk)
+        )
+      );
 
       slots.push({
         id: `expertise-wizard-scholar-${cls.id}`,
@@ -1128,11 +1111,11 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       ];
       for (const tier of arcanumTiers) {
         if (level < tier.classLv) continue;
-        const tierSpells = spellsForRuleset.filter(
-          (sp) =>
-            sp.level === tier.spellLv &&
-            (sp.classes.length === 0 || sp.classes.includes('warlock'))
-        );
+        const tierSpells = filterSpells(spellsForRuleset, {
+          level: tier.spellLv,
+          className: 'warlock',
+          allowEmptyClasses: true,
+        });
         if (tierSpells.length > 0) {
           slots.push({
             id: `mystic-arcanum-${cls.id}-lv-${tier.spellLv}`,
@@ -1141,13 +1124,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             sourceLabel: `Warlock Lv ${tier.classLv} (1/Long Rest)`,
             unlockLevel: tier.classLv,
             maxSelections: 1,
-            options: tierSpells.map((sp) => ({
-              id: sp.id,
-              label: sp.name,
-              subtitle: `${sp.school} · ${sp.castingTime}`,
-              source: sp.source,
-              description: sp.description,
-            })),
+            options: tierSpells.map((sp) => toSpellChoiceOption(sp)),
             meta: { maxSpellLevel: tier.spellLv, spellListLabel: 'warlock' },
           });
         }
@@ -1225,9 +1202,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
       const chosenOrder = state.choices.selections['cleric-divine-order']?.[0];
       if (chosenOrder === 'thaumaturge') {
-        const clericCantrips = spellsForRuleset.filter(
-          (sp) => sp.level === 0 && sp.classes.includes('cleric')
-        );
+        const clericCantrips = filterSpells(spellsForRuleset, { level: 0, className: 'cleric' });
         slots.push({
           id: 'cleric-thaumaturge-cantrip',
           kind: 'cantrips',
@@ -1235,12 +1210,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           sourceLabel: 'Cleric Lv 1',
           unlockLevel: 1,
           maxSelections: 1,
-          options: clericCantrips.map((sp) => ({
-            id: sp.id,
-            label: sp.name,
-            subtitle: `${sp.school} · ${sp.castingTime}`,
-            description: sp.description,
-          })),
+          options: clericCantrips.map((sp) => toSpellChoiceOption(sp)),
         });
       }
 
@@ -1305,9 +1275,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
       const chosenPrimalOrder = state.choices.selections['druid-primal-order']?.[0];
       if (chosenPrimalOrder === 'magician') {
-        const druidCantrips = spellsForRuleset.filter(
-          (sp) => sp.level === 0 && sp.classes.includes('druid')
-        );
+        const druidCantrips = filterSpells(spellsForRuleset, { level: 0, className: 'druid' });
         slots.push({
           id: 'druid-magician-cantrip',
           kind: 'cantrips',
@@ -1315,12 +1283,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           sourceLabel: 'Druid Lv 1',
           unlockLevel: 1,
           maxSelections: 1,
-          options: druidCantrips.map((sp) => ({
-            id: sp.id,
-            label: sp.name,
-            subtitle: `${sp.school} · ${sp.castingTime}`,
-            description: sp.description,
-          })),
+          options: druidCantrips.map((sp) => toSpellChoiceOption(sp)),
         });
       }
 
@@ -1462,12 +1425,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           sourceLabel: `Bard Lv ${ms.unlockLv}`,
           unlockLevel: ms.unlockLv,
           maxSelections: 2,
-          options: ms.list.map((sp) => ({
-            id: sp.id,
-            label: `${sp.name} (Lv ${sp.level})`,
-            subtitle: `${sp.school} · ${sp.castingTime}`,
-            description: sp.description,
-          })),
+          options: ms.list.map((sp) => toSpellChoiceOption(sp, { showLevel: true })),
           meta: { maxSpellLevel: maxClassSpellLevel },
         });
       }
@@ -1640,13 +1598,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             isDivineSoulSorcerer &&
             sp.classes.includes('cleric') &&
             !sp.classes.includes(spellListClass);
-          return {
-            id: sp.id,
+          return toSpellChoiceOption(sp, {
             label: `${sp.name}${isClericOnly ? ' · Cleric' : ''}`,
-            subtitle: `${sp.school} · ${sp.castingTime}`,
-            source: sp.source,
-            description: sp.description,
-          };
+          });
         }),
         meta: {
           spellListLabel: isDivineSoulSorcerer ? 'sorcerer / cleric' : spellListClass,
@@ -1756,14 +1710,13 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
                     ? `Requires Wizard Lv ${Math.max(3, 2 * sp.level - 1)}`
                     : `Exceeds Lv ${sp.level}+ Savant cap`
                   : undefined;
-              return {
-                id: sp.id,
-                label: `${sp.name} (Lv ${sp.level})${sp.ritual ? ' · Ritual' : ''}`,
-                subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
-                source: sp.source,
-                description: sp.description,
-                ...(blockReason ? { disabled: true, disabledReason: blockReason } : {}),
-              };
+              return toSpellChoiceOption(sp, {
+                showLevel: true,
+                showRitual: true,
+                showConc: true,
+                disabled: Boolean(blockReason),
+                disabledReason: blockReason,
+              });
             }),
             meta: {
               maxSpellLevel: wizardMaxSpellLevel,
@@ -1828,13 +1781,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           sourceLabel: `Wizard Lv ${level} · ${bookSpells.length} in Spellbook`,
           unlockLevel: 1,
           maxSelections: spellsLimit,
-          options: preparableBookSpells.map((sp) => ({
-            id: sp.id,
-            label: `${sp.name} (Lv ${sp.level})${sp.ritual ? ' · Ritual' : ''}`,
-            subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
-            source: sp.source,
-            description: sp.description,
-          })),
+          options: preparableBookSpells.map((sp) =>
+            toSpellChoiceOption(sp, { showLevel: true, showRitual: true, showConc: true })
+          ),
           meta: { maxSpellLevel: maxClassSpellLevel, spellListLabel: 'wizard' },
         });
 
@@ -1847,13 +1796,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             sourceLabel: 'Wizard Lv 18 · Spell Mastery',
             unlockLevel: 18,
             maxSelections: 1,
-            options: mastery1Options.map((sp) => ({
-              id: sp.id,
-              label: `${sp.name} (Lv 1)${sp.ritual ? ' · Ritual' : ''}`,
-              subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
-              source: sp.source,
-              description: sp.description,
-            })),
+            options: mastery1Options.map((sp) =>
+              toSpellChoiceOption(sp, { showLevel: true, showRitual: true, showConc: true })
+            ),
             meta: {
               maxSpellLevel: 1,
               spellListLabel: 'wizard',
@@ -1871,13 +1816,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             sourceLabel: 'Wizard Lv 18 · Spell Mastery',
             unlockLevel: 18,
             maxSelections: 1,
-            options: mastery2Options.map((sp) => ({
-              id: sp.id,
-              label: `${sp.name} (Lv 2)${sp.ritual ? ' · Ritual' : ''}`,
-              subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
-              source: sp.source,
-              description: sp.description,
-            })),
+            options: mastery2Options.map((sp) =>
+              toSpellChoiceOption(sp, { showLevel: true, showRitual: true, showConc: true })
+            ),
             meta: {
               maxSpellLevel: 2,
               spellListLabel: 'wizard',
@@ -1898,13 +1839,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             sourceLabel: 'Wizard Lv 20 · Signature Spells',
             unlockLevel: 20,
             maxSelections: 2,
-            options: signatureOptions.map((sp) => ({
-              id: sp.id,
-              label: `${sp.name} (Lv 3)${sp.ritual ? ' · Ritual' : ''}`,
-              subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
-              source: sp.source,
-              description: sp.description,
-            })),
+            options: signatureOptions.map((sp) =>
+              toSpellChoiceOption(sp, { showLevel: true, showRitual: true, showConc: true })
+            ),
             meta: {
               maxSpellLevel: 3,
               spellListLabel: 'wizard',
@@ -1967,13 +1904,10 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
               sp.classes.includes('cleric') &&
               !sp.classes.includes(spellListClass);
             const tag = isPatron ? ' · Patron' : isClericOnly ? ' · Cleric' : '';
-            return {
-              id: sp.id,
+            return toSpellChoiceOption(sp, {
               label: `${sp.name} (Lv ${sp.level})${tag}`,
-              subtitle: `${sp.school} · ${sp.castingTime}${sp.concentration ? ' · Conc.' : ''}`,
-              source: sp.source,
-              description: sp.description,
-            };
+              showConc: true,
+            });
           }),
           meta: {
             maxSpellLevel: maxClassSpellLevel,
@@ -1989,30 +1923,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
   const masterySpec = getWeaponMasteryCount(resolvedClasses, activeFeats, state.ruleset);
   if (masterySpec.count > 0) {
     const seenNames = new Set<string>();
-    const lowerWeaponProfs = (weaponProficiencies ?? []).map((p) => p.toLowerCase());
-    const hasProfCheck = lowerWeaponProfs.length > 0;
-    const isProficientWithMasteryWeapon = (w: CompendiumData['items'][number]) => {
-      if (!hasProfCheck) return true;
-      const wName = w.name.toLowerCase();
-      const propText = (w.properties ?? []).join(' ').toLowerCase();
-      const isFinesse = propText.includes('finesse');
-      const isLight = propText.includes('light');
-      for (const p of lowerWeaponProfs) {
-        if (w.weaponCategory === 'simple' && p.includes('simple')) return true;
-        if (w.weaponCategory === 'martial' && p.includes('martial')) {
-          if (p.includes('that have') || p.includes('finesse') || p.includes('light')) {
-            if (p.includes('finesse') && isFinesse) return true;
-            if (p.includes('light') && isLight) return true;
-            continue;
-          }
-          return true;
-        }
-        if (!p.includes('that have') && (p.includes(wName) || wName.includes(p.replace(/s$/, '')))) {
-          return true;
-        }
-      }
-      return false;
-    };
+    const profList = weaponProficiencies ?? [];
+    const hasProfCheck = profList.length > 0;
 
     const masteryWeapons = compendium.items
       .filter(
@@ -2042,7 +1954,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         unlockLevel: 1,
         maxSelections: masterySpec.count,
         options: masteryWeapons.map((w) => {
-          const prof = isProficientWithMasteryWeapon(w);
+          const prof = !hasProfCheck || isWeaponProficient(w, profList);
           return {
             id: w.name.toLowerCase(),
             label: `${w.name} — ${w.mastery}`,
@@ -2083,11 +1995,11 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
   }
 
   // 6b. 2024 Agonizing Blast & Repelling Blast Cantrip Pickers
-  const warlockCantrips = spellsForRuleset.filter(
-    (sp) =>
-      sp.level === 0 &&
-      (sp.classes.length === 0 || sp.classes.includes('warlock'))
-  );
+  const warlockCantrips = filterSpells(spellsForRuleset, {
+    level: 0,
+    className: 'warlock',
+    allowEmptyClasses: true,
+  });
   if (state.ruleset === '2024' && normalizedOptIds.has('agonizing-blast')) {
     slots.push({
       id: 'agonizing-blast-cantrip',
@@ -2096,12 +2008,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       sourceLabel: 'Eldritch Invocation (2024)',
       unlockLevel: 2,
       maxSelections: 1,
-      options: warlockCantrips.map((sp) => ({
-        id: sp.id,
-        label: sp.name,
-        subtitle: `${sp.school} · ${sp.castingTime}`,
-        description: sp.description,
-      })),
+      options: warlockCantrips.map((sp) => toSpellChoiceOption(sp)),
     });
   }
   if (state.ruleset === '2024' && normalizedOptIds.has('repelling-blast')) {
@@ -2112,20 +2019,13 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       sourceLabel: 'Eldritch Invocation (2024)',
       unlockLevel: 2,
       maxSelections: 1,
-      options: warlockCantrips.map((sp) => ({
-        id: sp.id,
-        label: sp.name,
-        subtitle: `${sp.school} · ${sp.castingTime}`,
-        description: sp.description,
-      })),
+      options: warlockCantrips.map((sp) => toSpellChoiceOption(sp)),
     });
   }
 
   // 6c. Blessed Warrior (Paladin Fighting Style -> 2 Cleric Cantrips, CHA)
   if (normalizedFsIds.has('blessed-warrior')) {
-    const clericCantrips = spellsForRuleset.filter(
-      (sp) => sp.level === 0 && sp.classes.includes('cleric')
-    );
+    const clericCantrips = filterSpells(spellsForRuleset, { level: 0, className: 'cleric' });
     slots.push({
       id: 'blessed-warrior-cantrips',
       kind: 'cantrips',
@@ -2133,20 +2033,13 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       sourceLabel: 'Fighting Style (CHA)',
       unlockLevel: 2,
       maxSelections: 2,
-      options: clericCantrips.map((sp) => ({
-        id: sp.id,
-        label: sp.name,
-        subtitle: `${sp.school} · ${sp.castingTime}`,
-        description: sp.description,
-      })),
+      options: clericCantrips.map((sp) => toSpellChoiceOption(sp)),
     });
   }
 
   // 6d. Druidic Warrior (Ranger Fighting Style -> 2 Druid Cantrips, WIS)
   if (normalizedFsIds.has('druidic-warrior')) {
-    const druidCantrips = spellsForRuleset.filter(
-      (sp) => sp.level === 0 && sp.classes.includes('druid')
-    );
+    const druidCantrips = filterSpells(spellsForRuleset, { level: 0, className: 'druid' });
     slots.push({
       id: 'druidic-warrior-cantrips',
       kind: 'cantrips',
@@ -2154,18 +2047,13 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       sourceLabel: 'Fighting Style (WIS)',
       unlockLevel: 2,
       maxSelections: 2,
-      options: druidCantrips.map((sp) => ({
-        id: sp.id,
-        label: sp.name,
-        subtitle: `${sp.school} · ${sp.castingTime}`,
-        description: sp.description,
-      })),
+      options: druidCantrips.map((sp) => toSpellChoiceOption(sp)),
     });
   }
 
   // 6e. Pact of the Tome (3 Cantrips from any list + 2 Level-1 Rituals in 2024)
   if (normalizedOptIds.has('pact-of-the-tome')) {
-    const allCantrips = spellsForRuleset.filter((sp) => sp.level === 0);
+    const allCantrips = filterSpells(spellsForRuleset, { level: 0 });
     slots.push({
       id: 'pact-of-tome-cantrips',
       kind: 'cantrips',
@@ -2173,19 +2061,11 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       sourceLabel: 'Pact of the Tome',
       unlockLevel: 1,
       maxSelections: 3,
-      options: allCantrips.map((sp) => ({
-        id: sp.id,
-        label: sp.name,
-        subtitle: `${sp.school} · ${sp.castingTime}`,
-        source: sp.source,
-        description: sp.description,
-      })),
+      options: allCantrips.map((sp) => toSpellChoiceOption(sp)),
     });
 
     if (state.ruleset === '2024') {
-      const lv1Rituals = spellsForRuleset.filter(
-        (sp) => sp.level === 1 && sp.ritual
-      );
+      const lv1Rituals = filterSpells(spellsForRuleset, { level: 1, ritual: true });
       slots.push({
         id: 'pact-of-tome-rituals',
         kind: 'spells',
@@ -2193,13 +2073,9 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         sourceLabel: 'Pact of the Tome (2024)',
         unlockLevel: 1,
         maxSelections: 2,
-        options: lv1Rituals.map((sp) => ({
-          id: sp.id,
-          label: sp.name,
-          subtitle: `${sp.school} · Ritual`,
-          source: sp.source,
-          description: sp.description,
-        })),
+        options: lv1Rituals.map((sp) =>
+          toSpellChoiceOption(sp, { subtitle: `${sp.school} · Ritual` })
+        ),
       });
     }
   }
@@ -2244,9 +2120,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       });
     }
 
-    const miCantrips = spellsForRuleset.filter(
-      (sp) => sp.level === 0 && sp.classes.includes(chosenMiClass)
-    );
+    const miCantrips = filterSpells(spellsForRuleset, { level: 0, className: chosenMiClass });
     slots.push({
       id: 'magic-initiate-cantrips',
       kind: 'cantrips',
@@ -2254,18 +2128,10 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       sourceLabel: 'Magic Initiate Feat',
       unlockLevel: 1,
       maxSelections: 2,
-      options: miCantrips.map((sp) => ({
-        id: sp.id,
-        label: sp.name,
-        subtitle: `${sp.school} · ${sp.castingTime}`,
-        source: sp.source,
-        description: sp.description,
-      })),
+      options: miCantrips.map((sp) => toSpellChoiceOption(sp)),
     });
 
-    const miLv1 = spellsForRuleset.filter(
-      (sp) => sp.level === 1 && sp.classes.includes(chosenMiClass)
-    );
+    const miLv1 = filterSpells(spellsForRuleset, { level: 1, className: chosenMiClass });
     slots.push({
       id: 'magic-initiate-spell',
       kind: 'spells',
@@ -2273,23 +2139,32 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       sourceLabel: 'Magic Initiate Feat (1/Long Rest)',
       unlockLevel: 1,
       maxSelections: 1,
-      options: miLv1.map((sp) => ({
-        id: sp.id,
-        label: sp.name,
-        subtitle: `${sp.school} · ${sp.castingTime}`,
-        source: sp.source,
-        description: sp.description,
-      })),
+      options: miLv1.map((sp) => toSpellChoiceOption(sp)),
     });
   }
 
-  // 6g. Fey Touched (Misty Step + 1st-level Divination/Enchantment spell + INT/WIS/CHA ability)
-  if (normalizedFeatIds.has('fey-touched')) {
+  // 6g–6h. Fey Touched & Shadow Touched (signature Lv 2 spell + Lv 1 school spell + INT/WIS/CHA ability)
+  const touchedFeatSpecs = [
+    {
+      featKey: 'fey-touched',
+      name: 'Fey Touched',
+      signatureSpell: 'Misty Step',
+      schools: ['Divination', 'Enchantment'] as const,
+    },
+    {
+      featKey: 'shadow-touched',
+      name: 'Shadow Touched',
+      signatureSpell: 'Invisibility',
+      schools: ['Illusion', 'Necromancy'] as const,
+    },
+  ];
+  for (const spec of touchedFeatSpecs) {
+    if (!normalizedFeatIds.has(spec.featKey)) continue;
     slots.push({
-      id: 'fey-touched-ability',
+      id: `${spec.featKey}-ability`,
       kind: 'optional-feature',
-      title: 'Fey Touched — Spellcasting Ability',
-      sourceLabel: 'Fey Touched Feat',
+      title: `${spec.name} — Spellcasting Ability`,
+      sourceLabel: `${spec.name} Feat`,
       unlockLevel: 1,
       maxSelections: 1,
       options: (['int', 'wis', 'cha'] as AbilityKey[]).map((ab) => ({
@@ -2298,62 +2173,15 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       })),
     });
 
-    const feySpells = spellsForRuleset.filter(
-      (sp) =>
-        sp.level === 1 &&
-        (sp.school === 'Divination' || sp.school === 'Enchantment')
-    );
+    const eligible = filterSpells(spellsForRuleset, { level: 1, schools: spec.schools });
     slots.push({
-      id: 'fey-touched-spell',
+      id: `${spec.featKey}-spell`,
       kind: 'spells',
-      title: 'Fey Touched — Lv 1 Divination/Enchantment Spell (Choose 1)',
-      sourceLabel: 'Fey Touched Feat (1/Long Rest + Misty Step)',
+      title: `${spec.name} — Lv 1 ${spec.schools.join('/')} Spell (Choose 1)`,
+      sourceLabel: `${spec.name} Feat (1/Long Rest + ${spec.signatureSpell})`,
       unlockLevel: 1,
       maxSelections: 1,
-      options: feySpells.map((sp) => ({
-        id: sp.id,
-        label: sp.name,
-        subtitle: `${sp.school} · ${sp.castingTime}`,
-        source: sp.source,
-        description: sp.description,
-      })),
-    });
-  }
-
-  // 6h. Shadow Touched (Invisibility + 1st-level Illusion/Necromancy spell + INT/WIS/CHA ability)
-  if (normalizedFeatIds.has('shadow-touched')) {
-    slots.push({
-      id: 'shadow-touched-ability',
-      kind: 'optional-feature',
-      title: 'Shadow Touched — Spellcasting Ability',
-      sourceLabel: 'Shadow Touched Feat',
-      unlockLevel: 1,
-      maxSelections: 1,
-      options: (['int', 'wis', 'cha'] as AbilityKey[]).map((ab) => ({
-        id: ab,
-        label: ABILITY_LABELS[ab],
-      })),
-    });
-
-    const shadowSpells = spellsForRuleset.filter(
-      (sp) =>
-        sp.level === 1 &&
-        (sp.school === 'Illusion' || sp.school === 'Necromancy')
-    );
-    slots.push({
-      id: 'shadow-touched-spell',
-      kind: 'spells',
-      title: 'Shadow Touched — Lv 1 Illusion/Necromancy Spell (Choose 1)',
-      sourceLabel: 'Shadow Touched Feat (1/Long Rest + Invisibility)',
-      unlockLevel: 1,
-      maxSelections: 1,
-      options: shadowSpells.map((sp) => ({
-        id: sp.id,
-        label: sp.name,
-        subtitle: `${sp.school} · ${sp.castingTime}`,
-        source: sp.source,
-        description: sp.description,
-      })),
+      options: eligible.map((sp) => toSpellChoiceOption(sp)),
     });
   }
 
@@ -2396,18 +2224,15 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       unlockLevel: 1,
       maxSelections: maxPicks,
       options: [
-        ...SKILLS.map((sk) => {
-          const optId = `skill:${sk.key}`;
-          const alreadyProficientElsewhere =
-            allProficientSkills.has(sk.key) && !chosenHere.has(optId);
-          return {
-            id: optId,
-            label: sk.label,
-            subtitle: `Skill · ${sk.ability.toUpperCase()}`,
-            disabled: alreadyProficientElsewhere,
-            disabledReason: alreadyProficientElsewhere ? 'Already proficient' : undefined,
-          };
-        }),
+        ...buildSkillChoiceOptions(
+          SKILLS.map((sk) => sk.key),
+          {
+            disabledSet: allProficientSkills,
+            selectedHere: chosenHere,
+            idPrefix: 'skill:',
+            subtitlePrefix: 'Skill',
+          }
+        ),
         ...ALL_TOOL_OPTIONS.map((t) => ({
           id: t.id,
           label: t.label,
@@ -2418,77 +2243,51 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
   }
 
   // 6k. Skill Expert & Prodigy — Bonus Skill Proficiency + Skill Expertise
-  if (normalizedFeatIds.has('skill-expert')) {
-    const chosenHere = new Set(state.choices.selections['feat-skill-expert-skill'] ?? []);
+  const allSkillKeys = SKILLS.map((sk) => sk.key);
+  const proficientSkillKeys = SKILLS.filter((sk) => allProficientSkills.has(sk.key)).map(
+    (sk) => sk.key
+  );
+  for (const spec of [
+    { featKey: 'skill-expert', name: 'Skill Expert' },
+    { featKey: 'prodigy', name: 'Prodigy' },
+  ]) {
+    if (!normalizedFeatIds.has(spec.featKey)) continue;
+    const skillSlotId = `feat-${spec.featKey}-skill`;
+    const chosenHere = new Set(state.choices.selections[skillSlotId] ?? []);
     slots.push({
-      id: 'feat-skill-expert-skill',
+      id: skillSlotId,
       kind: 'skill',
-      title: 'Skill Expert — Bonus Skill (Choose 1)',
-      sourceLabel: 'Skill Expert Feat',
+      title: `${spec.name} — Bonus Skill (Choose 1)`,
+      sourceLabel: `${spec.name} Feat`,
       unlockLevel: 1,
       maxSelections: 1,
-      options: SKILLS.map((sk) => {
-        const alreadyProf = allProficientSkills.has(sk.key) && !chosenHere.has(sk.key);
-        return {
-          id: sk.key,
-          label: sk.label,
-          subtitle: sk.ability.toUpperCase(),
-          disabled: alreadyProf,
-          disabledReason: alreadyProf ? 'Already proficient' : undefined,
-        };
+      options: buildSkillChoiceOptions(allSkillKeys, {
+        disabledSet: allProficientSkills,
+        selectedHere: chosenHere,
       }),
     });
     slots.push({
-      id: 'feat-skill-expert-expertise',
+      id: `feat-${spec.featKey}-expertise`,
       kind: 'expertise',
-      title: 'Skill Expert — Expertise (Choose 1)',
-      sourceLabel: 'Skill Expert Feat',
+      title: `${spec.name} — Expertise (Choose 1)`,
+      sourceLabel: `${spec.name} Feat`,
       unlockLevel: 1,
       maxSelections: 1,
-      options: SKILLS.filter((sk) => allProficientSkills.has(sk.key)).map((sk) => ({
-        id: sk.key,
-        label: sk.label,
-        subtitle: sk.ability.toUpperCase(),
-      })),
+      options: buildSkillChoiceOptions(proficientSkillKeys),
     });
   }
 
-  if (normalizedFeatIds.has('prodigy')) {
-    const chosenHere = new Set(state.choices.selections['feat-prodigy-skill'] ?? []);
-    slots.push({
-      id: 'feat-prodigy-skill',
-      kind: 'skill',
-      title: 'Prodigy — Bonus Skill (Choose 1)',
-      sourceLabel: 'Prodigy Feat',
-      unlockLevel: 1,
-      maxSelections: 1,
-      options: SKILLS.map((sk) => {
-        const alreadyProf = allProficientSkills.has(sk.key) && !chosenHere.has(sk.key);
-        return {
-          id: sk.key,
-          label: sk.label,
-          subtitle: sk.ability.toUpperCase(),
-          disabled: alreadyProf,
-          disabledReason: alreadyProf ? 'Already proficient' : undefined,
-        };
-      }),
-    });
-    slots.push({
-      id: 'feat-prodigy-expertise',
-      kind: 'expertise',
-      title: 'Prodigy — Expertise (Choose 1)',
-      sourceLabel: 'Prodigy Feat',
-      unlockLevel: 1,
-      maxSelections: 1,
-      options: SKILLS.filter((sk) => allProficientSkills.has(sk.key)).map((sk) => ({
-        id: sk.key,
-        label: sk.label,
-        subtitle: sk.ability.toUpperCase(),
-      })),
-    });
-  }
+  // 7. Cross-slot deduplication for Fighting Style slots (cannot take the same style twice)
+  applyCrossSlotDeduplication(
+    slots.filter((s) => s.kind === 'fighting-style'),
+    state.choices.selections,
+    {
+      normalize: normalizeOverlayFeatureId,
+      elsewhereReason: 'Already selected in another Fighting Style slot',
+    }
+  );
 
-  // 7. Cross-slot & fixed-proficiency deduplication for all Tool / Instrument / Gaming Set slots
+  // 8. Cross-slot & fixed-proficiency deduplication for all Tool / Instrument / Gaming Set slots
   const fixedToolsLower = new Set<string>();
   if (fixedToolProficiencies) {
     for (const t of fixedToolProficiencies) {
@@ -2496,49 +2295,17 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
       if (norm) fixedToolsLower.add(norm);
     }
   }
-
-  const toolSlots = slots.filter((s) => s.kind === 'tool-proficiency');
-  if (toolSlots.length > 0) {
-    const selectedToolsBySlot = new Map<string, Set<string>>();
-    for (const ts of toolSlots) {
-      const pickedSet = new Set<string>();
-      const rawPicked = state.choices.selections[ts.id] ?? [];
-      for (const id of rawPicked) {
-        if (id.startsWith('skill:')) continue;
-        const norm = formatToolProficiencyLabel(id).toLowerCase();
-        if (norm) pickedSet.add(norm);
-      }
-      selectedToolsBySlot.set(ts.id, pickedSet);
+  applyCrossSlotDeduplication(
+    slots.filter((s) => s.kind === 'tool-proficiency'),
+    state.choices.selections,
+    {
+      normalize: (id) => formatToolProficiencyLabel(id).toLowerCase(),
+      fixedSet: fixedToolsLower,
+      skipId: (id) => id.startsWith('skill:'),
+      fixedReason: 'Already proficient',
+      elsewhereReason: 'Selected in another slot',
     }
-
-    for (const ts of toolSlots) {
-      const selectedElsewhere = new Set<string>();
-      for (const [otherSlotId, pickedSet] of selectedToolsBySlot.entries()) {
-        if (otherSlotId === ts.id) continue;
-        for (const norm of pickedSet) selectedElsewhere.add(norm);
-      }
-
-      ts.options = ts.options.map((opt) => {
-        if (opt.id.startsWith('skill:')) return opt;
-        const norm = formatToolProficiencyLabel(opt.id).toLowerCase();
-        if (fixedToolsLower.has(norm)) {
-          return {
-            ...opt,
-            disabled: true,
-            disabledReason: 'Already proficient',
-          };
-        }
-        if (selectedElsewhere.has(norm)) {
-          return {
-            ...opt,
-            disabled: true,
-            disabledReason: 'Selected in another slot',
-          };
-        }
-        return opt;
-      });
-    }
-  }
+  );
 
   return slots;
 }

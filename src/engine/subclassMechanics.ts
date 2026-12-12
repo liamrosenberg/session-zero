@@ -1,6 +1,60 @@
 import type { CompendiumClass, CompendiumSubclass, Ruleset } from '../types/compendium';
+import { SOURCES_2024_CODES } from '../data/sources';
 
-const SUBCLASS_2024_SOURCES = new Set(['XPHB', 'XDMG', 'EFA', 'FRHOF', 'RHW', 'AU', 'WOW']);
+const SUBCLASS_2024_SOURCES = new Set<string>(
+  SOURCES_2024_CODES.map((s) => s.toUpperCase())
+);
+
+/**
+ * Determines whether a class entry uses 2024 rules mechanics vs. legacy 2014 rules.
+ * Prefers the class's explicit edition when present, falling back to the character's ruleset.
+ */
+export function isClass2024(
+  cls: Pick<CompendiumClass, 'edition'> | null | undefined,
+  fallbackRuleset: Ruleset
+): boolean {
+  if (!cls) return fallbackRuleset === '2024';
+  return cls.edition ? cls.edition === '2024' : fallbackRuleset === '2024';
+}
+
+/** Shared Barbarian Rage damage scaling (2014 & 2024). */
+export function getBarbarianRageDamage(barbLevel: number): number {
+  return barbLevel >= 16 ? 4 : barbLevel >= 9 ? 3 : 2;
+}
+
+/** Shared 2024 Ranger Favored Enemy (Hunter's Mark) free casts per Long Rest. */
+export function get2024HuntersMarkFreeCasts(rangerLevel: number): number {
+  return rangerLevel >= 17
+    ? 6
+    : rangerLevel >= 13
+      ? 5
+      : rangerLevel >= 9
+        ? 4
+        : rangerLevel >= 5
+          ? 3
+          : 2;
+}
+
+/** Shared Psionic Energy Dice count & die size for Psi Warrior Fighter & Soulknife Rogue. */
+export function getPsionicEnergyDice(
+  classLevel: number,
+  proficiencyBonus: number,
+  is2024: boolean
+): { max: number; die: string } {
+  const max = is2024
+    ? classLevel >= 17
+      ? 12
+      : classLevel >= 13
+        ? 10
+        : classLevel >= 9
+          ? 8
+          : classLevel >= 5
+            ? 6
+            : 4
+    : proficiencyBonus * 2;
+  const die = classLevel >= 17 ? 'd12' : classLevel >= 11 ? 'd10' : classLevel >= 5 ? 'd8' : 'd6';
+  return { max, die };
+}
 
 /**
  * Determines whether a selected subclass uses 2024 rules mechanics vs. legacy 2014 rules.
@@ -15,6 +69,22 @@ export function isSubclass2024(
   const src = (subclass.source ?? '').trim().toUpperCase();
   if (SUBCLASS_2024_SOURCES.has(src)) return true;
   if (src) return false;
+  return fallbackRuleset === '2024';
+}
+
+/**
+ * Determines whether a subclass ID (e.g. `ranger-beast-master-xphb`, `artificer-battle-smith-efa`)
+ * uses 2024 rules mechanics when only the ID string is available on `ComputedClassSummary`.
+ */
+export function isSubclassId2024(
+  subclassId: string | null | undefined,
+  fallbackRuleset: Ruleset = '2014'
+): boolean {
+  if (!subclassId) return fallbackRuleset === '2024';
+  const parts = subclassId.trim().split('-');
+  const suffix = (parts[parts.length - 1] ?? '').toUpperCase();
+  if (SUBCLASS_2024_SOURCES.has(suffix)) return true;
+  if (suffix) return false;
   return fallbackRuleset === '2024';
 }
 
@@ -76,7 +146,8 @@ export const BARBARIAN_WILD_MAGIC_TABLE: WildMagicSurgeEntry[] = [
   },
 ];
 
-export const GIANT_ELEMENT_TYPES = ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'] as const;
+export const ELEMENTAL_DAMAGE_TYPES = ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'] as const;
+export const GIANT_ELEMENT_TYPES = ELEMENTAL_DAMAGE_TYPES;
 
 export const DRAKE_ESSENCE_TYPES = ['Acid', 'Cold', 'Fire', 'Lightning', 'Poison'] as const;
 
@@ -200,7 +271,6 @@ export const LAND_TERRAINS_2024 = ['arid', 'polar', 'temperate', 'tropical'] as 
 
 export type LandTerrain2014 = (typeof LAND_TERRAINS_2014)[number];
 export type LandTerrain2024 = (typeof LAND_TERRAINS_2024)[number];
-export type LandTerrainKey = LandTerrain2014 | LandTerrain2024;
 
 export const LAND_DRUID_SPELLS_2014: Record<
   LandTerrain2014,
@@ -326,17 +396,11 @@ export const LAND_DRUID_SPELLS_2024: Record<
   ],
 };
 
-export const NOBLE_GENIES_AURA_ELEMENTS = [
-  'Acid',
-  'Cold',
-  'Fire',
-  'Lightning',
-  'Thunder',
-] as const;
+export const NOBLE_GENIES_AURA_ELEMENTS = ELEMENTAL_DAMAGE_TYPES;
 
-export const MONK_ELEMENT_TYPES = ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'] as const;
+export const MONK_ELEMENT_TYPES = ELEMENTAL_DAMAGE_TYPES;
 
-export const ASCENDANT_DRAGON_ELEMENTS = ['Acid', 'Cold', 'Fire', 'Lightning', 'Poison'] as const;
+export const ASCENDANT_DRAGON_ELEMENTS = DRAKE_ESSENCE_TYPES;
 
 export const SCION_DREAD_ALLEGIANCES = {
   bane: { label: 'Bane', resistance: 'Psychic', cantrip: 'Minor Illusion' },

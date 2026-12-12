@@ -2,6 +2,7 @@ import type { CharacterState, PendingCharacterTransfer } from '../types/characte
 import type { CampaignRecord } from '../types/campaign';
 import { isSupabaseConfigured, supabase } from './supabaseClient';
 import { normalizeCharacterState } from './normalizer';
+import { normalizeUsernameList } from './sanitize';
 
 const LOCAL_STORAGE_KEY = 'session-zero.characters.v1';
 const LOCAL_DIRTY_CHARS_KEY = 'session-zero.dirty-characters.v1';
@@ -48,21 +49,7 @@ export function normalizeCharacterEditors(
   raw: unknown,
   ownerUsername?: string | null
 ): string[] {
-  if (!Array.isArray(raw)) return [];
-  const ownerLower = ownerUsername?.trim().toLowerCase() ?? '';
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const item of raw) {
-    if (typeof item !== 'string') continue;
-    const cleaned = item.trim().replace(/^@+/, '').trim();
-    if (!cleaned) continue;
-    const lower = cleaned.toLowerCase();
-    if (ownerLower && lower === ownerLower) continue;
-    if (seen.has(lower)) continue;
-    seen.add(lower);
-    result.push(cleaned);
-  }
-  return result;
+  return normalizeUsernameList(raw, ownerUsername);
 }
 
 export function getCharacterOwner(character: CharacterPermissionTarget): string | null {
@@ -332,22 +319,25 @@ function normalizeRecord(raw: unknown, fromSupabase = false): StoredCharacterRec
   };
 }
 
-function readLocalRecords(): StoredCharacterRecord[] {
+function readRawLocalRecords(): unknown[] {
   try {
     const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map((item) => normalizeRecord(item, false))
-      .filter((r): r is StoredCharacterRecord => r !== null)
-      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
-function writeLocalRecords(records: StoredCharacterRecord[]): void {
+function readLocalRecords(): StoredCharacterRecord[] {
+  return readRawLocalRecords()
+    .map((item) => normalizeRecord(item, false))
+    .filter((r): r is StoredCharacterRecord => r !== null)
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+}
+
+function writeLocalRecords(records: unknown[]): void {
   try {
     window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(records));
   } catch {
@@ -355,9 +345,22 @@ function writeLocalRecords(records: StoredCharacterRecord[]): void {
   }
 }
 
-function upsertLocalRecord(character: CharacterState): StoredCharacterRecord {
+function upsertPreNormalizedLocalRecord(record: StoredCharacterRecord): StoredCharacterRecord {
+  const existing = readRawLocalRecords().filter(
+    (r) => !(r && typeof r === 'object' && (r as { id?: unknown }).id === record.id)
+  );
+  writeLocalRecords([record, ...existing]);
+  return record;
+}
+
+function upsertLocalRecord(
+  character: CharacterState,
+  alreadyNormalized = false
+): StoredCharacterRecord {
   const now = new Date().toISOString();
-  const normalized = normalizeCharacterState(character, character.id);
+  const normalized = alreadyNormalized
+    ? character
+    : normalizeCharacterState(character, character.id);
   const campaign_id = normalizeCampaignId(normalized.campaignId);
   const username = normalized.ownerUsername ?? null;
   const editor_usernames = normalizeCharacterEditors(normalized.editorUsernames, username);
@@ -375,13 +378,13 @@ function upsertLocalRecord(character: CharacterState): StoredCharacterRecord {
     },
     updated_at: now,
   };
-  const existing = readLocalRecords().filter((r) => r.id !== normalized.id);
-  writeLocalRecords([record, ...existing]);
-  return record;
+  return upsertPreNormalizedLocalRecord(record);
 }
 
 function deleteLocalRecord(id: string): void {
-  const remaining = readLocalRecords().filter((r) => r.id !== id);
+  const remaining = readRawLocalRecords().filter(
+    (r) => !(r && typeof r === 'object' && (r as { id?: unknown }).id === id)
+  );
   writeLocalRecords(remaining);
 }
 
@@ -504,7 +507,7 @@ export async function saveCharacter(
     },
     character.id
   );
-  const localRecord = upsertLocalRecord(normalized);
+  const localRecord = upsertLocalRecord(normalized, true);
 
   if (supabase) {
     const performUpsert = async (
@@ -558,7 +561,7 @@ export async function saveCharacter(
 
     if (!res.error && res.data) {
       const saved = normalizeRecord(res.data, true) ?? localRecord;
-      upsertLocalRecord(saved.data);
+      upsertPreNormalizedLocalRecord(saved);
       clearCharacterDirty(saved.id);
       return { record: saved, backend: 'supabase' };
     }
@@ -572,8 +575,9 @@ export async function saveCharacter(
       const retryRes = await performUpsert(detachedState, null);
 
       if (!retryRes.error && retryRes.data) {
-        const saved = normalizeRecord(retryRes.data, true) ?? upsertLocalRecord(detachedState);
-        upsertLocalRecord(saved.data);
+        const saved =
+          normalizeRecord(retryRes.data, true) ?? upsertLocalRecord(detachedState, true);
+        upsertPreNormalizedLocalRecord(saved);
         clearCharacterDirty(saved.id);
         return {
           record: saved,
@@ -584,7 +588,7 @@ export async function saveCharacter(
         };
       }
 
-      const detachedLocal = upsertLocalRecord(detachedState);
+      const detachedLocal = upsertLocalRecord(detachedState, true);
       markCharacterDirty(detachedLocal.id);
       return {
         record: detachedLocal,
@@ -1137,18 +1141,22 @@ export interface CampaignSyncHandle {
 
 const CLIENT_SYNC_SENDER_ID = `client-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-/** Update localStorage character vitals cache in-place when a live broadcast arrives */
+/** Update localStorage character vitals cache in-place when a live broadcast arrives (patches only target entry without re-normalizing untouched records) */
 export function patchLocalCharacterVitalsCache(payload: VitalsBroadcastPayload): void {
-  const local = readLocalRecords();
+  const rawList = readRawLocalRecords();
   let changed = false;
-  const next = local.map((rec) => {
-    if (rec.id !== payload.characterId) return rec;
+  const next = rawList.map((item) => {
+    if (!item || typeof item !== 'object') return item;
+    const rec = item as Record<string, unknown>;
+    if (rec.id !== payload.characterId) return item;
     changed = true;
+    const existingData =
+      rec.data && typeof rec.data === 'object' ? (rec.data as Record<string, unknown>) : {};
     return {
       ...rec,
       updated_at: payload.updatedAt,
       data: {
-        ...rec.data,
+        ...existingData,
         currentHp: payload.currentHp,
         tempHp: payload.tempHp,
         deathSaves: {
@@ -1401,22 +1409,6 @@ export function subscribeToCampaignSync(
       }
     },
   };
-}
-
-/** Subscribe to live Supabase Realtime changes on `public.characters` for an active campaign.
- *  Delivers upserts (including campaign_id detachments/moves) and deletes. */
-export function subscribeToCampaignCharacters(
-  campaignId: string,
-  handlers: {
-    onUpsert: (record: StoredCharacterRecord) => void;
-    onDelete: (characterId: string) => void;
-  }
-): () => void {
-  const handle = subscribeToCampaignSync(campaignId, {
-    ...handlers,
-    onVitalsBroadcast: () => {},
-  });
-  return handle.unsubscribe;
 }
 
 /** Subscribe to live Supabase Realtime changes on `public.characters` relevant to `currentUsername`

@@ -1,5 +1,17 @@
 import type { AbilityKey, CasterProgression, Ruleset, SkillKey } from '../types/compendium';
-import type { ArmorPresetId } from '../types/character';
+import type { ArmorPresetId, ArmorProficiencyFlags, ChoiceSlot, CurrencyPouch } from '../types/character';
+
+export const CURRENCY_KEYS: ReadonlyArray<{
+  key: keyof CurrencyPouch;
+  label: string;
+  hint: string;
+}> = [
+  { key: 'pp', label: 'PP', hint: 'Platinum (10 gp)' },
+  { key: 'gp', label: 'GP', hint: 'Gold' },
+  { key: 'ep', label: 'EP', hint: 'Electrum (0.5 gp)' },
+  { key: 'sp', label: 'SP', hint: 'Silver (0.1 gp)' },
+  { key: 'cp', label: 'CP', hint: 'Copper (0.01 gp)' },
+];
 
 export const ABILITY_ORDER: readonly AbilityKey[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 
@@ -1113,6 +1125,130 @@ export function getStartingClassFixedToolProfs(
     return is2024 ? ["Tinker's Tools"] : ["Thieves' Tools", "Tinker's Tools"];
   }
   return [];
+}
+
+/**
+ * Canonical weapon proficiency check shared across attack calculation,
+ * Weapon Mastery eligibility, and Inventory catalog filtering.
+ * Handles 2024 conditional martial proficiencies (e.g., Rogue: Finesse/Light; Monk: Light).
+ */
+export function isWeaponProficient(
+  item: { name: string; weaponCategory?: string; properties?: string[] },
+  weaponProfStrings: string[]
+): boolean {
+  const lowerProfs = weaponProfStrings.map((s) => s.toLowerCase());
+  const itemName = item.name.toLowerCase();
+  const propText = (item.properties ?? []).join(' ').toLowerCase();
+  const isFinesse = propText.includes('finesse');
+  const isLight = propText.includes('light');
+
+  for (const p of lowerProfs) {
+    if (item.weaponCategory === 'simple' && p.includes('simple')) return true;
+    if (item.weaponCategory === 'martial' && p.includes('martial')) {
+      if (p.includes('that have') || p.includes('finesse') || p.includes('light')) {
+        if (p.includes('finesse') && isFinesse) return true;
+        if (p.includes('light') && isLight) return true;
+        continue;
+      }
+      return true;
+    }
+    if (
+      !p.includes('that have') &&
+      (p.includes(itemName) || itemName.includes(p.replace(/s$/, '')))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Canonical item proficiency check for armor, shields, weapons, and general gear. */
+export function isItemProficientForSheet(
+  item: {
+    name: string;
+    category: string;
+    armorCategory?: string;
+    weaponCategory?: string;
+    properties?: string[];
+  },
+  armorProficiencies: ArmorProficiencyFlags,
+  weaponProfStrings: string[]
+): boolean {
+  if (item.category === 'shield') return armorProficiencies.shield;
+  if (item.category === 'armor') {
+    if (item.armorCategory === 'light') return armorProficiencies.light;
+    if (item.armorCategory === 'medium') return armorProficiencies.medium;
+    if (item.armorCategory === 'heavy') return armorProficiencies.heavy;
+    return true;
+  }
+  if (item.category === 'weapon') {
+    return isWeaponProficient(item, weaponProfStrings);
+  }
+  return true;
+}
+
+/**
+ * Shared cross-slot & fixed-grant deduplication helper for ChoiceSlots
+ * (used by Languages, Fighting Styles, and Tool/Instrument/Gaming Set slots).
+ */
+export function applyCrossSlotDeduplication(
+  targetSlots: ChoiceSlot[],
+  selections: Record<string, string[]>,
+  opts: {
+    normalize: (raw: string) => string;
+    fixedSet?: Set<string>;
+    skipId?: (id: string) => boolean;
+    fixedReason?: string;
+    elsewhereReason: string;
+    preserveSelectedHere?: boolean;
+    capToMaxSelections?: boolean;
+  }
+): void {
+  if (targetSlots.length === 0) return;
+
+  const selectedBySlot = new Map<string, Set<string>>();
+  for (const slot of targetSlots) {
+    const picked = new Set<string>();
+    const rawList = selections[slot.id] ?? [];
+    const list = opts.capToMaxSelections ? rawList.slice(0, slot.maxSelections) : rawList;
+    for (const id of list) {
+      if (opts.skipId?.(id)) continue;
+      const norm = opts.normalize(id);
+      if (norm) picked.add(norm);
+    }
+    selectedBySlot.set(slot.id, picked);
+  }
+
+  for (const slot of targetSlots) {
+    const selectedHere = selectedBySlot.get(slot.id) ?? new Set<string>();
+    const selectedElsewhere = new Set<string>();
+    for (const [otherId, set] of selectedBySlot.entries()) {
+      if (otherId === slot.id) continue;
+      for (const norm of set) selectedElsewhere.add(norm);
+    }
+
+    slot.options = slot.options.map((opt) => {
+      if (opts.skipId?.(opt.id)) return opt;
+      const norm = opts.normalize(opt.id);
+      if (!norm) return opt;
+      const isSelectedHere = opts.preserveSelectedHere && selectedHere.has(norm);
+      if (opts.fixedSet?.has(norm)) {
+        return {
+          ...opt,
+          disabled: !isSelectedHere,
+          disabledReason: opts.fixedReason ?? 'Already proficient',
+        };
+      }
+      if (selectedElsewhere.has(norm)) {
+        return {
+          ...opt,
+          disabled: !isSelectedHere,
+          disabledReason: opts.elsewhereReason,
+        };
+      }
+      return opt;
+    });
+  }
 }
 
 

@@ -10,9 +10,14 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ['react', 'react-dom'],
-          supabase: ['@supabase/supabase-js'],
+        manualChunks(id) {
+          if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
+            return 'react';
+          }
+          if (/node_modules[\\/]@supabase[\\/]/.test(id)) {
+            return 'supabase';
+          }
+          return undefined;
         },
       },
     },

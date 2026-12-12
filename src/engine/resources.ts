@@ -10,8 +10,17 @@ import type {
   ComputedHitDiePool,
   ComputedResource,
 } from '../types/character';
+import { getMonkMartialArtsDie } from './constants';
 import { normalizeOverlayFeatureId } from './mechanicsOverlay';
-import { getEffectiveSubclassUnlockLevel, isSubclass2024 } from './subclassMechanics';
+import {
+  get2024HuntersMarkFreeCasts,
+  getBarbarianRageDamage,
+  getBardicInspirationDie,
+  getEffectiveSubclassUnlockLevel,
+  getPsionicEnergyDice,
+  isClass2024,
+  isSubclass2024,
+} from './subclassMechanics';
 
 export interface ResourceClassEntry {
   cls: CompendiumClass;
@@ -71,7 +80,7 @@ export function computeClassResources(
     const subclassUnlocked = Boolean(
       subclass && level >= getEffectiveSubclassUnlockLevel(cls, ruleset)
     );
-    const clsIs2024 = cls.edition ? cls.edition === '2024' : ruleset === '2024';
+    const clsIs2024 = isClass2024(cls, ruleset);
     const subIs2024 = isSubclass2024(subclass, ruleset);
 
     // 1. Barbarian
@@ -88,7 +97,7 @@ export function computeClassResources(
                 : level >= 3
                   ? 3
                   : 2;
-      const rageDmg = level >= 16 ? 4 : level >= 9 ? 3 : 2;
+      const rageDmg = getBarbarianRageDamage(level);
       const hasPersistentRage = clsIs2024 && level >= 15;
       push({
         id: 'barbarian-rage',
@@ -189,18 +198,11 @@ export function computeClassResources(
       }
 
       if (subName.includes('psi warrior') && level >= 3) {
-        const psiCount = subIs2024
-          ? level >= 17
-            ? 12
-            : level >= 13
-              ? 10
-              : level >= 9
-                ? 8
-                : level >= 5
-                  ? 6
-                  : 4
-          : proficiencyBonus * 2;
-        const psiDie = level >= 17 ? 'd12' : level >= 11 ? 'd10' : level >= 5 ? 'd8' : 'd6';
+        const { max: psiCount, die: psiDie } = getPsionicEnergyDice(
+          level,
+          proficiencyBonus,
+          subIs2024
+        );
         push({
           id: 'fighter-psionic-energy-dice',
           name: 'Psionic Energy Dice',
@@ -301,22 +303,7 @@ export function computeClassResources(
 
     // 3. Monk
     if (className === 'monk' && level >= 2) {
-      const maDie =
-        clsIs2024
-          ? level >= 17
-            ? 'd12'
-            : level >= 11
-              ? 'd10'
-              : level >= 5
-                ? 'd8'
-                : 'd6'
-          : level >= 17
-            ? 'd10'
-            : level >= 11
-              ? 'd8'
-              : level >= 5
-                ? 'd6'
-                : 'd4';
+      const maDie = getMonkMartialArtsDie(level, clsIs2024 ? '2024' : '2014').replace(/^1/, '');
       push({
         id: 'monk-focus-points',
         name: clsIs2024 ? 'Focus Points' : 'Ki Points',
@@ -436,7 +423,7 @@ export function computeClassResources(
 
     // 5. Bard
     if (className === 'bard') {
-      const biDie = level >= 15 ? 'd12' : level >= 10 ? 'd10' : level >= 5 ? 'd8' : 'd6';
+      const biDie = `d${getBardicInspirationDie(level).faces}`;
       push({
         id: 'bard-inspiration',
         name: 'Bardic Inspiration',
@@ -897,8 +884,7 @@ export function computeClassResources(
     // 11. Ranger (2024 Favored Enemy free Hunter's Mark casts & Subclass Pools)
     if (className === 'ranger') {
       if (clsIs2024) {
-        const hmUses =
-          level >= 17 ? 6 : level >= 13 ? 5 : level >= 9 ? 4 : level >= 5 ? 3 : 2;
+        const hmUses = get2024HuntersMarkFreeCasts(level);
         push({
           id: 'ranger-favored-enemy',
           name: "Favored Enemy (Hunter's Mark)",
@@ -979,18 +965,11 @@ export function computeClassResources(
     // 11b. Rogue Subclass Pools (Soulknife, Phantom, Scion of the Three)
     if (className === 'rogue' && subclassUnlocked) {
       if (subName.includes('soulknife')) {
-        const psiCount = subIs2024
-          ? level >= 17
-            ? 12
-            : level >= 13
-              ? 10
-              : level >= 9
-                ? 8
-                : level >= 5
-                  ? 6
-                  : 4
-          : proficiencyBonus * 2;
-        const psiDie = level >= 17 ? 'd12' : level >= 11 ? 'd10' : level >= 5 ? 'd8' : 'd6';
+        const { max: psiCount, die: psiDie } = getPsionicEnergyDice(
+          level,
+          proficiencyBonus,
+          subIs2024
+        );
         push({
           id: 'rogue-psionic-energy-dice',
           name: 'Psionic Energy Dice',

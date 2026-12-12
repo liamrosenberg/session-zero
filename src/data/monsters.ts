@@ -97,16 +97,3 @@ export function rollMonsterHpFormula(formula: string | undefined, fallbackAverag
   }
   return Math.max(1, total);
 }
-
-/** Convert CR strings ("0", "1/8", "1/4", "1/2", "1".."30") into sortable numeric values */
-export function parseCrNumeric(cr: string): number {
-  const trimmed = cr.trim();
-  if (!trimmed || trimmed === '—' || trimmed === '-') return -1;
-  if (trimmed.includes('/')) {
-    const [num, den] = trimmed.split('/').map(Number);
-    if (Number.isFinite(num) && Number.isFinite(den) && den > 0) return num / den;
-    return -1;
-  }
-  const n = Number(trimmed);
-  return Number.isFinite(n) ? n : -1;
-}

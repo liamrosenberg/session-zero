@@ -63,29 +63,6 @@ export function scoreNormalizedMatch(
   return -1;
 }
 
-export function scoreSearchMatch(
-  title: string,
-  query: string,
-  secondary?: string
-): number {
-  const normQuery = normalizeSearchText(query);
-  if (!normQuery) return 0;
-  const tokens = normQuery.split(' ').filter(Boolean);
-  const normTitle = normalizeSearchText(title);
-  const normSecondary = secondary ? normalizeSearchText(secondary) : undefined;
-  return scoreNormalizedMatch(normTitle, normQuery, tokens, normSecondary);
-}
-
-export function matchesSearchQuery(
-  title: string,
-  query: string,
-  secondary?: string
-): boolean {
-  const normQuery = normalizeSearchText(query);
-  if (!normQuery) return true;
-  return scoreSearchMatch(title, query, secondary) >= 0;
-}
-
 export interface RankSearchOptions<T> {
   getSecondary?: (item: T) => string | undefined;
   /** Optional extra score for domain-specific matches (e.g. exact CR "1/4" or source code "XMM").

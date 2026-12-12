@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   BookOpen,
@@ -13,14 +13,16 @@ import {
 import type { CharacterSheet, WildShapeKnownForm } from '../types/character';
 import type { MonsterIndexEntry, MonsterStatBlock } from '../types/monster';
 import { loadMonsterIndex, loadMonsterStatBlock } from '../data/monsters';
-import { isSourceAllowed, normalizeAllowedSources } from '../data/sources';
+import { buildBestiarySourceSet, isSourceAllowed } from '../data/sources';
 import { filterAndRankBySearch } from '../utils/search';
 import {
   computeWildShapeEffectiveAc,
-  get2024WildShapeLimits,
   isMonsterEligibleForWildShape,
 } from '../rules/companions';
-import { MonsterStatBlockPanel } from './MonsterStatBlockPanel';
+
+const MonsterStatBlockPanel = lazy(() =>
+  import('./MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
+);
 
 interface WildShapeKnownFormsSectionProps {
   sheet: CharacterSheet;
@@ -45,7 +47,7 @@ export function WildShapeKnownFormsSection({
   onTransformWildShape,
   onRevertWildShape,
 }: WildShapeKnownFormsSectionProps) {
-  const limits = useMemo(() => get2024WildShapeLimits(sheet), [sheet]);
+  const limits = sheet.wildShapeLimits2024;
   const knownForms = sheet.state.wildShapeKnownForms ?? [];
   const activeFormId = sheet.state.activeWildShapeFormId ?? null;
   const wildShapeRes = sheet.resources.find((r) => r.id === 'druid-wild-shape') ?? null;
@@ -66,14 +68,10 @@ export function WildShapeKnownFormsSection({
   const [statError, setStatError] = useState<string | null>(null);
   const statSeqRef = useRef(0);
 
-  const allowedSourceSet = useMemo(() => {
-    const normalized = normalizeAllowedSources(campaignAllowedSources);
-    if (!normalized) return null;
-    const set = new Set(normalized.map((s) => s.toUpperCase()));
-    if (set.has('XPHB')) set.add('XMM');
-    if (set.has('PHB')) set.add('MM');
-    return set;
-  }, [campaignAllowedSources]);
+  const allowedSourceSet = useMemo(
+    () => buildBestiarySourceSet(campaignAllowedSources),
+    [campaignAllowedSources]
+  );
 
   const ensureMonsterIndex = () => {
     if (monsterIndex !== null || monsterLoading) return;
@@ -469,15 +467,23 @@ export function WildShapeKnownFormsSection({
 
                 {isStatOpen && (
                   <div className="mt-2.5 border-t border-zinc-800/80 pt-2.5">
-                    <MonsterStatBlockPanel
-                      combatantName={form.name}
-                      monsterId={form.monsterId}
-                      statBlock={loadedBlocks[form.monsterId] ?? null}
-                      isLoading={loadingStatId === form.monsterId}
-                      error={statError}
-                      onClose={() => setExpandedStatId(null)}
-                      showDmBadge={false}
-                    />
+                    <Suspense
+                      fallback={
+                        <div className="py-4 text-center text-xs text-zinc-500">
+                          Loading stat block...
+                        </div>
+                      }
+                    >
+                      <MonsterStatBlockPanel
+                        combatantName={form.name}
+                        monsterId={form.monsterId}
+                        statBlock={loadedBlocks[form.monsterId] ?? null}
+                        isLoading={loadingStatId === form.monsterId}
+                        error={statError}
+                        onClose={() => setExpandedStatId(null)}
+                        showDmBadge={false}
+                      />
+                    </Suspense>
                   </div>
                 )}
               </div>
