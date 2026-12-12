@@ -439,4 +439,102 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
       .click();
     await expect(page.getByText('Starbolt')).toBeVisible();
   });
+
+  test('8. DM Initiative Shortcuts: Conditions, Conc Save DC, AoE Full/Half, and Encounter Preset Replace Monsters (3b)', async ({
+    page,
+  }) => {
+    await page.route(/supabase\.(co|in)/i, (route) => route.abort());
+    await page.goto('/');
+
+    // Create a campaign as DM in local mode
+    const campaignInput = page.getByPlaceholder(/Curse of Strahd/i);
+    await expect(campaignInput).toBeVisible({ timeout: 15_000 });
+    await campaignInput.fill('Goblin Warren');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+
+    // Create a character in the campaign so we have a party PC to preserve during Replace Monsters
+    await expect(page.getByRole('button', { name: /New Character/i })).toBeVisible();
+    await page.getByRole('button', { name: /New Character/i }).click();
+    const nameInput = page.getByPlaceholder('Character name');
+    await expect(nameInput).toBeVisible();
+    await nameInput.fill('Bram Shield');
+    await nameInput.blur();
+    await saveActiveCharacter(page);
+
+    // Switch to Initiative Tracker tab and add the Party PC
+    await page.getByRole('button', { name: /Initiative Tracker/i }).click();
+    await page.getByRole('button', { name: /Add Party \(1\)/i }).click();
+    await expect(page.getByText('Bram Shield').first()).toBeVisible();
+
+    // Add 2 custom monsters: Goblin Mage (30 HP, AC 13) and Orc Brute (40 HP, AC 14)
+    await page.getByRole('button', { name: 'Custom NPC', exact: true }).click();
+    await page.getByPlaceholder('e.g. Goblin, Owlbear...').fill('Goblin Mage');
+    await page.getByLabel('Custom NPC HP').fill('30');
+    await page.getByLabel('Custom NPC AC').fill('13');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+
+    await page.getByPlaceholder('e.g. Goblin, Owlbear...').fill('Orc Brute');
+    await page.getByLabel('Custom NPC HP').fill('40');
+    await page.getByLabel('Custom NPC AC').fill('14');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+
+    await expect(page.getByText('Goblin Mage').first()).toBeVisible();
+    await expect(page.getByText('Orc Brute').first()).toBeVisible();
+
+    // Toggle Prone condition via + Cond popover and toggle Conc on Goblin Mage
+    await page.getByRole('button', { name: 'Toggle conditions for Goblin Mage' }).click();
+    await page.getByRole('button', { name: 'Prone', exact: true }).click();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.getByText('Prone').first()).toBeVisible();
+
+    const concBtn = page.getByRole('button', { name: 'Toggle concentration for Goblin Mage' });
+    await concBtn.click();
+    await expect(concBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Open AoE / Group Damage modal, enter 28 damage, keep Goblin Mage Full and set Orc Brute Half
+    await page.getByRole('button', { name: 'AoE / Group Damage' }).click();
+    const aoeDialog = page.getByRole('dialog', { name: 'AoE / Group Damage' });
+    await expect(aoeDialog).toBeVisible();
+    await aoeDialog.getByLabel('AoE Amount').fill('28');
+    await aoeDialog
+      .getByRole('group', { name: 'Multiplier for Orc Brute' })
+      .getByRole('button', { name: 'Half', exact: true })
+      .click();
+    await aoeDialog.getByRole('button', { name: /Apply Damage \(2\)/i }).click();
+
+    // Verify Goblin Mage took 28 dmg (30 -> 2) and triggered Conc Save DC 14 prompt
+    const concPrompt = page.getByRole('status', {
+      name: 'Concentration save reminder for Goblin Mage',
+    });
+    await expect(concPrompt).toBeVisible();
+    await expect(concPrompt).toContainText('Conc Save DC 14');
+
+    // Resolve via Drop Conc -> prompt disappears and Conc toggles off
+    await concPrompt.getByRole('button', { name: 'Drop Conc', exact: true }).click();
+    await expect(concPrompt).toBeHidden();
+    await expect(concBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // Verify Orc Brute took half damage (40 -> 26)
+    await expect(page.getByText('26').first()).toBeVisible();
+
+    // Save Current Monsters as Encounter Preset "Cave Ambush"
+    await page.getByRole('button', { name: 'Save Current as Preset' }).click();
+    await page.getByLabel('Preset name for current encounter').fill('Cave Ambush');
+    await page.getByRole('button', { name: 'Save Preset', exact: true }).click();
+    await expect(page.getByText('Cave Ambush')).toBeVisible();
+
+    // Duplicate Goblin Mage -> creates Goblin Mage 2, then reload preset via Replace Monsters
+    await page.getByRole('button', { name: 'Close encounter presets' }).click();
+    await page.getByRole('button', { name: 'Duplicate Goblin Mage' }).click();
+    await expect(page.getByText('Goblin Mage 2')).toBeVisible();
+
+    await page.getByRole('button', { name: /Presets/i }).click();
+    await page.getByRole('button', { name: 'Replace Monsters', exact: true }).click();
+
+    // Party PC Bram Shield remains intact, duplicate Goblin Mage 2 is cleared, and fresh monsters return
+    await expect(page.getByText('Bram Shield').first()).toBeVisible();
+    await expect(page.getByText('Goblin Mage 2')).toBeHidden();
+    await expect(page.getByText('Goblin Mage').first()).toBeVisible();
+    await expect(page.getByText('Orc Brute').first()).toBeVisible();
+  });
 });

@@ -430,6 +430,7 @@ export function normalizeInitiativeState(raw: unknown): InitiativeState {
       conditions: Array.isArray(c.conditions)
         ? c.conditions.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
         : [],
+      ...(c.concentrating === true ? { concentrating: true } : {}),
       ...(Array.isArray(c.tags)
         ? {
             tags: c.tags

@@ -71,6 +71,11 @@ import {
 } from './exportImport';
 import { normalizeCharacterState } from './normalizer';
 import {
+  duplicateEncounterPreset,
+  renameEncounterPreset,
+  snapshotMonstersToPreset,
+} from '../utils/initiativeHelpers';
+import {
   isSourceAllowed,
   normalizeAllowedSources,
   resolveEffectiveSourceSet,
@@ -2311,5 +2316,165 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     if ('character' in parsed) {
       expect(parsed.character.homebrew).toEqual(normalized.homebrew);
     }
+  });
+
+  it('snapshots, renames, duplicates, and sanitizes encounter presets and combatant concentration state (3b)', () => {
+    const preset = snapshotMonstersToPreset(
+      '  Goblin Ambush  ',
+      [
+        {
+          id: 'pc-1',
+          name: 'Bram Shield',
+          initiative: 15,
+          type: 'pc',
+          isPc: true,
+          characterId: 'char-bram',
+          maxHp: 22,
+          currentHp: 22,
+          ac: 18,
+          conditions: [],
+        },
+        {
+          id: 'comp-1',
+          name: 'Sildar',
+          initiative: 12,
+          type: 'companion',
+          isPc: false,
+          companionId: 'camp-comp-1',
+          maxHp: 27,
+          currentHp: 27,
+          ac: 16,
+          conditions: [],
+        },
+        {
+          id: 'm-1',
+          name: 'Goblin 1',
+          initiative: 14,
+          initModifier: 2,
+          type: 'monster',
+          isPc: false,
+          monsterId: 'Goblin|MM',
+          maxHp: 7,
+          currentHp: 3,
+          ac: 15,
+          conditions: ['Prone'],
+          concentrating: true,
+        },
+        {
+          id: 'm-2',
+          name: 'Goblin 2',
+          initiative: 9,
+          initModifier: 2,
+          type: 'monster',
+          isPc: false,
+          monsterId: 'Goblin|MM',
+          maxHp: 7,
+          currentHp: 7,
+          ac: 15,
+          conditions: [],
+        },
+        {
+          id: 'm-3',
+          name: 'Hobgoblin Captain',
+          initiative: 11,
+          initModifier: 1,
+          type: 'monster',
+          isPc: false,
+          maxHp: 39,
+          currentHp: 39,
+          ac: 17,
+          notes: 'Leads patrol',
+          conditions: [],
+        },
+      ],
+      'preset-1'
+    );
+
+    expect(preset).toEqual({
+      id: 'preset-1',
+      name: 'Goblin Ambush',
+      combatants: [
+        {
+          name: 'Goblin',
+          monsterId: 'Goblin|MM',
+          initiativeBonus: 2,
+          maxHp: 7,
+          ac: 15,
+          notes: undefined,
+          count: 2,
+        },
+        {
+          name: 'Hobgoblin Captain',
+          initiativeBonus: 1,
+          maxHp: 39,
+          ac: 17,
+          notes: 'Leads patrol',
+          count: 1,
+        },
+      ],
+    });
+
+    // Rename & Duplicate helpers
+    const renamed = renameEncounterPreset([preset!], 'preset-1', '  Cragmaw Patrol  ');
+    expect(renamed?.[0].name).toBe('Cragmaw Patrol');
+    expect(renameEncounterPreset([preset!], 'preset-1', '   ')).toBeNull();
+
+    const copy1 = duplicateEncounterPreset(renamed![0], renamed!, 'preset-2');
+    expect(copy1.name).toBe('Cragmaw Patrol (Copy)');
+    expect(copy1.combatants).toEqual(renamed![0].combatants);
+    const copy2 = duplicateEncounterPreset(renamed![0], [...renamed!, copy1], 'preset-3');
+    expect(copy2.name).toBe('Cragmaw Patrol (Copy 2)');
+
+    // normalizeCampaignSharedData sanitizes dirty/out-of-bounds preset fields
+    const sanitizedShared = normalizeCampaignSharedData({
+      encounterPresets: [
+        {
+          id: 'p-dirty',
+          name: '   ',
+          notes: '  Ambush notes  ',
+          combatants: [
+            {
+              name: '  Wolf  ',
+              monsterId: ' Wolf|MM ',
+              count: 99, // clamps to 20
+              initiativeBonus: Number.POSITIVE_INFINITY, // dropped
+              maxHp: -5, // clamps to 1
+              ac: -2, // clamps to 0
+              notes: '  Pack Tactics  ',
+            },
+          ],
+        },
+      ],
+    });
+    expect(sanitizedShared.encounterPresets).toEqual([
+      {
+        id: 'p-dirty',
+        name: 'Unnamed Encounter',
+        notes: 'Ambush notes',
+        combatants: [
+          {
+            name: 'Wolf',
+            monsterId: 'Wolf|MM',
+            count: 20,
+            initiativeBonus: undefined,
+            maxHp: 1,
+            ac: 0,
+            notes: 'Pack Tactics',
+          },
+        ],
+      },
+    ]);
+
+    // normalizeInitiativeState preserves `concentrating: true` and omits when false
+    const normInit = normalizeInitiativeState({
+      round: 2,
+      activeIndex: 0,
+      combatants: [
+        { id: 'c1', name: 'Mage', initiative: 12, type: 'monster', concentrating: true },
+        { id: 'c2', name: 'Guard', initiative: 8, type: 'monster', concentrating: false },
+      ],
+    });
+    expect(normInit.combatants[0].concentrating).toBe(true);
+    expect(normInit.combatants[1].concentrating).toBeUndefined();
   });
 });

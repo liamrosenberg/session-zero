@@ -25,6 +25,8 @@ export interface InitiativeCombatant {
   tempHp?: number;
   ac?: number;
   conditions?: string[];
+  /** DM-tracked concentration toggle for NPCs / monsters / manual tracker rows */
+  concentrating?: boolean;
   /** Custom condition / buff / concentration tags with optional round countdown timers */
   tags?: InitiativeCombatantTag[];
   notes?: string;

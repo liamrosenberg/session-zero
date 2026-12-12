@@ -5,10 +5,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Dices,
   Eye,
   EyeOff,
-  Play,
+  Flame,
+  Heart,
   Plus,
   Radio,
   RefreshCw,
@@ -40,12 +42,29 @@ import { sortCombatants } from '../persistence/campaigns';
 import { useMonsterIndex } from '../hooks/useMonsterIndex';
 import { useLazyMonsterStatBlock } from '../hooks/useLazyMonsterStatBlock';
 import { MonsterSearchPicker } from './shared/MonsterSearchPicker';
-import { STANDARD_CONDITIONS, formatSigned } from '../engine/constants';
+import { formatSigned } from '../engine/constants';
 import { applyHpDelta, type CharacterVitalsAction } from '../engine/vitals';
 import { DmPartyOverviewStrip } from './DmPartyOverviewStrip';
+import { ConditionQuickPopover } from './campaign/ConditionQuickPopover';
+import type { AoEBatchEntry, AoETargetEntry } from './campaign/AoEDamageModal';
+import {
+  buildNextNumberedCombatantName,
+  buildPresetCombatants,
+  computeConcentrationSaveDc,
+  duplicateEncounterPreset,
+  isCombatantConcentrating,
+  renameEncounterPreset,
+  snapshotMonstersToPreset,
+} from '../utils/initiativeHelpers';
 
 const MonsterStatBlockPanel = lazy(() =>
   import('./MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
+);
+const AoEDamageModal = lazy(() =>
+  import('./campaign/AoEDamageModal').then((m) => ({ default: m.AoEDamageModal }))
+);
+const EncounterPresetsDrawer = lazy(() =>
+  import('./campaign/EncounterPresetsDrawer').then((m) => ({ default: m.EncounterPresetsDrawer }))
 );
 
 const EMPTY_COMPANIONS: CampaignCompanion[] = [];
@@ -76,19 +95,6 @@ const QUICK_TAG_PRESETS: Array<{ label: string; roundsRemaining: number | null }
   { label: 'Concentrating', roundsRemaining: null },
   { label: 'Hex / Mark', roundsRemaining: 10 },
 ];
-
-interface DraftPresetRow {
-  name: string;
-  count: string;
-  initMod: string;
-  maxHp: string;
-  ac: string;
-  notes: string;
-}
-
-function createBlankPresetRow(): DraftPresetRow {
-  return { name: '', count: '1', initMod: '0', maxHp: '', ac: '', notes: '' };
-}
 
 export function InitiativeTracker({
   campaign,
@@ -276,14 +282,13 @@ export function InitiativeTracker({
   const [expiredNotice, setExpiredNotice] = useState<string | null>(null);
   // DM Encounter Presets drawer state
   const [presetsOpen, setPresetsOpen] = useState(false);
-  const [saveCurrentPresetName, setSaveCurrentPresetName] = useState('');
-  const [showCreatePresetForm, setShowCreatePresetForm] = useState(false);
-  const [createPresetName, setCreatePresetName] = useState('');
-  const [createPresetNotes, setCreatePresetNotes] = useState('');
-  const [createPresetRows, setCreatePresetRows] = useState<DraftPresetRow[]>([
-    createBlankPresetRow(),
-  ]);
+  const [focusSavePresetSeq, setFocusSavePresetSeq] = useState(0);
   const [presetBusy, setPresetBusy] = useState(false);
+  // DM AoE / Group Damage modal & Concentration Save prompts
+  const [aoeModalOpen, setAoeModalOpen] = useState(false);
+  const [concPrompts, setConcPrompts] = useState<Record<string, { dc: number; damage: number }>>(
+    {}
+  );
   // DM "Add Companions" selection modal state
   const [companionsModalOpen, setCompanionsModalOpen] = useState(false);
   const [selectedCompanionIds, setSelectedCompanionIds] = useState<Set<string>>(() => new Set());
@@ -609,98 +614,87 @@ export function InitiativeTracker({
     });
   };
 
-  const handleSaveCurrentMonstersAsPreset = async () => {
-    if (!canEdit || !onSaveSharedData) return;
-    const name = saveCurrentPresetName.trim();
-    const monsters = combatants.filter((c) => c.type === 'monster');
-    if (!name || monsters.length === 0) return;
+  const handleSaveCurrentMonstersAsPreset = async (presetName: string): Promise<boolean> => {
+    if (!canEdit || !onSaveSharedData) return false;
+    const newPreset = snapshotMonstersToPreset(presetName, combatants);
+    if (!newPreset) return false;
 
-    // Group numbered duplicates (e.g. "Goblin 1", "Goblin 2") with matching stats back into clean groups
-    const grouped = new Map<string, EncounterPresetCombatant>();
-    for (const m of monsters) {
-      const baseName = m.name.replace(/\s+\d+$/, '').trim() || m.name.trim();
-      const key = `${baseName.toLowerCase()}|${m.monsterId ?? ''}|${m.initModifier ?? ''}|${m.maxHp ?? ''}|${m.ac ?? ''}|${(m.notes ?? '').trim()}`;
-      const existing = grouped.get(key);
-      if (existing) {
-        existing.count = Math.min(20, existing.count + 1);
-      } else {
-        grouped.set(key, {
-          name: baseName,
-          ...(m.monsterId ? { monsterId: m.monsterId } : {}),
-          initiativeBonus: m.initModifier,
-          maxHp: m.maxHp,
-          ac: m.ac,
-          notes: m.notes?.trim() || undefined,
-          count: 1,
-        });
-      }
-    }
-
-    const newPreset: EncounterPreset = {
-      id: generateCharacterId(),
-      name,
-      combatants: [...grouped.values()],
-    };
     setPresetBusy(true);
     try {
-      const ok = await onSaveSharedData(
+      return await onSaveSharedData(
         {
           ...campaign.shared_data,
           encounterPresets: [newPreset, ...encounterPresets],
         },
         ['encounterPresets']
       );
-      if (ok) setSaveCurrentPresetName('');
     } finally {
       setPresetBusy(false);
     }
   };
 
-  const handleCreateCustomPreset = async () => {
-    if (!canEdit || !onSaveSharedData) return;
-    const name = createPresetName.trim();
-    const validCombatants: EncounterPresetCombatant[] = createPresetRows
-      .filter((r) => r.name.trim().length > 0)
-      .map((r) => ({
-        name: r.name.trim(),
-        count: Math.max(1, Math.min(20, Math.floor(Number(r.count) || 1))),
-        initiativeBonus:
-          r.initMod.trim() !== '' && Number.isFinite(Number(r.initMod))
-            ? Math.trunc(Number(r.initMod))
-            : 0,
-        maxHp:
-          r.maxHp.trim() !== '' && Number.isFinite(Number(r.maxHp))
-            ? Math.max(1, Math.floor(Number(r.maxHp)))
-            : undefined,
-        ac:
-          r.ac.trim() !== '' && Number.isFinite(Number(r.ac))
-            ? Math.max(0, Math.floor(Number(r.ac)))
-            : undefined,
-        notes: r.notes.trim() || undefined,
-      }));
-    if (!name || validCombatants.length === 0) return;
+  const handleCreateCustomPreset = async (
+    name: string,
+    notes: string | undefined,
+    validCombatants: EncounterPresetCombatant[]
+  ): Promise<boolean> => {
+    if (!canEdit || !onSaveSharedData || !name.trim() || validCombatants.length === 0) {
+      return false;
+    }
 
     const newPreset: EncounterPreset = {
       id: generateCharacterId(),
-      name,
-      notes: createPresetNotes.trim() || undefined,
+      name: name.trim(),
+      notes,
       combatants: validCombatants,
     };
     setPresetBusy(true);
     try {
-      const ok = await onSaveSharedData(
+      return await onSaveSharedData(
         {
           ...campaign.shared_data,
           encounterPresets: [newPreset, ...encounterPresets],
         },
         ['encounterPresets']
       );
-      if (ok) {
-        setCreatePresetName('');
-        setCreatePresetNotes('');
-        setCreatePresetRows([createBlankPresetRow()]);
-        setShowCreatePresetForm(false);
-      }
+    } finally {
+      setPresetBusy(false);
+    }
+  };
+
+  const handleRenamePreset = async (presetId: string, nextName: string): Promise<boolean> => {
+    if (!canEdit || !onSaveSharedData) return false;
+    const nextPresets = renameEncounterPreset(encounterPresets, presetId, nextName);
+    if (!nextPresets) return false;
+    setPresetBusy(true);
+    try {
+      return await onSaveSharedData(
+        {
+          ...campaign.shared_data,
+          encounterPresets: nextPresets,
+        },
+        ['encounterPresets']
+      );
+    } finally {
+      setPresetBusy(false);
+    }
+  };
+
+  const handleDuplicatePreset = async (preset: EncounterPreset): Promise<boolean> => {
+    if (!canEdit || !onSaveSharedData) return false;
+    const copy = duplicateEncounterPreset(preset, encounterPresets);
+    const idx = encounterPresets.findIndex((p) => p.id === preset.id);
+    const nextPresets = [...encounterPresets];
+    nextPresets.splice(idx >= 0 ? idx + 1 : 0, 0, copy);
+    setPresetBusy(true);
+    try {
+      return await onSaveSharedData(
+        {
+          ...campaign.shared_data,
+          encounterPresets: nextPresets,
+        },
+        ['encounterPresets']
+      );
     } finally {
       setPresetBusy(false);
     }
@@ -722,58 +716,23 @@ export function InitiativeTracker({
     }
   };
 
-  const handleLoadPresetIntoInitiative = (preset: EncounterPreset) => {
+  const handleLoadPresetIntoInitiative = (
+    preset: EncounterPreset,
+    mode: 'append' | 'replace-monsters' = 'append'
+  ) => {
     if (!canEdit || preset.combatants.length === 0) return;
-    const runningList = [...combatants];
-    const created: InitiativeCombatant[] = [];
+    const baseList =
+      mode === 'replace-monsters'
+        ? combatants.filter(
+            (c) =>
+              resolveCombatantRole(c, resolveLinkedRoster(c), resolveLinkedCompanion(c)) !==
+              'monster'
+          )
+        : [...combatants];
 
-    for (const group of preset.combatants) {
-      const trimmed = group.name.trim();
-      if (!trimmed) continue;
-      const qty = Math.max(1, Math.min(20, Math.floor(group.count || 1)));
-      const mod = group.initiativeBonus ?? 0;
-      const baseLower = trimmed.toLowerCase();
-      const escapedBase = baseLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const numberedRegex = new RegExp(`^${escapedBase}\\s+(\\d+)$`);
-
-      let maxExistingNum = 0;
-      let hasExactBase = false;
-      for (const existing of [...runningList, ...created]) {
-        const lowerName = existing.name.trim().toLowerCase();
-        if (lowerName === baseLower) {
-          hasExactBase = true;
-          maxExistingNum = Math.max(maxExistingNum, 1);
-        } else {
-          const match = lowerName.match(numberedRegex);
-          if (match) {
-            maxExistingNum = Math.max(maxExistingNum, Number(match[1]) || 0);
-          }
-        }
-      }
-
-      for (let i = 0; i < qty; i++) {
-        const numLabel =
-          qty > 1 || hasExactBase || maxExistingNum > 0 ? ` ${maxExistingNum + i + 1}` : '';
-        const roll = Math.floor(Math.random() * 20) + 1 + mod;
-        created.push({
-          id: generateCharacterId(),
-          name: `${trimmed}${numLabel}`,
-          initiative: roll,
-          initModifier: mod,
-          type: 'monster',
-          ...(group.monsterId ? { monsterId: group.monsterId } : {}),
-          maxHp: group.maxHp,
-          currentHp: group.maxHp,
-          ac: group.ac,
-          conditions: [],
-          tags: [],
-          notes: group.notes,
-        });
-      }
-    }
-
+    const created = buildPresetCombatants(preset, baseList);
     if (created.length === 0) return;
-    commitWithSort([...runningList, ...created], activeCombatantId);
+    commitWithSort([...baseList, ...created], activeCombatantId);
     setPresetsOpen(false);
   };
 
@@ -1031,6 +990,120 @@ export function InitiativeTracker({
     );
   };
 
+  const dismissConcPrompt = (combatantId: string) => {
+    setConcPrompts((prev) => {
+      if (!(combatantId in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[combatantId];
+      return copy;
+    });
+  };
+
+  const triggerConcPromptIfNeeded = (
+    combatant: InitiativeCombatant,
+    damageTaken: number,
+    nextHp: number,
+    linkedPcConc?: string | null
+  ) => {
+    if (damageTaken <= 0) return;
+    if (!isCombatantConcentrating(combatant, linkedPcConc)) return;
+    if (nextHp <= 0) {
+      dismissConcPrompt(combatant.id);
+      return;
+    }
+    setConcPrompts((prev) => ({
+      ...prev,
+      [combatant.id]: {
+        dc: computeConcentrationSaveDc(damageTaken),
+        damage: damageTaken,
+      },
+    }));
+  };
+
+  const handleToggleCondition = (combatant: InitiativeCombatant, condition: string) => {
+    if (!canEdit) return;
+    const conds = combatant.conditions ?? [];
+    const exists = conds.some((c) => c.toLowerCase() === condition.toLowerCase());
+    const nextConds = exists
+      ? conds.filter((c) => c.toLowerCase() !== condition.toLowerCase())
+      : [...conds, condition];
+    handleUpdateCombatant(combatant.id, { conditions: nextConds });
+  };
+
+  const handleToggleConcentration = (combatant: InitiativeCombatant) => {
+    if (!canEdit) return;
+    const currentlyConc = isCombatantConcentrating(combatant);
+    if (currentlyConc) {
+      const cleanedTags = (combatant.tags ?? []).filter(
+        (t) => !/^concentrat/i.test(t.label.trim())
+      );
+      handleUpdateCombatant(combatant.id, {
+        concentrating: false,
+        tags: cleanedTags,
+      });
+      dismissConcPrompt(combatant.id);
+    } else {
+      handleUpdateCombatant(combatant.id, { concentrating: true });
+    }
+  };
+
+  const handleDropConcentration = (combatant: InitiativeCombatant) => {
+    if (!canEdit) return;
+    const cleanedTags = (combatant.tags ?? []).filter(
+      (t) => !/^concentrat/i.test(t.label.trim())
+    );
+    handleUpdateCombatant(combatant.id, {
+      concentrating: false,
+      tags: cleanedTags,
+    });
+    dismissConcPrompt(combatant.id);
+  };
+
+  const handleDuplicateMonster = (combatant: InitiativeCombatant) => {
+    if (!canEdit) return;
+    const nextName = buildNextNumberedCombatantName(
+      combatant.name,
+      combatants.map((c) => c.name)
+    );
+    const clone: InitiativeCombatant = {
+      id: generateCharacterId(),
+      name: nextName,
+      initiative: combatant.initiative,
+      initModifier: combatant.initModifier,
+      type: 'monster',
+      isPc: false,
+      ...(combatant.monsterId ? { monsterId: combatant.monsterId } : {}),
+      maxHp: combatant.maxHp,
+      currentHp: combatant.maxHp,
+      ac: combatant.ac,
+      conditions: [],
+      tags: [],
+      notes: combatant.notes,
+    };
+    commitWithSort([...combatants, clone], activeCombatantId);
+  };
+
+  const handleKoMonster = (combatant: InitiativeCombatant) => {
+    if (!canEdit) return;
+    const cleanedTags = (combatant.tags ?? []).filter(
+      (t) => !/^concentrat/i.test(t.label.trim())
+    );
+    handleUpdateCombatant(combatant.id, {
+      currentHp: 0,
+      tempHp: 0,
+      concentrating: false,
+      tags: cleanedTags,
+    });
+    dismissConcPrompt(combatant.id);
+  };
+
+  const handleFullHealMonster = (combatant: InitiativeCombatant) => {
+    if (!canEdit || combatant.maxHp === undefined) return;
+    handleUpdateCombatant(combatant.id, {
+      currentHp: combatant.maxHp,
+    });
+  };
+
   const handleApplyCombatantHpDelta = (combatant: InitiativeCombatant, sign: -1 | 1) => {
     const raw = hpDeltas[combatant.id] ?? '5';
     const amt = Math.max(0, Math.floor(Number(raw) || 0));
@@ -1040,6 +1113,23 @@ export function InitiativeTracker({
     if (linked) {
       if (!canEditLinkedPc(linked.record) || !onUpdateLinkedCharacterVitals) return;
       ensureBackfilledCombatantLink(combatant, linked.record.id);
+      if (sign < 0) {
+        const preview = applyHpDelta(
+          {
+            currentHp: linked.sheet.currentHp,
+            maxHp: linked.sheet.maxHp,
+            tempHp: linked.sheet.tempHp,
+          },
+          'damage',
+          amt
+        );
+        triggerConcPromptIfNeeded(
+          combatant,
+          amt,
+          preview.currentHp,
+          linked.sheet.state.concentratingSpell
+        );
+      }
       void onUpdateLinkedCharacterVitals(linked.record.id, {
         kind: sign < 0 ? 'damage' : 'heal',
         amount: amt,
@@ -1060,6 +1150,13 @@ export function InitiativeTracker({
         sign < 0 ? 'damage' : 'heal',
         amt
       );
+      if (sign < 0) {
+        if (nextHp <= 0 && isCombatantConcentrating(combatant)) {
+          handleDropConcentration(combatant);
+        } else {
+          triggerConcPromptIfNeeded(combatant, amt, nextHp);
+        }
+      }
       updateLinkedCompanionVitals(linkedComp, nextHp, nextTemp);
       return;
     }
@@ -1073,10 +1170,211 @@ export function InitiativeTracker({
       sign < 0 ? 'damage' : 'heal',
       amt
     );
+    const droppedConc = sign < 0 && nextHp <= 0 && isCombatantConcentrating(combatant);
     handleUpdateCombatant(combatant.id, {
       currentHp: nextHp,
       ...(sign < 0 && curTemp > 0 ? { tempHp: nextTemp } : {}),
+      ...(droppedConc
+        ? {
+            concentrating: false,
+            tags: (combatant.tags ?? []).filter((t) => !/^concentrat/i.test(t.label.trim())),
+          }
+        : {}),
     });
+    if (sign < 0) {
+      if (droppedConc) dismissConcPrompt(combatant.id);
+      else triggerConcPromptIfNeeded(combatant, amt, nextHp);
+    }
+  };
+
+  const aoeTargets = useMemo<AoETargetEntry[]>(() => {
+    const list: AoETargetEntry[] = [];
+    for (const c of combatants) {
+      const linkedRoster = resolveLinkedRoster(c);
+      const linkedCompanion = linkedRoster ? undefined : resolveLinkedCompanion(c);
+      const role = resolveCombatantRole(c, linkedRoster, linkedCompanion);
+      const hasHp = Boolean(linkedRoster || linkedCompanion || c.maxHp !== undefined);
+      if (!hasHp) continue;
+      const maxHp = linkedRoster
+        ? linkedRoster.sheet.maxHp
+        : linkedCompanion
+          ? linkedCompanion.maxHp
+          : (c.maxHp ?? 1);
+      const currentHp = linkedRoster
+        ? linkedRoster.sheet.currentHp
+        : linkedCompanion
+          ? linkedCompanion.currentHp
+          : (c.currentHp ?? maxHp);
+      const tempHp = linkedRoster
+        ? linkedRoster.sheet.tempHp
+        : linkedCompanion
+          ? linkedCompanion.tempHp
+          : (c.tempHp ?? 0);
+      list.push({
+        combatantId: c.id,
+        name: linkedRoster ? linkedRoster.record.name : linkedCompanion ? linkedCompanion.name : c.name,
+        role,
+        currentHp,
+        maxHp,
+        tempHp,
+        isConcentrating: isCombatantConcentrating(
+          c,
+          linkedRoster?.sheet.state.concentratingSpell
+        ),
+      });
+    }
+    return list;
+  }, [combatants, rosterByCharId, rosterByNameLower, companionById, companionByNameLower]);
+
+  const handleApplyAoEBatch = (
+    kind: 'damage' | 'heal',
+    _baseAmount: number,
+    entries: AoEBatchEntry[]
+  ) => {
+    if (!canEdit || entries.length === 0) return;
+    const entryById = new Map<string, AoEBatchEntry>();
+    for (const e of entries) {
+      if (e.effectiveAmount > 0) entryById.set(e.combatantId, e);
+    }
+    if (entryById.size === 0) return;
+
+    let initChanged = false;
+    const companionUpdates = new Map<string, { currentHp: number; tempHp: number }>();
+    const newConcPrompts: Record<string, { dc: number; damage: number }> = {};
+    const clearConcPromptIds: string[] = [];
+
+    const nextCombatants = backfillCharacterIds(
+      combatants.map((c) => {
+        const entry = entryById.get(c.id);
+        if (!entry) return c;
+
+        const linkedRoster = resolveLinkedRoster(c);
+        if (linkedRoster) {
+          if (canEditLinkedPc(linkedRoster.record) && onUpdateLinkedCharacterVitals) {
+            if (kind === 'damage') {
+              const preview = applyHpDelta(
+                {
+                  currentHp: linkedRoster.sheet.currentHp,
+                  maxHp: linkedRoster.sheet.maxHp,
+                  tempHp: linkedRoster.sheet.tempHp,
+                },
+                'damage',
+                entry.effectiveAmount
+              );
+              if (
+                isCombatantConcentrating(c, linkedRoster.sheet.state.concentratingSpell)
+              ) {
+                if (preview.currentHp > 0) {
+                  newConcPrompts[c.id] = {
+                    dc: computeConcentrationSaveDc(entry.effectiveAmount),
+                    damage: entry.effectiveAmount,
+                  };
+                } else {
+                  clearConcPromptIds.push(c.id);
+                }
+              }
+            }
+            void onUpdateLinkedCharacterVitals(linkedRoster.record.id, {
+              kind,
+              amount: entry.effectiveAmount,
+            });
+          }
+          return c;
+        }
+
+        const linkedComp = resolveLinkedCompanion(c);
+        if (linkedComp && onSaveSharedData) {
+          const prevComp = companionUpdates.get(linkedComp.id) ?? {
+            currentHp: linkedComp.currentHp,
+            tempHp: linkedComp.tempHp,
+          };
+          const { currentHp: nextHp, tempHp: nextTemp } = applyHpDelta(
+            {
+              currentHp: prevComp.currentHp,
+              maxHp: linkedComp.maxHp,
+              tempHp: prevComp.tempHp,
+            },
+            kind,
+            entry.effectiveAmount
+          );
+          companionUpdates.set(linkedComp.id, { currentHp: nextHp, tempHp: nextTemp });
+          if (kind === 'damage' && isCombatantConcentrating(c)) {
+            if (nextHp <= 0) {
+              clearConcPromptIds.push(c.id);
+              initChanged = true;
+              return {
+                ...c,
+                concentrating: false,
+                tags: (c.tags ?? []).filter((t) => !/^concentrat/i.test(t.label.trim())),
+              };
+            }
+            newConcPrompts[c.id] = {
+              dc: computeConcentrationSaveDc(entry.effectiveAmount),
+              damage: entry.effectiveAmount,
+            };
+          }
+          return c;
+        }
+
+        // Monster / manual NPC row
+        const cur = c.currentHp ?? c.maxHp ?? 0;
+        const curTemp = c.tempHp ?? 0;
+        const max = c.maxHp ?? Math.max(cur, cur + entry.effectiveAmount);
+        const { currentHp: nextHp, tempHp: nextTemp } = applyHpDelta(
+          { currentHp: cur, maxHp: max, tempHp: curTemp },
+          kind,
+          entry.effectiveAmount
+        );
+        initChanged = true;
+        const droppedConc = kind === 'damage' && nextHp <= 0 && isCombatantConcentrating(c);
+        if (kind === 'damage' && isCombatantConcentrating(c)) {
+          if (droppedConc) {
+            clearConcPromptIds.push(c.id);
+          } else {
+            newConcPrompts[c.id] = {
+              dc: computeConcentrationSaveDc(entry.effectiveAmount),
+              damage: entry.effectiveAmount,
+            };
+          }
+        }
+        return {
+          ...c,
+          currentHp: nextHp,
+          ...(kind === 'damage' && curTemp > 0 ? { tempHp: nextTemp } : {}),
+          ...(droppedConc
+            ? {
+                concentrating: false,
+                tags: (c.tags ?? []).filter((t) => !/^concentrat/i.test(t.label.trim())),
+              }
+            : {}),
+        };
+      })
+    );
+
+    if (initChanged) {
+      onUpdateInitiative({ ...initState, combatants: nextCombatants });
+    }
+
+    if (companionUpdates.size > 0 && onSaveSharedData) {
+      void onSaveSharedData(
+        {
+          ...campaign.shared_data,
+          companions: campaignCompanions.map((comp) => {
+            const upd = companionUpdates.get(comp.id);
+            return upd ? { ...comp, currentHp: upd.currentHp, tempHp: upd.tempHp } : comp;
+          }),
+        },
+        ['companions']
+      );
+    }
+
+    if (Object.keys(newConcPrompts).length > 0 || clearConcPromptIds.length > 0) {
+      setConcPrompts((prev) => {
+        const next = { ...prev, ...newConcPrompts };
+        for (const id of clearConcPromptIds) delete next[id];
+        return next;
+      });
+    }
   };
 
   const commitDirectHpDraft = (
@@ -1102,6 +1400,14 @@ export function InitiativeTracker({
       ensureBackfilledCombatantLink(combatant, linked.record.id);
       const nextHp = Math.max(0, Math.min(linked.sheet.maxHp, Math.floor(parsed)));
       if (nextHp !== linked.sheet.currentHp) {
+        if (nextHp < linked.sheet.currentHp) {
+          triggerConcPromptIfNeeded(
+            combatant,
+            linked.sheet.currentHp - nextHp,
+            nextHp,
+            linked.sheet.state.concentratingSpell
+          );
+        }
         void onUpdateLinkedCharacterVitals(linked.record.id, {
           kind: 'setHp',
           currentHp: nextHp,
@@ -1115,14 +1421,35 @@ export function InitiativeTracker({
       if (!canEdit) return;
       ensureBackfilledCompanionLink(combatant, linkedComp.id);
       const nextHp = Math.max(0, Math.min(linkedComp.maxHp, Math.floor(parsed)));
+      if (nextHp < linkedComp.currentHp) {
+        if (nextHp <= 0 && isCombatantConcentrating(combatant)) {
+          handleDropConcentration(combatant);
+        } else {
+          triggerConcPromptIfNeeded(combatant, linkedComp.currentHp - nextHp, nextHp);
+        }
+      }
       updateLinkedCompanionVitals(linkedComp, nextHp, linkedComp.tempHp);
       return;
     }
 
     if (!canEdit || combatant.maxHp === undefined) return;
+    const prevHp = combatant.currentHp ?? combatant.maxHp;
     const nextHp = Math.max(0, Math.min(combatant.maxHp, Math.floor(parsed)));
-    if (nextHp !== (combatant.currentHp ?? combatant.maxHp)) {
-      handleUpdateCombatant(combatant.id, { currentHp: nextHp });
+    if (nextHp !== prevHp) {
+      const droppedConc = nextHp <= 0 && isCombatantConcentrating(combatant);
+      handleUpdateCombatant(combatant.id, {
+        currentHp: nextHp,
+        ...(droppedConc
+          ? {
+              concentrating: false,
+              tags: (combatant.tags ?? []).filter((t) => !/^concentrat/i.test(t.label.trim())),
+            }
+          : {}),
+      });
+      if (nextHp < prevHp) {
+        if (droppedConc) dismissConcPrompt(combatant.id);
+        else triggerConcPromptIfNeeded(combatant, prevHp - nextHp, nextHp);
+      }
     }
   };
 
@@ -1439,6 +1766,29 @@ export function InitiativeTracker({
                   Roll All PCs
                 </button>
               )}
+              {aoeTargets.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setAoeModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
+                >
+                  <Flame className="h-3 w-3" />
+                  AoE / Group Damage
+                </button>
+              )}
+              {hasMonstersInTracker && onSaveSharedData && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPresetsOpen(true);
+                    setFocusSavePresetSeq((n) => n + 1);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                >
+                  <Save className="h-3 w-3" />
+                  Save Current as Preset
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1469,256 +1819,27 @@ export function InitiativeTracker({
 
       {/* DM Encounter Presets Drawer (Strictly DM / Co-DM Only) */}
       {canEdit && onSaveSharedData && presetsOpen && (
-        <div className="space-y-3 rounded-xl border border-zinc-700/90 bg-zinc-900/45 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2.5">
-            <div>
-              <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-200">
-                <Bookmark className="h-3.5 w-3.5 text-zinc-400" />
-                Encounter Presets (DM Only)
-              </h3>
-              <p className="mt-0.5 text-[11px] text-zinc-500">
-                Save reusable monster groups and drop them into initiative without touching party PCs.
-              </p>
+        <Suspense
+          fallback={
+            <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 text-center text-xs text-zinc-500">
+              Loading encounter presets...
             </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setShowCreatePresetForm((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-zinc-50"
-              >
-                <Plus className="h-3 w-3" />
-                {showCreatePresetForm ? 'Cancel New' : 'New Preset'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPresetsOpen(false)}
-                aria-label="Close encounter presets"
-                className="rounded p-1 text-zinc-500 hover:text-zinc-200"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-
-          {/* Save Current Monsters as Preset */}
-          {hasMonstersInTracker && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleSaveCurrentMonstersAsPreset();
-              }}
-              className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
-            >
-              <span className="text-[11px] text-zinc-400">Save current monsters:</span>
-              <input
-                type="text"
-                value={saveCurrentPresetName}
-                onChange={(e) => setSaveCurrentPresetName(e.target.value)}
-                placeholder='e.g. "Road Ambush"'
-                className="min-w-[160px] flex-1 rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-              />
-              <button
-                type="submit"
-                disabled={!saveCurrentPresetName.trim() || presetBusy}
-                className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
-              >
-                <Save className="h-3 w-3" />
-                Save Preset
-              </button>
-            </form>
-          )}
-
-          {/* Create Custom Preset Form */}
-          {showCreatePresetForm && (
-            <div className="space-y-2.5 rounded-lg border border-zinc-800 bg-zinc-950/80 p-3">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <input
-                  type="text"
-                  value={createPresetName}
-                  onChange={(e) => setCreatePresetName(e.target.value)}
-                  placeholder="Preset name (e.g. Bandit Camp)"
-                  className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                />
-                <input
-                  type="text"
-                  value={createPresetNotes}
-                  onChange={(e) => setCreatePresetNotes(e.target.value)}
-                  placeholder="Optional DM notes..."
-                  className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                {createPresetRows.map((row, idx) => (
-                  <div key={idx} className="grid grid-cols-12 items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={row.name}
-                      onChange={(e) =>
-                        setCreatePresetRows((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r))
-                        )
-                      }
-                      placeholder="Monster name"
-                      className="col-span-4 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                    />
-                    <input
-                      type="number"
-                      min={1}
-                      max={20}
-                      value={row.count}
-                      onChange={(e) =>
-                        setCreatePresetRows((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, count: e.target.value } : r))
-                        )
-                      }
-                      title="Count"
-                      placeholder="Qty"
-                      className="col-span-2 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                    />
-                    <input
-                      type="number"
-                      value={row.initMod}
-                      onChange={(e) =>
-                        setCreatePresetRows((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, initMod: e.target.value } : r))
-                        )
-                      }
-                      title="Initiative Bonus"
-                      placeholder="Init"
-                      className="col-span-2 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                    />
-                    <input
-                      type="number"
-                      min={1}
-                      value={row.maxHp}
-                      onChange={(e) =>
-                        setCreatePresetRows((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, maxHp: e.target.value } : r))
-                        )
-                      }
-                      title="Max HP"
-                      placeholder="HP"
-                      className="col-span-2 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                    />
-                    <input
-                      type="number"
-                      min={0}
-                      value={row.ac}
-                      onChange={(e) =>
-                        setCreatePresetRows((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, ac: e.target.value } : r))
-                        )
-                      }
-                      title="AC"
-                      placeholder="AC"
-                      className="col-span-1 rounded border border-zinc-800 bg-zinc-900 px-1 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                    />
-                    <button
-                      type="button"
-                      disabled={createPresetRows.length <= 1}
-                      onClick={() =>
-                        setCreatePresetRows((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      aria-label="Remove monster row"
-                      className="col-span-1 flex justify-center rounded p-1 text-zinc-600 hover:text-zinc-200 disabled:opacity-30"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCreatePresetRows((prev) => [...prev, createBlankPresetRow()])
-                  }
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-100"
-                >
-                  <Plus className="h-3 w-3" />
-                  Add monster group
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    !createPresetName.trim() ||
-                    !createPresetRows.some((r) => r.name.trim().length > 0) ||
-                    presetBusy
-                  }
-                  onClick={() => void handleCreateCustomPreset()}
-                  className="inline-flex items-center gap-1 rounded bg-zinc-100 px-3 py-1 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
-                >
-                  <Save className="h-3 w-3" />
-                  Save Preset
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Saved Presets List */}
-          {encounterPresets.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/50 py-5 text-center text-xs text-zinc-500">
-              No encounter presets saved yet. Add monsters to Initiative and save them, or create a
-              preset above.
-            </p>
-          ) : (
-            <div className="divide-y divide-zinc-800/70 rounded-lg border border-zinc-800/80 bg-zinc-950/60">
-              {encounterPresets.map((preset) => (
-                <div
-                  key={preset.id}
-                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-zinc-100">{preset.name}</div>
-                    <div className="mt-0.5 text-[11px] text-zinc-400">
-                      {preset.combatants
-                        .map(
-                          (m) =>
-                            `${m.count}× ${m.name}${
-                              m.maxHp !== undefined ? ` (${m.maxHp} HP` : ''
-                            }${
-                              m.maxHp !== undefined && m.ac !== undefined
-                                ? `, AC ${m.ac})`
-                                : m.maxHp !== undefined
-                                  ? ')'
-                                  : m.ac !== undefined
-                                    ? ` (AC ${m.ac})`
-                                    : ''
-                            }`
-                        )
-                        .join(' · ')}
-                    </div>
-                    {preset.notes && (
-                      <div className="mt-0.5 text-[10px] text-zinc-500">{preset.notes}</div>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleLoadPresetIntoInitiative(preset)}
-                      title="Append monsters to active Initiative (auto-rolls initiative, keeps existing PCs)"
-                      className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white"
-                    >
-                      <Play className="h-3 w-3" />
-                      Load
-                    </button>
-                    <button
-                      type="button"
-                      disabled={presetBusy}
-                      onClick={() => void handleDeletePreset(preset.id)}
-                      title={`Delete preset "${preset.name}"`}
-                      className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-500 transition hover:border-zinc-600 hover:text-zinc-200 disabled:opacity-40"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+          }
+        >
+          <EncounterPresetsDrawer
+            encounterPresets={encounterPresets}
+            hasMonstersInTracker={hasMonstersInTracker}
+            presetBusy={presetBusy}
+            focusSaveCurrentTrigger={focusSavePresetSeq}
+            onSaveCurrentMonsters={handleSaveCurrentMonstersAsPreset}
+            onCreateCustomPreset={handleCreateCustomPreset}
+            onLoadPreset={handleLoadPresetIntoInitiative}
+            onRenamePreset={handleRenamePreset}
+            onDuplicatePreset={handleDuplicatePreset}
+            onDeletePreset={handleDeletePreset}
+            onClose={() => setPresetsOpen(false)}
+          />
+        </Suspense>
       )}
 
       {/* Add Monsters / NPCs Card (DM & Editors only) */}
@@ -1968,6 +2089,7 @@ export function InitiativeTracker({
                 <input
                   type="number"
                   min={1}
+                  aria-label="Custom NPC HP"
                   value={npcHp}
                   onChange={(e) => setNpcHp(e.target.value)}
                   placeholder="opt"
@@ -1980,6 +2102,7 @@ export function InitiativeTracker({
                 <input
                   type="number"
                   min={0}
+                  aria-label="Custom NPC AC"
                   value={npcAc}
                   onChange={(e) => setNpcAc(e.target.value)}
                   placeholder="opt"
@@ -2125,9 +2248,8 @@ export function InitiativeTracker({
               const isStatBlockSelected =
                 canViewStatBlock && activeStatBlockTarget?.key === c.id;
               const conds = c.conditions ?? [];
-              const availableConds = STANDARD_CONDITIONS.filter(
-                (sc) => !conds.includes(sc.name)
-              );
+              const isRowConcentrating = isCombatantConcentrating(c, displayConc);
+              const concPrompt = concPrompts[c.id];
               const deltaVal = hpDeltas[c.id] ?? '5';
               const isEditingDirectHp = c.id in directHpDrafts;
               const isEditingDirectTemp = c.id in directTempDrafts;
@@ -2289,26 +2411,39 @@ export function InitiativeTracker({
                             </span>
                           ))}
 
-                          {canEdit && availableConds.length > 0 && (
-                            <select
-                              aria-label={`Add condition to ${c.name}`}
-                              value=""
-                              onChange={(e) => {
-                                if (e.target.value) {
-                                  handleUpdateCombatant(c.id, {
-                                    conditions: [...conds, e.target.value],
-                                  });
-                                }
-                              }}
-                              className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.2 text-[10px] text-zinc-500 outline-none hover:border-zinc-600 hover:text-zinc-300"
+                          {canEdit && (
+                            <ConditionQuickPopover
+                              combatantName={displayName}
+                              activeConditions={conds}
+                              onToggleCondition={(cond) => handleToggleCondition(c, cond)}
+                            />
+                          )}
+
+                          {canEdit ? (
+                            <button
+                              type="button"
+                              aria-pressed={isRowConcentrating}
+                              aria-label={`Toggle concentration for ${displayName}`}
+                              onClick={() => handleToggleConcentration(c)}
+                              title={
+                                isRowConcentrating
+                                  ? 'Concentrating (click to drop)'
+                                  : 'Mark as concentrating'
+                              }
+                              className={`rounded border px-1.5 py-0.2 font-mono text-[10px] font-medium transition ${
+                                isRowConcentrating
+                                  ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
+                                  : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
+                              }`}
                             >
-                              <option value="">+ Cond</option>
-                              {availableConds.map((sc) => (
-                                <option key={sc.name} value={sc.name}>
-                                  {sc.name}
-                                </option>
-                              ))}
-                            </select>
+                              Conc
+                            </button>
+                          ) : (
+                            c.concentrating && !displayConc && (
+                              <span className="rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-200">
+                                Conc
+                              </span>
+                            )
                           )}
 
                           {(c.tags ?? []).map((tag) => (
@@ -2564,6 +2699,44 @@ export function InitiativeTracker({
                         </div>
                       )}
 
+                      {canEdit && combatantRole === 'monster' && (
+                        <div className="flex items-center gap-1">
+                          {hasHp && displayCurrentHp < displayMaxHp && (
+                            <button
+                              type="button"
+                              onClick={() => handleFullHealMonster(c)}
+                              title={`Full heal ${displayName} (${displayMaxHp}/${displayMaxHp} HP)`}
+                              aria-label={`Full heal ${displayName}`}
+                              className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-1 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+                            >
+                              <Heart className="h-2.5 w-2.5" />
+                              Full
+                            </button>
+                          )}
+                          {hasHp && displayCurrentHp > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleKoMonster(c)}
+                              title={`KO ${displayName} (set to 0 HP)`}
+                              aria-label={`KO ${displayName}`}
+                              className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-1 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+                            >
+                              <Skull className="h-2.5 w-2.5" />
+                              KO
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDuplicateMonster(c)}
+                            title={`Duplicate ${displayName} (fresh HP, same initiative)`}
+                            aria-label={`Duplicate ${displayName}`}
+                            className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-500 transition hover:border-zinc-600 hover:text-zinc-100"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+
                       {canEdit && (
                         <button
                           type="button"
@@ -2576,6 +2749,40 @@ export function InitiativeTracker({
                       )}
                     </div>
                   </div>
+
+                  {/* Non-blocking Concentration Save Reminder Prompt (DM only) */}
+                  {canEdit && concPrompt && (
+                    <div
+                      role="status"
+                      aria-label={`Concentration save reminder for ${displayName}`}
+                      className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-600 bg-zinc-900/90 px-2.5 py-1.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-semibold text-zinc-100">
+                          Conc Save DC {concPrompt.dc}
+                        </span>
+                        <span className="text-[11px] text-zinc-400">
+                          ({displayName} took {concPrompt.damage} dmg)
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => dismissConcPrompt(c.id)}
+                          className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+                        >
+                          Pass
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDropConcentration(c)}
+                          className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950 transition hover:bg-white"
+                        >
+                          Drop Conc
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Real-Time Linked PC Death Saves Control (visible at 0 HP) */}
                   {linkedRoster && displayDeathSaves && displayCurrentHp <= 0 && (
@@ -2915,6 +3122,16 @@ export function InitiativeTracker({
             </div>
           </div>
         </div>
+      )}
+      {/* DM AoE / Group Damage Modal */}
+      {canEdit && aoeModalOpen && (
+        <Suspense fallback={null}>
+          <AoEDamageModal
+            targets={aoeTargets}
+            onClose={() => setAoeModalOpen(false)}
+            onApply={handleApplyAoEBatch}
+          />
+        </Suspense>
       )}
     </div>
   );
