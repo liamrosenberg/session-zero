@@ -1,24 +1,23 @@
-import { Suspense, lazy, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   BookOpen,
   PawPrint,
   Plus,
   RotateCcw,
-  Search,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import type { CharacterSheet, WildShapeKnownForm } from '../types/character';
-import type { MonsterIndexEntry, MonsterStatBlock } from '../types/monster';
-import { loadMonsterIndex, loadMonsterStatBlock } from '../data/monsters';
-import { buildBestiarySourceSet, isSourceAllowed } from '../data/sources';
-import { filterAndRankBySearch } from '../utils/search';
+import type { MonsterIndexEntry } from '../types/monster';
 import {
   computeWildShapeEffectiveAc,
   isMonsterEligibleForWildShape,
 } from '../rules/companions';
+import { useMonsterIndex } from '../hooks/useMonsterIndex';
+import { useLazyMonsterStatBlock } from '../hooks/useLazyMonsterStatBlock';
+import { MonsterSearchPicker } from './shared/MonsterSearchPicker';
 
 const MonsterStatBlockPanel = lazy(() =>
   import('./MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
@@ -54,60 +53,44 @@ export function WildShapeKnownFormsSection({
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [swappingMonsterId, setSwappingMonsterId] = useState<string | null>(null);
-  const [monsterIndex, setMonsterIndex] = useState<MonsterIndexEntry[] | null>(null);
-  const [monsterLoading, setMonsterLoading] = useState(false);
-  const [monsterError, setMonsterError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [showAllSources, setShowAllSources] = useState(false);
   const [expendUseOnTransform, setExpendUseOnTransform] = useState(true);
   const [applyTempHpOnTransform, setApplyTempHpOnTransform] = useState(true);
 
-  const [expandedStatId, setExpandedStatId] = useState<string | null>(null);
-  const [loadedBlocks, setLoadedBlocks] = useState<Record<string, MonsterStatBlock | null>>({});
-  const [loadingStatId, setLoadingStatId] = useState<string | null>(null);
-  const [statError, setStatError] = useState<string | null>(null);
-  const statSeqRef = useRef(0);
+  const statLoader = useLazyMonsterStatBlock();
 
-  const allowedSourceSet = useMemo(
-    () => buildBestiarySourceSet(campaignAllowedSources),
-    [campaignAllowedSources]
+  const knownIdSet = useMemo(
+    () => new Set(knownForms.map((f) => f.monsterId)),
+    [knownForms]
   );
 
-  const ensureMonsterIndex = () => {
-    if (monsterIndex !== null || monsterLoading) return;
-    setMonsterLoading(true);
-    setMonsterError(null);
-    void loadMonsterIndex()
-      .then((list) => setMonsterIndex(list))
-      .catch((err) =>
-        setMonsterError(err instanceof Error ? err.message : 'Failed to load bestiary index.')
-      )
-      .finally(() => setMonsterLoading(false));
-  };
+  const wildShapeFilter = useCallback(
+    (m: MonsterIndexEntry) =>
+      isMonsterEligibleForWildShape(m, limits) &&
+      (!knownIdSet.has(m.id) || m.id === swappingMonsterId),
+    [limits, knownIdSet, swappingMonsterId]
+  );
 
-  const eligibleBeasts = useMemo(() => {
-    if (!monsterIndex || !limits.unlocked) return [];
-    const enforceSources = Boolean(allowedSourceSet && !showAllSources);
-    const knownIdSet = new Set(knownForms.map((f) => f.monsterId));
-    const pool = monsterIndex.filter((m) => {
-      if (!isMonsterEligibleForWildShape(m, limits)) return false;
-      if (enforceSources && allowedSourceSet && !isSourceAllowed(m.source, allowedSourceSet)) {
-        return false;
-      }
-      if (knownIdSet.has(m.id) && m.id !== swappingMonsterId) return false;
-      return true;
-    });
-    return filterAndRankBySearch(pool, query, (m) => m.name, {
-      getSecondary: (m) => `${m.size} ${m.source} cr ${m.cr} ${m.speed ?? ''}`,
-      getDomainScore: (m, rawLower) => {
-        const crQuery = rawLower.startsWith('cr ') ? rawLower.slice(3).trim() : rawLower;
-        if (m.cr.toLowerCase() === crQuery || `cr ${m.cr.toLowerCase()}` === rawLower) return 480;
-        if (m.source.toLowerCase() === rawLower) return 380;
-        return -1;
-      },
-      limit: 30,
-    });
-  }, [monsterIndex, limits, allowedSourceSet, showAllSources, knownForms, swappingMonsterId, query]);
+  const getBeastSecondary = useCallback(
+    (m: MonsterIndexEntry) => `${m.size} ${m.source} cr ${m.cr} ${m.speed ?? ''}`,
+    []
+  );
+
+  const {
+    filteredMonsters: eligibleBeasts,
+    loading: monsterLoading,
+    error: monsterError,
+    allowedSourceSet,
+  } = useMonsterIndex({
+    enabled: pickerOpen && limits.unlocked,
+    allowedSources: campaignAllowedSources,
+    ignoreSourceFilter: showAllSources,
+    search: query,
+    customFilter: wildShapeFilter,
+    limit: 30,
+    getSecondary: getBeastSecondary,
+  });
 
   if (!limits.unlocked) return null;
   if (readOnly && knownForms.length === 0) return null;
@@ -149,32 +132,14 @@ export function WildShapeKnownFormsSection({
     if (activeFormId === monsterId) {
       onRevertWildShape?.();
     }
+    if (statLoader.activeTarget?.key === monsterId) {
+      statLoader.closeStatBlock();
+    }
     onUpdateWildShapeForms(knownForms.filter((f) => f.monsterId !== monsterId));
   };
 
-  const handleToggleStatBlock = (monsterId: string) => {
-    if (expandedStatId === monsterId) {
-      setExpandedStatId(null);
-      return;
-    }
-    setExpandedStatId(monsterId);
-    setStatError(null);
-    if (monsterId in loadedBlocks) return;
-    setLoadingStatId(monsterId);
-    const seq = statSeqRef.current + 1;
-    statSeqRef.current = seq;
-    void loadMonsterStatBlock(monsterId)
-      .then((block) => {
-        if (statSeqRef.current !== seq) return;
-        setLoadedBlocks((prev) => ({ ...prev, [monsterId]: block }));
-      })
-      .catch((err) => {
-        if (statSeqRef.current !== seq) return;
-        setStatError(err instanceof Error ? err.message : 'Failed to load stat block.');
-      })
-      .finally(() => {
-        if (statSeqRef.current === seq) setLoadingStatId(null);
-      });
+  const handleToggleStatBlock = (monsterId: string, name: string) => {
+    statLoader.openStatBlock({ key: monsterId, monsterId, name }, { toggle: true });
   };
 
   return (
@@ -201,10 +166,8 @@ export function WildShapeKnownFormsSection({
             type="button"
             disabled={!pickerOpen && !canAddMore}
             onClick={() => {
-              const next = !pickerOpen;
               setSwappingMonsterId(null);
-              setPickerOpen(next);
-              if (next) ensureMonsterIndex();
+              setPickerOpen((v) => !v);
             }}
             title={
               !canAddMore
@@ -271,75 +234,34 @@ export function WildShapeKnownFormsSection({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-              <input
-                type="text"
-                value={query}
-                onFocus={ensureMonsterIndex}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  ensureMonsterIndex();
-                }}
-                placeholder="Search eligible Beasts (e.g. Wolf, Spider, Dire Wolf, Brown Bear)..."
-                className="w-full rounded border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-              />
-            </div>
-            {allowedSourceSet && (
-              <button
-                type="button"
-                onClick={() => setShowAllSources((v) => !v)}
-                className={`shrink-0 rounded border px-2 py-1.5 text-[10px] font-medium transition ${
-                  showAllSources
-                    ? 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
-                    : 'border-zinc-600 bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
-                }`}
-              >
-                {showAllSources ? 'All Sources' : 'Campaign Sources'}
-              </button>
+          <MonsterSearchPicker
+            monsters={eligibleBeasts}
+            loading={monsterLoading}
+            error={monsterError}
+            query={query}
+            onQueryChange={setQuery}
+            placeholder="Search eligible Beasts (e.g. Wolf, Spider, Dire Wolf, Brown Bear)..."
+            hasSourceFilter={Boolean(allowedSourceSet)}
+            showAllSources={showAllSources}
+            onToggleShowAllSources={() => setShowAllSources((v) => !v)}
+            onSelectMonster={handlePickBeast}
+            listMaxHeightClass="max-h-48"
+            emptyLabel={`No matching eligible Beasts (CR ≤ ${limits.maxCrLabel}${limits.allowFlySpeed ? '' : ', no Fly speed'}).`}
+            renderRowPrimary={(m) => (
+              <span className="min-w-0 truncate">
+                <strong className="font-medium text-zinc-100">{m.name}</strong>{' '}
+                <span className="font-mono text-[10px] text-zinc-500">
+                  ({m.source} · CR {m.cr} · {m.size})
+                </span>
+                {m.speed && <span className="ml-1.5 text-[10px] text-zinc-500">{m.speed}</span>}
+              </span>
             )}
-          </div>
-
-          <div className="max-h-48 overflow-y-auto rounded border border-zinc-800/80 bg-zinc-900/50">
-            {monsterLoading ? (
-              <div className="py-4 text-center text-xs text-zinc-500">Loading bestiary index...</div>
-            ) : monsterError ? (
-              <div className="py-4 text-center text-xs text-zinc-400">{monsterError}</div>
-            ) : eligibleBeasts.length === 0 ? (
-              <div className="py-4 text-center text-xs text-zinc-500">
-                No matching eligible Beasts (CR ≤ {limits.maxCrLabel}
-                {limits.allowFlySpeed ? '' : ', no Fly speed'}).
-              </div>
-            ) : (
-              <div className="divide-y divide-zinc-800/60">
-                {eligibleBeasts.map((m) => {
-                  const effAc = computeWildShapeEffectiveAc(m.ac, limits);
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => handlePickBeast(m)}
-                      className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs text-zinc-300 transition hover:bg-zinc-800/80 hover:text-zinc-50"
-                    >
-                      <span className="min-w-0 truncate">
-                        <strong className="font-medium text-zinc-100">{m.name}</strong>{' '}
-                        <span className="font-mono text-[10px] text-zinc-500">
-                          ({m.source} · CR {m.cr} · {m.size})
-                        </span>
-                        {m.speed && (
-                          <span className="ml-1.5 text-[10px] text-zinc-500">{m.speed}</span>
-                        )}
-                      </span>
-                      <span className="shrink-0 font-mono text-[10px] text-zinc-400">
-                        AC {effAc} · HP {m.hp}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+            renderRowMetrics={(m) => (
+              <span className="shrink-0 font-mono text-[10px] text-zinc-400">
+                AC {computeWildShapeEffectiveAc(m.ac, limits)} · HP {m.hp}
+              </span>
             )}
-          </div>
+          />
         </div>
       )}
 
@@ -354,7 +276,7 @@ export function WildShapeKnownFormsSection({
         <div className="mt-3 space-y-2">
           {knownForms.map((form) => {
             const isActive = activeFormId === form.monsterId;
-            const isStatOpen = expandedStatId === form.monsterId;
+            const isStatOpen = statLoader.activeTarget?.key === form.monsterId;
             const effectiveAc =
               form.ac !== undefined ? computeWildShapeEffectiveAc(form.ac, limits) : null;
 
@@ -398,7 +320,7 @@ export function WildShapeKnownFormsSection({
                   <div className="flex flex-wrap items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => handleToggleStatBlock(form.monsterId)}
+                      onClick={() => handleToggleStatBlock(form.monsterId, form.name)}
                       className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
                         isStatOpen
                           ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
@@ -444,7 +366,6 @@ export function WildShapeKnownFormsSection({
                           onClick={() => {
                             setSwappingMonsterId(form.monsterId);
                             setPickerOpen(true);
-                            ensureMonsterIndex();
                           }}
                           className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
                         >
@@ -477,10 +398,10 @@ export function WildShapeKnownFormsSection({
                       <MonsterStatBlockPanel
                         combatantName={form.name}
                         monsterId={form.monsterId}
-                        statBlock={loadedBlocks[form.monsterId] ?? null}
-                        isLoading={loadingStatId === form.monsterId}
-                        error={statError}
-                        onClose={() => setExpandedStatId(null)}
+                        statBlock={statLoader.getCachedStatBlock(form.monsterId) ?? null}
+                        isLoading={statLoader.loading && statLoader.activeMonsterId === form.monsterId}
+                        error={statLoader.error}
+                        onClose={statLoader.closeStatBlock}
                         showDmBadge={false}
                       />
                     </Suspense>

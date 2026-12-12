@@ -18,9 +18,8 @@ import type {
   SubclassTrackerState,
   WildShapeKnownForm,
 } from '../types/character';
-import type { MonsterStatBlock } from '../types/monster';
-import { loadMonsterStatBlock } from '../data/monsters';
 import { computeWildShapeEffectiveAc } from '../rules/companions';
+import { useLazyMonsterStatBlock } from '../hooks/useLazyMonsterStatBlock';
 import type { CastSpellRequest, ConcentrationPromptState, ShortRestRequest } from '../App';
 import { PlayModeInventoryTab } from './PlayModeInventoryTab';
 import { PlayModeNotesTab } from './PlayModeNotesTab';
@@ -225,38 +224,21 @@ export function SheetPane({
         : null,
     [activeWildShapeFormId, sheet.state.wildShapeKnownForms]
   );
-  const [activeWildShapeBlock, setActiveWildShapeBlock] = useState<MonsterStatBlock | null>(null);
-  const [activeWildShapeLoading, setActiveWildShapeLoading] = useState(false);
-  const [activeWildShapeError, setActiveWildShapeError] = useState<string | null>(null);
+  const {
+    statBlock: activeWildShapeBlock,
+    loading: activeWildShapeLoading,
+    error: activeWildShapeError,
+    openStatBlock: openWildShapeStatBlock,
+    closeStatBlock: closeWildShapeStatBlock,
+  } = useLazyMonsterStatBlock();
 
   useEffect(() => {
     if (!activeWildShapeFormId) {
-      setActiveWildShapeBlock(null);
-      setActiveWildShapeLoading(false);
-      setActiveWildShapeError(null);
+      closeWildShapeStatBlock();
       return;
     }
-    let cancelled = false;
-    setActiveWildShapeLoading(true);
-    setActiveWildShapeError(null);
-    void loadMonsterStatBlock(activeWildShapeFormId)
-      .then((block) => {
-        if (!cancelled) setActiveWildShapeBlock(block);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setActiveWildShapeError(
-            err instanceof Error ? err.message : 'Failed to load Beast stat block.'
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setActiveWildShapeLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeWildShapeFormId]);
+    openWildShapeStatBlock({ key: activeWildShapeFormId, monsterId: activeWildShapeFormId });
+  }, [activeWildShapeFormId, openWildShapeStatBlock, closeWildShapeStatBlock]);
 
   const activeWildShapeAc = useMemo(() => {
     if (!activeWildShapeForm) return null;

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useMemo, useState } from 'react';
 import {
   BookOpen,
   ChevronDown,
@@ -8,7 +8,6 @@ import {
   Pencil,
   Plus,
   RotateCcw,
-  Search,
   Shield,
   Sparkles,
   Swords,
@@ -22,9 +21,8 @@ import type {
   CompanionEssence,
   WildShapeKnownForm,
 } from '../types/character';
-import type { MonsterIndexEntry, MonsterStatBlock } from '../types/monster';
+import type { MonsterIndexEntry } from '../types/monster';
 import { generateCharacterId } from '../data/defaultCharacter';
-import { loadMonsterIndex, loadMonsterStatBlock } from '../data/monsters';
 import {
   ALL_FAMILIAR_FORMS,
   DRAKE_ESSENCES,
@@ -39,9 +37,10 @@ import {
   type SubclassPetTemplateId,
 } from '../rules/companions';
 import { WildShapeKnownFormsSection } from './WildShapeKnownFormsSection';
-import { buildBestiarySourceSet, isSourceAllowed } from '../data/sources';
 import { applyHpDelta } from '../engine/vitals';
-import { filterAndRankBySearch } from '../utils/search';
+import { useMonsterIndex } from '../hooks/useMonsterIndex';
+import { useLazyMonsterStatBlock } from '../hooks/useLazyMonsterStatBlock';
+import { MonsterSearchPicker } from './shared/MonsterSearchPicker';
 
 const MonsterStatBlockPanel = lazy(() =>
   import('./MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
@@ -93,9 +92,6 @@ export function CharacterCompanionsPanel({
   const [selectedWildCompBeast, setSelectedWildCompBeast] = useState<MonsterIndexEntry | null>(
     null
   );
-  const [monsterIndex, setMonsterIndex] = useState<MonsterIndexEntry[] | null>(null);
-  const [monsterLoading, setMonsterLoading] = useState(false);
-  const [monsterError, setMonsterError] = useState<string | null>(null);
   const [monsterQuery, setMonsterQuery] = useState('');
   const [showAllSources, setShowAllSources] = useState(false);
 
@@ -116,64 +112,40 @@ export function CharacterCompanionsPanel({
   const [sentInitId, setSentInitId] = useState<string | null>(null);
 
   // Expandable full stat blocks for monsterId-backed companions
-  const [expandedStatId, setExpandedStatId] = useState<string | null>(null);
-  const [loadedBlocks, setLoadedBlocks] = useState<Record<string, MonsterStatBlock | null>>({});
-  const [loadingStatId, setLoadingStatId] = useState<string | null>(null);
-  const [statError, setStatError] = useState<string | null>(null);
-  const statSeqRef = useRef(0);
+  const statLoader = useLazyMonsterStatBlock();
 
-  const ensureMonsterIndex = () => {
-    if (monsterIndex !== null || monsterLoading) return;
-    setMonsterLoading(true);
-    setMonsterError(null);
-    void loadMonsterIndex()
-      .then((list) => setMonsterIndex(list))
-      .catch((err) =>
-        setMonsterError(err instanceof Error ? err.message : 'Failed to load monster index.')
-      )
-      .finally(() => setMonsterLoading(false));
-  };
+  const {
+    filteredMonsters,
+    loading: monsterLoading,
+    error: monsterError,
+    allowedSourceSet,
+  } = useMonsterIndex({
+    enabled: !readOnly && addOpen && addMode === 'monster',
+    allowedSources: campaignAllowedSources,
+    ignoreSourceFilter: showAllSources,
+    search: monsterQuery,
+    limit: 25,
+  });
 
-  const allowedSourceSet = useMemo(
-    () => buildBestiarySourceSet(campaignAllowedSources),
-    [campaignAllowedSources]
+  const getWildCompSecondary = useCallback(
+    (m: MonsterIndexEntry) => `${m.size} ${m.source} ${m.speed ?? ''}`,
+    []
   );
 
-  const filteredMonsters = useMemo(() => {
-    if (!monsterIndex) return [];
-    const enforceSources = Boolean(allowedSourceSet && !showAllSources);
-    const sourcePool =
-      enforceSources && allowedSourceSet
-        ? monsterIndex.filter((m) => isSourceAllowed(m.source, allowedSourceSet))
-        : monsterIndex;
-
-    return filterAndRankBySearch(sourcePool, monsterQuery, (m) => m.name, {
-      getSecondary: (m) => `${m.type} ${m.size} ${m.source}`,
-      getDomainScore: (m, rawLower) => {
-        const crQuery = rawLower.startsWith('cr ') ? rawLower.slice(3).trim() : rawLower;
-        if (m.cr.toLowerCase() === crQuery || `cr ${m.cr.toLowerCase()}` === rawLower) return 480;
-        if (m.source.toLowerCase() === rawLower) return 380;
-        return -1;
-      },
-      limit: 25,
-    });
-  }, [monsterIndex, monsterQuery, allowedSourceSet, showAllSources]);
-
-  const filteredWildCompBeasts = useMemo(() => {
-    if (!monsterIndex) return [];
-    const enforceSources = Boolean(allowedSourceSet && !showAllSources);
-    const pool = monsterIndex.filter((m) => {
-      if (!isMonsterEligibleForWildCompanion(m)) return false;
-      if (enforceSources && allowedSourceSet && !isSourceAllowed(m.source, allowedSourceSet)) {
-        return false;
-      }
-      return true;
-    });
-    return filterAndRankBySearch(pool, wildCompQuery, (m) => m.name, {
-      getSecondary: (m) => `${m.size} ${m.source} ${m.speed ?? ''}`,
-      limit: 30,
-    });
-  }, [monsterIndex, wildCompQuery, allowedSourceSet, showAllSources]);
+  const {
+    filteredMonsters: filteredWildCompBeasts,
+    loading: wildCompLoading,
+    error: wildCompError,
+  } = useMonsterIndex({
+    enabled: !readOnly && addOpen && addMode === 'wild-companion',
+    allowedSources: campaignAllowedSources,
+    ignoreSourceFilter: showAllSources,
+    search: wildCompQuery,
+    customFilter: isMonsterEligibleForWildCompanion,
+    getSecondary: getWildCompSecondary,
+    useDomainScore: false,
+    limit: 30,
+  });
 
   const handleSummonWildCompanion = (expendWildShape: boolean) => {
     if (readOnly || !onUpdateCompanions) return;
@@ -214,7 +186,6 @@ export function CharacterCompanionsPanel({
     if (templateId === 'wild-companion') {
       setAddMode('wild-companion');
       setAddOpen(true);
-      ensureMonsterIndex();
       return;
     }
     const created = createCompanionFromTemplate(templateId, sheet);
@@ -380,7 +351,7 @@ export function CharacterCompanionsPanel({
 
   const handleDeleteCompanion = (comp: CharacterCompanion) => {
     if (readOnly || !onUpdateCompanions) return;
-    if (expandedStatId === comp.id) setExpandedStatId(null);
+    if (statLoader.activeTarget?.key === comp.id) statLoader.closeStatBlock();
     if (editingNameId === comp.id) setEditingNameId(null);
     onUpdateCompanions((prev) => prev.filter((c) => c.id !== comp.id));
   };
@@ -421,32 +392,7 @@ export function CharacterCompanionsPanel({
   };
 
   const handleToggleStatBlock = (compId: string, monsterId: string) => {
-    if (expandedStatId === compId) {
-      setExpandedStatId(null);
-      return;
-    }
-    setExpandedStatId(compId);
-    if (monsterId in loadedBlocks) {
-      setLoadingStatId(null);
-      setStatError(null);
-      return;
-    }
-    setLoadingStatId(compId);
-    setStatError(null);
-    const seq = statSeqRef.current + 1;
-    statSeqRef.current = seq;
-    void loadMonsterStatBlock(monsterId)
-      .then((block) => {
-        if (statSeqRef.current !== seq) return;
-        setLoadedBlocks((prev) => ({ ...prev, [monsterId]: block }));
-      })
-      .catch((err) => {
-        if (statSeqRef.current !== seq) return;
-        setStatError(err instanceof Error ? err.message : 'Failed to load stat block.');
-      })
-      .finally(() => {
-        if (statSeqRef.current === seq) setLoadingStatId(null);
-      });
+    statLoader.openStatBlock({ key: compId, monsterId }, { toggle: true });
   };
 
   // Read-only sheet with no companions and no Wild Shape: hide cleanly
@@ -496,13 +442,7 @@ export function CharacterCompanionsPanel({
             ))}
             <button
               type="button"
-              onClick={() => {
-                const next = !addOpen;
-                setAddOpen(next);
-                if (next && addMode === 'monster') {
-                  ensureMonsterIndex();
-                }
-              }}
+              onClick={() => setAddOpen((v) => !v)}
               className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
             >
               <Plus className="h-3 w-3" />
@@ -519,10 +459,7 @@ export function CharacterCompanionsPanel({
             <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5 text-[10px]">
               <button
                 type="button"
-                onClick={() => {
-                  setAddMode('monster');
-                  ensureMonsterIndex();
-                }}
+                onClick={() => setAddMode('monster')}
                 className={`rounded px-2 py-0.5 font-medium transition ${
                   addMode === 'monster'
                     ? 'bg-zinc-100 text-zinc-950'
@@ -534,10 +471,7 @@ export function CharacterCompanionsPanel({
               {hasWildCompanion && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setAddMode('wild-companion');
-                    ensureMonsterIndex();
-                  }}
+                  onClick={() => setAddMode('wild-companion')}
                   className={`rounded px-2 py-0.5 font-medium transition ${
                     addMode === 'wild-companion'
                       ? 'bg-zinc-100 text-zinc-950'
@@ -589,72 +523,33 @@ export function CharacterCompanionsPanel({
                 {WILD_COMPANION_NOTE}. Choose any <strong className="text-zinc-200">CR 0 Beast</strong>{' '}
                 (summoned with the <strong className="text-zinc-200">Fey</strong> creature type).
               </p>
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-                  <input
-                    type="text"
-                    value={wildCompQuery}
-                    onFocus={ensureMonsterIndex}
-                    onChange={(e) => {
-                      setWildCompQuery(e.target.value);
-                      ensureMonsterIndex();
-                    }}
-                    placeholder="Search CR 0 Beast (e.g. Owl, Cat, Raven, Hawk, Spider, Weasel)..."
-                    className="w-full rounded border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                  />
-                </div>
-                {allowedSourceSet && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllSources((v) => !v)}
-                    className={`shrink-0 rounded border px-2 py-1.5 text-[10px] font-medium transition ${
-                      showAllSources
-                        ? 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
-                        : 'border-zinc-600 bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
-                    }`}
-                  >
-                    {showAllSources ? 'All Sources' : 'Campaign Sources'}
-                  </button>
+              <MonsterSearchPicker
+                monsters={filteredWildCompBeasts}
+                loading={wildCompLoading}
+                error={wildCompError}
+                query={wildCompQuery}
+                onQueryChange={setWildCompQuery}
+                placeholder="Search CR 0 Beast (e.g. Owl, Cat, Raven, Hawk, Spider, Weasel)..."
+                hasSourceFilter={Boolean(allowedSourceSet)}
+                showAllSources={showAllSources}
+                onToggleShowAllSources={() => setShowAllSources((v) => !v)}
+                selectedMonsterId={selectedWildCompBeast?.id ?? null}
+                onSelectMonster={(m) => {
+                  setSelectedWildCompBeast(m);
+                  if (!draftName.trim()) setDraftName(m.name);
+                }}
+                loadingLabel="Loading CR 0 Beasts..."
+                emptyLabel="No matching CR 0 Beasts."
+                listMaxHeightClass="max-h-36"
+                renderRowPrimary={(m) => (
+                  <span className="truncate">
+                    <strong className="font-medium">{m.name}</strong>{' '}
+                    <span className="font-mono text-[10px] text-zinc-500">
+                      ({m.source} · CR 0 · Fey)
+                    </span>
+                  </span>
                 )}
-              </div>
-              <div className="max-h-36 overflow-y-auto rounded border border-zinc-800/80 bg-zinc-900/50">
-                {monsterLoading ? (
-                  <div className="py-4 text-center text-xs text-zinc-500">Loading CR 0 Beasts...</div>
-                ) : filteredWildCompBeasts.length === 0 ? (
-                  <div className="py-4 text-center text-xs text-zinc-500">
-                    No matching CR 0 Beasts.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-zinc-800/60">
-                    {filteredWildCompBeasts.map((m) => (
-                      <button
-                        key={`wc-${m.id}`}
-                        type="button"
-                        onClick={() => {
-                          setSelectedWildCompBeast(m);
-                          if (!draftName.trim()) setDraftName(m.name);
-                        }}
-                        className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition ${
-                          selectedWildCompBeast?.id === m.id
-                            ? 'bg-zinc-800 text-zinc-50'
-                            : 'text-zinc-300 hover:bg-zinc-900'
-                        }`}
-                      >
-                        <span className="truncate">
-                          <strong className="font-medium">{m.name}</strong>{' '}
-                          <span className="font-mono text-[10px] text-zinc-500">
-                            ({m.source} · CR 0 · Fey)
-                          </span>
-                        </span>
-                        <span className="shrink-0 font-mono text-[10px] text-zinc-400">
-                          AC {m.ac} · HP {m.hp}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              />
               <div className="flex flex-wrap items-end gap-2">
                 <div className="min-w-[160px] flex-1">
                   <label className="mb-1 block text-[10px] text-zinc-500">
@@ -739,85 +634,26 @@ export function CharacterCompanionsPanel({
           ) : (
             <div className="space-y-2.5">
               {addMode === 'monster' && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <div className="relative flex-1">
-                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-                      <input
-                        type="text"
-                        value={monsterQuery}
-                        onFocus={ensureMonsterIndex}
-                        onChange={(e) => {
-                          setMonsterQuery(e.target.value);
-                          ensureMonsterIndex();
-                        }}
-                        placeholder="Search mount, summon, or creature (e.g. Warhorse, Wolf, Mastiff)..."
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                      />
-                    </div>
-                    {allowedSourceSet && (
-                      <button
-                        type="button"
-                        onClick={() => setShowAllSources((v) => !v)}
-                        title={
-                          showAllSources
-                            ? 'Showing all bestiary sources. Click to filter to Campaign Sources.'
-                            : 'Filtered to Campaign Sources. Click to show all sources.'
-                        }
-                        className={`shrink-0 rounded border px-2 py-1.5 text-[10px] font-medium transition ${
-                          showAllSources
-                            ? 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
-                            : 'border-zinc-600 bg-zinc-800 text-zinc-100 hover:bg-zinc-700'
-                        }`}
-                      >
-                        {showAllSources ? 'All Sources' : 'Campaign Sources'}
-                      </button>
-                    )}
-                  </div>
-                  <div className="max-h-36 overflow-y-auto rounded border border-zinc-800/80 bg-zinc-900/50">
-                    {monsterLoading ? (
-                      <div className="py-4 text-center text-xs text-zinc-500">
-                        Loading bestiary index...
-                      </div>
-                    ) : monsterError ? (
-                      <div className="py-4 text-center text-xs text-zinc-400">{monsterError}</div>
-                    ) : filteredMonsters.length === 0 ? (
-                      <div className="py-4 text-center text-xs text-zinc-500">
-                        No matching creatures.
-                      </div>
-                    ) : (
-                      <div className="divide-y divide-zinc-800/60">
-                        {filteredMonsters.map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => {
-                              setDraftName(m.name);
-                              setDraftAc(String(m.ac));
-                              setDraftMaxHp(String(m.hp));
-                              setDraftMonsterId(m.id);
-                            }}
-                            className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition ${
-                              draftMonsterId === m.id
-                                ? 'bg-zinc-800 text-zinc-50'
-                                : 'text-zinc-300 hover:bg-zinc-900'
-                            }`}
-                          >
-                            <span className="truncate">
-                              <strong className="font-medium">{m.name}</strong>{' '}
-                              <span className="font-mono text-[10px] text-zinc-500">
-                                ({m.source} · CR {m.cr})
-                              </span>
-                            </span>
-                            <span className="shrink-0 font-mono text-[10px] text-zinc-400">
-                              AC {m.ac} · HP {m.hp}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                <MonsterSearchPicker
+                  monsters={filteredMonsters}
+                  loading={monsterLoading}
+                  error={monsterError}
+                  query={monsterQuery}
+                  onQueryChange={setMonsterQuery}
+                  placeholder="Search mount, summon, or creature (e.g. Warhorse, Wolf, Mastiff)..."
+                  hasSourceFilter={Boolean(allowedSourceSet)}
+                  showAllSources={showAllSources}
+                  onToggleShowAllSources={() => setShowAllSources((v) => !v)}
+                  selectedMonsterId={draftMonsterId ?? null}
+                  onSelectMonster={(m) => {
+                    setDraftName(m.name);
+                    setDraftAc(String(m.ac));
+                    setDraftMaxHp(String(m.hp));
+                    setDraftMonsterId(m.id);
+                  }}
+                  emptyLabel="No matching creatures."
+                  listMaxHeightClass="max-h-36"
+                />
               )}
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-12">
@@ -886,7 +722,9 @@ export function CharacterCompanionsPanel({
             const displayHp = Math.min(effectiveMaxHp, comp.currentHp);
             const deltaVal = hpDeltas[comp.id] ?? '5';
             const isEditingTemp = comp.id in tempDrafts;
-            const isStatExpanded = Boolean(computed.monsterId && expandedStatId === comp.id);
+            const isStatExpanded = Boolean(
+              computed.monsterId && statLoader.activeTarget?.key === comp.id
+            );
 
             return (
               <div
@@ -1299,9 +1137,11 @@ export function CharacterCompanionsPanel({
                             showDmBadge={false}
                             combatantName={comp.name}
                             monsterId={computed.monsterId}
-                            statBlock={loadedBlocks[computed.monsterId] ?? null}
-                            isLoading={loadingStatId === comp.id}
-                            error={statError}
+                            statBlock={statLoader.getCachedStatBlock(computed.monsterId) ?? null}
+                            isLoading={
+                              statLoader.loading && statLoader.activeMonsterId === computed.monsterId
+                            }
+                            error={statLoader.error}
                           />
                         </Suspense>
                       </div>

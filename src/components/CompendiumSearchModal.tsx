@@ -11,11 +11,12 @@ import {
   X,
 } from 'lucide-react';
 import type { CompendiumData, Ruleset } from '../types/compendium';
-import type { MonsterIndexEntry, MonsterStatBlock } from '../types/monster';
+import type { MonsterIndexEntry } from '../types/monster';
 import { STANDARD_CONDITIONS, WEAPON_MASTERY_DESCRIPTIONS } from '../engine/constants';
-import { loadMonsterIndex, loadMonsterStatBlock } from '../data/monsters';
-import { buildBestiarySourceSet, isSourceAllowed } from '../data/sources';
+import { isSourceAllowed } from '../data/sources';
 import { normalizeSearchText, scoreNormalizedMatch } from '../utils/search';
+import { useMonsterIndex } from '../hooks/useMonsterIndex';
+import { useLazyMonsterStatBlock } from '../hooks/useLazyMonsterStatBlock';
 
 const MonsterStatBlockPanel = lazy(() =>
   import('./MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
@@ -377,44 +378,22 @@ export function CompendiumSearchModal({
   const [showAllSources, setShowAllSources] = useState(false);
 
   // Lazy-loaded monster index & selected monster full stat block
-  const [monsterIndex, setMonsterIndex] = useState<MonsterIndexEntry[] | null>(null);
-  const [monsterIndexLoading, setMonsterIndexLoading] = useState(false);
-  const [loadedMonsterBlocks, setLoadedMonsterBlocks] = useState<
-    Record<string, MonsterStatBlock | null>
-  >({});
-  const [statBlockLoadingId, setStatBlockLoadingId] = useState<string | null>(null);
-  const [statBlockError, setStatBlockError] = useState<string | null>(null);
+  const {
+    monsters: monsterIndex,
+    loading: monsterIndexLoading,
+    allowedSourceSet: effectiveSourceSet,
+  } = useMonsterIndex({
+    enabled: open,
+    allowedSources,
+    ignoreSourceFilter: true,
+    limit: 0,
+  });
+
+  const statLoader = useLazyMonsterStatBlock();
 
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsListRef = useRef<HTMLDivElement>(null);
   const activeItemRef = useRef<HTMLButtonElement>(null);
-  const statBlockSeqRef = useRef(0);
-  const statBlockTimerRef = useRef<number | null>(null);
-
-  const effectiveSourceSet = useMemo(
-    () => buildBestiarySourceSet(allowedSources),
-    [allowedSources]
-  );
-
-  // Lazy-load monsters-index.json when modal opens (cached after first fetch)
-  useEffect(() => {
-    if (!open || monsterIndex !== null) return;
-    let cancelled = false;
-    setMonsterIndexLoading(true);
-    void loadMonsterIndex()
-      .then((list) => {
-        if (!cancelled) setMonsterIndex(list);
-      })
-      .catch((err) => {
-        console.warn('[Session Zero] Failed to lazy-load monster index for Quick-Search:', err);
-      })
-      .finally(() => {
-        if (!cancelled) setMonsterIndexLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, monsterIndex]);
 
   const baseSearchIndex = useMemo(
     () => buildSearchIndex(compendium, ruleset),
@@ -484,63 +463,17 @@ export function CompendiumSearchModal({
 
   const fetchMonsterStatBlockNow = useCallback(
     (monsterId: string) => {
-      if (statBlockTimerRef.current !== null) {
-        window.clearTimeout(statBlockTimerRef.current);
-        statBlockTimerRef.current = null;
-      }
-      if (monsterId in loadedMonsterBlocks) {
-        setStatBlockLoadingId(null);
-        setStatBlockError(null);
-        return;
-      }
-      const seq = statBlockSeqRef.current + 1;
-      statBlockSeqRef.current = seq;
-      setStatBlockLoadingId(monsterId);
-      setStatBlockError(null);
-      void loadMonsterStatBlock(monsterId)
-        .then((block) => {
-          if (statBlockSeqRef.current !== seq) return;
-          setLoadedMonsterBlocks((prev) => ({ ...prev, [monsterId]: block }));
-        })
-        .catch((err) => {
-          if (statBlockSeqRef.current !== seq) return;
-          setStatBlockError(
-            err instanceof Error ? err.message : 'Failed to load monster stat block.'
-          );
-        })
-        .finally(() => {
-          if (statBlockSeqRef.current === seq) {
-            setStatBlockLoadingId(null);
-          }
-        });
+      statLoader.openStatBlock({ key: monsterId, monsterId });
     },
-    [loadedMonsterBlocks]
+    [statLoader.openStatBlock]
   );
 
   // Auto-load selected monster stat block with a light debounce so hovering rapidly doesn't spam chunks
   useEffect(() => {
-    if (statBlockTimerRef.current !== null) {
-      window.clearTimeout(statBlockTimerRef.current);
-      statBlockTimerRef.current = null;
-    }
     if (!open || !activeEntry?.monsterId) return;
     const targetId = activeEntry.monsterId;
-    if (targetId in loadedMonsterBlocks) {
-      setStatBlockLoadingId(null);
-      setStatBlockError(null);
-      return;
-    }
-    statBlockTimerRef.current = window.setTimeout(() => {
-      statBlockTimerRef.current = null;
-      fetchMonsterStatBlockNow(targetId);
-    }, 110);
-    return () => {
-      if (statBlockTimerRef.current !== null) {
-        window.clearTimeout(statBlockTimerRef.current);
-        statBlockTimerRef.current = null;
-      }
-    };
-  }, [open, activeEntry?.monsterId, loadedMonsterBlocks, fetchMonsterStatBlockNow]);
+    statLoader.openStatBlock({ key: targetId, monsterId: targetId }, { debounceMs: 110 });
+  }, [open, activeEntry?.monsterId, statLoader.openStatBlock]);
 
   useEffect(() => {
     if (!open) return;
@@ -794,12 +727,13 @@ export function CompendiumSearchModal({
                   showDmBadge={false}
                   combatantName={activeEntry.title}
                   monsterId={activeEntry.monsterId}
-                  statBlock={loadedMonsterBlocks[activeEntry.monsterId] ?? null}
+                  statBlock={statLoader.getCachedStatBlock(activeEntry.monsterId) ?? null}
                   isLoading={
-                    statBlockLoadingId === activeEntry.monsterId ||
-                    (!(activeEntry.monsterId in loadedMonsterBlocks) && !statBlockError)
+                    statLoader.loadingMonsterId === activeEntry.monsterId ||
+                    (statLoader.getCachedStatBlock(activeEntry.monsterId) === undefined &&
+                      !statLoader.error)
                   }
-                  error={statBlockError}
+                  error={statLoader.error}
                 />
               </Suspense>
             ) : activeEntry ? (

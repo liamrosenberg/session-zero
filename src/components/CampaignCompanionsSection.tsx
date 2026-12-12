@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -7,7 +7,6 @@ import {
   Pencil,
   Plus,
   RotateCcw,
-  Search,
   Shield,
   Swords,
   Trash2,
@@ -21,13 +20,13 @@ import type {
   InitiativeCombatant,
   InitiativeState,
 } from '../types/campaign';
-import type { MonsterIndexEntry, MonsterStatBlock } from '../types/monster';
+import type { MonsterIndexEntry } from '../types/monster';
 import { generateCharacterId } from '../data/defaultCharacter';
-import { loadMonsterIndex, loadMonsterStatBlock } from '../data/monsters';
-import { buildBestiarySourceSet, isSourceAllowed } from '../data/sources';
 import { sortCombatants } from '../persistence/campaigns';
 import { applyHpDelta } from '../engine/vitals';
-import { filterAndRankBySearch } from '../utils/search';
+import { useMonsterIndex } from '../hooks/useMonsterIndex';
+import { useLazyMonsterStatBlock } from '../hooks/useLazyMonsterStatBlock';
+import { MonsterSearchPicker } from './shared/MonsterSearchPicker';
 
 const MonsterStatBlockPanel = lazy(() =>
   import('./MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
@@ -59,9 +58,6 @@ export function CampaignCompanionsSection({
   // Add Companion modal/drawer state (DM/Co-DM only)
   const [addOpen, setAddOpen] = useState(false);
   const [addTab, setAddTab] = useState<'bestiary' | 'custom'>('bestiary');
-  const [monsterIndex, setMonsterIndex] = useState<MonsterIndexEntry[] | null>(null);
-  const [monsterLoading, setMonsterLoading] = useState(false);
-  const [monsterError, setMonsterError] = useState<string | null>(null);
   const [monsterQuery, setMonsterQuery] = useState('');
   const [showAllSources, setShowAllSources] = useState(false);
 
@@ -85,51 +81,29 @@ export function CampaignCompanionsSection({
   const [sentNoticeId, setSentNoticeId] = useState<string | null>(null);
 
   // Lazy Stat Block drawer state
-  const [statTarget, setStatTarget] = useState<{
-    id: string;
-    name: string;
-    monsterId: string;
-  } | null>(null);
-  const [statBlock, setStatBlock] = useState<MonsterStatBlock | null>(null);
-  const [statLoading, setStatLoading] = useState(false);
-  const [statError, setStatError] = useState<string | null>(null);
-  const statSeqRef = useRef(0);
+  const {
+    activeTarget: statTarget,
+    statBlock,
+    loading: statLoading,
+    error: statError,
+    openStatBlock,
+    closeStatBlock,
+    updateActiveTarget,
+  } = useLazyMonsterStatBlock<{ key: string; name: string; monsterId: string }>();
 
-  const allowedSourceSet = useMemo(
-    () => buildBestiarySourceSet(campaign.allowed_sources),
-    [campaign.allowed_sources]
-  );
-
-  const ensureMonsterIndex = () => {
-    if (!canManage || monsterIndex !== null || monsterLoading) return;
-    setMonsterLoading(true);
-    setMonsterError(null);
-    void loadMonsterIndex()
-      .then((list) => setMonsterIndex(list))
-      .catch((err) =>
-        setMonsterError(err instanceof Error ? err.message : 'Failed to load monster index.')
-      )
-      .finally(() => setMonsterLoading(false));
-  };
-
-  const filteredMonsters = useMemo(() => {
-    if (!monsterIndex) return [];
-    const enforceSources = Boolean(allowedSourceSet && !showAllSources);
-    const sourcePool = enforceSources && allowedSourceSet
-      ? monsterIndex.filter((m) => isSourceAllowed(m.source, allowedSourceSet))
-      : monsterIndex;
-
-    return filterAndRankBySearch(sourcePool, monsterQuery, (m) => m.name, {
-      getSecondary: (m) => `${m.type} ${m.size} ${m.source}`,
-      getDomainScore: (m, rawLower) => {
-        const crQuery = rawLower.startsWith('cr ') ? rawLower.slice(3).trim() : rawLower;
-        if (m.cr.toLowerCase() === crQuery || `cr ${m.cr.toLowerCase()}` === rawLower) return 480;
-        if (m.source.toLowerCase() === rawLower) return 380;
-        return -1;
-      },
-      limit: 30,
-    });
-  }, [monsterIndex, monsterQuery, allowedSourceSet, showAllSources]);
+  const {
+    monsters: monsterIndex,
+    filteredMonsters,
+    loading: monsterLoading,
+    error: monsterError,
+    allowedSourceSet,
+  } = useMonsterIndex({
+    enabled: canManage && addOpen && addTab === 'bestiary',
+    allowedSources: campaign.allowed_sources,
+    ignoreSourceFilter: showAllSources,
+    search: monsterQuery,
+    limit: 30,
+  });
 
   const persistCompanions = async (nextCompanions: CampaignCompanion[]) => {
     if (!canManage) return false;
@@ -184,8 +158,8 @@ export function CampaignCompanionsSection({
     setEditingNameId(null);
     setEditingNameDraft('');
     if (!trimmed || trimmed === comp.name) return;
-    if (statTarget?.id === comp.id) {
-      setStatTarget((prev) => (prev ? { ...prev, name: trimmed } : prev));
+    if (statTarget?.key === comp.id) {
+      updateActiveTarget((prev) => (prev ? { ...prev, name: trimmed } : prev));
     }
     await persistCompanions(
       allCompanions.map((c) => (c.id === comp.id ? { ...c, name: trimmed } : c))
@@ -263,18 +237,16 @@ export function CampaignCompanionsSection({
   // Close open stat block drawer if permissions or sharing status are revoked
   useEffect(() => {
     if (!statTarget) return;
-    const matched = allCompanions.find((c) => c.id === statTarget.id);
+    const matched = allCompanions.find((c) => c.id === statTarget.key);
     const stillAllowed = Boolean(
       matched &&
         matched.monsterId &&
         (canManage || (matched.visibleToPlayers && matched.statBlockVisibleToPlayers))
     );
     if (!stillAllowed) {
-      setStatTarget(null);
-      setStatBlock(null);
-      setStatError(null);
+      closeStatBlock();
     }
-  }, [allCompanions, canManage, statTarget]);
+  }, [allCompanions, canManage, statTarget, closeStatBlock]);
 
   const handleToggleVisible = (comp: CampaignCompanion) => {
     if (!canManage) return;
@@ -299,9 +271,8 @@ export function CampaignCompanionsSection({
   const handleDeleteCompanion = (comp: CampaignCompanion) => {
     if (!canManage) return;
     if (!window.confirm(`Remove companion "${comp.name}" from the party roster?`)) return;
-    if (statTarget?.id === comp.id) {
-      setStatTarget(null);
-      setStatBlock(null);
+    if (statTarget?.key === comp.id) {
+      closeStatBlock();
     }
     void persistCompanions(allCompanions.filter((c) => c.id !== comp.id));
   };
@@ -312,29 +283,10 @@ export function CampaignCompanionsSection({
         (canManage || (comp.visibleToPlayers && comp.statBlockVisibleToPlayers))
     );
     if (!allowed || !comp.monsterId) return;
-    if (statTarget?.id === comp.id) {
-      setStatTarget(null);
-      return;
-    }
-    const targetMonsterId = comp.monsterId;
-    setStatTarget({ id: comp.id, name: comp.name, monsterId: targetMonsterId });
-    setStatLoading(true);
-    setStatError(null);
-    const seq = statSeqRef.current + 1;
-    statSeqRef.current = seq;
-    void loadMonsterStatBlock(targetMonsterId)
-      .then((block) => {
-        if (statSeqRef.current !== seq) return;
-        setStatBlock(block);
-      })
-      .catch((err) => {
-        if (statSeqRef.current !== seq) return;
-        setStatBlock(null);
-        setStatError(err instanceof Error ? err.message : 'Failed to load stat block.');
-      })
-      .finally(() => {
-        if (statSeqRef.current === seq) setStatLoading(false);
-      });
+    openStatBlock(
+      { key: comp.id, name: comp.name, monsterId: comp.monsterId },
+      { toggle: true }
+    );
   };
 
   const handleSendToInitiative = (comp: CampaignCompanion) => {
@@ -402,13 +354,7 @@ export function CampaignCompanionsSection({
           <button
             type="button"
             disabled={isBusy || saving}
-            onClick={() => {
-              const nextOpen = !addOpen;
-              setAddOpen(nextOpen);
-              if (nextOpen && addTab === 'bestiary') {
-                ensureMonsterIndex();
-              }
-            }}
+            onClick={() => setAddOpen((v) => !v)}
             className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
           >
             <UserPlus className="h-3.5 w-3.5" />
@@ -424,10 +370,7 @@ export function CampaignCompanionsSection({
             <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
               <button
                 type="button"
-                onClick={() => {
-                  setAddTab('bestiary');
-                  ensureMonsterIndex();
-                }}
+                onClick={() => setAddTab('bestiary')}
                 className={`rounded px-2.5 py-1 font-medium transition ${
                   addTab === 'bestiary'
                     ? 'bg-zinc-100 text-zinc-950'
@@ -462,78 +405,32 @@ export function CampaignCompanionsSection({
           </div>
 
           {addTab === 'bestiary' && (
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-[200px] flex-1">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-                  <input
-                    type="text"
-                    value={monsterQuery}
-                    onFocus={ensureMonsterIndex}
-                    onChange={(e) => {
-                      setMonsterQuery(e.target.value);
-                      ensureMonsterIndex();
-                    }}
-                    placeholder="Search 5etools monster (e.g. Guard, Wolf, Veteran, Mastiff)..."
-                    className="w-full rounded-md border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                  />
+            <MonsterSearchPicker
+              monsters={filteredMonsters}
+              loading={monsterLoading}
+              error={monsterError}
+              query={monsterQuery}
+              onQueryChange={setMonsterQuery}
+              placeholder="Search 5etools monster (e.g. Guard, Wolf, Veteran, Mastiff)..."
+              hasSourceFilter={Boolean(allowedSourceSet)}
+              showAllSources={showAllSources}
+              onToggleShowAllSources={() => setShowAllSources((v) => !v)}
+              selectedMonsterId={draftMonsterId ?? null}
+              onSelectMonster={handleSelectBestiaryMonster}
+              loadingLabel="Loading 5etools bestiary..."
+              listMaxHeightClass="max-h-44"
+              inputClassName="w-full rounded-md border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+              listContainerClassName="overflow-y-auto rounded-lg border border-zinc-800/80 bg-zinc-950/75"
+              renderRowPrimary={(m) => (
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate font-medium">{m.name}</span>
+                  <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-400">
+                    {m.source}
+                  </span>
+                  <span className="font-mono text-[10px] text-zinc-500">CR {m.cr}</span>
                 </div>
-                {allowedSourceSet && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllSources((v) => !v)}
-                    className={`rounded-md border px-2 py-1.5 font-mono text-[10px] font-medium transition ${
-                      showAllSources
-                        ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                        : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600'
-                    }`}
-                  >
-                    {showAllSources ? 'All Sources' : 'Campaign Sources'}
-                  </button>
-                )}
-              </div>
-
-              <div className="max-h-44 overflow-y-auto rounded-lg border border-zinc-800/80 bg-zinc-950/75">
-                {monsterLoading ? (
-                  <div className="py-5 text-center text-xs text-zinc-500">
-                    Loading 5etools bestiary...
-                  </div>
-                ) : monsterError ? (
-                  <div className="py-4 text-center text-xs text-zinc-400">{monsterError}</div>
-                ) : filteredMonsters.length === 0 ? (
-                  <div className="py-4 text-center text-xs text-zinc-500">
-                    No matching monsters.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-zinc-800/50">
-                    {filteredMonsters.map((m) => {
-                      const picked = draftMonsterId === m.id;
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => handleSelectBestiaryMonster(m)}
-                          className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
-                            picked ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-300 hover:bg-zinc-900'
-                          }`}
-                        >
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            <span className="truncate font-medium">{m.name}</span>
-                            <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-400">
-                              {m.source}
-                            </span>
-                            <span className="font-mono text-[10px] text-zinc-500">CR {m.cr}</span>
-                          </div>
-                          <span className="shrink-0 font-mono text-[10px] text-zinc-400">
-                            AC {m.ac} · HP {m.hp}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
+              )}
+            />
           )}
 
           {/* Companion Details & Submit */}
@@ -903,7 +800,7 @@ export function CampaignCompanionsSection({
                           type="button"
                           onClick={() => handleViewStatBlock(comp)}
                           className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium transition ${
-                            statTarget?.id === comp.id
+                            statTarget?.key === comp.id
                               ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
                               : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
                           }`}
@@ -929,7 +826,7 @@ export function CampaignCompanionsSection({
                       type="button"
                       onClick={() => handleViewStatBlock(comp)}
                       className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium transition ${
-                        statTarget?.id === comp.id
+                        statTarget?.key === comp.id
                           ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
                           : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
                       }`}
@@ -960,7 +857,7 @@ export function CampaignCompanionsSection({
             statBlock={statBlock}
             isLoading={statLoading}
             error={statError}
-            onClose={() => setStatTarget(null)}
+            onClose={closeStatBlock}
           />
         </Suspense>
       )}

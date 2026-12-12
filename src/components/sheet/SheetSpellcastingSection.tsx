@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Plus, Search, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Plus, Sparkles, X } from 'lucide-react';
 import type { CompendiumSpell } from '../../types/compendium';
 import type { CharacterSheet, SubclassTrackerState } from '../../types/character';
 import { ABILITY_SHORT, formatSigned } from '../../engine/constants';
@@ -13,8 +13,8 @@ import {
   LUNAR_PHASES,
   type LunarPhaseKey,
 } from '../../engine/subclassMechanics';
-import { filterAndRankBySearch } from '../../utils/search';
 import type { CastSpellRequest } from '../../App';
+import { WizardSpellPicker } from '../shared/WizardSpellPicker';
 import {
   ExpandableSpellRow,
   type SpellCastMode,
@@ -64,39 +64,12 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
     'all' | 'level-up' | 'copied'
   >('all');
   const [playCopySpellOpen, setPlayCopySpellOpen] = useState(false);
-  const [playCopySearch, setPlayCopySearch] = useState('');
-  const [playCopyLevelFilter, setPlayCopyLevelFilter] = useState<'all' | number>('all');
 
   const hasSpellcastingBlockers = sheet.spellcastingBlockedReasons.length > 0;
 
   useEffect(() => {
     setOverrideSpellRestriction(false);
   }, [sheet.state.id, hasSpellcastingBlockers]);
-
-  const playCopyResults = useMemo(() => {
-    if (!playCopySpellOpen || !wizardCopyableSpells) return [];
-    const wizMaxLv = sheet.spellcasting.wizardMaxSpellLevel ?? 1;
-    const effectiveLv =
-      playCopyLevelFilter !== 'all' && playCopyLevelFilter > wizMaxLv
-        ? 'all'
-        : playCopyLevelFilter;
-    return filterAndRankBySearch(
-      wizardCopyableSpells.filter((sp) => effectiveLv === 'all' || sp.level === effectiveLv),
-      playCopySearch,
-      (sp) => sp.name,
-      {
-        getSecondary: (sp) => `${sp.school} ${sp.source}`,
-        getBoost: (sp) => (sp.edition === sheet.state.ruleset ? 10 : 0),
-      }
-    );
-  }, [
-    playCopySpellOpen,
-    wizardCopyableSpells,
-    playCopyLevelFilter,
-    playCopySearch,
-    sheet.spellcasting.wizardMaxSpellLevel,
-    sheet.state.ruleset,
-  ]);
 
   const castSlotOptionsByLevel = useMemo(() => {
     const byLevel: Record<number, SpellSlotCastOption[]> = {};
@@ -693,10 +666,6 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
           const copiedTabCount = displayedSpellbook.filter(
             (sp) => sp.origin === 'copied'
           ).length;
-          const effectivePlayCopyLv =
-            playCopyLevelFilter !== 'all' && playCopyLevelFilter > wizMaxLv
-              ? 'all'
-              : playCopyLevelFilter;
           const savantSchool = sheet.spellcasting.wizardSavantSchool ?? null;
           const savantIs2024 = Boolean(sheet.spellcasting.wizardSavantIs2024);
 
@@ -765,97 +734,33 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
               </div>
 
               {/* Inline Mid-Session Copy Spell Picker (Play Mode) */}
-              {!readOnly && playCopySpellOpen && onAddCopiedSpell && wizardCopyableSpells && (
-                <div className="mb-3 space-y-2 rounded-lg border border-zinc-800 bg-zinc-900/50 p-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-400">
-                    <span>
+              {!readOnly && onAddCopiedSpell && wizardCopyableSpells && (
+                <WizardSpellPicker
+                  isOpen={playCopySpellOpen}
+                  spells={wizardCopyableSpells}
+                  maxSpellLevel={wizMaxLv}
+                  ruleset={sheet.state.ruleset}
+                  placeholder="Search Wizard spells to transcribe from scroll or book..."
+                  actionLabel="Copy"
+                  emptyMessage="No matching Wizard spells available to copy."
+                  maxVisible={40}
+                  containerClassName="mb-3 space-y-2 rounded-lg border border-zinc-800 bg-zinc-900/50 p-2.5"
+                  inputClassName="w-full rounded-md border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  listMaxHeightClass="max-h-40"
+                  renderHeaderLeft={() => (
+                    <span className="text-[10px]">
                       Transcribe a Wizard spell (Lv 1–{wizMaxLv}) into{' '}
                       <strong className="font-medium text-zinc-200">Copied Spells</strong>
                     </span>
-                    <span className="font-mono text-zinc-500">
+                  )}
+                  headerRight={
+                    <span className="font-mono text-[10px] text-zinc-500">
                       50 gp &amp; 2 hrs/lv
                       {savantSchool && !savantIs2024 ? ` · ½ for ${savantSchool}` : ''}
                     </span>
-                  </div>
-                  {wizMaxLv > 1 && (
-                    <div className="flex flex-wrap gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setPlayCopyLevelFilter('all')}
-                        className={`rounded px-2 py-0.5 text-[10px] font-medium transition ${
-                          effectivePlayCopyLv === 'all'
-                            ? 'bg-zinc-100 text-zinc-950'
-                            : 'bg-zinc-950 text-zinc-400 hover:text-zinc-200'
-                        }`}
-                      >
-                        All
-                      </button>
-                      {Array.from({ length: wizMaxLv }, (_, i) => i + 1).map((lv) => (
-                        <button
-                          key={`play-copy-lv-${lv}`}
-                          type="button"
-                          onClick={() => setPlayCopyLevelFilter(lv)}
-                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition ${
-                            effectivePlayCopyLv === lv
-                              ? 'bg-zinc-100 text-zinc-950'
-                              : 'bg-zinc-950 text-zinc-400 hover:text-zinc-200'
-                          }`}
-                        >
-                          L{lv}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
-                    <input
-                      type="text"
-                      value={playCopySearch}
-                      onChange={(e) => setPlayCopySearch(e.target.value)}
-                      placeholder="Search Wizard spells to transcribe from scroll or book..."
-                      className="w-full rounded-md border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                    />
-                  </div>
-                  <div className="max-h-40 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
-                    {playCopyResults.length === 0 ? (
-                      <p className="py-3 text-center text-[11px] text-zinc-500">
-                        No matching Wizard spells available to copy.
-                      </p>
-                    ) : (
-                      playCopyResults.slice(0, 40).map((sp) => (
-                        <div
-                          key={`play-copy-${sp.id}`}
-                          className="flex items-center justify-between gap-2 py-1.5 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-[10px] text-zinc-500">
-                                L{sp.level}
-                              </span>
-                              <span className="truncate text-zinc-200">{sp.name}</span>
-                              {sp.ritual && (
-                                <span className="rounded border border-zinc-800 px-1 font-mono text-[9px] text-zinc-400">
-                                  Ritual
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[10px] text-zinc-500">
-                              {sp.school} · {sp.castingTime}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => onAddCopiedSpell(sp.id)}
-                            className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
-                          >
-                            <Plus className="h-3 w-3" />
-                            Copy
-                          </button>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
+                  }
+                  onSelectSpell={(sp) => onAddCopiedSpell(sp.id)}
+                />
               )}
 
               {filteredOriginSpellbook.length === 0 ? (

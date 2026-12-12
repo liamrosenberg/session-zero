@@ -14,7 +14,6 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
-  Search,
   Skull,
   Tag,
   Trash2,
@@ -33,19 +32,16 @@ import type {
   InitiativeState,
 } from '../types/campaign';
 import type { CharacterSheet } from '../types/character';
-import type { MonsterIndexEntry, MonsterStatBlock } from '../types/monster';
+import type { MonsterIndexEntry } from '../types/monster';
 import { canEditCharacter, type StoredCharacterRecord } from '../persistence/storage';
 import { generateCharacterId } from '../data/defaultCharacter';
-import {
-  loadMonsterIndex,
-  loadMonsterStatBlock,
-  rollMonsterHpFormula,
-} from '../data/monsters';
-import { buildBestiarySourceSet, isSourceAllowed } from '../data/sources';
+import { rollMonsterHpFormula } from '../data/monsters';
 import { sortCombatants } from '../persistence/campaigns';
+import { useMonsterIndex } from '../hooks/useMonsterIndex';
+import { useLazyMonsterStatBlock } from '../hooks/useLazyMonsterStatBlock';
+import { MonsterSearchPicker } from './shared/MonsterSearchPicker';
 import { STANDARD_CONDITIONS, formatSigned } from '../engine/constants';
 import { applyHpDelta, type CharacterVitalsAction } from '../engine/vitals';
-import { filterAndRankBySearch } from '../utils/search';
 import { DmPartyOverviewStrip } from './DmPartyOverviewStrip';
 
 const MonsterStatBlockPanel = lazy(() =>
@@ -245,24 +241,20 @@ export function InitiativeTracker({
   // Add Monster / NPC inline form state
   const [addMonsterMode, setAddMonsterMode] = useState<'bestiary' | 'custom'>('bestiary');
   const [monsterPickerOpen, setMonsterPickerOpen] = useState(false);
-  const [monsterIndex, setMonsterIndex] = useState<MonsterIndexEntry[] | null>(null);
-  const [monsterIndexLoading, setMonsterIndexLoading] = useState(false);
-  const [monsterIndexError, setMonsterIndexError] = useState<string | null>(null);
   const [monsterQuery, setMonsterQuery] = useState('');
   const [monsterCount, setMonsterCount] = useState('1');
   const [monsterHpMode, setMonsterHpMode] = useState<'avg' | 'roll'>('avg');
   const [showAllMonsterSources, setShowAllMonsterSources] = useState(false);
   const [selectedMonster, setSelectedMonster] = useState<MonsterIndexEntry | null>(null);
   // DM-Only Monster Stat Block Side Panel state
-  const [activeStatBlockTarget, setActiveStatBlockTarget] = useState<{
-    combatantId: string;
-    combatantName: string;
-    monsterId: string;
-  } | null>(null);
-  const [activeStatBlock, setActiveStatBlock] = useState<MonsterStatBlock | null>(null);
-  const [statBlockLoading, setStatBlockLoading] = useState(false);
-  const [statBlockError, setStatBlockError] = useState<string | null>(null);
-  const statBlockReqSeqRef = useRef(0);
+  const {
+    activeTarget: activeStatBlockTarget,
+    statBlock: activeStatBlock,
+    loading: statBlockLoading,
+    error: statBlockError,
+    openStatBlock,
+    closeStatBlock,
+  } = useLazyMonsterStatBlock<{ key: string; combatantName: string; monsterId: string }>();
 
   const [npcName, setNpcName] = useState('');
   const [npcInit, setNpcInit] = useState('10');
@@ -337,7 +329,7 @@ export function InitiativeTracker({
   useEffect(() => {
     if (!activeStatBlockTarget) return;
     if (canEdit) return;
-    const combatant = combatants.find((c) => c.id === activeStatBlockTarget.combatantId);
+    const combatant = combatants.find((c) => c.id === activeStatBlockTarget.key);
     const stillAllowed = Boolean(
       isVisibleToPlayers &&
         combatant &&
@@ -346,11 +338,9 @@ export function InitiativeTracker({
         sharedCompanionMonsterIds.has(combatant.monsterId)
     );
     if (!stillAllowed) {
-      setActiveStatBlockTarget(null);
-      setActiveStatBlock(null);
-      setStatBlockError(null);
+      closeStatBlock();
     }
-  }, [canEdit, isVisibleToPlayers, combatants, sharedCompanionMonsterIds, activeStatBlockTarget]);
+  }, [canEdit, isVisibleToPlayers, combatants, sharedCompanionMonsterIds, activeStatBlockTarget, closeStatBlock]);
 
   // Close Add Companions modal on Escape or if edit permissions drop
   useEffect(() => {
@@ -366,82 +356,29 @@ export function InitiativeTracker({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [companionsModalOpen, canEdit]);
 
-  const allowedSourceSet = useMemo(
-    () => buildBestiarySourceSet(campaign.allowed_sources),
-    [campaign.allowed_sources]
-  );
-
-  const ensureMonsterIndexLoaded = () => {
-    if (!canEdit || monsterIndex !== null || monsterIndexLoading) return;
-    setMonsterIndexLoading(true);
-    setMonsterIndexError(null);
-    void loadMonsterIndex()
-      .then((list) => {
-        setMonsterIndex(list);
-      })
-      .catch((err) => {
-        setMonsterIndexError(
-          err instanceof Error ? err.message : 'Failed to load monster index.'
-        );
-      })
-      .finally(() => {
-        setMonsterIndexLoading(false);
-      });
-  };
-
-  const filteredMonsters = useMemo(() => {
-    if (!monsterPickerOpen || !monsterIndex) return [];
-    const enforceSources = Boolean(allowedSourceSet && !showAllMonsterSources);
-    const sourcePool = enforceSources && allowedSourceSet
-      ? monsterIndex.filter((m) => isSourceAllowed(m.source, allowedSourceSet))
-      : monsterIndex;
-
-    return filterAndRankBySearch(sourcePool, monsterQuery, (m) => m.name, {
-      getSecondary: (m) => `${m.type} ${m.size} ${m.source}`,
-      getDomainScore: (m, rawLower) => {
-        const crQuery = rawLower.startsWith('cr ') ? rawLower.slice(3).trim() : rawLower;
-        if (m.cr.toLowerCase() === crQuery || `cr ${m.cr.toLowerCase()}` === rawLower) return 480;
-        if (m.source.toLowerCase() === rawLower) return 380;
-        return -1;
-      },
-      limit: 40,
-    });
-  }, [monsterPickerOpen, monsterIndex, monsterQuery, allowedSourceSet, showAllMonsterSources]);
+  const {
+    monsters: monsterIndex,
+    filteredMonsters,
+    loading: monsterIndexLoading,
+    error: monsterIndexError,
+    allowedSourceSet,
+  } = useMonsterIndex({
+    enabled: canEdit && (monsterPickerOpen || companionsModalOpen),
+    allowedSources: campaign.allowed_sources,
+    ignoreSourceFilter: showAllMonsterSources,
+    search: monsterQuery,
+    limit: monsterPickerOpen ? 40 : 0,
+  });
 
   const openMonsterStatBlockPanel = (
     targetKey: string,
     displayName: string,
     targetMonsterId: string
   ) => {
-    if (activeStatBlockTarget?.combatantId === targetKey) {
-      setActiveStatBlockTarget(null);
-      return;
-    }
-    setActiveStatBlockTarget({
-      combatantId: targetKey,
-      combatantName: displayName,
-      monsterId: targetMonsterId,
-    });
-    setStatBlockLoading(true);
-    setStatBlockError(null);
-    const reqId = statBlockReqSeqRef.current + 1;
-    statBlockReqSeqRef.current = reqId;
-
-    void loadMonsterStatBlock(targetMonsterId)
-      .then((block) => {
-        if (statBlockReqSeqRef.current !== reqId) return;
-        setActiveStatBlock(block);
-      })
-      .catch((err) => {
-        if (statBlockReqSeqRef.current !== reqId) return;
-        setActiveStatBlock(null);
-        setStatBlockError(err instanceof Error ? err.message : 'Failed to load stat block.');
-      })
-      .finally(() => {
-        if (statBlockReqSeqRef.current === reqId) {
-          setStatBlockLoading(false);
-        }
-      });
+    openStatBlock(
+      { key: targetKey, combatantName: displayName, monsterId: targetMonsterId },
+      { toggle: true }
+    );
   };
 
   const handleOpenMonsterStatBlock = (combatant: InitiativeCombatant) => {
@@ -909,7 +846,6 @@ export function InitiativeTracker({
 
   const handleOpenAddCompanionsModal = () => {
     if (!canEdit || campaignCompanions.length === 0) return;
-    ensureMonsterIndexLoaded();
     const notInInit = campaignCompanions
       .filter((c) => !companionInInitiativeSet.has(c.id))
       .map((c) => c.id);
@@ -1249,8 +1185,8 @@ export function InitiativeTracker({
     } else if (nextActive >= next.length) {
       nextActive = 0;
     }
-    if (activeStatBlockTarget?.combatantId === id) {
-      setActiveStatBlockTarget(null);
+    if (activeStatBlockTarget?.key === id) {
+      closeStatBlock();
     }
     onUpdateInitiative({
       ...initState,
@@ -1262,7 +1198,7 @@ export function InitiativeTracker({
 
   const handleClearMonsters = () => {
     if (!canEdit) return;
-    setActiveStatBlockTarget(null);
+    closeStatBlock();
     const remaining = combatants.filter(
       (c) => resolveCombatantRole(c, resolveLinkedRoster(c), resolveLinkedCompanion(c)) !== 'monster'
     );
@@ -1274,7 +1210,7 @@ export function InitiativeTracker({
     if (combatants.length > 0 && !window.confirm('Reset combat and clear all combatants?')) {
       return;
     }
-    setActiveStatBlockTarget(null);
+    closeStatBlock();
     onUpdateInitiative({ round: 1, activeIndex: 0, combatants: [], ...visibilityField });
   };
 
@@ -1799,7 +1735,6 @@ export function InitiativeTracker({
                   onClick={() => {
                     setAddMonsterMode('bestiary');
                     setMonsterPickerOpen(true);
-                    ensureMonsterIndexLoaded();
                   }}
                   className={`rounded px-2 py-0.5 font-medium transition ${
                     addMonsterMode === 'bestiary'
@@ -1830,225 +1765,170 @@ export function InitiativeTracker({
           </div>
 
           {addMonsterMode === 'bestiary' ? (
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-[220px] flex-1">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-                  <input
-                    type="text"
-                    value={monsterQuery}
-                    onFocus={() => {
-                      setMonsterPickerOpen(true);
-                      ensureMonsterIndexLoaded();
-                    }}
-                    onChange={(e) => {
-                      setMonsterQuery(e.target.value);
-                      setMonsterPickerOpen(true);
-                      ensureMonsterIndexLoaded();
-                    }}
-                    placeholder="Search monster by name, CR (e.g. 1/4, CR 5), or type (e.g. undead)..."
-                    aria-label="Search 5etools monsters"
-                    className="w-full rounded-md border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-7 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                  />
-                  {monsterQuery && (
+            <MonsterSearchPicker
+              monsters={filteredMonsters}
+              loading={monsterIndexLoading}
+              error={monsterIndexError}
+              query={monsterQuery}
+              onQueryChange={(next) => {
+                setMonsterQuery(next);
+                setMonsterPickerOpen(true);
+              }}
+              onSearchFocus={() => setMonsterPickerOpen(true)}
+              placeholder="Search monster by name, CR (e.g. 1/4, CR 5), or type (e.g. undead)..."
+              searchAriaLabel="Search 5etools monsters"
+              showClearButton
+              hasSourceFilter={Boolean(allowedSourceSet)}
+              showAllSources={showAllMonsterSources}
+              onToggleShowAllSources={() => setShowAllMonsterSources((v) => !v)}
+              sourceFilterTitle={
+                showAllMonsterSources
+                  ? 'Showing monsters from all sourcebooks — click to filter by campaign sources'
+                  : 'Filtered to campaign allowed sourcebooks — click to show all sources'
+              }
+              showList={monsterPickerOpen}
+              selectedMonsterId={selectedMonster?.id ?? null}
+              onSelectMonster={setSelectedMonster}
+              loadingLabel="Loading 5etools bestiary index..."
+              listMaxHeightClass="max-h-56"
+              inputClassName="w-full rounded-md border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+              listContainerClassName="overflow-y-auto rounded-lg border border-zinc-800/90 bg-zinc-950/80"
+              emptyLabel={
+                <>
+                  No matching monsters found.
+                  {allowedSourceSet && !showAllMonsterSources && (
+                    <>
+                      {' '}
+                      Try toggling <strong className="text-zinc-300">All Sources</strong>.
+                    </>
+                  )}
+                </>
+              }
+              toolbarExtras={
+                <>
+                  <div className="flex items-center gap-1">
+                    <label htmlFor="bestiary-qty" className="text-[10px] text-zinc-500">
+                      Qty
+                    </label>
+                    <input
+                      id="bestiary-qty"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={monsterCount}
+                      onChange={(e) => setMonsterCount(e.target.value)}
+                      className="w-14 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    />
+                  </div>
+                  <div
+                    className="inline-flex items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]"
+                    title="Choose Average HP or Roll HP formula for each monster"
+                  >
                     <button
                       type="button"
-                      onClick={() => setMonsterQuery('')}
-                      aria-label="Clear monster search"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
+                      onClick={() => setMonsterHpMode('avg')}
+                      className={`rounded px-2 py-1 font-medium transition ${
+                        monsterHpMode === 'avg'
+                          ? 'bg-zinc-100 text-zinc-950'
+                          : 'text-zinc-400 hover:text-zinc-100'
+                      }`}
                     >
-                      <X className="h-3.5 w-3.5" />
+                      Avg HP
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMonsterHpMode('roll')}
+                      className={`inline-flex items-center gap-1 rounded px-2 py-1 font-medium transition ${
+                        monsterHpMode === 'roll'
+                          ? 'bg-zinc-100 text-zinc-950'
+                          : 'text-zinc-400 hover:text-zinc-100'
+                      }`}
+                    >
+                      <Dices className="h-3 w-3" />
+                      Roll HP
+                    </button>
+                  </div>
+                  {monsterPickerOpen && (
+                    <button
+                      type="button"
+                      onClick={() => setMonsterPickerOpen(false)}
+                      className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-[10px] text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+                    >
+                      Hide List
                     </button>
                   )}
-                </div>
-
-                {/* Count input */}
-                <div className="flex items-center gap-1">
-                  <label htmlFor="bestiary-qty" className="text-[10px] text-zinc-500">
-                    Qty
-                  </label>
-                  <input
-                    id="bestiary-qty"
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={monsterCount}
-                    onChange={(e) => setMonsterCount(e.target.value)}
-                    className="w-14 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                  />
-                </div>
-
-                {/* HP Mode toggle (Avg vs Roll) */}
-                <div
-                  className="inline-flex items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]"
-                  title="Choose Average HP or Roll HP formula for each monster"
+                </>
+              }
+              betweenToolbarAndList={
+                selectedMonster && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-700 bg-zinc-950/90 px-3 py-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-zinc-100">{selectedMonster.name}</span>
+                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] text-zinc-400">
+                        {selectedMonster.source}
+                      </span>
+                      <span className="font-mono text-[11px] text-zinc-400">
+                        CR {selectedMonster.cr} · AC {selectedMonster.ac} · HP {selectedMonster.hp}
+                        {selectedMonster.hpFormula ? ` (${selectedMonster.hpFormula})` : ''} · Init{' '}
+                        {formatSigned(selectedMonster.dexMod)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleAddBestiaryMonster(selectedMonster)}
+                        className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Add{' '}
+                        {Math.max(1, Math.min(20, Math.floor(Number(monsterCount) || 1))) > 1
+                          ? `${Math.max(1, Math.min(20, Math.floor(Number(monsterCount) || 1)))}×`
+                          : ''}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMonster(null)}
+                        aria-label="Clear selected monster"
+                        className="rounded p-1 text-zinc-500 hover:text-zinc-200"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )
+              }
+              renderRowPrimary={(m) => (
+                <>
+                  <span className="font-medium text-zinc-100">{m.name}</span>
+                  <span className="rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-400">
+                    {m.source}
+                  </span>
+                  <span className="font-mono text-[10px] text-zinc-400">CR {m.cr}</span>
+                  <span className="truncate text-[11px] text-zinc-500">
+                    {m.size} {m.type}
+                  </span>
+                </>
+              )}
+              renderRowMetrics={(m) => (
+                <span className="hidden font-mono text-[10px] text-zinc-500 sm:inline">
+                  AC {m.ac} · HP {m.hp}
+                </span>
+              )}
+              renderRowActions={(m) => (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMonster(m);
+                    handleAddBestiaryMonster(m);
+                  }}
+                  title={`Add ${m.name} (${m.source}) to Initiative (${monsterHpMode === 'roll' ? 'Roll HP' : 'Avg HP'}, auto-roll Init)`}
+                  className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
                 >
-                  <button
-                    type="button"
-                    onClick={() => setMonsterHpMode('avg')}
-                    className={`rounded px-2 py-1 font-medium transition ${
-                      monsterHpMode === 'avg'
-                        ? 'bg-zinc-100 text-zinc-950'
-                        : 'text-zinc-400 hover:text-zinc-100'
-                    }`}
-                  >
-                    Avg HP
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMonsterHpMode('roll')}
-                    className={`inline-flex items-center gap-1 rounded px-2 py-1 font-medium transition ${
-                      monsterHpMode === 'roll'
-                        ? 'bg-zinc-100 text-zinc-950'
-                        : 'text-zinc-400 hover:text-zinc-100'
-                    }`}
-                  >
-                    <Dices className="h-3 w-3" />
-                    Roll HP
-                  </button>
-                </div>
-
-                {/* Campaign Sourcebook filter toggle */}
-                {allowedSourceSet && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllMonsterSources((v) => !v)}
-                    title={
-                      showAllMonsterSources
-                        ? 'Showing monsters from all sourcebooks — click to filter by campaign sources'
-                        : 'Filtered to campaign allowed sourcebooks — click to show all sources'
-                    }
-                    className={`rounded-md border px-2 py-1.5 font-mono text-[10px] font-medium transition ${
-                      showAllMonsterSources
-                        ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                        : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                    }`}
-                  >
-                    {showAllMonsterSources ? 'All Sources' : 'Campaign Sources'}
-                  </button>
-                )}
-
-                {monsterPickerOpen && (
-                  <button
-                    type="button"
-                    onClick={() => setMonsterPickerOpen(false)}
-                    className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-[10px] text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
-                  >
-                    Hide List
-                  </button>
-                )}
-              </div>
-
-              {/* Selected Monster Quick-Add Bar */}
-              {selectedMonster && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-700 bg-zinc-950/90 px-3 py-2 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-zinc-100">{selectedMonster.name}</span>
-                    <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] text-zinc-400">
-                      {selectedMonster.source}
-                    </span>
-                    <span className="font-mono text-[11px] text-zinc-400">
-                      CR {selectedMonster.cr} · AC {selectedMonster.ac} · HP {selectedMonster.hp}
-                      {selectedMonster.hpFormula ? ` (${selectedMonster.hpFormula})` : ''} · Init{' '}
-                      {formatSigned(selectedMonster.dexMod)}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleAddBestiaryMonster(selectedMonster)}
-                      className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white"
-                    >
-                      <Plus className="h-3 w-3" />
-                      Add {Math.max(1, Math.min(20, Math.floor(Number(monsterCount) || 1))) > 1
-                        ? `${Math.max(1, Math.min(20, Math.floor(Number(monsterCount) || 1)))}×`
-                        : ''}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedMonster(null)}
-                      aria-label="Clear selected monster"
-                      className="rounded p-1 text-zinc-500 hover:text-zinc-200"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
+                  <Plus className="h-3 w-3" />
+                  Add
+                </button>
               )}
-
-              {/* Search Results List (Lazy-loaded on first open) */}
-              {monsterPickerOpen && (
-                <div className="max-h-56 overflow-y-auto rounded-lg border border-zinc-800/90 bg-zinc-950/80">
-                  {monsterIndexLoading ? (
-                    <div className="py-6 text-center text-xs text-zinc-500">
-                      Loading 5etools bestiary index...
-                    </div>
-                  ) : monsterIndexError ? (
-                    <div className="py-5 text-center text-xs text-zinc-400">
-                      {monsterIndexError}
-                    </div>
-                  ) : filteredMonsters.length === 0 ? (
-                    <div className="py-5 text-center text-xs text-zinc-500">
-                      No matching monsters found.
-                      {allowedSourceSet && !showAllMonsterSources && (
-                        <>
-                          {' '}
-                          Try toggling <strong className="text-zinc-300">All Sources</strong>.
-                        </>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-zinc-800/60">
-                      {filteredMonsters.map((m) => {
-                        const isPicked = selectedMonster?.id === m.id;
-                        return (
-                          <div
-                            key={m.id}
-                            className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-xs transition ${
-                              isPicked ? 'bg-zinc-900/90' : 'hover:bg-zinc-900/50'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setSelectedMonster(m)}
-                              className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-left"
-                            >
-                              <span className="font-medium text-zinc-100">{m.name}</span>
-                              <span className="rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-400">
-                                {m.source}
-                              </span>
-                              <span className="font-mono text-[10px] text-zinc-400">
-                                CR {m.cr}
-                              </span>
-                              <span className="truncate text-[11px] text-zinc-500">
-                                {m.size} {m.type}
-                              </span>
-                            </button>
-                            <div className="flex shrink-0 items-center gap-2">
-                              <span className="hidden font-mono text-[10px] text-zinc-500 sm:inline">
-                                AC {m.ac} · HP {m.hp}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedMonster(m);
-                                  handleAddBestiaryMonster(m);
-                                }}
-                                title={`Add ${m.name} (${m.source}) to Initiative (${monsterHpMode === 'roll' ? 'Roll HP' : 'Avg HP'}, auto-roll Init)`}
-                                className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
-                              >
-                                <Plus className="h-3 w-3" />
-                                Add
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            />
           ) : (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-12">
               <div className="col-span-2 sm:col-span-4">
@@ -2243,7 +2123,7 @@ export function InitiativeTracker({
               const canEditRowHp = linkedRoster ? canEditLinkedPc(linkedRoster.record) : canEdit;
               const canViewStatBlock = canViewCombatantStatBlock(c);
               const isStatBlockSelected =
-                canViewStatBlock && activeStatBlockTarget?.combatantId === c.id;
+                canViewStatBlock && activeStatBlockTarget?.key === c.id;
               const conds = c.conditions ?? [];
               const availableConds = STANDARD_CONDITIONS.filter(
                 (sc) => !conds.includes(sc.name)
@@ -2913,7 +2793,7 @@ export function InitiativeTracker({
               statBlock={activeStatBlock}
               isLoading={statBlockLoading}
               error={statBlockError}
-              onClose={() => setActiveStatBlockTarget(null)}
+              onClose={closeStatBlock}
             />
           </Suspense>
         </div>
