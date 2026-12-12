@@ -37,19 +37,19 @@ export const ConditionQuickPopover = memo(function ConditionQuickPopover({
   const activeSet = new Set(activeConditions.map((c) => c.toLowerCase()));
 
   return (
-    <div ref={containerRef} className="relative inline-block">
+    <div ref={containerRef} className="relative inline-flex items-center">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={`Toggle conditions for ${combatantName}`}
-        className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.2 text-[10px] transition ${
+        className={`inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] leading-none transition ${
           open
             ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
             : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
         }`}
       >
-        <Plus className="h-2.5 w-2.5" />
+        <Plus className="h-2.5 w-2.5 shrink-0" />
         Cond
       </button>
 

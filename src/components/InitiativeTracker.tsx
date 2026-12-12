@@ -2388,11 +2388,11 @@ export function InitiativeTracker({
                           )}
                         </div>
 
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           {conds.map((cond) => (
                             <span
                               key={cond}
-                              className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 text-[10px] text-zinc-200"
+                              className="inline-flex h-6 items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 text-[11px] leading-none text-zinc-200"
                             >
                               {cond}
                               {canEdit && (
@@ -2403,7 +2403,7 @@ export function InitiativeTracker({
                                       conditions: conds.filter((x) => x !== cond),
                                     })
                                   }
-                                  className="text-zinc-500 hover:text-zinc-100"
+                                  className="inline-flex items-center text-zinc-500 hover:text-zinc-100"
                                 >
                                   <X className="h-2.5 w-2.5" />
                                 </button>
@@ -2430,7 +2430,7 @@ export function InitiativeTracker({
                                   ? 'Concentrating (click to drop)'
                                   : 'Mark as concentrating'
                               }
-                              className={`rounded border px-1.5 py-0.2 font-mono text-[10px] font-medium transition ${
+                              className={`inline-flex h-6 items-center rounded border px-2 font-mono text-[11px] font-medium leading-none transition ${
                                 isRowConcentrating
                                   ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
                                   : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
@@ -2440,7 +2440,7 @@ export function InitiativeTracker({
                             </button>
                           ) : (
                             c.concentrating && !displayConc && (
-                              <span className="rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-200">
+                              <span className="inline-flex h-6 items-center rounded border border-zinc-600 bg-zinc-900 px-2 font-mono text-[11px] leading-none text-zinc-200">
                                 Conc
                               </span>
                             )
@@ -2449,16 +2449,16 @@ export function InitiativeTracker({
                           {(c.tags ?? []).map((tag) => (
                             <span
                               key={tag.id}
-                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.2 text-[10px] ${
+                              className={`inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] leading-none ${
                                 tag.roundsRemaining === 0
                                   ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
                                   : 'border-zinc-700/90 bg-zinc-950 text-zinc-200'
                               }`}
                             >
-                              <Clock className="h-2.5 w-2.5 text-zinc-400" />
+                              <Clock className="h-2.5 w-2.5 shrink-0 text-zinc-400" />
                               <span>{tag.label}</span>
                               {tag.roundsRemaining !== null && (
-                                <span className="font-mono text-[9px] text-zinc-400">
+                                <span className="font-mono text-[10px] leading-none text-zinc-400">
                                   {tag.roundsRemaining}r
                                 </span>
                               )}
@@ -2467,7 +2467,7 @@ export function InitiativeTracker({
                                   type="button"
                                   aria-label={`Remove tag ${tag.label}`}
                                   onClick={() => handleRemoveCombatantTag(c.id, tag.id)}
-                                  className="text-zinc-500 hover:text-zinc-100"
+                                  className="inline-flex items-center text-zinc-500 hover:text-zinc-100"
                                 >
                                   <X className="h-2.5 w-2.5" />
                                 </button>
@@ -2487,13 +2487,13 @@ export function InitiativeTracker({
                                   setNewTagRounds('');
                                 }
                               }}
-                              className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.2 text-[10px] transition ${
+                              className={`inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] leading-none transition ${
                                 tagEditorForId === c.id
                                   ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
                                   : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
                               }`}
                             >
-                              <Tag className="h-2.5 w-2.5" />
+                              <Tag className="h-2.5 w-2.5 shrink-0" />
                               + Tag
                             </button>
                           )}
@@ -2522,10 +2522,12 @@ export function InitiativeTracker({
                                 }
                               }}
                               placeholder="Notes..."
-                              className="w-32 rounded border border-transparent bg-transparent px-1 py-0.2 text-[10px] text-zinc-400 outline-none hover:border-zinc-800 focus:border-zinc-700 focus:bg-zinc-950 focus:text-zinc-200"
+                              className="h-6 w-36 rounded border border-transparent bg-transparent px-1.5 text-xs leading-none text-zinc-400 outline-none hover:border-zinc-800 focus:border-zinc-700 focus:bg-zinc-950 focus:text-zinc-200"
                             />
                           ) : c.notes ? (
-                            <span className="text-[10px] text-zinc-400">{c.notes}</span>
+                            <span className="inline-flex h-6 items-center text-xs leading-none text-zinc-400">
+                              {c.notes}
+                            </span>
                           ) : null}
                         </div>
                       </div>
