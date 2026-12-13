@@ -155,7 +155,7 @@ export function TopBar({
   return (
     <header
       ref={headerRef}
-      className="sticky top-0 z-30 border-b border-zinc-800/90 bg-zinc-950/95 backdrop-blur-md"
+      className="sticky top-0 z-30 border-b border-zinc-800/90 bg-zinc-950/95 backdrop-blur-md print:hidden"
     >
       {/* Hidden file input for Import JSON (kept mounted outside dropdown) */}
       <input

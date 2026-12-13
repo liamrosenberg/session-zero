@@ -6,6 +6,7 @@ import {
   Download,
   Eye,
   Moon,
+  Printer,
   RotateCcw,
   Shield,
   Sparkles,
@@ -61,6 +62,7 @@ interface SheetVitalsHeaderProps {
   onRequestCharacterTransfer?: (toUsername: string) => Promise<boolean>;
   onCancelCharacterTransfer?: () => Promise<boolean>;
   onExportCharacter?: () => void;
+  onPrintSheet?: () => void;
   onToggleHeroicInspiration: () => void;
   onOpenShortRest: () => void;
   onLongRest: () => void;
@@ -102,6 +104,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
   onRequestCharacterTransfer,
   onCancelCharacterTransfer,
   onExportCharacter,
+  onPrintSheet,
   onToggleHeroicInspiration,
   onOpenShortRest,
   onLongRest,
@@ -266,7 +269,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
               </p>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5 print:hidden">
               <button
                 type="button"
                 onClick={() => setWildShapeBannerStatOpen((v) => !v)}
@@ -314,7 +317,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
 
       {/* Editorial Header + Rest Controls + Vitals + HP/Death Saves/Hit Dice/Conditions + Abilities */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800/80 pb-4 sm:gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800/80 pb-4 sm:gap-4 print:hidden">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="min-w-0 break-words text-xl font-semibold tracking-tight text-zinc-50 sm:text-2xl">
@@ -365,6 +368,17 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                 >
                   <Download className="h-3 w-3" />
                   <span>Export</span>
+                </button>
+              )}
+              {onPrintSheet && (
+                <button
+                  type="button"
+                  onClick={onPrintSheet}
+                  title="Print or save character sheet as PDF"
+                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 print:hidden"
+                >
+                  <Printer className="h-3 w-3" />
+                  <span>Print / PDF</span>
                 </button>
               )}
             </div>
@@ -461,7 +475,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
         </div>
 
         {/* Combat Vitals Strip */}
-        <div className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-zinc-800/90 bg-zinc-800/80 sm:grid-cols-5">
+        <div className="print-grid-frame mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-zinc-800/90 bg-zinc-800/80 sm:grid-cols-5 print:mt-0 print:grid-cols-5">
           <div title={sheet.acFormula} className="bg-zinc-950 p-3">
             <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
               <span>Armor Class</span>
@@ -562,7 +576,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
         </div>
 
         {/* Live HP, Temp HP, Damage & Heal Control Bar */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2 text-xs">
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2 text-xs print:hidden">
           {readOnly ? (
             <>
               <div className="flex flex-wrap items-center gap-4 text-[11px] text-zinc-400">
@@ -774,102 +788,102 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
 
         {/* Death Saves + Hit Dice Row */}
         <div
-          className={`mt-2 grid grid-cols-1 gap-2 ${
+          className={`mt-2 grid grid-cols-1 gap-2 print:grid-cols-2 ${
             !isPlayMode || isDying || hasDeathSaveMarks ? 'sm:grid-cols-2' : ''
           }`}
         >
-          {(!isPlayMode || isDying || hasDeathSaveMarks) && (
-            <div
-              className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11px] transition ${
-                isDying
-                  ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
-                  : 'border-zinc-800/80 bg-zinc-950/60 text-zinc-400'
-              }`}
-            >
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-medium uppercase tracking-wider text-[10px] text-zinc-500">
-                    Death Saves
+          <div
+            className={`${
+              !isPlayMode || isDying || hasDeathSaveMarks ? 'flex' : 'hidden print:flex'
+            } flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11px] transition ${
+              isDying
+                ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
+                : 'border-zinc-800/80 bg-zinc-950/60 text-zinc-400'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <span className="font-medium uppercase tracking-wider text-[10px] text-zinc-500">
+                  Death Saves
+                </span>
+                {sheet.deathSaveMeta.badges.map((badge) => (
+                  <span
+                    key={badge.label}
+                    title={badge.title}
+                    className={`rounded border bg-zinc-900 px-1 font-mono text-[9px] ${
+                      badge.emphasis
+                        ? 'border-zinc-500 text-zinc-100'
+                        : 'border-zinc-600 text-zinc-200'
+                    }`}
+                  >
+                    {badge.label}
                   </span>
-                  {sheet.deathSaveMeta.badges.map((badge) => (
-                    <span
-                      key={badge.label}
-                      title={badge.title}
-                      className={`rounded border bg-zinc-900 px-1 font-mono text-[9px] ${
-                        badge.emphasis
-                          ? 'border-zinc-500 text-zinc-100'
-                          : 'border-zinc-600 text-zinc-200'
-                      }`}
-                    >
-                      {badge.label}
-                    </span>
-                  ))}
-                </div>
-
-                <div className="flex items-center gap-1" title="Successes">
-                  <span className="text-[10px] text-zinc-500">S</span>
-                  {[0, 1, 2].map((i) => {
-                    const filled = i < sheet.state.deathSaves.successes;
-                    return (
-                      <button
-                        key={`s-${i}`}
-                        type="button"
-                        disabled={readOnly}
-                        onClick={() => !readOnly && onToggleDeathSave('successes', i)}
-                        aria-label={`Death save success ${i + 1}`}
-                        className={`h-3 w-3 rounded-full border transition ${
-                          readOnly ? 'cursor-default' : ''
-                        } ${
-                          filled
-                            ? 'border-zinc-100 bg-zinc-100'
-                            : readOnly
-                              ? 'border-zinc-600 bg-transparent'
-                              : 'border-zinc-600 bg-transparent hover:border-zinc-400'
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center gap-1" title="Failures">
-                  <span className="text-[10px] text-zinc-500">F</span>
-                  {[0, 1, 2].map((i) => {
-                    const filled = i < sheet.state.deathSaves.failures;
-                    return (
-                      <button
-                        key={`f-${i}`}
-                        type="button"
-                        disabled={readOnly}
-                        onClick={() => !readOnly && onToggleDeathSave('failures', i)}
-                        aria-label={`Death save failure ${i + 1}`}
-                        className={`h-3 w-3 rounded-[2px] border transition ${
-                          readOnly ? 'cursor-default' : ''
-                        } ${
-                          filled
-                            ? 'border-zinc-300 bg-zinc-500'
-                            : readOnly
-                              ? 'border-zinc-700 bg-transparent'
-                              : 'border-zinc-700 bg-transparent hover:border-zinc-500'
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
+                ))}
               </div>
 
-              {!readOnly && hasDeathSaveMarks && (
-                <button
-                  type="button"
-                  onClick={onResetDeathSaves}
-                  title="Reset death saves"
-                  className="inline-flex items-center gap-1 text-[10px] text-zinc-500 hover:text-zinc-200"
-                >
-                  <RotateCcw className="h-2.5 w-2.5" />
-                  Reset
-                </button>
-              )}
+              <div className="flex items-center gap-1" title="Successes">
+                <span className="text-[10px] text-zinc-500">S</span>
+                {[0, 1, 2].map((i) => {
+                  const filled = i < sheet.state.deathSaves.successes;
+                  return (
+                    <button
+                      key={`s-${i}`}
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => !readOnly && onToggleDeathSave('successes', i)}
+                      aria-label={`Death save success ${i + 1}`}
+                      className={`h-3 w-3 rounded-full border transition ${
+                        readOnly ? 'cursor-default' : ''
+                      } ${
+                        filled
+                          ? 'print-pip-filled border-zinc-100 bg-zinc-100'
+                          : readOnly
+                            ? 'print-pip-empty border-zinc-600 bg-transparent'
+                            : 'print-pip-empty border-zinc-600 bg-transparent hover:border-zinc-400'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1" title="Failures">
+                <span className="text-[10px] text-zinc-500">F</span>
+                {[0, 1, 2].map((i) => {
+                  const filled = i < sheet.state.deathSaves.failures;
+                  return (
+                    <button
+                      key={`f-${i}`}
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() => !readOnly && onToggleDeathSave('failures', i)}
+                      aria-label={`Death save failure ${i + 1}`}
+                      className={`h-3 w-3 rounded-[2px] border transition ${
+                        readOnly ? 'cursor-default' : ''
+                      } ${
+                        filled
+                          ? 'print-pip-filled border-zinc-300 bg-zinc-500'
+                          : readOnly
+                            ? 'print-pip-empty border-zinc-700 bg-transparent'
+                            : 'print-pip-empty border-zinc-700 bg-transparent hover:border-zinc-500'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
             </div>
-          )}
+
+            {!readOnly && hasDeathSaveMarks && (
+              <button
+                type="button"
+                onClick={onResetDeathSaves}
+                title="Reset death saves"
+                className="inline-flex items-center gap-1 text-[10px] text-zinc-500 hover:text-zinc-200 print:hidden"
+              >
+                <RotateCcw className="h-2.5 w-2.5" />
+                Reset
+              </button>
+            )}
+          </div>
 
           {/* Hit Dice Spending */}
           <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-3 py-2 text-[11px]">
@@ -893,7 +907,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                           ? 'View only'
                           : `Spend 1 ${pool.die} Hit Die manually (no healing)`
                       }
-                      className="inline-flex h-4 w-4 items-center justify-center rounded border border-zinc-800 bg-zinc-950 text-[11px] leading-none text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-30"
+                      className="inline-flex h-4 w-4 items-center justify-center rounded border border-zinc-800 bg-zinc-950 text-[11px] leading-none text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-30 print:hidden"
                     >
                       −
                     </button>
@@ -911,7 +925,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                           ? 'View only'
                           : `Restore 1 ${pool.die} Hit Die manually (no healing)`
                       }
-                      className="inline-flex h-4 w-4 items-center justify-center rounded border border-zinc-800 bg-zinc-950 text-[11px] leading-none text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-30"
+                      className="inline-flex h-4 w-4 items-center justify-center rounded border border-zinc-800 bg-zinc-950 text-[11px] leading-none text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-30 print:hidden"
                     >
                       +
                     </button>
@@ -923,7 +937,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                   type="button"
                   disabled={totalRemainingHitDice <= 0}
                   onClick={() => setShowSpendHitDie((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-600 disabled:opacity-40"
+                  className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-600 disabled:opacity-40 print:hidden"
                 >
                   <Dices className="h-3 w-3" />
                   Spend
@@ -932,7 +946,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
             </div>
 
             {!readOnly && showSpendHitDie && activePool && (
-              <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-zinc-800/70 pt-2">
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-zinc-800/70 pt-2 print:hidden">
                 {sheet.hitDicePools.length > 1 && (
                   <select
                     value={activePool.die}
@@ -991,7 +1005,13 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
         </div>
 
         {/* Conditions & Exhaustion Strip */}
-        <div className="mt-2 rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-3 py-2 text-xs">
+        <div
+          className={`mt-2 rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-3 py-2 text-xs ${
+            sheet.state.conditions.length === 0 && sheet.state.exhaustion === 0
+              ? 'print:hidden'
+              : ''
+          }`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
@@ -1005,7 +1025,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                   onChange={(e) => {
                     if (e.target.value) onAddCondition(e.target.value);
                   }}
-                  className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300 outline-none hover:border-zinc-700"
+                  className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300 outline-none hover:border-zinc-700 print:hidden"
                 >
                   <option value="">+ Condition</option>
                   {availableConditions.map((c) => (
@@ -1048,7 +1068,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                           if (isSelected) setSelectedConditionInfo(null);
                         }}
                         aria-label={`Remove ${condName}`}
-                        className="text-zinc-500 hover:text-zinc-100"
+                        className="text-zinc-500 hover:text-zinc-100 print:hidden"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -1080,7 +1100,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                     type="button"
                     disabled={sheet.state.exhaustion <= 0}
                     onClick={() => onSetExhaustion(sheet.state.exhaustion - 1)}
-                    className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                    className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 print:hidden"
                   >
                     −
                   </button>
@@ -1095,7 +1115,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                     type="button"
                     disabled={sheet.state.exhaustion >= 6}
                     onClick={() => onSetExhaustion(sheet.state.exhaustion + 1)}
-                    className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                    className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 print:hidden"
                   >
                     +
                   </button>

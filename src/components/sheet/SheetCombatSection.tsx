@@ -203,7 +203,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
             <button
               type="button"
               onClick={() => setShowAddResource((v) => !v)}
-              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 print:hidden"
             >
               <Plus className="h-3 w-3" />
               Add Resource
@@ -229,7 +229,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               setNewResRecharge('long');
               setShowAddResource(false);
             }}
-            className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs"
+            className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs print:hidden"
           >
             <input
               type="text"
@@ -320,7 +320,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                           type="button"
                           disabled={res.remaining <= 0}
                           onClick={() => onSetResourceExpended(res.id, res.expended + 1)}
-                          className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                          className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 print:hidden"
                         >
                           −
                         </button>
@@ -343,7 +343,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                           type="button"
                           disabled={res.remaining >= res.max}
                           onClick={() => onSetResourceExpended(res.id, Math.max(0, res.expended - 1))}
-                          className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                          className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 print:hidden"
                         >
                           +
                         </button>
@@ -370,7 +370,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                                     ? 'Rage uses are already at maximum'
                                     : 'Expend Persistent Rage (1/LR, when rolling Initiative) to immediately restore all Rage uses'
                               }
-                              className="rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-100 transition hover:border-zinc-400 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
+                              className="rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-100 transition hover:border-zinc-400 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40 print:hidden"
                             >
                               Restore All Rages
                             </button>
@@ -400,10 +400,10 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                                 readOnly ? 'cursor-default' : ''
                               } ${
                                 isExpended
-                                  ? 'border-zinc-700 bg-zinc-800/80'
+                                  ? 'print-pip-filled border-zinc-700 bg-zinc-800/80'
                                   : readOnly
-                                    ? 'border-zinc-300 bg-zinc-100'
-                                    : 'border-zinc-300 bg-zinc-100 hover:bg-white'
+                                    ? 'print-pip-empty border-zinc-300 bg-zinc-100'
+                                    : 'print-pip-empty border-zinc-300 bg-zinc-100 hover:bg-white'
                               }`}
                             />
                           );
@@ -518,7 +518,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                                 current: Math.max(0, cres.current - 1),
                               })
                             }
-                            className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                            className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 print:hidden"
                           >
                             −
                           </button>
@@ -534,7 +534,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                                 current: Math.min(cres.max, cres.current + 1),
                               })
                             }
-                            className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30"
+                            className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 print:hidden"
                           >
                             +
                           </button>
@@ -569,10 +569,10 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                                 readOnly ? 'cursor-default' : ''
                               } ${
                                 isExpended
-                                  ? 'border-zinc-700 bg-zinc-800/80'
+                                  ? 'print-pip-filled border-zinc-700 bg-zinc-800/80'
                                   : readOnly
-                                    ? 'border-zinc-300 bg-zinc-100'
-                                    : 'border-zinc-300 bg-zinc-100 hover:bg-white'
+                                    ? 'print-pip-empty border-zinc-300 bg-zinc-100'
+                                    : 'print-pip-empty border-zinc-300 bg-zinc-100 hover:bg-white'
                               }`}
                             />
                           );
@@ -591,7 +591,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                             setEditResRecharge(cres.recharge);
                           }}
                           title="Edit custom resource"
-                          className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
+                          className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100 print:hidden"
                         >
                           <Pencil className="h-3 w-3" />
                         </button>
@@ -599,7 +599,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                           type="button"
                           onClick={() => onDeleteCustomResource(cres.id)}
                           title="Delete custom resource"
-                          className="rounded p-0.5 text-zinc-600 hover:bg-zinc-800 hover:text-zinc-200"
+                          className="rounded p-0.5 text-zinc-600 hover:bg-zinc-800 hover:text-zinc-200 print:hidden"
                         >
                           <X className="h-3 w-3" />
                         </button>
@@ -647,7 +647,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               (b) => b.category === 'party' && !b.active
             );
             return (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 print:hidden">
                 {visibleBuffs.map((buff) => (
                   <button
                     key={buff.id}
@@ -722,7 +722,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                   {activeWildShapeBlock?.speed ?? activeWildShapeForm.speed ?? '—'}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 print:hidden">
                 <button
                   type="button"
                   onClick={() => setWildShapeCombatStatOpen((v) => !v)}
@@ -802,7 +802,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               </div>
 
               {!readOnly && onIncrementRelentlessRageDc && (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 print:hidden">
                   <button
                     type="button"
                     onClick={onIncrementRelentlessRageDc}
@@ -835,7 +835,11 @@ export const SheetCombatSection = memo(function SheetCombatSection({
 
         {/* #15: 2024 Barbarian Reckless Attack & Brutal Strike Combat Bar */}
         {sheet.brutalStrikeMeta && (
-          <div className="mb-2.5 rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5">
+          <div
+            className={`mb-2.5 rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 ${
+              !sheet.brutalStrikeMeta.active ? 'print:hidden' : ''
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 <button

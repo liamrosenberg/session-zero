@@ -241,7 +241,7 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
             </select>
           )}
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 print:hidden">
           <button
             type="button"
             onClick={() => setRitualsOnly((v) => !v)}
@@ -448,10 +448,10 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                           readOnly ? 'cursor-default' : ''
                         } ${
                           isExpended
-                            ? 'border-zinc-700 bg-zinc-800/80'
+                            ? 'print-pip-filled border-zinc-700 bg-zinc-800/80'
                             : readOnly
-                              ? 'border-zinc-300 bg-zinc-100'
-                              : 'border-zinc-300 bg-zinc-100 hover:bg-white'
+                              ? 'print-pip-empty border-zinc-300 bg-zinc-100'
+                              : 'print-pip-empty border-zinc-300 bg-zinc-100 hover:bg-white'
                         }`}
                       />
                     );
@@ -498,10 +498,10 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                         readOnly ? 'cursor-default' : ''
                       } ${
                         isExpended
-                          ? 'border-zinc-700 bg-zinc-800/80'
+                          ? 'print-pip-filled border-zinc-700 bg-zinc-800/80'
                           : readOnly
-                            ? 'border-zinc-200 bg-zinc-100'
-                            : 'border-zinc-200 bg-zinc-100 hover:bg-white'
+                            ? 'print-pip-empty border-zinc-200 bg-zinc-100'
+                            : 'print-pip-empty border-zinc-200 bg-zinc-100 hover:bg-white'
                       }`}
                     />
                   );
@@ -688,7 +688,7 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
 
                   {/* Compact Origin Filter Pills */}
                   {displayedSpellbook.length > 0 && (
-                    <div className="inline-flex items-center rounded border border-zinc-800 bg-zinc-900/80 p-0.5 text-[10px]">
+                    <div className="inline-flex items-center rounded border border-zinc-800 bg-zinc-900/80 p-0.5 text-[10px] print:hidden">
                       {(
                         [
                           { id: 'all', label: `All (${displayedSpellbook.length})` },
@@ -725,7 +725,7 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                     <button
                       type="button"
                       onClick={() => setPlayCopySpellOpen((v) => !v)}
-                      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition print:hidden ${
                         playCopySpellOpen
                           ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
                           : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500 hover:text-white'
@@ -865,8 +865,8 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                                 sp.prepared
                                   ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
                                   : disablePrepare
-                                    ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-600'
-                                    : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                                    ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-600 print:hidden'
+                                    : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200 print:hidden'
                               }`}
                             >
                               {sp.prepared ? 'Prepared' : 'Prepare'}
@@ -877,7 +877,7 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                               type="button"
                               onClick={() => onRemoveCopiedSpell(sp.id)}
                               title={`Remove ${sp.name} from Copied Spells`}
-                              className="rounded p-0.5 text-zinc-600 transition hover:bg-zinc-800 hover:text-zinc-200"
+                              className="rounded p-0.5 text-zinc-600 transition hover:bg-zinc-800 hover:text-zinc-200 print:hidden"
                             >
                               <X className="h-3 w-3" />
                             </button>

@@ -87,8 +87,8 @@ export const ActionListRow = memo(function ActionListRow({
                       aria-label={`${action.name} use ${idx + 1} (${isUsed ? 'expended' : 'available'})`}
                       className={`h-3 w-3 rounded-sm border transition ${
                         isUsed
-                          ? 'border-zinc-700 bg-zinc-950'
-                          : 'border-zinc-300 bg-zinc-200'
+                          ? 'print-pip-filled border-zinc-700 bg-zinc-950'
+                          : 'print-pip-empty border-zinc-300 bg-zinc-200'
                       } ${readOnly ? 'cursor-default opacity-70' : 'hover:border-zinc-100'}`}
                     />
                   );

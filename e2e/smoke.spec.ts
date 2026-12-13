@@ -635,4 +635,93 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     expect(cancelBox!.x).toBeGreaterThanOrEqual(0);
     expect(cancelBox!.y + cancelBox!.height).toBeLessThanOrEqual(812);
   });
+
+  test('10. Print / Save-to-PDF (@media print): hides interactive chrome, renders print banner & full sheet with ink-friendly colors', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 816, height: 1056 });
+    await stubOfflineAndOpenStandalone(page, 'edit');
+
+    // Build a 2024 Wizard Lv 1 with a note so Combat, Skills, Spellcasting, Notes & Features all populate
+    await page.getByPlaceholder('Character name').fill('Elara Quill');
+    await page.getByRole('button', { name: '2024', exact: true }).click();
+    await page.getByLabel('Class 1', { exact: true }).selectOption('wizard-xphb');
+
+    // Add a Session Scratchpad note via Edit Mode Notes & RP
+    await page.getByRole('button', { name: /Notes & RP/i }).click();
+    const scratchpad = page.getByLabel('Session Scratchpad');
+    await scratchpad.fill('Met the Archmage in Waterdeep.');
+    await scratchpad.blur();
+
+    // Switch to Play Mode (starts on Combat tab) and confirm Print / PDF button is visible on screen
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Play$/i })
+      .click();
+    const printBtn = page.getByRole('button', { name: /Print \/ PDF/i });
+    await expect(printBtn).toBeVisible();
+
+    // Trigger beforeprint (expands all Play Mode tabs for printing) + emulate print media
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('beforeprint'));
+    });
+    await page.emulateMedia({ media: 'print' });
+
+    // Interactive chrome must be hidden in print
+    await expect(page.locator('header').filter({ hasText: 'Session Zero' })).toBeHidden();
+    await expect(printBtn).toBeHidden();
+    await expect(page.getByRole('button', { name: /Short Rest/i })).toBeHidden();
+    await expect(page.getByRole('button', { name: /Long Rest/i })).toBeHidden();
+    await expect(page.getByLabel('Damage or Heal amount')).toBeHidden();
+    await expect(page.getByRole('navigation', { name: 'Character sheet tabs' })).toBeHidden();
+
+    // Print-only Character Banner must be visible with character metadata
+    const printHeader = page.getByRole('region', { name: 'Printable character header' });
+    await expect(printHeader).toBeVisible();
+    await expect(printHeader).toContainText('Elara Quill');
+    await expect(printHeader).toContainText('Wizard 1');
+    await expect(printHeader).toContainText('2024 Rules');
+
+    // Full sheet sections must all render simultaneously despite being on the Combat tab
+    await expect(page.getByText('Armor Class').first()).toBeVisible();
+    await expect(page.getByText('Death Saves').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Skills (18)' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Spellcasting/i }).first()).toBeVisible();
+    await expect(page.locator('#rp-session-scratchpad')).toBeHidden();
+    await expect(
+      page.locator('.whitespace-pre-wrap', { hasText: 'Met the Archmage in Waterdeep.' })
+    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Features', exact: true })).toBeVisible();
+
+    // Verify ink-friendly light background, crisp dark text, and zero horizontal overflow
+    const printMetrics = await page.evaluate(() => {
+      const bodyBg = window.getComputedStyle(document.body).backgroundColor;
+      const heading = document.querySelector(
+        'header[aria-label="Printable character header"] h1'
+      );
+      const headingColor = heading ? window.getComputedStyle(heading).color : '';
+      return {
+        bodyBg,
+        headingColor,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        scrollHeight: document.documentElement.scrollHeight,
+      };
+    });
+
+    expect(printMetrics.bodyBg).toBe('rgb(255, 255, 255)');
+    expect(printMetrics.headingColor).toBe('rgb(17, 17, 17)');
+    expect(printMetrics.scrollWidth).toBeLessThanOrEqual(printMetrics.innerWidth + 1);
+    // Compact layout: a Lv 1 Wizard sheet should fit comfortably within 2-4 Letter pages (~960px printable height/page)
+    expect(printMetrics.scrollHeight).toBeGreaterThan(800);
+    expect(printMetrics.scrollHeight).toBeLessThan(4000);
+
+    // Restore screen media & afterprint cleanly
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('afterprint'));
+    });
+    await expect(printBtn).toBeVisible();
+    await expect(printHeader).toBeHidden();
+  });
 });

@@ -126,18 +126,36 @@ export function PlayModeNotesTab({
     </span>
   );
 
+  const hasBioContent = Boolean(
+    draft.personalityTraits.trim() ||
+      draft.ideals.trim() ||
+      draft.bonds.trim() ||
+      draft.flaws.trim() ||
+      draft.appearance.trim()
+  );
+  const hasAnyNotesContent = Boolean(
+    draft.sessionScratchpad.trim() ||
+      draft.activeQuests.trim() ||
+      draft.npcsAndFactions.trim() ||
+      hasBioContent
+  );
+
   return (
-    <div className={embedded ? 'space-y-3' : 'space-y-4'}>
+    <div
+      className={`${embedded ? 'space-y-3' : 'space-y-4'} ${
+        !hasAnyNotesContent ? 'print:hidden' : ''
+      }`}
+    >
       {/* Header & Auto-Save Indicator */}
       {embedded ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
           <p className="text-[11px] text-zinc-500">
             Track personality, appearance, backstory, quests, and session notes.
           </p>
           {statusBadge}
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3 print:hidden">
           <div className="flex items-center gap-2">
             <ScrollText className="h-4 w-4 text-zinc-400" />
             <div>
@@ -155,7 +173,7 @@ export function PlayModeNotesTab({
       )}
 
       {/* Session Scratchpad */}
-      <div className={cardClass}>
+      <div className={`${cardClass} ${!draft.sessionScratchpad.trim() ? 'print:hidden' : ''}`}>
         <label
           htmlFor="rp-session-scratchpad"
           className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400"
@@ -175,13 +193,22 @@ export function PlayModeNotesTab({
               ? 'No session notes recorded.'
               : 'Jot down clues, loot splits, tavern rumors, and session recaps...'
           }
-          className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
+          className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
         />
+        {draft.sessionScratchpad.trim() && (
+          <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+            {draft.sessionScratchpad}
+          </div>
+        )}
       </div>
 
       {/* Active Quests & NPCs / Factions */}
-      <div className={embedded ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-4 lg:grid-cols-2'}>
-        <div className={cardClass}>
+      <div
+        className={`${
+          embedded ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-4 lg:grid-cols-2'
+        } ${!draft.activeQuests.trim() && !draft.npcsAndFactions.trim() ? 'print:hidden' : ''}`}
+      >
+        <div className={`${cardClass} ${!draft.activeQuests.trim() ? 'print:hidden' : ''}`}>
           <label
             htmlFor="rp-active-quests"
             className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400"
@@ -201,11 +228,16 @@ export function PlayModeNotesTab({
                 ? 'No active quests recorded.'
                 : 'Current objectives, mysteries, leads, and promised rewards...'
             }
-            className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
+            className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
           />
+          {draft.activeQuests.trim() && (
+            <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+              {draft.activeQuests}
+            </div>
+          )}
         </div>
 
-        <div className={cardClass}>
+        <div className={`${cardClass} ${!draft.npcsAndFactions.trim() ? 'print:hidden' : ''}`}>
           <label
             htmlFor="rp-npcs-factions"
             className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400"
@@ -225,20 +257,25 @@ export function PlayModeNotesTab({
                 ? 'No NPCs or factions recorded.'
                 : 'Allies, patrons, rivals, merchants, guild standings...'
             }
-            className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
+            className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
           />
+          {draft.npcsAndFactions.trim() && (
+            <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+              {draft.npcsAndFactions}
+            </div>
+          )}
         </div>
       </div>
 
       {/* Character Bio */}
-      <div className={cardClass}>
+      <div className={`${cardClass} ${!hasBioContent ? 'print:hidden' : ''}`}>
         <div className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
           <BookOpen className="h-3.5 w-3.5 text-zinc-500" />
           Character Bio
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div>
+          <div className={!draft.personalityTraits.trim() ? 'print:hidden' : ''}>
             <label
               htmlFor="rp-personality"
               className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-500"
@@ -253,11 +290,16 @@ export function PlayModeNotesTab({
               onChange={(e) => handleChange('personalityTraits', e.target.value)}
               onBlur={flushPending}
               placeholder={readOnly ? '—' : 'Mannerisms, quirks, outlook...'}
-              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
+              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
             />
+            {draft.personalityTraits.trim() && (
+              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+                {draft.personalityTraits}
+              </div>
+            )}
           </div>
 
-          <div>
+          <div className={!draft.ideals.trim() ? 'print:hidden' : ''}>
             <label
               htmlFor="rp-ideals"
               className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-500"
@@ -272,11 +314,16 @@ export function PlayModeNotesTab({
               onChange={(e) => handleChange('ideals', e.target.value)}
               onBlur={flushPending}
               placeholder={readOnly ? '—' : 'Core principles, beliefs, ambitions...'}
-              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
+              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
             />
+            {draft.ideals.trim() && (
+              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+                {draft.ideals}
+              </div>
+            )}
           </div>
 
-          <div>
+          <div className={!draft.bonds.trim() ? 'print:hidden' : ''}>
             <label
               htmlFor="rp-bonds"
               className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-500"
@@ -293,11 +340,16 @@ export function PlayModeNotesTab({
               placeholder={
                 readOnly ? '—' : 'People, places, oaths, or relics that tie you to the world...'
               }
-              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
+              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
             />
+            {draft.bonds.trim() && (
+              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+                {draft.bonds}
+              </div>
+            )}
           </div>
 
-          <div>
+          <div className={!draft.flaws.trim() ? 'print:hidden' : ''}>
             <label
               htmlFor="rp-flaws"
               className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-500"
@@ -312,11 +364,16 @@ export function PlayModeNotesTab({
               onChange={(e) => handleChange('flaws', e.target.value)}
               onBlur={flushPending}
               placeholder={readOnly ? '—' : 'Weaknesses, secrets, vices, or fears...'}
-              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
+              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
             />
+            {draft.flaws.trim() && (
+              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+                {draft.flaws}
+              </div>
+            )}
           </div>
 
-          <div className="md:col-span-2">
+          <div className={`md:col-span-2 ${!draft.appearance.trim() ? 'print:hidden' : ''}`}>
             <label
               htmlFor="rp-appearance"
               className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-500"
@@ -333,8 +390,13 @@ export function PlayModeNotesTab({
               placeholder={
                 readOnly ? '—' : 'Age, height, build, distinctive scars, attire, voice...'
               }
-              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85"
+              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
             />
+            {draft.appearance.trim() && (
+              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+                {draft.appearance}
+              </div>
+            )}
           </div>
         </div>
       </div>

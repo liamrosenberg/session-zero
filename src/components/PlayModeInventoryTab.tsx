@@ -133,7 +133,7 @@ function InventoryItemRow({
         </div>
 
         {/* Interactive Controls */}
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5 print:hidden">
           {!readOnly && onToggleQuestItem && (
             <button
               type="button"
@@ -332,13 +332,13 @@ export function PlayModeInventoryTab({
                 return (
                   <div
                     key={i}
-                    className={`h-2 flex-1 rounded-full border transition ${
-                      over
-                        ? 'border-zinc-200 bg-zinc-300'
-                        : filled
-                          ? 'border-zinc-200 bg-zinc-100'
-                          : 'border-zinc-800 bg-zinc-950'
-                    }`}
+                      className={`h-2 flex-1 rounded-full border transition ${
+                        over
+                          ? 'print-pip-filled border-zinc-200 bg-zinc-300'
+                          : filled
+                            ? 'print-pip-filled border-zinc-200 bg-zinc-100'
+                            : 'print-pip-empty border-zinc-800 bg-zinc-950'
+                      }`}
                   />
                 );
               }
@@ -372,7 +372,11 @@ export function PlayModeInventoryTab({
       </div>
 
       {/* Quest / Key Items Section */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+      <div
+        className={`rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 ${
+          questItems.length === 0 ? 'print:hidden' : ''
+        }`}
+      >
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <h3 className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
             <KeyRound className="h-3.5 w-3.5 text-zinc-400" />
@@ -384,7 +388,7 @@ export function PlayModeInventoryTab({
             <button
               type="button"
               onClick={() => setShowAddQuest((v) => !v)}
-              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 print:hidden"
             >
               <Plus className="h-3 w-3" />
               Add Key Item
@@ -402,7 +406,7 @@ export function PlayModeInventoryTab({
               setQuestNote('');
               setShowAddQuest(false);
             }}
-            className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs"
+            className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs print:hidden"
           >
             <input
               type="text"

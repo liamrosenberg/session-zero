@@ -174,7 +174,7 @@ export function WildShapeKnownFormsSection({
                 ? `At max Known Forms (${limits.maxKnownForms}). Use Swap on an existing form to replace it.`
                 : 'Add a Beast to your Wild Shape Known Forms'
             }
-            className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 print:hidden"
           >
             <Plus className="h-3 w-3" />
             {pickerOpen ? 'Close Picker' : 'Add Beast Form'}
@@ -184,7 +184,7 @@ export function WildShapeKnownFormsSection({
 
       {/* Play Mode Transform Options */}
       {showTransformControls && !readOnly && knownForms.length > 0 && (
-        <div className="mt-2 flex flex-wrap items-center gap-3 text-[10px] text-zinc-400">
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-[10px] text-zinc-400 print:hidden">
           <label className="inline-flex cursor-pointer items-center gap-1.5">
             <input
               type="checkbox"
@@ -214,7 +214,7 @@ export function WildShapeKnownFormsSection({
 
       {/* Searchable Eligible Beast Picker */}
       {!readOnly && pickerOpen && (
-        <div className="mt-3 space-y-2 rounded-lg border border-zinc-700/80 bg-zinc-950/90 p-3">
+        <div className="mt-3 space-y-2 rounded-lg border border-zinc-700/80 bg-zinc-950/90 p-3 print:hidden">
           <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-300">
             <span>
               {swappingMonsterId
@@ -317,7 +317,7 @@ export function WildShapeKnownFormsSection({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1 print:hidden">
                     <button
                       type="button"
                       onClick={() => handleToggleStatBlock(form.monsterId, form.name)}

@@ -417,9 +417,13 @@ export function CampaignView({
   };
 
   return (
-    <div className="mx-auto max-w-[1640px] space-y-4 px-3 py-4 sm:px-5 sm:py-5">
+    <div className="mx-auto max-w-[1640px] space-y-4 px-3 py-4 sm:px-5 sm:py-5 print:p-0">
       {/* Campaign Header */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3 py-3 sm:px-4 sm:py-3.5">
+      <div
+        className={`rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3 py-3 sm:px-4 sm:py-3.5 ${
+          subTab === 'sheet' ? 'print:hidden' : ''
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5 sm:gap-3">
             <button

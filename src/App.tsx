@@ -4833,8 +4833,8 @@ export default function App() {
   const renderCharacterWorkspace = (readOnly: boolean) => {
     if (readOnly) {
       return (
-        <div className="mx-auto max-w-5xl space-y-4">
-          <div className="rounded-lg border border-zinc-700 bg-zinc-900/70 px-4 py-2.5 text-xs text-zinc-300">
+        <div className="mx-auto max-w-5xl space-y-4 print:max-w-none">
+          <div className="rounded-lg border border-zinc-700 bg-zinc-900/70 px-4 py-2.5 text-xs text-zinc-300 print:hidden">
             Viewing <strong className="text-zinc-100">@{character.ownerUsername}</strong>&apos;s
             character sheet (Read-only — only{' '}
             <span className="font-mono text-zinc-100">@{character.ownerUsername}</span>
@@ -4863,6 +4863,8 @@ export default function App() {
               layoutMode="play"
               readOnly
               campaignAllowedSources={activeCharacterCampaign?.allowed_sources ?? null}
+              campaignName={activeCharacterCampaign?.name ?? null}
+              playerUsername={character.ownerUsername ?? currentUsername}
               onExportCharacter={() => handleExportCharacter(character)}
               onToggleHeroicInspiration={NOOP}
               onToggleBuff={NOOP}
@@ -4898,7 +4900,7 @@ export default function App() {
 
     if (effectiveSheetMode === 'play') {
       return (
-        <div className="mx-auto max-w-5xl">
+        <div className="mx-auto max-w-5xl print:max-w-none">
           <Suspense
             fallback={
               <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
@@ -4918,6 +4920,8 @@ export default function App() {
             suggestedEditorPlayers={activeCampaignRosterPlayers}
             isShareBusy={isBusy}
             campaignAllowedSources={activeCharacterCampaign?.allowed_sources ?? null}
+            campaignName={activeCharacterCampaign?.name ?? null}
+            playerUsername={character.ownerUsername ?? currentUsername}
             notesAutoSaveStatus={
               autoSaveEnabled
                 ? autoSaveStatus === 'saving'
@@ -4995,8 +4999,8 @@ export default function App() {
     }
 
     return (
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-        <div className="lg:col-span-5">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12 print:block">
+        <div className="lg:col-span-5 print:hidden">
           <Suspense
             fallback={
               <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-6 text-center text-xs text-zinc-500">
@@ -5058,7 +5062,7 @@ export default function App() {
           </Suspense>
         </div>
 
-        <div className="lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-height,96px)+0.75rem)] lg:z-10 lg:max-h-[calc(100vh-var(--topbar-height,96px)-1.5rem)] lg:overflow-y-auto lg:pr-1">
+        <div className="lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-height,96px)+0.75rem)] lg:z-10 lg:max-h-[calc(100vh-var(--topbar-height,96px)-1.5rem)] lg:overflow-y-auto lg:pr-1 print:static print:col-span-12 print:max-h-none print:overflow-visible print:pr-0">
           <Suspense
             fallback={
               <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
@@ -5078,6 +5082,8 @@ export default function App() {
               suggestedEditorPlayers={activeCampaignRosterPlayers}
               isShareBusy={isBusy}
               campaignAllowedSources={activeCharacterCampaign?.allowed_sources ?? null}
+              campaignName={activeCharacterCampaign?.name ?? null}
+              playerUsername={character.ownerUsername ?? currentUsername}
               onUpdateCharacterEditors={(nextEditors) =>
                 handleUpdateCharacterEditors(character.id, nextEditors)
               }
@@ -5179,7 +5185,7 @@ export default function App() {
 
       {/* Incoming Character Ownership Transfers Banner */}
       {incomingTransfers.length > 0 && (
-        <div className="border-b border-zinc-800/90 bg-zinc-900/75">
+        <div className="border-b border-zinc-800/90 bg-zinc-900/75 print:hidden">
           <div className="mx-auto max-w-[1640px] space-y-2 px-3 py-2.5 sm:px-5">
             {incomingTransfers.map((rec) => {
               const fromUser = rec.data.pendingTransfer?.fromUsername ?? 'Unknown';

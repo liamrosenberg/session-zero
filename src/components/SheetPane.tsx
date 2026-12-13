@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Backpack,
   Compass,
@@ -51,6 +52,8 @@ interface SheetPaneProps {
   suggestedEditorPlayers?: string[];
   isShareBusy?: boolean;
   campaignAllowedSources?: string[] | null;
+  campaignName?: string | null;
+  playerUsername?: string | null;
   notesAutoSaveStatus?: 'idle' | 'saving' | 'saved';
   onUpdateCharacterEditors?: (editorUsernames: string[]) => Promise<boolean>;
   onRequestCharacterTransfer?: (toUsername: string) => Promise<boolean>;
@@ -129,6 +132,8 @@ export function SheetPane({
   suggestedEditorPlayers = [],
   isShareBusy = false,
   campaignAllowedSources = null,
+  campaignName = null,
+  playerUsername = null,
   notesAutoSaveStatus = 'idle',
   onUpdateCharacterEditors,
   onRequestCharacterTransfer,
@@ -186,6 +191,44 @@ export function SheetPane({
 }: SheetPaneProps) {
   const [playTab, setPlayTab] = useState<PlayModeTab>('all');
   const [shortRestOpen, setShortRestOpen] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
+
+  // Mount every populated sheet section synchronously before the browser snapshots the print layout
+  useEffect(() => {
+    const handleBeforePrint = () => {
+      flushSync(() => {
+        setIsPrinting(true);
+      });
+    };
+    const handleAfterPrint = () => {
+      setIsPrinting(false);
+    };
+    const printMediaQuery =
+      typeof window.matchMedia === 'function' ? window.matchMedia('print') : null;
+    const handlePrintMediaChange = (e: MediaQueryListEvent) => {
+      flushSync(() => {
+        setIsPrinting(e.matches);
+      });
+    };
+    if (printMediaQuery?.matches) {
+      setIsPrinting(true);
+    }
+    window.addEventListener('beforeprint', handleBeforePrint);
+    window.addEventListener('afterprint', handleAfterPrint);
+    printMediaQuery?.addEventListener?.('change', handlePrintMediaChange);
+    return () => {
+      window.removeEventListener('beforeprint', handleBeforePrint);
+      window.removeEventListener('afterprint', handleAfterPrint);
+      printMediaQuery?.removeEventListener?.('change', handlePrintMediaChange);
+    };
+  }, []);
+
+  const handlePrintSheet = useCallback(() => {
+    flushSync(() => {
+      setIsPrinting(true);
+    });
+    window.print();
+  }, []);
 
   const openShortRestModal = useCallback(() => {
     if (readOnly) return;
@@ -253,12 +296,17 @@ export function SheetPane({
 
   const isPlayMode = layoutMode === 'play';
   const isAllPlayView = isPlayMode && playTab === 'all';
-  const showCombatSection = !isPlayMode || playTab === 'combat' || isAllPlayView;
-  const showSkillsSection = isPlayMode && (playTab === 'skills' || isAllPlayView);
-  const showSpellcastingSection = !isPlayMode || playTab === 'spellcasting' || isAllPlayView;
-  const showInventorySection = isPlayMode && (playTab === 'inventory' || isAllPlayView);
-  const showNotesSection = isPlayMode && (playTab === 'notes' || isAllPlayView);
-  const showFeaturesSection = !isPlayMode || playTab === 'features' || isAllPlayView;
+  const showSectionHeaders = isAllPlayView || isPrinting;
+  const showCombatSection = !isPlayMode || playTab === 'combat' || showSectionHeaders;
+  const showSkillsSection = (isPlayMode && (playTab === 'skills' || showSectionHeaders)) || isPrinting;
+  const showSpellcastingSection =
+    (!isPlayMode || playTab === 'spellcasting' || showSectionHeaders) &&
+    (sheet.spellcasting.enabled || (!isPrinting && isPlayMode && playTab === 'spellcasting'));
+  const showInventorySection = isPlayMode
+    ? playTab === 'inventory' || showSectionHeaders
+    : isPrinting;
+  const showNotesSection = isPlayMode ? playTab === 'notes' || showSectionHeaders : isPrinting;
+  const showFeaturesSection = !isPlayMode || playTab === 'features' || showSectionHeaders;
 
   const speciesDisplay = useMemo(
     () =>
@@ -443,8 +491,52 @@ export function SheetPane({
     ]
   );
 
+  const classSummaryLine = useMemo(
+    () =>
+      sheet.classes
+        .map((c) => `${c.className}${c.subclassName ? ` (${c.subclassName})` : ''} ${c.level}`)
+        .join(' / '),
+    [sheet.classes]
+  );
+
   return (
-    <section className="space-y-4">
+    <section className="sheet-print-root space-y-4">
+      {/* Print-Only Character Sheet Banner (replaces hidden top navbar on paper) */}
+      {isPrinting && (
+        <header
+          role="region"
+          aria-label="Printable character header"
+          className="print-tint hidden items-end justify-between gap-4 border-b-2 border-zinc-400 px-3 py-2 print:flex"
+        >
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <h1 className="text-xl font-bold tracking-tight text-zinc-100">
+                {sheet.state.name.trim() || 'Unnamed Adventurer'}
+              </h1>
+              <span className="rounded border border-zinc-500 px-1.5 py-0.2 font-mono text-[10px] font-semibold">
+                {sheet.state.ruleset} Rules
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-zinc-300">
+              {[
+                classSummaryLine
+                  ? `Lv ${sheet.totalLevel} · ${classSummaryLine}`
+                  : `Lv ${sheet.totalLevel}`,
+                speciesDisplay,
+                sheet.backgroundName,
+                `PB +${sheet.proficiencyBonus}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
+          <div className="shrink-0 text-right font-mono text-[10px] text-zinc-400">
+            {playerUsername && <div>Player: @{playerUsername}</div>}
+            {campaignName && <div>Campaign: {campaignName}</div>}
+          </div>
+        </header>
+      )}
+
       {/* Vitals Header, Wild Shape Banner, Combat Strip, Conditions & Ability Scores */}
       <SheetVitalsHeader
         sheet={sheet}
@@ -468,6 +560,7 @@ export function SheetPane({
         onRequestCharacterTransfer={onRequestCharacterTransfer}
         onCancelCharacterTransfer={onCancelCharacterTransfer}
         onExportCharacter={onExportCharacter}
+        onPrintSheet={handlePrintSheet}
         onToggleHeroicInspiration={onToggleHeroicInspiration}
         onOpenShortRest={openShortRestModal}
         onLongRest={onLongRest}
@@ -491,7 +584,7 @@ export function SheetPane({
       {isPlayMode && (
         <nav
           aria-label="Character sheet tabs"
-          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-1.5 sm:flex-wrap sm:overflow-visible"
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-1.5 sm:flex-wrap sm:overflow-visible print:hidden"
         >
           {playTabs.map((tab) => {
             const Icon = tab.icon;
@@ -524,9 +617,9 @@ export function SheetPane({
         </nav>
       )}
 
-      {/* Play Mode "All" Section Heading: Combat */}
-      {isAllPlayView && (
-        <div className="flex items-center gap-2 pt-1">
+      {/* Play Mode "All" / Print Section Heading: Combat */}
+      {showSectionHeaders && (
+        <div className="print-section-heading flex items-center gap-2 pt-1">
           <Swords className="h-3.5 w-3.5 text-zinc-500" />
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
             Combat
@@ -568,9 +661,9 @@ export function SheetPane({
         />
       )}
 
-      {/* Play Mode "All" Section Heading: Skills & Proficiencies */}
-      {isAllPlayView && (
-        <div className="flex items-center gap-2 pt-2">
+      {/* Play Mode "All" / Print Section Heading: Skills & Proficiencies */}
+      {showSectionHeaders && (
+        <div className="print-section-heading flex items-center gap-2 pt-2">
           <Compass className="h-3.5 w-3.5 text-zinc-500" />
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
             Skills &amp; Proficiencies
@@ -594,9 +687,9 @@ export function SheetPane({
         />
       )}
 
-      {/* Play Mode "All" Section Heading: Spellcasting */}
-      {isAllPlayView && sheet.spellcasting.enabled && (
-        <div className="flex items-center gap-2 pt-2">
+      {/* Play Mode "All" / Print Section Heading: Spellcasting */}
+      {showSectionHeaders && sheet.spellcasting.enabled && (
+        <div className="print-section-heading flex items-center gap-2 pt-2">
           <Sparkles className="h-3.5 w-3.5 text-zinc-500" />
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
             Spellcasting
@@ -626,9 +719,9 @@ export function SheetPane({
         />
       )}
 
-      {/* Play Mode "All" Section Heading: Inventory */}
-      {isAllPlayView && (
-        <div className="flex items-center gap-2 pt-2">
+      {/* Play Mode "All" / Print Section Heading: Inventory */}
+      {showSectionHeaders && (
+        <div className="print-section-heading flex items-center gap-2 pt-2">
           <Backpack className="h-3.5 w-3.5 text-zinc-500" />
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
             Inventory
@@ -651,16 +744,17 @@ export function SheetPane({
         />
       )}
 
-      {/* Play Mode "All" Section Heading: Notes & RP */}
-      {isAllPlayView && (
-        <div className="flex items-center gap-2 pt-2">
-          <ScrollText className="h-3.5 w-3.5 text-zinc-500" />
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-            Notes &amp; RP
-          </h2>
-          <div className="h-px flex-1 bg-zinc-800/90" />
-        </div>
-      )}
+      {/* Play Mode "All" / Print Section Heading: Notes & RP */}
+      {showSectionHeaders &&
+        (!isPrinting || Object.values(resolvedRpNotes).some((v) => v.trim().length > 0)) && (
+          <div className="print-section-heading flex items-center gap-2 pt-2">
+            <ScrollText className="h-3.5 w-3.5 text-zinc-500" />
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+              Notes &amp; RP
+            </h2>
+            <div className="h-px flex-1 bg-zinc-800/90" />
+          </div>
+        )}
 
       {/* Play Mode Tab 5: Notes & RP */}
       {showNotesSection && (
@@ -673,9 +767,9 @@ export function SheetPane({
         />
       )}
 
-      {/* Play Mode "All" Section Heading: Features */}
-      {isAllPlayView && (
-        <div className="flex items-center gap-2 pt-2">
+      {/* Play Mode "All" / Print Section Heading: Features */}
+      {showSectionHeaders && (
+        <div className="print-section-heading flex items-center gap-2 pt-2">
           <Layers className="h-3.5 w-3.5 text-zinc-500" />
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
             Features

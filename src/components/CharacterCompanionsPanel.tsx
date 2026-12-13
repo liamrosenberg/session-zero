@@ -415,7 +415,7 @@ export function CharacterCompanionsPanel({
       )}
 
       {(!readOnly || companions.length > 0) && (
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+      <div className={`rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 ${companions.length === 0 ? 'print:hidden' : ''}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
@@ -427,7 +427,7 @@ export function CharacterCompanionsPanel({
         </div>
 
         {!readOnly && onUpdateCompanions && (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 print:hidden">
             {suggestedTemplates.map((tpl) => (
               <button
                 key={tpl.templateId}
@@ -454,7 +454,7 @@ export function CharacterCompanionsPanel({
 
       {/* Manual Add Companion Drawer */}
       {!readOnly && addOpen && (
-        <div className="mt-3 space-y-3 rounded-lg border border-zinc-700/80 bg-zinc-950/90 p-3">
+        <div className="mt-3 space-y-3 rounded-lg border border-zinc-700/80 bg-zinc-950/90 p-3 print:hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2">
             <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5 text-[10px]">
               <button
@@ -766,7 +766,7 @@ export function CharacterCompanionsPanel({
                                 setEditingNameDraft(comp.name);
                               }}
                               title={`Rename ${comp.name}`}
-                              className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
+                              className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200 print:hidden"
                             >
                               <Pencil className="h-3 w-3" />
                             </button>
@@ -857,7 +857,7 @@ export function CharacterCompanionsPanel({
 
                   {/* Right Actions: Send to Initiative, Dismiss/Summon & Delete */}
                   {!readOnly && (
-                    <div className="flex shrink-0 flex-wrap items-center gap-1">
+                    <div className="flex shrink-0 flex-wrap items-center gap-1 print:hidden">
                       {onSendCompanionToInitiative && (
                         <button
                           type="button"
@@ -987,7 +987,7 @@ export function CharacterCompanionsPanel({
                             setTempDrafts((prev) => ({ ...prev, [comp.id]: '0' }))
                           }
                           title="Set Temp HP"
-                          className="rounded border border-zinc-800 bg-zinc-950 px-1 py-0.2 font-mono text-[9px] text-zinc-500 hover:border-zinc-600 hover:text-zinc-300"
+                          className="rounded border border-zinc-800 bg-zinc-950 px-1 py-0.2 font-mono text-[9px] text-zinc-500 hover:border-zinc-600 hover:text-zinc-300 print:hidden"
                         >
                           +THP
                         </button>
@@ -999,7 +999,7 @@ export function CharacterCompanionsPanel({
                     ) : null}
 
                     {!readOnly && (
-                      <>
+                      <div className="flex items-center gap-1 print:hidden">
                         <input
                           type="number"
                           min={1}
@@ -1037,7 +1037,7 @@ export function CharacterCompanionsPanel({
                             <RotateCcw className="h-3 w-3" />
                           </button>
                         )}
-                      </>
+                      </div>
                     )}
                   </div>
                 </div>
