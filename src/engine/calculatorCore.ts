@@ -1857,7 +1857,8 @@ export function computeCharacterSheetCore(
 
   const availableBuffs: AvailableCombatBuff[] = [];
   const hasPersistentRage2024 = Boolean(barbClassEntry && barbarianIs2024 && barbLevel >= 15);
-  const relentlessRageUnlocked = Boolean(barbClassEntry && barbarianIs2024 && barbLevel >= 11);
+  const hasPersistentRage2014 = Boolean(barbClassEntry && !barbarianIs2024 && barbLevel >= 15);
+  const relentlessRageUnlocked = Boolean(barbClassEntry && barbLevel >= 11);
   const relentlessRageDc =
     typeof state.relentlessRageDc === 'number' && Number.isFinite(state.relentlessRageDc)
       ? Math.max(10, Math.min(50, Math.floor(state.relentlessRageDc)))
@@ -1872,7 +1873,9 @@ export function computeCharacterSheetCore(
           ? 'Suppressed while wearing Heavy Armor (unequip Heavy Armor to gain Rage bonuses)'
           : hasPersistentRage2024
             ? `+${rageDamageBonus} STR melee dmg · B/P/S resist · Adv. STR checks/saves · Persistent (10 min, no upkeep)`
-            : `+${rageDamageBonus} STR melee dmg · B/P/S resist · Adv. STR checks/saves`,
+            : hasPersistentRage2014
+              ? `+${rageDamageBonus} STR melee dmg · B/P/S resist · Adv. STR checks/saves · Persistent (ends early only if Unconscious or chosen)`
+              : `+${rageDamageBonus} STR melee dmg · B/P/S resist · Adv. STR checks/saves`,
       active: rageToggled,
     });
   }
@@ -4864,7 +4867,7 @@ export function computeCharacterSheetCore(
     const hasBarbDangerSense2024 = resolvedClasses.some(
       (e) =>
         e.cls.name.toLowerCase() === 'barbarian' &&
-        (state.ruleset === '2024' || e.cls.edition === '2024') &&
+        isClass2024(e.cls, state.ruleset) &&
         e.level >= 2
     );
     if (hasBarbDangerSense2024 && key === 'dex' && !condIncapacitated) {
@@ -5338,7 +5341,7 @@ export function computeCharacterSheetCore(
   const hasBarbFeralInstinct2024 = resolvedClasses.some(
     (e) =>
       e.cls.name.toLowerCase() === 'barbarian' &&
-      (state.ruleset === '2024' || e.cls.edition === '2024') &&
+      isClass2024(e.cls, state.ruleset) &&
       e.level >= 7
   );
   const initiativeAdvantageSources: string[] = [];
@@ -5395,7 +5398,7 @@ export function computeCharacterSheetCore(
     resolvedClasses.some(
       (e) =>
         e.cls.name.toLowerCase() === 'ranger' &&
-        (state.ruleset === '2024' || e.cls.edition === '2024') &&
+        isClass2024(e.cls, state.ruleset) &&
         e.level >= 6
     );
   const rovingSpeedBonus = hasRangerRoving2024 ? 10 : 0;
@@ -5883,7 +5886,7 @@ export function computeCharacterSheetCore(
           .filter((sp): sp is CompendiumSpell => Boolean(sp && sp.level >= 1))
           .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
 
-        const wizIs2024 = state.ruleset === '2024' || entry.cls.edition === '2024';
+        const wizIs2024 = isClass2024(entry.cls, state.ruleset);
         const isOneAction = (sp: CompendiumSpell) => /^1\s+action\b/i.test((sp.castingTime ?? '').trim());
         const masteryIdSet = new Set<string>();
         const signatureIdSet = new Set<string>();
@@ -6217,7 +6220,7 @@ export function computeCharacterSheetCore(
   // #28, #3, #4: 2024 Always-Prepared Class Spells (Ranger Favored Enemy Hunter's Mark, Paladin's Smite Divine Smite, Paladin Faithful Steed Find Steed)
   for (const entry of resolvedClasses) {
     const clsLower = entry.cls.name.toLowerCase();
-    const clsIs2024 = state.ruleset === '2024' || entry.cls.edition === '2024';
+    const clsIs2024 = isClass2024(entry.cls, state.ruleset);
 
     if (clsLower === 'ranger' && clsIs2024 && entry.level >= 1) {
       const hmUses = get2024HuntersMarkFreeCasts(entry.level);
@@ -6932,7 +6935,7 @@ export function computeCharacterSheetCore(
   const hasRangerFeralSense2024 = resolvedClasses.some(
     (e) =>
       e.cls.name.toLowerCase() === 'ranger' &&
-      (state.ruleset === '2024' || e.cls.edition === '2024') &&
+      isClass2024(e.cls, state.ruleset) &&
       e.level >= 18
   );
   if (hasRangerFeralSense2024) {
@@ -7767,16 +7770,31 @@ export function computeCharacterSheetCore(
       };
     });
 
-  // #16: 2024 Barbarian Lv 11 Relentless Rage Metadata (CON Save DC 10 + 5/trigger, recover 2 × Barbarian level HP)
+  // 2014 Gnome Cunning: Advantage on INT, WIS, and CHA saving throws against magic only (not blanket save Adv)
+  if (
+    species &&
+    species.name.trim().toLowerCase() === 'gnome' &&
+    species.edition !== '2024' &&
+    species.source.toUpperCase() !== 'XPHB'
+  ) {
+    customMechanicNotes.push({
+      featureId: 'species-gnome-cunning-2014',
+      label: 'Gnome Cunning',
+      effect: 'Advantage on INT, WIS, and CHA saving throws against magic',
+    });
+  }
+
+  // #16: Barbarian Lv 11 Relentless Rage Metadata (CON Save DC 10 + 5/trigger; 2024 recovers 2 × level HP, 2014 recovers 1 HP)
   const relentlessRageMeta: ComputedRelentlessRageMeta | undefined = relentlessRageUnlocked
     ? {
         unlocked: true,
         rageActive,
         dc: relentlessRageDc,
         conSaveBonus: savingThrows.con.bonus,
-        recoveryHp: barbLevel * 2,
+        recoveryHp: barbarianIs2024 ? barbLevel * 2 : 1,
         barbarianLevel: barbLevel,
         hasPersistentRage: hasPersistentRage2024,
+        is2024: barbarianIs2024,
       }
     : undefined;
 

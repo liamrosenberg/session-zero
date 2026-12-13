@@ -794,7 +794,9 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                     {sheet.relentlessRageMeta.recoveryHp} HP
                   </strong>{' '}
                   <span className="text-[10px] text-zinc-500">
-                    (2×Lv {sheet.relentlessRageMeta.barbarianLevel})
+                    {sheet.relentlessRageMeta.is2024 === false
+                      ? '(2014)'
+                      : `(2×Lv ${sheet.relentlessRageMeta.barbarianLevel})`}
                   </span>
                 </span>
               </div>

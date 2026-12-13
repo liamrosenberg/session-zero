@@ -6723,3 +6723,331 @@ describe('Reactive Character Engine (All 8 Phase-2 Fixes)', () => {
     expect(fighterWithCustomSpell.spellcasting.customSpells[0].name).toBe('Iron Ward');
   });
 });
+
+describe('2014 Edition Regression Suite', () => {
+  it('1. 2014 Barbarian Lv 15: no Weapon Mastery, no Brutal Strike, no Persistent Rage refill resource, 1 HP Relentless Rage', () => {
+    const barb2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [{ classId: 'barbarian-phb', subclassId: 'barbarian-berserker-phb', level: 15 }],
+        baseAbilities: { str: 18, dex: 14, con: 16, int: 8, wis: 10, cha: 10 },
+        activeBuffs: ['rage', 'brutal-strike'],
+      }),
+      compendium
+    );
+
+    // No 2024 Weapon Mastery, Primal Knowledge, or Brutal Strike
+    expect(barb2014.choiceSlots.some((s) => s.kind === 'weapon-mastery')).toBe(false);
+    expect(barb2014.choiceSlots.some((s) => s.id.startsWith('skill-primal-knowledge-'))).toBe(false);
+    expect(barb2014.brutalStrikeMeta).toBeUndefined();
+
+    // No 2024 Persistent Rage 1/LR refill resource; Rage recharges strictly on Long Rest
+    expect(barb2014.resources.some((r) => r.id === 'barbarian-persistent-rage')).toBe(false);
+    const rageRes = barb2014.resources.find((r) => r.id === 'barbarian-rage');
+    expect(rageRes).toMatchObject({ max: 5, recharge: 'long' });
+
+    // Relentless Rage recovers 1 HP in 2014 (NOT 2 * level = 30 HP) and starts at DC 10
+    expect(barb2014.relentlessRageMeta).toMatchObject({
+      unlocked: true,
+      rageActive: true,
+      dc: 10,
+      recoveryHp: 1,
+      hasPersistentRage: false,
+      is2024: false,
+    });
+    expect(
+      barb2014.activeMechanics.some(
+        (m) => m.featureId === 'barbarian-relentless-rage' && m.effect.includes('drop to 1 HP')
+      )
+    ).toBe(true);
+    // 2014 Rage buff summary reflects passive 2014 Persistent Rage (no 10-min 2024 wording)
+    const rageBuff = barb2014.availableBuffs.find((b) => b.id === 'rage');
+    expect(rageBuff?.summary).toContain('Unconscious');
+    expect(rageBuff?.summary).not.toContain('10 min');
+  });
+
+  it('2. 2014 Paladin Lv 5 (+ Cleric multiclass): no auto-prepared Divine Smite / Find Steed, Action Lay on Hands, no Weapon Mastery, shared Channel Divinity', () => {
+    const pal2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [{ classId: 'paladin-phb', subclassId: 'paladin-devotion-phb', level: 5 }],
+        baseAbilities: { str: 16, dex: 10, con: 14, int: 8, wis: 10, cha: 16 },
+      }),
+      compendium
+    );
+
+    expect(pal2014.choiceSlots.some((s) => s.kind === 'weapon-mastery')).toBe(false);
+    expect(pal2014.resources.some((r) => r.id === 'paladin-free-divine-smite')).toBe(false);
+    expect(pal2014.resources.some((r) => r.id === 'paladin-faithful-steed')).toBe(false);
+    expect(
+      pal2014.spellcasting.subclassSpells.some((s) =>
+        /divine smite|find steed/i.test(s.name)
+      )
+    ).toBe(false);
+
+    // Lay on Hands is an Action in 2014 (not 2024 Bonus Action)
+    const loh = pal2014.resources.find((r) => r.id === 'paladin-lay-on-hands');
+    expect(loh?.max).toBe(25);
+    expect(loh?.note).toContain('Action');
+    expect(loh?.note).not.toContain('Bonus Action');
+
+    // 2014 Channel Divinity recharges fully on Short Rest (1 use) and shares a single pool with Cleric
+    const cd = pal2014.resources.find((r) => r.id === 'paladin-channel-divinity');
+    expect(cd).toMatchObject({ max: 1, recharge: 'short' });
+
+    const palCleric2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [
+          { classId: 'paladin-phb', subclassId: 'paladin-devotion-phb', level: 3 },
+          { classId: 'cleric-phb', subclassId: 'cleric-life-phb', level: 6 },
+        ],
+        baseAbilities: { str: 14, dex: 10, con: 14, int: 8, wis: 16, cha: 14 },
+      }),
+      compendium
+    );
+    const sharedCd = palCleric2014.resources.filter((r) => /channel-divinity/i.test(r.id));
+    expect(sharedCd).toHaveLength(1);
+    expect(sharedCd[0]).toMatchObject({ id: 'channel-divinity', max: 2, recharge: 'short' });
+  });
+
+  it('3. 2014 Druid Lv 4: subclass unlocks at Lv 2, no 2024 Wild Shape Known Forms/Temp HP/Moon AC, full Short Rest Wild Shape recovery, no auto Wild Companion', () => {
+    const druid2014Lv2 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [{ classId: 'druid-phb', subclassId: 'druid-moon-phb', level: 2 }],
+        baseAbilities: { str: 10, dex: 14, con: 14, int: 10, wis: 16, cha: 10 },
+      }),
+      compendium
+    );
+    // Subclass unlocks at Druid Lv 2 in 2014
+    expect(druid2014Lv2.activeFeatures.some((f) => /combat wild shape|circle forms/i.test(f.name))).toBe(
+      true
+    );
+
+    const druid2014Lv4 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [{ classId: 'druid-phb', subclassId: 'druid-moon-phb', level: 4 }],
+        baseAbilities: { str: 10, dex: 14, con: 14, int: 10, wis: 18, cha: 10 },
+      }),
+      compendium
+    );
+
+    // No 2024 Wild Shape Known Forms limits, Temp HP, or Moon AC override
+    expect(druid2014Lv4.wildShapeLimits2024).toMatchObject({
+      unlocked: false,
+      maxKnownForms: 0,
+      tempHp: 0,
+      moonAcFloor: null,
+    });
+    expect(get2024WildShapeLimits(druid2014Lv4).unlocked).toBe(false);
+
+    // Wild Shape recovers ALL uses on Short Rest ('short', not 'short-1-long-all')
+    const wsRes = druid2014Lv4.resources.find((r) => r.id === 'druid-wild-shape');
+    expect(wsRes).toMatchObject({ max: 2, recharge: 'short' });
+
+    // No 2024 Primal Order, Elemental Fury, or auto-unlocked Wild Companion / Familiar
+    expect(druid2014Lv4.choiceSlots.some((s) => s.id === 'druid-primal-order')).toBe(false);
+    expect(druid2014Lv4.choiceSlots.some((s) => s.id === 'druid-elemental-fury')).toBe(false);
+    expect(detectWildCompanionAccess(druid2014Lv4)).toBe(false);
+    expect(
+      detectSuggestedCompanions(druid2014Lv4).some(
+        (s) => s.templateId === 'wild-companion' || s.templateId === 'find-familiar'
+      )
+    ).toBe(false);
+  });
+
+  it('4. 2014 Ranger Lv 5 (+ TCE Beast Master): no 2024 Favored Enemy Hunter Mark, no Weapon Mastery, PB-scaled Primal Companion', () => {
+    const ranger2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [{ classId: 'ranger-phb', subclassId: 'ranger-beast-master-phb', level: 5 }],
+        baseAbilities: { str: 10, dex: 16, con: 14, int: 10, wis: 18, cha: 10 },
+      }),
+      compendium
+    );
+
+    expect(ranger2014.choiceSlots.some((s) => s.kind === 'weapon-mastery')).toBe(false);
+    expect(ranger2014.resources.some((r) => r.id === 'ranger-favored-enemy')).toBe(false);
+    expect(
+      ranger2014.spellcasting.subclassSpells.some((s) => /hunter's mark/i.test(s.name))
+    ).toBe(false);
+
+    // 2014 TCE Beast Master Primal Companion scales with PB (+3 at Lv 5 -> AC 13 + 3 = 16, dmg 1d8 + 2 + 3 = 1d8 + 5; not 2024 WIS)
+    const landBeast = {
+      ...createCompanionFromTemplate('beast-master-primal', ranger2014),
+      form: 'land',
+    };
+    const beastStats = computeCompanionStats(landBeast, ranger2014);
+    expect(beastStats.ac).toBe(13 + ranger2014.proficiencyBonus);
+    expect(beastStats.attacks[0]?.damage).toContain(`1d8 + ${2 + ranger2014.proficiencyBonus}`);
+  });
+
+  it('5. 2014 Divination Wizard Lv 4: subclass unlocks at Lv 2, zero 2024 Savant free spellbook slots, 12 base level-up cap enforced', () => {
+    const diviner2014Lv2 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-divination-phb', level: 2 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 16, wis: 12, cha: 10 },
+      }),
+      compendium
+    );
+    expect(diviner2014Lv2.activeFeatures.some((f) => /portent/i.test(f.name))).toBe(true);
+    expect(diviner2014Lv2.choiceSlots.some((s) => s.id.startsWith('expertise-wizard-scholar-'))).toBe(
+      false
+    );
+
+    const diviner2014Lv4 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [{ classId: 'wizard-phb', subclassId: 'wizard-divination-phb', level: 4 }],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 16, wis: 12, cha: 10 },
+      }),
+      compendium
+    );
+
+    // Zero 2024 Savant bonus spellbook slots; 2014 Divination Savant detected for half-cost copying note
+    expect(diviner2014Lv4.choiceSlots.some((s) => s.id === 'wizard-savant-spells')).toBe(false);
+    expect(diviner2014Lv4.spellcasting.wizardSavantSchool).toBe('Divination');
+    expect(diviner2014Lv4.spellcasting.wizardSavantIs2024).toBe(false);
+    expect(computeWizardSavantBudget(4, [], false).totalCap).toBe(0);
+
+    // Base level-up cap = 6 + 2 * (4 - 1) = 12 with max 4 Lv 2 spells
+    expect(diviner2014Lv4.spellcasting.wizardLevelUpCap).toBe(12);
+    expect(diviner2014Lv4.spellcasting.wizardLevelUpBudget?.totalCap).toBe(12);
+    expect(diviner2014Lv4.spellcasting.wizardLevelUpBudget?.capAtLeast[2]).toBe(4);
+  });
+
+  it('6. 2014 Artificer Lv 1 & Lv 9: INT + floor(lv/2) prepared spells, no Tinker Magic Mending, 2014 Battle Smith & Artillerist scaling', () => {
+    const art1 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [{ classId: 'artificer-tce', subclassId: null, level: 1 }],
+        baseAbilities: { str: 10, dex: 14, con: 14, int: 16, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    // 2014 Artificer Lv 1, INT +3 -> floor(1/2) + 3 = 3 prepared spells (NOT 2024 EFA table's 2)
+    expect(art1.spellcasting.spellsLimit).toBe(3);
+    expect(
+      art1.spellcasting.innateSpells.some((s) => s.name.toLowerCase() === 'mending')
+    ).toBe(false);
+
+    const battleSmith9 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-battle-smith-tce', level: 9 }],
+        baseAbilities: { str: 10, dex: 14, con: 14, int: 18, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    // Lv 9, INT +4 -> floor(9/2) + 4 = 8 prepared spells (NOT 2024 EFA table's 9)
+    expect(battleSmith9.spellcasting.spellsLimit).toBe(8);
+    const defender = createCompanionFromTemplate('battle-smith-defender', battleSmith9);
+    expect(computeCompanionStats(defender, battleSmith9).ac).toBe(15);
+
+    const artillerist9 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [{ classId: 'artificer-tce', subclassId: 'artificer-artillerist-tce', level: 9 }],
+        baseAbilities: { str: 10, dex: 14, con: 14, int: 18, wis: 10, cha: 10 },
+      }),
+      compendium
+    );
+    const protectorCannon = {
+      ...createCompanionFromTemplate('artillerist-cannon', artillerist9),
+      form: 'protector',
+    };
+    const cannonStats = computeCompanionStats(protectorCannon, artillerist9);
+    // 2014 Artillerist Protector stays 1d8 + INT at Lv 9 (NOT 2024 EFA's 2d8 + INT)
+    expect(cannonStats.attacks[0]?.damage).toBe('1d8 + 4 Temp HP');
+  });
+
+  it('7. 2014 Gnome (magic-only Gnome Cunning), 2014 6-tier Exhaustion, and 2014 core class subclass unlock levels', () => {
+    const gnome2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'gnome-phb',
+        classes: [{ classId: 'cleric-phb', subclassId: 'cleric-life-phb', level: 1 }],
+        baseAbilities: { str: 10, dex: 12, con: 14, int: 12, wis: 16, cha: 10 },
+      }),
+      compendium
+    );
+    // 2014 Gnome does NOT receive blanket Adv badges on INT/WIS/CHA saves (only against magic via Active Mechanics)
+    expect(gnome2014.savingThrows.int.advantage).toBeUndefined();
+    expect(gnome2014.savingThrows.wis.advantage).toBeUndefined();
+    expect(gnome2014.savingThrows.cha.advantage).toBeUndefined();
+    expect(
+      gnome2014.activeMechanics.some(
+        (m) => m.label === 'Gnome Cunning' && /against magic/i.test(m.effect)
+      )
+    ).toBe(true);
+    // 2014 Cleric unlocks subclass at Lv 1 with no 2024 Divine Order
+    expect(gnome2014.activeFeatures.some((f) => /disciple of life/i.test(f.name))).toBe(true);
+    expect(gnome2014.choiceSlots.some((s) => s.id === 'cleric-divine-order')).toBe(false);
+
+    // 2014 Sorcerer & Warlock unlock subclass at Lv 1 with no 2024 Innate Sorcery / Magical Cunning
+    const sorcWarlock2014 = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [
+          { classId: 'sorcerer-phb', subclassId: 'sorcerer-draconic-phb', level: 1 },
+          { classId: 'warlock-phb', subclassId: 'warlock-fiend-phb', level: 2 },
+        ],
+        baseAbilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 16 },
+      }),
+      compendium
+    );
+    expect(sorcWarlock2014.resources.some((r) => r.id === 'sorcerer-innate-sorcery')).toBe(false);
+    expect(sorcWarlock2014.resources.some((r) => r.id === 'warlock-magical-cunning')).toBe(false);
+    expect(sorcWarlock2014.activeFeatures.some((f) => /draconic resilience/i.test(f.name))).toBe(true);
+    expect(sorcWarlock2014.activeFeatures.some((f) => /dark one's blessing/i.test(f.name))).toBe(true);
+
+    // 2014 Exhaustion: Lv 1 Check Disadv, Lv 2 Speed Halved, Lv 3 Save/Attack Disadv, Lv 4 Max HP Halved, Lv 5 Speed 0 — NO 2024 -2*level d20 penalty
+    const longsword2014 = compendium.items.find(
+      (i) => i.edition === '2014' && i.name === 'Longsword' && !i.isMagic
+    )!;
+    const baseFighter = computeCharacterSheet(
+      makeBaseState({
+        ruleset: '2014',
+        speciesId: 'human-phb',
+        classes: [{ classId: 'fighter-phb', subclassId: null, level: 4 }],
+        baseAbilities: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 10 },
+        inventory: [{ instanceId: 'w1', itemId: longsword2014.id, quantity: 1, equipped: true }],
+        exhaustion: 0,
+      }),
+      compendium
+    );
+    const exh4Fighter = computeCharacterSheet(
+      { ...baseFighter.state, exhaustion: 4 },
+      compendium
+    );
+    expect(exh4Fighter.skills.every((sk) => sk.disadvantage === true)).toBe(true);
+    expect(exh4Fighter.savingThrows.str.disadvantage).toBe(true);
+    expect(exh4Fighter.attacks[0].disadvantage).toBe(true);
+    // Flat d20 modifiers must NOT have 2024's -8 (-2 * 4) penalty applied!
+    expect(exh4Fighter.savingThrows.str.bonus).toBe(baseFighter.savingThrows.str.bonus);
+    expect(exh4Fighter.attacks[0].attackBonus).toBe(baseFighter.attacks[0].attackBonus);
+    expect(exh4Fighter.speed.walk).toBe(Math.floor(baseFighter.speed.walk / 2));
+    expect(exh4Fighter.maxHp).toBe(Math.floor(baseFighter.maxHp / 2));
+
+    const exh5Fighter = computeCharacterSheet(
+      { ...baseFighter.state, exhaustion: 5 },
+      compendium
+    );
+    expect(exh5Fighter.speed.walk).toBe(0);
+  });
+});

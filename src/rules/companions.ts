@@ -124,12 +124,20 @@ export function parseCrNumeric(cr: string | null | undefined): number {
  */
 export function compute2024WildShapeLimits(input: {
   ruleset: Ruleset;
-  classes: ReadonlyArray<{ className: string; subclassName: string | null; level: number }>;
+  classes: ReadonlyArray<{
+    classId?: string;
+    className: string;
+    subclassName: string | null;
+    level: number;
+  }>;
   wisMod: number;
 }): WildShapeLimits2024 {
   const druidEntry = input.classes.find((c) => c.className.toLowerCase() === 'druid') ?? null;
   const druidLevel = druidEntry?.level ?? 0;
-  const unlocked = Boolean(input.ruleset === '2024' && druidLevel >= 2);
+  const druidIs2024 = druidEntry?.classId
+    ? isSubclassId2024(druidEntry.classId, input.ruleset)
+    : input.ruleset === '2024';
+  const unlocked = Boolean(input.ruleset === '2024' && druidIs2024 && druidLevel >= 2);
 
   if (!unlocked) {
     return {
@@ -228,7 +236,9 @@ export function computeWildShapeEffectiveAc(
 /** True when a 2024 Druid has unlocked Level 2 Wild Companion (grants Find Familiar without preparing it). */
 export function detectWildCompanionAccess(sheet: CharacterSheet): boolean {
   if (sheet.state.ruleset !== '2024') return false;
-  return getClassLevel(sheet, /^druid$/i) >= 2;
+  const druidEntry = sheet.classes.find((c) => c.className.toLowerCase() === 'druid');
+  if (!druidEntry || druidEntry.level < 2) return false;
+  return isSubclassId2024(druidEntry.classId, sheet.state.ruleset);
 }
 
 export interface ComputedCompanionAttack {
@@ -994,7 +1004,7 @@ export function detectFamiliarAccess(sheet: CharacterSheet): {
   const hasFindFamiliar =
     hasSpell ||
     hasPactOfTheChain ||
-    allFeatureNames.some((n) => n.includes('find familiar') || n.includes('wild companion'));
+    allFeatureNames.some((n) => n.includes('find familiar'));
 
   return { hasFindFamiliar, hasPactOfTheChain };
 }

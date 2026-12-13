@@ -551,9 +551,15 @@ export function computeWizardSpellbookBudget(
  */
 export function computeWizardSavantBudget(
   wizardLevel: number,
-  selectedSavantSpellLevels: number[]
+  selectedSavantSpellLevels: number[],
+  is2024 = true
 ): WizardSpellbookBudget {
   const cleanLv = Math.max(0, Math.floor(wizardLevel));
+  if (!is2024) {
+    const emptyCaps: Record<number, number> = {};
+    for (let k = 1; k <= 9; k++) emptyCaps[k] = 0;
+    return buildCumulativeBudget(cleanLv, 0, emptyCaps, []);
+  }
   const maxWizardSpellLevel = cleanLv < 3 ? 0 : Math.min(9, Math.ceil(cleanLv / 2));
   const totalCap = cleanLv < 3 ? 0 : 2 + Math.max(0, maxWizardSpellLevel - 2);
   const capAtLeast: Record<number, number> = {};

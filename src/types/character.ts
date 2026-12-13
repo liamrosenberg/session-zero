@@ -760,6 +760,7 @@ export interface ComputedRelentlessRageMeta {
   recoveryHp: number;
   barbarianLevel: number;
   hasPersistentRage: boolean;
+  is2024?: boolean;
 }
 
 export interface AvailableCombatBuff {

@@ -40,6 +40,7 @@ import {
   getWizardLevelUpSpellbookCap,
   getWizardSavant2024FreeSpellCount,
   getWizardSavantSchool,
+  isClass2024,
   isSubclass2024,
 } from './subclassMechanics';
 import {
@@ -819,7 +820,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
     // 4a-ii. 2024 Barbarian Lv 3 — Primal Knowledge (+1 skill proficiency from Barbarian list)
     if (
-      (state.ruleset === '2024' || cls.edition === '2024') &&
+      isClass2024(cls, state.ruleset) &&
       cls.name.toLowerCase() === 'barbarian' &&
       level >= 3
     ) {
@@ -860,7 +861,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
 
     // 4c-ii. 2024 Wizard Lv 2 — Scholar (Expertise in 1 proficient skill among Arcana, History, Investigation, Medicine, Nature, Religion)
     if (
-      (state.ruleset === '2024' || cls.edition === '2024') &&
+      isClass2024(cls, state.ruleset) &&
       cls.name.toLowerCase() === 'wizard' &&
       level >= 2
     ) {
@@ -1119,7 +1120,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     }
 
     // 4d-iv. 2024 Cleric Divine Order (Protector vs. Thaumaturge)
-    if (cls.name.toLowerCase() === 'cleric' && state.ruleset === '2024') {
+    if (cls.name.toLowerCase() === 'cleric' && isClass2024(cls, state.ruleset)) {
       slots.push({
         id: 'cleric-divine-order',
         kind: 'optional-feature',
@@ -1192,7 +1193,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
     }
 
     // 4d-iv-b. 2024 Druid Primal Order (Warden vs. Magician)
-    if (cls.name.toLowerCase() === 'druid' && state.ruleset === '2024') {
+    if (cls.name.toLowerCase() === 'druid' && isClass2024(cls, state.ruleset)) {
       slots.push({
         id: 'druid-primal-order',
         kind: 'optional-feature',
@@ -1613,7 +1614,8 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
           .filter((sp): sp is CompendiumSpell => Boolean(sp));
         const savantBudget = computeWizardSavantBudget(
           level,
-          selectedSavantSpells.map((s) => s.level)
+          selectedSavantSpells.map((s) => s.level),
+          savantIs2024
         );
         const overCapSavantIds = findOverCapWizardSpellIds(
           level,
@@ -1685,7 +1687,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
             sp.level >= 1 &&
             sp.level <= wizardMaxSpellLevel
         );
-        const isWizard2024 = state.ruleset === '2024' || cls.edition === '2024';
+        const isWizard2024 = isClass2024(cls, state.ruleset);
         const isOneAction = (ct?: string) => /^1\s+action\b/i.test((ct ?? '').trim());
 
         const mastery1Options =
@@ -1799,7 +1801,7 @@ export function buildChoiceSlots(input: ChoiceSlotBuildInput): ChoiceSlot[] {
         }
       } else {
         const isBard2024MagicalSecrets =
-          cls.name.toLowerCase() === 'bard' && state.ruleset === '2024' && level >= 10;
+          cls.name.toLowerCase() === 'bard' && isClass2024(cls, state.ruleset) && level >= 10;
         const isArcaneTrickster =
           cls.name.toLowerCase() === 'rogue' &&
           subclassUnlocked &&

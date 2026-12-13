@@ -10,6 +10,7 @@ import type {
   SpeciesSubOption,
 } from '../types/compendium';
 import type { CharacterSheet, CharacterState, ChoiceSlot } from '../types/character';
+import { isClass2024 } from './subclassMechanics';
 
 export interface ResolvedClassSlotMeta {
   cls: CompendiumClass;
@@ -58,6 +59,7 @@ export function getWeaponMasteryCount(
   const sources: string[] = [];
 
   for (const { cls, level } of resolvedClasses) {
+    if (!isClass2024(cls, ruleset)) continue;
     const name = cls.name.toLowerCase();
     let grant = 0;
     if (name === 'fighter') {

@@ -549,7 +549,7 @@ export function computeClassResources(
         sourceLabel: `Paladin Lv ${level}`,
         max: level * 5,
         recharge: 'long',
-        note: 'HP pool',
+        note: clsIs2024 ? 'Bonus Action · HP pool' : 'Action · HP pool',
         useCounter: true,
       });
 
