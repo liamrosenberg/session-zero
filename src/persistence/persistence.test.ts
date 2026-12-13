@@ -38,16 +38,21 @@ vi.mock('./supabaseClient', () => ({
 }));
 
 import {
+  REALTIME_BACKOFF_STEPS_MS,
   acceptCharacterTransfer,
   canEditCharacter,
   canManageCharacterEditors,
   cancelCharacterTransfer,
   clearLocalCharacterCache,
+  computeRealtimeBackoffMs,
   denyCharacterTransfer,
+  forceReconnectRealtime,
+  getRealtimeConnectionState,
   getUserCharacterCampaignIds,
   isCampaignForeignKeyError,
   isEditingViaCharacterShare,
   isPendingTransferRecipient,
+  isRemoteTimestampNewer,
   isVisibleStandaloneCharacter,
   listCharacters,
   markCharacterRealtimeEventSeen,
@@ -57,9 +62,13 @@ import {
   resetSharedCharactersRealtimeForTests,
   resetSupabaseSchemaProbe,
   saveCharacter,
+  setRealtimeBrowserOnline,
+  shouldApplyWakeupCharacterRefresh,
   subscribeToCampaignSync,
+  subscribeToRealtimeConnectionState,
   subscribeToUserCharacters,
   updateCharacterEditors,
+  type RealtimeConnectionState,
   type StoredCharacterRecord,
 } from './storage';
 import {
@@ -2476,5 +2485,215 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     });
     expect(normInit.combatants[0].concentrating).toBe(true);
     expect(normInit.combatants[1].concentrating).toBeUndefined();
+  });
+
+  it('enforces bounded Realtime reconnect backoff, clean teardown, and single-channel guard across repeated forceReconnectRealtime calls', () => {
+    vi.useFakeTimers();
+    try {
+      resetSharedCharactersRealtimeForTests();
+
+      // Verify bounded exponential backoff schedule: 1s -> 2s -> 4s -> 8s -> 16s -> max 30s
+      expect(REALTIME_BACKOFF_STEPS_MS).toEqual([1000, 2000, 4000, 8000, 16000, 30000]);
+      expect(computeRealtimeBackoffMs(0)).toBe(1000);
+      expect(computeRealtimeBackoffMs(1)).toBe(2000);
+      expect(computeRealtimeBackoffMs(2)).toBe(4000);
+      expect(computeRealtimeBackoffMs(3)).toBe(8000);
+      expect(computeRealtimeBackoffMs(4)).toBe(16000);
+      expect(computeRealtimeBackoffMs(5)).toBe(30000);
+      expect(computeRealtimeBackoffMs(12)).toBe(30000);
+
+      interface MockChanInstance {
+        topic: string;
+        postgresHandlers: Array<(payload: unknown) => void>;
+        statusCb?: (status: string, err?: unknown) => void;
+      }
+      const createdChannels: MockChanInstance[] = [];
+
+      mockChannel.mockImplementation((topic: string) => {
+        const entry: MockChanInstance = { topic, postgresHandlers: [] };
+        createdChannels.push(entry);
+        const chan = {
+          topic,
+          on: vi.fn((eventType: string, _filter: unknown, cb: (payload: unknown) => void) => {
+            if (eventType === 'postgres_changes') {
+              entry.postgresHandlers.push(cb);
+            }
+            return chan;
+          }),
+          subscribe: vi.fn((cb?: (status: string, err?: unknown) => void) => {
+            entry.statusCb = cb;
+            return chan;
+          }),
+          send: vi.fn().mockResolvedValue('ok'),
+        };
+        return chan;
+      });
+
+      const observedStates: RealtimeConnectionState[] = [];
+      const unsubState = subscribeToRealtimeConnectionState((s) => observedStates.push(s));
+
+      const campaignUpserts: StoredCharacterRecord[] = [];
+      const userUpserts: StoredCharacterRecord[] = [];
+
+      const campSync = subscribeToCampaignSync('camp-sleep-1', {
+        onUpsert: (r) => campaignUpserts.push(r),
+        onDelete: () => {},
+        onVitalsBroadcast: () => {},
+      });
+      const unsubUser = subscribeToUserCharacters('liam', {
+        onUpsert: (r) => userUpserts.push(r),
+        onDelete: () => {},
+      });
+
+      // Exactly 1 shared postgres_changes channel + 1 broadcast channel created initially
+      expect(createdChannels.filter((c) => c.topic === 'characters-shared-sync')).toHaveLength(1);
+      expect(createdChannels.filter((c) => c.topic === 'campaign-sync-camp-sleep-1')).toHaveLength(1);
+
+      const initialShared = createdChannels.find((c) => c.topic === 'characters-shared-sync')!;
+      const initialBroadcast = createdChannels.find((c) => c.topic === 'campaign-sync-camp-sleep-1')!;
+      initialShared.statusCb?.('SUBSCRIBED');
+      initialBroadcast.statusCb?.('SUBSCRIBED');
+      expect(getRealtimeConnectionState()).toBe('connected');
+
+      // Trigger CHANNEL_ERROR -> enters 'reconnecting' and schedules 1s backoff
+      initialShared.statusCb?.('CHANNEL_ERROR', { message: 'socket closed' });
+      expect(getRealtimeConnectionState()).toBe('reconnecting');
+
+      // Advance 999ms: still waiting
+      vi.advanceTimersByTime(999);
+      expect(createdChannels.filter((c) => c.topic === 'characters-shared-sync')).toHaveLength(1);
+
+      // Advance 1ms (1s total): old channel cleanly removed and replaced once
+      vi.advanceTimersByTime(1);
+      expect(mockRemoveChannel).toHaveBeenCalledTimes(1);
+      expect(createdChannels.filter((c) => c.topic === 'characters-shared-sync')).toHaveLength(2);
+
+      // Trigger TIMED_OUT on second attempt -> next backoff is 2s
+      const retryShared1 = createdChannels.filter((c) => c.topic === 'characters-shared-sync')[1];
+      retryShared1.statusCb?.('TIMED_OUT');
+      vi.advanceTimersByTime(1999);
+      expect(createdChannels.filter((c) => c.topic === 'characters-shared-sync')).toHaveLength(2);
+      vi.advanceTimersByTime(1);
+      expect(createdChannels.filter((c) => c.topic === 'characters-shared-sync')).toHaveLength(3);
+
+      // Subscribe succeeds -> resets backoff and returns to 'connected'
+      const retryShared2 = createdChannels.filter((c) => c.topic === 'characters-shared-sync')[2];
+      retryShared2.statusCb?.('SUBSCRIBED');
+      expect(getRealtimeConnectionState()).toBe('connected');
+
+      // Offline indicator transitions cleanly without spawning channels
+      setRealtimeBrowserOnline(false);
+      expect(getRealtimeConnectionState()).toBe('offline');
+      expect(forceReconnectRealtime({ forceAll: true })).toBe(false);
+      setRealtimeBrowserOnline(true);
+      expect(getRealtimeConnectionState()).toBe('connected');
+
+      // Repeated rapid forceReconnectRealtime({ forceAll: true }) calls:
+      // 1st call reconnects both channels cleanly; immediate 2nd burst call is debounced once healthy
+      vi.advanceTimersByTime(5000);
+      const countBeforeForce = createdChannels.length;
+      expect(forceReconnectRealtime({ forceAll: true })).toBe(true);
+      expect(createdChannels.length).toBe(countBeforeForce + 2);
+
+      const latestShared = createdChannels
+        .filter((c) => c.topic === 'characters-shared-sync')
+        .at(-1)!;
+      const latestBroadcast = createdChannels
+        .filter((c) => c.topic === 'campaign-sync-camp-sleep-1')
+        .at(-1)!;
+      latestShared.statusCb?.('SUBSCRIBED');
+      latestBroadcast.statusCb?.('SUBSCRIBED');
+      expect(getRealtimeConnectionState()).toBe('connected');
+
+      // Immediate burst call within 1500ms debounce window while healthy is a no-op
+      expect(forceReconnectRealtime({ forceAll: true })).toBe(false);
+      expect(createdChannels.length).toBe(countBeforeForce + 2);
+
+      // Deliver a single character UPDATE on the reconnected shared channel:
+      // Each subscriber (campaign + user) receives it EXACTLY ONCE (no duplicate listeners!)
+      const charData = makeTestCharacter({
+        id: 'char-wake-1',
+        name: 'Kael',
+        campaignId: 'camp-sleep-1',
+        ownerUsername: 'liam',
+        currentHp: 19,
+      });
+      latestShared.postgresHandlers[0]({
+        eventType: 'UPDATE',
+        new: {
+          id: 'char-wake-1',
+          name: 'Kael',
+          campaign_id: 'camp-sleep-1',
+          owner_username: 'liam',
+          editor_usernames: [],
+          updated_at: '2026-12-13T05:00:00.000Z',
+          data: charData,
+        },
+        old: { id: 'char-wake-1', campaign_id: 'camp-sleep-1' },
+      });
+
+      expect(campaignUpserts).toHaveLength(1);
+      expect(userUpserts).toHaveLength(1);
+      expect(campaignUpserts[0].data.currentHp).toBe(19);
+      expect(observedStates).toContain('reconnecting');
+      expect(observedStates).toContain('offline');
+
+      campSync.unsubscribe();
+      unsubUser();
+      unsubState();
+      resetSharedCharactersRealtimeForTests();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('guards wake-up catch-up refresh so newer remote updates apply only when clean and never clobber unsaved local edits', () => {
+    // Timestamp comparator edge cases
+    expect(
+      isRemoteTimestampNewer('2026-12-13T05:10:00.000Z', '2026-12-13T05:05:00.000Z')
+    ).toBe(true);
+    expect(
+      isRemoteTimestampNewer('2026-12-13T05:05:00.000Z', '2026-12-13T05:05:00.000Z')
+    ).toBe(false);
+    expect(
+      isRemoteTimestampNewer('2026-12-13T05:00:00.000Z', '2026-12-13T05:05:00.000Z')
+    ).toBe(false);
+    expect(isRemoteTimestampNewer(null, '2026-12-13T05:05:00.000Z')).toBe(false);
+    expect(isRemoteTimestampNewer('2026-12-13T05:05:00.000Z', null)).toBe(true);
+
+    // 1. Clean local state + strictly newer remote updated_at -> apply cleanly
+    expect(
+      shouldApplyWakeupCharacterRefresh({
+        remoteUpdatedAt: '2026-12-13T05:10:00.000Z',
+        lastAppliedUpdatedAt: '2026-12-13T05:05:00.000Z',
+        hasUnsavedLocalEdits: false,
+      })
+    ).toBe('apply');
+
+    // 2. Clean local state + equal or older remote updated_at -> skip (no redundant state reset)
+    expect(
+      shouldApplyWakeupCharacterRefresh({
+        remoteUpdatedAt: '2026-12-13T05:05:00.000Z',
+        lastAppliedUpdatedAt: '2026-12-13T05:05:00.000Z',
+        hasUnsavedLocalEdits: false,
+      })
+    ).toBe('skip');
+    expect(
+      shouldApplyWakeupCharacterRefresh({
+        remoteUpdatedAt: '2026-12-13T04:59:00.000Z',
+        lastAppliedUpdatedAt: '2026-12-13T05:05:00.000Z',
+        hasUnsavedLocalEdits: false,
+      })
+    ).toBe('skip');
+
+    // 3. Unsaved local edits present -> NEVER apply remote refresh (even if remote is newer);
+    //    signal caller to flush pending local changes instead
+    expect(
+      shouldApplyWakeupCharacterRefresh({
+        remoteUpdatedAt: '2026-12-13T05:15:00.000Z',
+        lastAppliedUpdatedAt: '2026-12-13T05:05:00.000Z',
+        hasUnsavedLocalEdits: true,
+      })
+    ).toBe('flush_local');
   });
 });

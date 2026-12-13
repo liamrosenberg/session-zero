@@ -50,27 +50,36 @@ import {
   clearLocalCharacterCache,
   deleteCharacter,
   denyCharacterTransfer,
+  fetchCharacterById,
+  forceReconnectRealtime,
+  getRealtimeConnectionState,
   getStorageMode,
   getUserCharacterCampaignIds,
   isCharacterEditor,
   isCharacterOwner,
   isEditingViaCharacterShare,
   isPendingTransferRecipient,
+  isRemoteTimestampNewer,
   isVisibleStandaloneCharacter,
   listCharacters,
   markCharacterRealtimeEventSeen,
   requestCharacterTransfer,
   saveCharacter,
+  setRealtimeBrowserOnline,
+  shouldApplyWakeupCharacterRefresh,
   subscribeToCampaignSync,
+  subscribeToRealtimeConnectionState,
   subscribeToUserCharacters,
   updateCharacterCampaign,
   updateCharacterEditors,
   type CampaignSyncHandle,
   type CompanionVitalsBroadcastPayload,
+  type RealtimeConnectionState,
   type StorageBackendMode,
   type StoredCharacterRecord,
   type VitalsBroadcastPayload,
 } from './persistence/storage';
+import { isSupabaseConfigured } from './persistence/supabaseClient';
 import {
   addCampaignMembers,
   canEditCampaign,
@@ -229,8 +238,16 @@ export default function App() {
   const [sheetMode, setSheetMode] = useState<SheetMode>(() => readStoredSheetMode() ?? 'play');
   const [autoSaveEnabled, setAutoSaveEnabled] = useState<boolean>(() => readStoredAutoSaveEnabled());
   const [autoSaveStatus, setAutoSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [realtimeConnectionState, setRealtimeConnectionState] = useState<RealtimeConnectionState>(
+    () => getRealtimeConnectionState()
+  );
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
   const [campaignSubTab, setCampaignSubTab] = useState<CampaignSubTab>('roster');
+
+  const campaignsRef = useRef<CampaignRecord[]>(campaigns);
+  campaignsRef.current = campaigns;
+  const currentUsernameRef = useRef<string>(currentUsername);
+  currentUsernameRef.current = currentUsername;
 
   const [character, setCharacter] = useState<CharacterState | null>(null);
   const [editVersion, setEditVersion] = useState<number>(0);
@@ -908,6 +925,212 @@ export default function App() {
       unsubUserChars();
     };
   }, [currentUsername, applyIncomingRealtimeCharacter]);
+
+  // Reactive Realtime connection state indicator (silent when healthy or local-only)
+  useEffect(() => {
+    return subscribeToRealtimeConnectionState(setRealtimeConnectionState);
+  }, []);
+
+  // Mobile Sleep-Wake, bfcache & Network Recovery Lifecycle:
+  // Re-establishes frozen sockets and performs a silent catch-up refresh without ever clobbering unsaved local edits.
+  const lastHiddenAtRef = useRef<number | null>(null);
+  const lastWakeupRecoveryAtRef = useRef<number>(0);
+  const wakeupInFlightRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    const SLEEP_THRESHOLD_MS = 10_000;
+    const WAKEUP_DEBOUNCE_MS = 2_000;
+    let disposed = false;
+
+    const runWakeupRecovery = async () => {
+      if (disposed || !isSupabaseConfigured) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const now = Date.now();
+      if (wakeupInFlightRef.current || now - lastWakeupRecoveryAtRef.current < WAKEUP_DEBOUNCE_MS) {
+        return;
+      }
+      wakeupInFlightRef.current = true;
+      lastWakeupRecoveryAtRef.current = now;
+
+      try {
+        // 1. Cleanly tear down stale sockets and re-establish active Realtime channels
+        forceReconnectRealtime({ forceAll: true });
+
+        // 2. Silent catch-up fetch for the open character & active campaign (in parallel)
+        const openChar = latestCharacterRef.current;
+        const liveCampId = activeCampaignIdRef.current ?? openChar?.campaignId ?? null;
+        const activeUser = currentUsernameRef.current;
+
+        const charPromise = openChar
+          ? fetchCharacterById(openChar.id).catch(() => null)
+          : Promise.resolve(null);
+        const campPromise = liveCampId
+          ? fetchCampaignByIdWithStatus(liveCampId, activeUser).catch(() => null)
+          : Promise.resolve(null);
+
+        const [charRes, campRes] = await Promise.all([charPromise, campPromise]);
+        if (disposed) return;
+
+        // 2a. Apply character catch-up ONLY if clean & strictly newer; otherwise flush pending local edits
+        if (openChar && charRes && charRes.backend === 'supabase') {
+          if (charRes.record) {
+            const incoming = charRes.record;
+            const currentOpen = latestCharacterRef.current;
+            const isSameOpen = Boolean(currentOpen && currentOpen.id === incoming.id);
+            const hasUnsavedLocalEdits =
+              isSameOpen &&
+              !isReadOnlyRef.current &&
+              editVersionRef.current !== savedVersionRef.current;
+            const cachedRec = savedCharactersRef.current.find((r) => r.id === incoming.id);
+            const lastKnownUpdatedAt =
+              lastAppliedRealtimeSigRef.current.get(incoming.id) ??
+              recentlySavedSigRef.current.get(incoming.id) ??
+              cachedRec?.updated_at ??
+              null;
+
+            const decision = shouldApplyWakeupCharacterRefresh({
+              remoteUpdatedAt: incoming.updated_at,
+              lastAppliedUpdatedAt: lastKnownUpdatedAt,
+              hasUnsavedLocalEdits,
+            });
+
+            if (decision === 'apply') {
+              markCharacterRealtimeEventSeen(incoming.id, incoming.updated_at);
+              lastAppliedRealtimeSigRef.current.set(incoming.id, incoming.updated_at);
+              const nextList = [
+                incoming,
+                ...savedCharactersRef.current.filter((r) => r.id !== incoming.id),
+              ];
+              savedCharactersRef.current = nextList;
+              setSavedCharacters(nextList);
+              if (isSameOpen) {
+                setCleanCharacter(incoming.data);
+                if (
+                  (incoming.data.currentHp !== null && incoming.data.currentHp <= 0) ||
+                  !incoming.data.concentratingSpell
+                ) {
+                  setConcentrationPrompt(null);
+                }
+              }
+            } else if (decision === 'flush_local' && currentOpen) {
+              // Retry flushing pending unsaved local edits without clobbering user work
+              const flushVersion = editVersionRef.current;
+              const saveRes = await saveCharacter(currentOpen, activeUser);
+              if (!disposed && !saveRes.warning) {
+                setStorageMode(saveRes.backend);
+                recordSavedSignature(saveRes.record);
+                const nextList = [
+                  saveRes.record,
+                  ...savedCharactersRef.current.filter((r) => r.id !== saveRes.record.id),
+                ];
+                savedCharactersRef.current = nextList;
+                setSavedCharacters(nextList);
+                if (
+                  editVersionRef.current === flushVersion &&
+                  latestCharacterRef.current?.id === saveRes.record.id
+                ) {
+                  savedVersionRef.current = flushVersion;
+                  setSavedVersion(flushVersion);
+                  savedBaselineRef.current = latestCharacterRef.current;
+                  setAutoSaveStatus('saved');
+                }
+              }
+            }
+          }
+        }
+
+        // 2b. Apply campaign catch-up ONLY if strictly newer (preserving in-flight optimistic writes)
+        if (liveCampId && campRes && campRes.backend === 'supabase') {
+          if (campRes.deletedRemotely) {
+            setCampaigns((prev) => prev.filter((c) => c.id !== liveCampId));
+            detachPrunedCampaignsInMemory([liveCampId]);
+          } else if (campRes.campaign) {
+            const incomingCamp = campRes.campaign;
+            const currentCamp = campaignsRef.current.find((c) => c.id === incomingCamp.id);
+            if (!currentCamp || isRemoteTimestampNewer(incomingCamp.updated_at, currentCamp.updated_at)) {
+              setCampaigns((prev) =>
+                prev.map((c) => {
+                  if (c.id !== incomingCamp.id) return c;
+                  let nextCamp = incomingCamp;
+                  const inFlight = sourcesInFlightRef.current;
+                  if (inFlight && inFlight.campaignId === incomingCamp.id && inFlight.count > 0) {
+                    nextCamp = { ...nextCamp, allowed_sources: c.allowed_sources };
+                  }
+                  const localCompanions = c.shared_data.companions ?? [];
+                  const incomingCompanions = nextCamp.shared_data.companions;
+                  if (incomingCompanions && localCompanions.length > 0) {
+                    const inFlightMap = companionVitalsInFlightRef.current;
+                    if (incomingCompanions.some((comp) => (inFlightMap[comp.id] ?? 0) > 0)) {
+                      const localById = new Map(localCompanions.map((comp) => [comp.id, comp]));
+                      nextCamp = {
+                        ...nextCamp,
+                        shared_data: {
+                          ...nextCamp.shared_data,
+                          companions: incomingCompanions.map((comp) => {
+                            if ((inFlightMap[comp.id] ?? 0) <= 0) return comp;
+                            const localComp = localById.get(comp.id);
+                            return localComp
+                              ? { ...comp, currentHp: localComp.currentHp, tempHp: localComp.tempHp }
+                              : comp;
+                          }),
+                        },
+                      };
+                    }
+                  }
+                  return nextCamp;
+                })
+              );
+            }
+          }
+        }
+      } finally {
+        wakeupInFlightRef.current = false;
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        lastHiddenAtRef.current = Date.now();
+        return;
+      }
+      if (document.visibilityState === 'visible') {
+        const hiddenAt = lastHiddenAtRef.current;
+        lastHiddenAtRef.current = null;
+        if (hiddenAt !== null && Date.now() - hiddenAt >= SLEEP_THRESHOLD_MS) {
+          void runWakeupRecovery();
+        }
+      }
+    };
+
+    const handleOnline = () => {
+      setRealtimeBrowserOnline(true);
+      void runWakeupRecovery();
+    };
+
+    const handleOffline = () => {
+      setRealtimeBrowserOnline(false);
+    };
+
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setRealtimeBrowserOnline(typeof navigator === 'undefined' ? true : navigator.onLine);
+        void runWakeupRecovery();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('pageshow', handlePageShow);
+
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, [setCleanCharacter, recordSavedSignature, detachPrunedCampaignsInMemory]);
 
   // Debounced Auto-Save Effect (1200ms) with Realtime echo loop protection & error handling
   useEffect(() => {
@@ -5168,6 +5391,7 @@ export default function App() {
         autoSaveStatus={autoSaveStatus}
         onToggleAutoSave={handleToggleAutoSave}
         storageMode={storageMode}
+        realtimeConnectionState={realtimeConnectionState}
         statusMessage={statusMessage}
         manifest={compendium.manifest}
         onSelectCharacter={handleSelectCharacter}

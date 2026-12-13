@@ -13,7 +13,7 @@ export default defineConfig({
   expect: {
     timeout: 8_000,
   },
-  reporter: [['list']],
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
   use: {
     baseURL: E2E_BASE_URL,
     headless: true,

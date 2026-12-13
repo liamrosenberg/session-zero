@@ -487,6 +487,76 @@ export async function listCharacters(
   return { records: readLocalRecords(), backend: 'local' };
 }
 
+/** Fetch a single character row by ID from Supabase (used for silent wake-up catch-up refresh). */
+export async function fetchCharacterById(characterId: string): Promise<{
+  record: StoredCharacterRecord | null;
+  backend: StorageBackendMode;
+  deletedRemotely?: boolean;
+  error?: string;
+}> {
+  const cleanId = characterId.trim();
+  if (!cleanId) {
+    return { record: null, backend: supabase ? 'supabase' : 'local' };
+  }
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('characters')
+      .select('*')
+      .eq('id', cleanId)
+      .maybeSingle();
+
+    if (error) {
+      return {
+        record: null,
+        backend: 'local',
+        error: error.message || 'unknown error',
+      };
+    }
+    if (!data) {
+      return { record: null, backend: 'supabase', deletedRemotely: true };
+    }
+    const norm = normalizeRecord(data, true);
+    return { record: norm, backend: 'supabase' };
+  }
+
+  const local = readLocalRecords().find((r) => r.id === cleanId) ?? null;
+  return { record: local, backend: 'local' };
+}
+
+/** Compare two ISO timestamps safely; returns true only when remoteUpdatedAt is strictly newer. */
+export function isRemoteTimestampNewer(
+  remoteUpdatedAt: string | null | undefined,
+  localUpdatedAt: string | null | undefined
+): boolean {
+  if (!remoteUpdatedAt) return false;
+  if (!localUpdatedAt) return true;
+  const remoteMs = Date.parse(remoteUpdatedAt);
+  const localMs = Date.parse(localUpdatedAt);
+  if (Number.isFinite(remoteMs) && Number.isFinite(localMs)) {
+    return remoteMs > localMs;
+  }
+  return remoteUpdatedAt > localUpdatedAt;
+}
+
+/**
+ * Pure wake-up catch-up merge guard for the active open character:
+ * - Never overwrites unsaved local edits (`editVersionRef !== savedVersionRef`); returns `'flush_local'` so the app retries saving instead.
+ * - Applies remote state only when local state is clean AND the remote `updated_at` is strictly newer.
+ */
+export function shouldApplyWakeupCharacterRefresh(params: {
+  remoteUpdatedAt: string | null | undefined;
+  lastAppliedUpdatedAt: string | null | undefined;
+  hasUnsavedLocalEdits: boolean;
+}): 'apply' | 'flush_local' | 'skip' {
+  if (params.hasUnsavedLocalEdits) {
+    return 'flush_local';
+  }
+  if (isRemoteTimestampNewer(params.remoteUpdatedAt, params.lastAppliedUpdatedAt)) {
+    return 'apply';
+  }
+  return 'skip';
+}
+
 /** Save (upsert) a character to Supabase `characters` table or localStorage */
 export async function saveCharacter(
   character: CharacterState,
@@ -1237,6 +1307,279 @@ function normalizeCompanionVitalsBroadcast(
   };
 }
 
+export type RealtimeConnectionState = 'connected' | 'reconnecting' | 'offline' | 'local';
+
+export const REALTIME_BACKOFF_STEPS_MS = [1000, 2000, 4000, 8000, 16000, 30000] as const;
+
+export function computeRealtimeBackoffMs(attempt: number): number {
+  const idx = Math.min(Math.max(0, Math.floor(attempt)), REALTIME_BACKOFF_STEPS_MS.length - 1);
+  return REALTIME_BACKOFF_STEPS_MS[idx];
+}
+
+type ManagedSupabaseChannel = ReturnType<NonNullable<typeof supabase>['channel']>;
+
+interface ManagedRealtimeChannelEntry {
+  id: string;
+  status: 'connecting' | 'subscribed' | 'error' | 'closed';
+  reconnecting: boolean;
+  channel: ManagedSupabaseChannel | null;
+  backoffAttempt: number;
+  reconnectTimer: ReturnType<typeof setTimeout> | null;
+  generation: number;
+  disposed: boolean;
+  createChannel: (onStatus: (status: string, err?: unknown) => void) => ManagedSupabaseChannel | null;
+}
+
+export interface ManagedRealtimeRegistration {
+  getChannel: () => ManagedSupabaseChannel | null;
+  unsubscribe: () => void;
+}
+
+const managedRealtimeChannels = new Map<string, ManagedRealtimeChannelEntry>();
+const realtimeConnectionListeners = new Set<(state: RealtimeConnectionState) => void>();
+let browserOnlineOverride: boolean | null = null;
+let lastPublishedRealtimeState: RealtimeConnectionState | null = null;
+let reconnectInProgress = false;
+let lastForceReconnectAt = 0;
+
+function isBrowserOnline(): boolean {
+  if (browserOnlineOverride !== null) return browserOnlineOverride;
+  if (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean') {
+    return navigator.onLine;
+  }
+  return true;
+}
+
+function isDocumentVisible(): boolean {
+  if (typeof document !== 'undefined' && typeof document.visibilityState === 'string') {
+    return document.visibilityState !== 'hidden';
+  }
+  return true;
+}
+
+export function getRealtimeConnectionState(): RealtimeConnectionState {
+  if (!isSupabaseConfigured || !supabase) return 'local';
+  if (!isBrowserOnline()) return 'offline';
+  for (const entry of managedRealtimeChannels.values()) {
+    if (entry.disposed) continue;
+    if (
+      entry.reconnecting ||
+      entry.status === 'error' ||
+      entry.status === 'closed' ||
+      entry.reconnectTimer !== null
+    ) {
+      return 'reconnecting';
+    }
+  }
+  return 'connected';
+}
+
+function notifyRealtimeConnectionState(): void {
+  const next = getRealtimeConnectionState();
+  if (next === lastPublishedRealtimeState) return;
+  lastPublishedRealtimeState = next;
+  for (const listener of realtimeConnectionListeners) {
+    try {
+      listener(next);
+    } catch {
+      // ignore subscriber errors
+    }
+  }
+}
+
+export function setRealtimeBrowserOnline(online: boolean): void {
+  browserOnlineOverride = online;
+  notifyRealtimeConnectionState();
+}
+
+export function subscribeToRealtimeConnectionState(
+  listener: (state: RealtimeConnectionState) => void
+): () => void {
+  realtimeConnectionListeners.add(listener);
+  listener(getRealtimeConnectionState());
+  return () => {
+    realtimeConnectionListeners.delete(listener);
+  };
+}
+
+function clearManagedEntryTimer(entry: ManagedRealtimeChannelEntry): void {
+  if (entry.reconnectTimer !== null) {
+    clearTimeout(entry.reconnectTimer);
+    entry.reconnectTimer = null;
+  }
+}
+
+function teardownManagedChannel(entry: ManagedRealtimeChannelEntry): void {
+  entry.generation += 1;
+  clearManagedEntryTimer(entry);
+  const oldChannel = entry.channel;
+  entry.channel = null;
+  if (oldChannel && supabase && typeof supabase.removeChannel === 'function') {
+    try {
+      supabase.removeChannel(oldChannel);
+    } catch {
+      // ignore teardown errors on already-closed sockets
+    }
+  }
+}
+
+function mountManagedChannel(entry: ManagedRealtimeChannelEntry): void {
+  if (entry.disposed || !supabase) return;
+  teardownManagedChannel(entry);
+  const mountGen = entry.generation;
+  entry.status = 'connecting';
+
+  const onStatus = (status: string, err?: unknown) => {
+    // Ignore stale status events from previously torn-down channel instances
+    if (entry.disposed || entry.generation !== mountGen) return;
+
+    if (status === 'SUBSCRIBED') {
+      entry.status = 'subscribed';
+      entry.reconnecting = false;
+      entry.backoffAttempt = 0;
+      clearManagedEntryTimer(entry);
+      notifyRealtimeConnectionState();
+      return;
+    }
+
+    if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+      entry.status = status === 'CLOSED' ? 'closed' : 'error';
+      entry.reconnecting = true;
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        console.warn(`[Session Zero] Realtime channel "${entry.id}" issue:`, status, err);
+      }
+      notifyRealtimeConnectionState();
+
+      // Only schedule automatic backoff retries when online & foregrounded;
+      // otherwise wait for the online / visibilitychange wake-up handler.
+      if (isBrowserOnline() && isDocumentVisible() && entry.reconnectTimer === null) {
+        const delayMs = computeRealtimeBackoffMs(entry.backoffAttempt);
+        entry.backoffAttempt += 1;
+        entry.reconnectTimer = setTimeout(() => {
+          entry.reconnectTimer = null;
+          if (entry.disposed || entry.generation !== mountGen) return;
+          if (!isBrowserOnline() || !isDocumentVisible()) return;
+          mountManagedChannel(entry);
+        }, delayMs);
+      }
+    }
+  };
+
+  entry.channel = entry.createChannel(onStatus);
+  notifyRealtimeConnectionState();
+}
+
+/**
+ * Register a Supabase Realtime channel with centralized health monitoring,
+ * clean teardown-before-resubscribe, and bounded exponential backoff (`1s -> 30s`).
+ */
+export function registerManagedRealtimeChannel(
+  id: string,
+  createChannel: (onStatus: (status: string, err?: unknown) => void) => ManagedSupabaseChannel | null
+): ManagedRealtimeRegistration {
+  if (!supabase || typeof supabase.channel !== 'function') {
+    return {
+      getChannel: () => null,
+      unsubscribe: () => {},
+    };
+  }
+
+  // Ensure any stale channel registered under the same ID is cleanly torn down first
+  const existing = managedRealtimeChannels.get(id);
+  if (existing) {
+    existing.disposed = true;
+    teardownManagedChannel(existing);
+    managedRealtimeChannels.delete(id);
+  }
+
+  const entry: ManagedRealtimeChannelEntry = {
+    id,
+    status: 'connecting',
+    reconnecting: false,
+    channel: null,
+    backoffAttempt: 0,
+    reconnectTimer: null,
+    generation: 0,
+    disposed: false,
+    createChannel,
+  };
+
+  managedRealtimeChannels.set(id, entry);
+  mountManagedChannel(entry);
+
+  return {
+    getChannel: () => (entry.disposed ? null : entry.channel),
+    unsubscribe: () => {
+      if (entry.disposed) return;
+      entry.disposed = true;
+      teardownManagedChannel(entry);
+      if (managedRealtimeChannels.get(id) === entry) {
+        managedRealtimeChannels.delete(id);
+      }
+      notifyRealtimeConnectionState();
+    },
+  };
+}
+
+/**
+ * Check all active Realtime channels, cleanly remove stale/errored ones, and re-establish
+ * subscriptions without duplicating subscriber callbacks. Guarded against concurrent storms
+ * and rapid-burst calls.
+ */
+export function forceReconnectRealtime(options?: {
+  forceAll?: boolean;
+  minIntervalMs?: number;
+}): boolean {
+  if (!isSupabaseConfigured || !supabase || !isBrowserOnline()) {
+    notifyRealtimeConnectionState();
+    return false;
+  }
+  if (reconnectInProgress) return false;
+
+  const minIntervalMs = options?.minIntervalMs ?? 1500;
+  const now = Date.now();
+  const hasUnhealthy = [...managedRealtimeChannels.values()].some(
+    (e) =>
+      !e.disposed &&
+      (e.status !== 'subscribed' || e.reconnecting || e.reconnectTimer !== null || e.channel === null)
+  );
+
+  // Coalesce rapid back-to-back calls within debounce window unless a channel is actively broken
+  if (now - lastForceReconnectAt < minIntervalMs && !hasUnhealthy) {
+    return false;
+  }
+
+  reconnectInProgress = true;
+  lastForceReconnectAt = now;
+  let reconnectedAny = false;
+
+  try {
+    for (const entry of [...managedRealtimeChannels.values()]) {
+      if (entry.disposed) continue;
+      const rawState = (entry.channel as { state?: string } | null)?.state;
+      const socketUnhealthy =
+        typeof rawState === 'string' && rawState !== 'joined' && rawState !== 'joining';
+      const needsReconnect =
+        Boolean(options?.forceAll) ||
+        entry.status !== 'subscribed' ||
+        entry.reconnecting ||
+        entry.channel === null ||
+        socketUnhealthy;
+
+      if (!needsReconnect) continue;
+      entry.backoffAttempt = 0;
+      entry.reconnecting = true;
+      mountManagedChannel(entry);
+      reconnectedAny = true;
+    }
+  } finally {
+    reconnectInProgress = false;
+    notifyRealtimeConnectionState();
+  }
+
+  return reconnectedAny;
+}
+
 /**
  * Subscribe to a unified `campaign-sync-${campaignId}` Supabase Realtime channel combining:
  * 1. Postgres Changes (`*` on `public.characters`, filtered client-side so server filters never drop updates)
@@ -1251,7 +1594,7 @@ type SharedCharacterRealtimeListener = {
   onDelete: (characterId: string) => void;
 };
 
-let sharedCharactersChannel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+let sharedCharactersRegistration: ManagedRealtimeRegistration | null = null;
 const sharedCharactersListeners = new Set<SharedCharacterRealtimeListener>();
 const seenCharacterEventSignatures = new Map<string, string>();
 const MAX_SEEN_EVENT_SIGNATURES = 500;
@@ -1269,18 +1612,24 @@ export function markCharacterRealtimeEventSeen(characterId: string, updatedAt: s
   seenCharacterEventSignatures.set(characterId, updatedAt);
 }
 
-/** Test-only helper to clear the shared Realtime hub between Vitest cases. */
+/** Test-only helper to clear the shared Realtime hub & managed channel registry between Vitest cases. */
 export function resetSharedCharactersRealtimeForTests(): void {
-  if (sharedCharactersChannel && supabase) {
-    try {
-      supabase.removeChannel(sharedCharactersChannel);
-    } catch {
-      // ignore
-    }
+  if (sharedCharactersRegistration) {
+    sharedCharactersRegistration.unsubscribe();
+    sharedCharactersRegistration = null;
   }
-  sharedCharactersChannel = null;
+  for (const entry of [...managedRealtimeChannels.values()]) {
+    entry.disposed = true;
+    teardownManagedChannel(entry);
+  }
+  managedRealtimeChannels.clear();
+  realtimeConnectionListeners.clear();
   sharedCharactersListeners.clear();
   seenCharacterEventSignatures.clear();
+  browserOnlineOverride = null;
+  lastPublishedRealtimeState = null;
+  reconnectInProgress = false;
+  lastForceReconnectAt = 0;
 }
 
 function subscribeToSharedCharactersTable(listener: SharedCharacterRealtimeListener): () => void {
@@ -1288,59 +1637,61 @@ function subscribeToSharedCharactersTable(listener: SharedCharacterRealtimeListe
 
   sharedCharactersListeners.add(listener);
 
-  if (!sharedCharactersChannel) {
-    sharedCharactersChannel = supabase
-      .channel('characters-shared-sync')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'characters',
-        },
-        (payload) => {
-          if (payload.eventType === 'DELETE') {
-            const oldId = (payload.old as { id?: unknown } | null)?.id;
-            if (typeof oldId === 'string' && oldId) {
-              seenCharacterEventSignatures.delete(oldId);
-              deleteLocalRecord(oldId);
-              clearCharacterDirty(oldId);
+  if (!sharedCharactersRegistration) {
+    sharedCharactersRegistration = registerManagedRealtimeChannel(
+      'characters-shared-sync',
+      (onStatus) => {
+        if (!supabase || typeof supabase.channel !== 'function') return null;
+        return supabase
+          .channel('characters-shared-sync')
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'characters',
+            },
+            (payload) => {
+              if (payload.eventType === 'DELETE') {
+                const oldId = (payload.old as { id?: unknown } | null)?.id;
+                if (typeof oldId === 'string' && oldId) {
+                  seenCharacterEventSignatures.delete(oldId);
+                  deleteLocalRecord(oldId);
+                  clearCharacterDirty(oldId);
+                  for (const sub of sharedCharactersListeners) {
+                    sub.onDelete(oldId);
+                  }
+                }
+                return;
+              }
+
+              const norm = normalizeRecord(payload.new, true);
+              if (!norm) return;
+
+              // Deduplicate duplicate or already-applied `(id, updated_at)` deliveries
+              if (seenCharacterEventSignatures.get(norm.id) === norm.updated_at) {
+                return;
+              }
+              markCharacterRealtimeEventSeen(norm.id, norm.updated_at);
+
+              const rawOldCampId = (payload.old as { campaign_id?: unknown } | null)?.campaign_id;
+              const oldCampaignId = typeof rawOldCampId === 'string' ? rawOldCampId : null;
               for (const sub of sharedCharactersListeners) {
-                sub.onDelete(oldId);
+                sub.onUpsert(norm, { eventType: payload.eventType, oldCampaignId });
               }
             }
-            return;
-          }
-
-          const norm = normalizeRecord(payload.new, true);
-          if (!norm) return;
-
-          // Deduplicate duplicate or already-applied `(id, updated_at)` deliveries
-          if (seenCharacterEventSignatures.get(norm.id) === norm.updated_at) {
-            return;
-          }
-          markCharacterRealtimeEventSeen(norm.id, norm.updated_at);
-
-          const rawOldCampId = (payload.old as { campaign_id?: unknown } | null)?.campaign_id;
-          const oldCampaignId = typeof rawOldCampId === 'string' ? rawOldCampId : null;
-          for (const sub of sharedCharactersListeners) {
-            sub.onUpsert(norm, { eventType: payload.eventType, oldCampaignId });
-          }
-        }
-      )
-      .subscribe((status, err) => {
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          console.warn('[Session Zero] Shared characters Realtime subscription issue:', status, err);
-        }
-      });
+          )
+          .subscribe(onStatus);
+      }
+    );
   }
 
   return () => {
     sharedCharactersListeners.delete(listener);
-    if (sharedCharactersListeners.size === 0 && sharedCharactersChannel && supabase) {
-      const ch = sharedCharactersChannel;
-      sharedCharactersChannel = null;
-      supabase.removeChannel(ch);
+    if (sharedCharactersListeners.size === 0 && sharedCharactersRegistration) {
+      const reg = sharedCharactersRegistration;
+      sharedCharactersRegistration = null;
+      reg.unsubscribe();
     }
   };
 }
@@ -1400,32 +1751,28 @@ export function subscribeToCampaignSync(
     },
   });
 
-  // Dedicated Broadcast-only channel for instant sub-50ms vitals & companion vitals sync
-  const channel =
-    supabase && typeof supabase.channel === 'function'
-      ? supabase
-          .channel(topic, {
-            config: {
-              broadcast: { self: false, ack: false },
-            },
-          })
-          .on('broadcast', { event: 'vitals-update' }, (msg) => {
-            const parsed = normalizeVitalsBroadcast(msg?.payload);
-            if (!parsed || parsed.senderId === CLIENT_SYNC_SENDER_ID) return;
-            patchLocalCharacterVitalsCache(parsed);
-            handlers.onVitalsBroadcast(parsed);
-          })
-          .on('broadcast', { event: 'companion-vitals-update' }, (msg) => {
-            const parsed = normalizeCompanionVitalsBroadcast(msg?.payload, campaignId);
-            if (!parsed || parsed.senderId === CLIENT_SYNC_SENDER_ID) return;
-            handlers.onCompanionVitalsBroadcast?.(parsed);
-          })
-          .subscribe((status, err) => {
-            if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-              console.warn(`[Session Zero] Realtime channel "${topic}" issue:`, status, err);
-            }
-          })
-      : null;
+  // Dedicated Broadcast-only managed channel for instant sub-50ms vitals & companion vitals sync
+  const broadcastReg = registerManagedRealtimeChannel(topic, (onStatus) => {
+    if (!supabase || typeof supabase.channel !== 'function') return null;
+    return supabase
+      .channel(topic, {
+        config: {
+          broadcast: { self: false, ack: false },
+        },
+      })
+      .on('broadcast', { event: 'vitals-update' }, (msg) => {
+        const parsed = normalizeVitalsBroadcast(msg?.payload);
+        if (!parsed || parsed.senderId === CLIENT_SYNC_SENDER_ID) return;
+        patchLocalCharacterVitalsCache(parsed);
+        handlers.onVitalsBroadcast(parsed);
+      })
+      .on('broadcast', { event: 'companion-vitals-update' }, (msg) => {
+        const parsed = normalizeCompanionVitalsBroadcast(msg?.payload, campaignId);
+        if (!parsed || parsed.senderId === CLIENT_SYNC_SENDER_ID) return;
+        handlers.onCompanionVitalsBroadcast?.(parsed);
+      })
+      .subscribe(onStatus);
+  });
 
   const broadcastVitals = async (
     payload: Omit<VitalsBroadcastPayload, 'senderId'>
@@ -1441,9 +1788,10 @@ export function subscribeToCampaignSync(
         // ignore closed channel
       }
     }
-    if (channel && typeof channel.send === 'function') {
+    const activeChannel = broadcastReg.getChannel();
+    if (activeChannel && typeof activeChannel.send === 'function') {
       try {
-        await channel.send({
+        await activeChannel.send({
           type: 'broadcast',
           event: 'vitals-update',
           payload: fullPayload,
@@ -1468,9 +1816,10 @@ export function subscribeToCampaignSync(
         // ignore closed channel
       }
     }
-    if (channel && typeof channel.send === 'function') {
+    const activeChannel = broadcastReg.getChannel();
+    if (activeChannel && typeof activeChannel.send === 'function') {
       try {
-        await channel.send({
+        await activeChannel.send({
           type: 'broadcast',
           event: 'companion-vitals-update',
           payload: fullPayload,
@@ -1494,9 +1843,7 @@ export function subscribeToCampaignSync(
         }
         localBc = null;
       }
-      if (channel && supabase) {
-        supabase.removeChannel(channel);
-      }
+      broadcastReg.unsubscribe();
     },
   };
 }

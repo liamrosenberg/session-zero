@@ -15,12 +15,14 @@ import {
   Upload,
   User,
   Users,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type { CompendiumManifest } from '../types/compendium';
 import type { CampaignRecord } from '../types/campaign';
 import {
   isCharacterEditor,
+  type RealtimeConnectionState,
   type StorageBackendMode,
   type StoredCharacterRecord,
 } from '../persistence/storage';
@@ -50,6 +52,7 @@ interface TopBarProps {
   autoSaveStatus: AutoSaveStatus;
   onToggleAutoSave: () => void;
   storageMode: StorageBackendMode;
+  realtimeConnectionState?: RealtimeConnectionState;
   statusMessage: string | null;
   manifest: CompendiumManifest;
   onSelectCharacter: (id: string) => void;
@@ -91,6 +94,7 @@ export function TopBar({
   autoSaveStatus,
   onToggleAutoSave,
   storageMode,
+  realtimeConnectionState,
   statusMessage,
   manifest,
   onSelectCharacter,
@@ -300,13 +304,36 @@ export function TopBar({
 
           <div
             title={
-              storageMode === 'supabase'
-                ? 'Synced with Supabase'
-                : 'Local storage mode (configure VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY for cloud sync)'
+              realtimeConnectionState === 'offline'
+                ? 'Offline — changes are cached locally and will sync when back online'
+                : realtimeConnectionState === 'reconnecting'
+                  ? 'Reconnecting live sync…'
+                  : storageMode === 'supabase'
+                    ? 'Synced with Supabase'
+                    : 'Local storage mode (configure VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY for cloud sync)'
             }
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-800/80 bg-zinc-950 px-2.5 text-[11px] font-medium text-zinc-400"
+            role={
+              realtimeConnectionState === 'offline' || realtimeConnectionState === 'reconnecting'
+                ? 'status'
+                : undefined
+            }
+            className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium ${
+              realtimeConnectionState === 'offline' || realtimeConnectionState === 'reconnecting'
+                ? 'border-zinc-700 bg-zinc-900 text-zinc-200'
+                : 'border-zinc-800/80 bg-zinc-950 text-zinc-400'
+            }`}
           >
-            {storageMode === 'supabase' ? (
+            {realtimeConnectionState === 'offline' ? (
+              <>
+                <WifiOff className="h-3 w-3 text-zinc-400" />
+                <span>Offline</span>
+              </>
+            ) : realtimeConnectionState === 'reconnecting' ? (
+              <>
+                <RefreshCw className="h-3 w-3 animate-spin text-zinc-300" />
+                <span>Reconnecting…</span>
+              </>
+            ) : storageMode === 'supabase' ? (
               <>
                 <Cloud className="h-3 w-3 text-zinc-200" />
                 <span className="hidden sm:inline">Supabase</span>

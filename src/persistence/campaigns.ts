@@ -19,6 +19,7 @@ import {
   detachCampaignCharacters,
   detachUserCampaignCharacters,
   pruneLocalCharacterCampaignIds,
+  registerManagedRealtimeChannel,
   stripUserFromCampaignCharacterEditors,
   transferUserCampaignCharactersToDm,
   type StorageBackendMode,
@@ -1807,55 +1808,55 @@ export async function saveCampaignInitiative(
   return { campaign: updated, backend: 'local' };
 }
 
-/** Subscribe to Supabase Realtime UPDATE and DELETE events on a single campaign row (sanitizes DM secrets for non-DMs) */
+/** Subscribe to Supabase Realtime UPDATE and DELETE events on a single campaign row (sanitizes DM secrets for non-DMs).
+ *  Managed via the shared Realtime registry for health tracking, bounded backoff, and wake-up reconnect. */
 export function subscribeToCampaign(
   campaignId: string,
   onUpdate: (updated: CampaignRecord) => void,
   currentUsername?: string,
   onDelete?: (deletedCampaignId: string) => void
 ): () => void {
-  if (!supabase) return () => {};
+  if (!supabase || typeof supabase.channel !== 'function') return () => {};
 
-  const channelName = `campaign-live-${campaignId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const channel = supabase
-    .channel(channelName)
-    .on(
-      'postgres_changes',
-      {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'campaigns',
-        filter: `id=eq.${campaignId}`,
-      },
-      (payload) => {
-        const norm = normalizeCampaignRecord(payload.new);
-        if (norm) {
-          const sanitized = currentUsername ? sanitizeCampaignForUser(norm, currentUsername) : norm;
-          upsertLocalCampaign(sanitized);
-          onUpdate(sanitized);
+  const reg = registerManagedRealtimeChannel(`campaign-live-${campaignId}`, (onStatus) => {
+    if (!supabase || typeof supabase.channel !== 'function') return null;
+    const channelName = `campaign-live-${campaignId}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    return supabase
+      .channel(channelName)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'campaigns',
+          filter: `id=eq.${campaignId}`,
+        },
+        (payload) => {
+          const norm = normalizeCampaignRecord(payload.new);
+          if (norm) {
+            const sanitized = currentUsername ? sanitizeCampaignForUser(norm, currentUsername) : norm;
+            upsertLocalCampaign(sanitized);
+            onUpdate(sanitized);
+          }
         }
-      }
-    )
-    .on(
-      'postgres_changes',
-      {
-        event: 'DELETE',
-        schema: 'public',
-        table: 'campaigns',
-        filter: `id=eq.${campaignId}`,
-      },
-      () => {
-        pruneLocalCampaignIds([campaignId]);
-        onDelete?.(campaignId);
-      }
-    )
-    .subscribe((status, err) => {
-      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-        console.warn('[Session Zero] Campaign Realtime subscription issue:', status, err);
-      }
-    });
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'campaigns',
+          filter: `id=eq.${campaignId}`,
+        },
+        () => {
+          pruneLocalCampaignIds([campaignId]);
+          onDelete?.(campaignId);
+        }
+      )
+      .subscribe(onStatus);
+  });
 
   return () => {
-    supabase?.removeChannel(channel);
+    reg.unsubscribe();
   };
 }
