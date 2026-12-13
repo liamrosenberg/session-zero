@@ -5045,6 +5045,15 @@ export default function App() {
               onMoveWizardLevelUpToCopied={handleMoveWizardLevelUpToCopied}
               onAddCopiedSpell={handleAddCopiedSpell}
               onRemoveCopiedSpell={handleRemoveCopiedSpell}
+              readOnly={false}
+              autoSaveStatus={
+                autoSaveStatus === 'saving'
+                  ? 'saving'
+                  : !hasUnsavedChanges && autoSaveStatus === 'saved'
+                    ? 'saved'
+                    : 'idle'
+              }
+              onUpdateRpNotes={handleUpdateRpNotes}
             />
           </Suspense>
         </div>

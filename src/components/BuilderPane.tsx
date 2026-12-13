@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, BookOpen, Dices, Filter, Lock, Plus, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  Dices,
+  Filter,
+  Lock,
+  Plus,
+  ScrollText,
+  X,
+} from 'lucide-react';
 import type { AbilityKey, CompendiumData, CompendiumItem, Ruleset } from '../types/compendium';
 import type {
   AsiChoiceValue,
   BackgroundAbilityBonusChoice,
+  CharacterRpNotes,
   CharacterSheet,
   CharacterState,
   CurrencyPouch,
@@ -23,6 +35,7 @@ import {
 import { ChoiceSlotCard } from './ChoiceSlotCard';
 import { HomebrewSection } from './HomebrewSection';
 import { InventoryPanel } from './InventoryPanel';
+import { PlayModeNotesTab } from './PlayModeNotesTab';
 import { WildShapeKnownFormsSection } from './WildShapeKnownFormsSection';
 import { WizardSpellPicker } from './shared/WizardSpellPicker';
 import {
@@ -105,6 +118,9 @@ interface BuilderPaneProps {
   onMoveWizardLevelUpToCopied?: (spellId: string) => void;
   onAddCopiedSpell: (spellId: string) => void;
   onRemoveCopiedSpell: (spellId: string) => void;
+  readOnly?: boolean;
+  autoSaveStatus?: 'idle' | 'saving' | 'saved';
+  onUpdateRpNotes?: (patch: Partial<CharacterRpNotes>) => void;
 }
 
 export function BuilderPane({
@@ -147,9 +163,13 @@ export function BuilderPane({
   onMoveWizardLevelUpToCopied,
   onAddCopiedSpell,
   onRemoveCopiedSpell,
+  readOnly = false,
+  autoSaveStatus = 'idle',
+  onUpdateRpNotes,
 }: BuilderPaneProps) {
   const [spellbookOpen, setSpellbookOpen] = useState(false);
   const [copiedSpellOpen, setCopiedSpellOpen] = useState(false);
+  const [notesSectionOpen, setNotesSectionOpen] = useState(false);
   const [sourcesPopoverOpen, setSourcesPopoverOpen] = useState(false);
   const [personalSources, setPersonalSources] = useState<string[] | null>(null);
   const [abilityDrafts, setAbilityDrafts] = useState<Partial<Record<AbilityKey, string>>>({});
@@ -1943,6 +1963,80 @@ export function BuilderPane({
           })
         }
       />
+
+      {/* Collapsible Notes & RP Section (reuses PlayModeNotesTab directly) */}
+      {(() => {
+        const resolvedRpNotes: CharacterRpNotes = {
+          sessionScratchpad: state.rpNotes?.sessionScratchpad ?? state.notes ?? '',
+          npcsAndFactions: state.rpNotes?.npcsAndFactions ?? '',
+          activeQuests: state.rpNotes?.activeQuests ?? '',
+          personalityTraits: state.rpNotes?.personalityTraits ?? '',
+          ideals: state.rpNotes?.ideals ?? '',
+          bonds: state.rpNotes?.bonds ?? '',
+          flaws: state.rpNotes?.flaws ?? '',
+          appearance: state.rpNotes?.appearance ?? '',
+        };
+        const filledFieldCount = (
+          Object.values(resolvedRpNotes) as string[]
+        ).filter((v) => v.trim().length > 0).length;
+        const handleRpNotesPatch = (patch: Partial<CharacterRpNotes>) => {
+          if (readOnly) return;
+          if (onUpdateRpNotes) {
+            onUpdateRpNotes(patch);
+            return;
+          }
+          const nextRpNotes: CharacterRpNotes = { ...resolvedRpNotes, ...patch };
+          onPatchState({
+            rpNotes: nextRpNotes,
+            ...(patch.sessionScratchpad !== undefined
+              ? { notes: patch.sessionScratchpad }
+              : {}),
+          });
+        };
+
+        return (
+          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35">
+            <button
+              type="button"
+              onClick={() => setNotesSectionOpen((v) => !v)}
+              aria-expanded={notesSectionOpen}
+              className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-zinc-900/60"
+            >
+              <div className="flex items-center gap-2">
+                {notesSectionOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
+                )}
+                <ScrollText className="h-3.5 w-3.5 text-zinc-400" />
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
+                  Notes &amp; RP
+                </span>
+              </div>
+              {filledFieldCount > 0 ? (
+                <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                  {filledFieldCount}/8 filled
+                </span>
+              ) : (
+                <span className="text-[10px] text-zinc-500">Bio, traits &amp; notes</span>
+              )}
+            </button>
+
+            {notesSectionOpen && (
+              <div className="border-t border-zinc-800/80 p-3.5">
+                <PlayModeNotesTab
+                  characterId={state.id}
+                  rpNotes={resolvedRpNotes}
+                  readOnly={readOnly}
+                  autoSaveStatus={autoSaveStatus}
+                  onUpdateRpNotes={handleRpNotesPatch}
+                  embedded
+                />
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Custom & Homebrew Escape Hatch (Overrides, Features/Actions, Spells) */}
       <HomebrewSection

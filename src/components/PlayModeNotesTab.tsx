@@ -8,6 +8,8 @@ interface PlayModeNotesTabProps {
   readOnly?: boolean;
   autoSaveStatus?: 'idle' | 'saving' | 'saved';
   onUpdateRpNotes?: (patch: Partial<CharacterRpNotes>) => void;
+  /** Compact embedded mode for nesting inside a collapsible card (e.g. Edit Mode BuilderPane) */
+  embedded?: boolean;
 }
 
 const NOTES_DEBOUNCE_MS = 300;
@@ -18,6 +20,7 @@ export function PlayModeNotesTab({
   readOnly = false,
   autoSaveStatus = 'idle',
   onUpdateRpNotes,
+  embedded = false,
 }: PlayModeNotesTabProps) {
   const [draft, setDraft] = useState<CharacterRpNotes>(rpNotes);
   const [hasPendingDraft, setHasPendingDraft] = useState(false);
@@ -102,40 +105,57 @@ export function PlayModeNotesTab({
     }, NOTES_DEBOUNCE_MS);
   };
 
-  return (
-    <div className="space-y-4">
-      {/* Header & Auto-Save Indicator */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <ScrollText className="h-4 w-4 text-zinc-400" />
-          <div>
-            <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-zinc-200">
-              Notes &amp; Roleplay
-            </h3>
-            <p className="text-[11px] text-zinc-500">
-              Track session events, NPCs, quests, and character roleplay details.
-            </p>
-          </div>
-        </div>
+  const cardClass = embedded
+    ? 'rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3'
+    : 'rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4';
 
-        <span className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 font-mono text-[10px] text-zinc-400">
-          {readOnly ? (
-            'Read-only'
-          ) : hasPendingDraft || autoSaveStatus === 'saving' ? (
-            'Auto-saving...'
-          ) : autoSaveStatus === 'saved' ? (
-            <>
-              <Check className="h-3 w-3 text-zinc-200" />
-              <span className="text-zinc-200">Auto-saved</span>
-            </>
-          ) : (
-            'Auto-saves as you type'
-          )}
-        </span>
-      </div>
+  const statusBadge = (
+    <span className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 font-mono text-[10px] text-zinc-400">
+      {readOnly ? (
+        'Read-only'
+      ) : hasPendingDraft || autoSaveStatus === 'saving' ? (
+        'Auto-saving...'
+      ) : autoSaveStatus === 'saved' ? (
+        <>
+          <Check className="h-3 w-3 text-zinc-200" />
+          <span className="text-zinc-200">Auto-saved</span>
+        </>
+      ) : (
+        'Auto-saves as you type'
+      )}
+    </span>
+  );
+
+  return (
+    <div className={embedded ? 'space-y-3' : 'space-y-4'}>
+      {/* Header & Auto-Save Indicator */}
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-zinc-500">
+            Track personality, appearance, backstory, quests, and session notes.
+          </p>
+          {statusBadge}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <ScrollText className="h-4 w-4 text-zinc-400" />
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-zinc-200">
+                Notes &amp; Roleplay
+              </h3>
+              <p className="text-[11px] text-zinc-500">
+                Track session events, NPCs, quests, and character roleplay details.
+              </p>
+            </div>
+          </div>
+
+          {statusBadge}
+        </div>
+      )}
 
       {/* Session Scratchpad */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+      <div className={cardClass}>
         <label
           htmlFor="rp-session-scratchpad"
           className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400"
@@ -145,7 +165,7 @@ export function PlayModeNotesTab({
         </label>
         <textarea
           id="rp-session-scratchpad"
-          rows={5}
+          rows={embedded ? 4 : 5}
           readOnly={readOnly}
           value={draft.sessionScratchpad}
           onChange={(e) => handleChange('sessionScratchpad', e.target.value)}
@@ -160,8 +180,8 @@ export function PlayModeNotesTab({
       </div>
 
       {/* Active Quests & NPCs / Factions */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+      <div className={embedded ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-4 lg:grid-cols-2'}>
+        <div className={cardClass}>
           <label
             htmlFor="rp-active-quests"
             className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400"
@@ -171,7 +191,7 @@ export function PlayModeNotesTab({
           </label>
           <textarea
             id="rp-active-quests"
-            rows={5}
+            rows={embedded ? 3 : 5}
             readOnly={readOnly}
             value={draft.activeQuests}
             onChange={(e) => handleChange('activeQuests', e.target.value)}
@@ -185,7 +205,7 @@ export function PlayModeNotesTab({
           />
         </div>
 
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+        <div className={cardClass}>
           <label
             htmlFor="rp-npcs-factions"
             className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400"
@@ -195,7 +215,7 @@ export function PlayModeNotesTab({
           </label>
           <textarea
             id="rp-npcs-factions"
-            rows={5}
+            rows={embedded ? 3 : 5}
             readOnly={readOnly}
             value={draft.npcsAndFactions}
             onChange={(e) => handleChange('npcsAndFactions', e.target.value)}
@@ -211,7 +231,7 @@ export function PlayModeNotesTab({
       </div>
 
       {/* Character Bio */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+      <div className={cardClass}>
         <div className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
           <BookOpen className="h-3.5 w-3.5 text-zinc-500" />
           Character Bio
