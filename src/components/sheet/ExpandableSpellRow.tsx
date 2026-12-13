@@ -1,6 +1,13 @@
 import { memo, useState } from 'react';
-import { BookOpen, ChevronDown, ChevronRight, Wand2, X } from 'lucide-react';
-import type { ComputedCantripBonus, ComputedSpellEntry } from '../../types/character';
+import { BookOpen, ChevronDown, ChevronRight, Sparkles, Wand2, X } from 'lucide-react';
+import type {
+  CharacterCompanion,
+  CharacterSheet,
+  ComputedCantripBonus,
+  ComputedSpellEntry,
+} from '../../types/character';
+import { isFindFamiliarSpellName } from '../../rules/companions';
+import { FindFamiliarSpellPanel } from './FindFamiliarSpellPanel';
 import {
   computeCantripScaling,
   computeSpellUpcastSummary,
@@ -38,6 +45,15 @@ export interface SpellRowContext {
   radiantSoulBonus: number | null;
   empoweredEvocationBonus: number | null;
   characterLevel: number;
+  familiarContext?: {
+    sheet: CharacterSheet;
+    familiarCompanion: CharacterCompanion | null;
+    hasPactOfTheChain: boolean;
+    campaignAllowedSources?: string[] | null;
+    onUpdateCompanions?: (
+      updater: (prev: CharacterCompanion[]) => CharacterCompanion[]
+    ) => void;
+  };
 }
 
 interface ExpandableSpellRowProps {
@@ -92,10 +108,16 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
     radiantSoulBonus,
     empoweredEvocationBonus,
     characterLevel,
+    familiarContext,
   } = context;
 
   const [open, setOpen] = useState(false);
   const [castOpen, setCastOpen] = useState(false);
+  const [familiarPanelMode, setFamiliarPanelMode] = useState<
+    null | 'summary' | 'picker' | 'statblock'
+  >(null);
+  const isFindFamiliarRow = Boolean(familiarContext && isFindFamiliarSpellName(spell.name));
+  const activeFamiliar = isFindFamiliarRow ? familiarContext?.familiarCompanion ?? null : null;
   const [selectedChoiceKey, setSelectedChoiceKey] = useState<string>('');
 
   const isCastBlocked = Boolean(castBlockedReason);
@@ -456,6 +478,17 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                 R
               </span>
             )}
+            {isFindFamiliarRow && activeFamiliar && (
+              <span
+                title={`Active Familiar: ${activeFamiliar.name} (${activeFamiliar.creatureType ?? 'Fey'})`}
+                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+              >
+                {activeFamiliar.name} · {activeFamiliar.creatureType ?? 'Fey'} ·{' '}
+                {activeFamiliar.active
+                  ? `${activeFamiliar.currentHp}/${activeFamiliar.maxHp} HP`
+                  : 'Pocket Dim.'}
+              </span>
+            )}
           </div>
           <span className="shrink-0 font-mono text-[10px] text-zinc-500">
             {rightNote ?? spell.castingTime ?? ''}
@@ -463,6 +496,63 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
         </button>
 
         <div className="flex shrink-0 items-center gap-1">
+          {isFindFamiliarRow && (
+            <>
+              {activeFamiliar ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFamiliarPanelMode((prev) => (prev === 'summary' ? null : 'summary'))
+                    }
+                    title="Manage familiar form, HP, creature type & pocket dimension"
+                    className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition print:hidden ${
+                      familiarPanelMode === 'summary' || familiarPanelMode === 'picker'
+                        ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                        : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500 hover:text-white'
+                    }`}
+                  >
+                    <Sparkles className="h-2.5 w-2.5" />
+                    <span>Familiar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFamiliarPanelMode((prev) => (prev === 'statblock' ? null : 'statblock'))
+                    }
+                    title={`View full stat block for ${activeFamiliar.name}`}
+                    className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition print:hidden ${
+                      familiarPanelMode === 'statblock'
+                        ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                        : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                    }`}
+                  >
+                    <BookOpen className="h-2.5 w-2.5" />
+                    <span className="hidden sm:inline">Stat Block</span>
+                  </button>
+                </>
+              ) : (
+                !readOnly &&
+                familiarContext?.onUpdateCompanions && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFamiliarPanelMode((prev) => (prev === 'picker' ? null : 'picker'))
+                    }
+                    title="Choose your Find Familiar form & creature type"
+                    className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition print:hidden ${
+                      familiarPanelMode === 'picker'
+                        ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                        : 'border-zinc-600 bg-zinc-900 text-zinc-100 hover:border-zinc-400 hover:bg-zinc-800'
+                    }`}
+                  >
+                    <Sparkles className="h-2.5 w-2.5" />
+                    <span>Choose Familiar</span>
+                  </button>
+                )
+              )}
+            </>
+          )}
           {signatureResource && (
             <button
               type="button"
@@ -796,6 +886,19 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
             </>
           )}
         </div>
+      )}
+
+      {isFindFamiliarRow && familiarPanelMode && familiarContext && (
+        <FindFamiliarSpellPanel
+          sheet={familiarContext.sheet}
+          familiarCompanion={activeFamiliar}
+          hasPactOfTheChain={familiarContext.hasPactOfTheChain}
+          readOnly={readOnly}
+          campaignAllowedSources={familiarContext.campaignAllowedSources}
+          onUpdateCompanions={familiarContext.onUpdateCompanions}
+          initialMode={familiarPanelMode}
+          onClose={() => setFamiliarPanelMode(null)}
+        />
       )}
 
       {open && hasDetails && (

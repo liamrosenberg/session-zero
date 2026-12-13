@@ -1,5 +1,6 @@
 import type {
   CharacterCompanion,
+  CharacterFamiliarState,
   CharacterSheet,
   CompanionCreatureType,
   CompanionEssence,
@@ -27,6 +28,7 @@ export interface FamiliarFormOption {
   hp: number;
   speed: string;
   pactOfTheChain?: boolean;
+  edition2024Only?: boolean;
   quickNote?: string;
 }
 
@@ -44,8 +46,8 @@ export const STANDARD_FAMILIAR_FORMS: readonly FamiliarFormOption[] = [
   { id: 'weasel', label: 'Weasel', monsterId2024: 'Weasel|XMM', monsterId2014: 'Weasel|MM', ac: 13, hp: 1, speed: '30 ft.', quickNote: 'Keen Hearing & Smell' },
   { id: 'crab', label: 'Crab', monsterId2024: 'Crab|XMM', monsterId2014: 'Crab|MM', ac: 11, hp: 2, speed: '20 ft., swim 20 ft.', quickNote: 'Amphibious, Blindsight 30 ft.' },
   { id: 'snake', label: 'Venomous Snake', monsterId2024: 'Venomous Snake|XMM', monsterId2014: 'Poisonous Snake|MM', ac: 12, hp: 5, speed: '30 ft., swim 30 ft.', quickNote: 'Blindsight 10 ft., Poison Bite' },
-  { id: 'seahorse', label: 'Seahorse', monsterId2024: 'Seahorse|XMM', monsterId2014: 'Seahorse|XMM', ac: 12, hp: 1, speed: 'swim 20 ft.', quickNote: 'Water Breathing' },
-  { id: 'quipper', label: 'Quipper', monsterId2024: 'Quipper|MM', monsterId2014: 'Quipper|MM', ac: 13, hp: 1, speed: 'swim 40 ft.', quickNote: 'Blood Frenzy' },
+  { id: 'seahorse', label: 'Seahorse', monsterId2024: 'Seahorse|XMM', monsterId2014: 'Sea Horse|MM', ac: 12, hp: 1, speed: 'swim 20 ft.', quickNote: 'Water Breathing' },
+  { id: 'quipper', label: 'Quipper', monsterId2024: 'Piranha|XMM', monsterId2014: 'Quipper|MM', ac: 13, hp: 1, speed: 'swim 40 ft.', quickNote: 'Blood Frenzy' },
 ];
 
 export const PACT_OF_THE_CHAIN_FORMS: readonly FamiliarFormOption[] = [
@@ -53,15 +55,228 @@ export const PACT_OF_THE_CHAIN_FORMS: readonly FamiliarFormOption[] = [
   { id: 'pseudodragon', label: 'Pseudodragon', monsterId2024: 'Pseudodragon|XMM', monsterId2014: 'Pseudodragon|MM', ac: 14, hp: 10, speed: '15 ft., fly 60 ft.', pactOfTheChain: true, quickNote: 'Magic Resistance, Limited Telepathy, Sting' },
   { id: 'quasit', label: 'Quasit', monsterId2024: 'Quasit|XMM', monsterId2014: 'Quasit|MM', ac: 13, hp: 25, speed: '40 ft.', pactOfTheChain: true, quickNote: 'Magic Resistance, Scare, Invisibility' },
   { id: 'sprite', label: 'Sprite', monsterId2024: 'Sprite|XMM', monsterId2014: 'Sprite|MM', ac: 15, hp: 10, speed: '10 ft., fly 40 ft.', pactOfTheChain: true, quickNote: 'Heart Sight, Invisibility, Shortbow' },
-  { id: 'sphinx-of-wonder', label: 'Sphinx of Wonder', monsterId2024: 'Sphinx of Wonder|XMM', monsterId2014: 'Sphinx of Wonder|XMM', ac: 13, hp: 24, speed: '20 ft., fly 40 ft.', pactOfTheChain: true, quickNote: 'Magic Resistance, Burst of Ingenuity (2/day)' },
-  { id: 'skeleton', label: 'Skeleton', monsterId2024: 'Skeleton|XMM', monsterId2014: 'Skeleton|MM', ac: 14, hp: 13, speed: '30 ft.', pactOfTheChain: true, quickNote: 'Darkvision 60 ft., Shortsword / Shortbow' },
-  { id: 'slaad-tadpole', label: 'Slaad Tadpole', monsterId2024: 'Slaad Tadpole|XMM', monsterId2014: 'Slaad Tadpole|MM', ac: 12, hp: 7, speed: '30 ft.', pactOfTheChain: true, quickNote: 'Magic Resistance, Darkvision 60 ft.' },
+  { id: 'sphinx-of-wonder', label: 'Sphinx of Wonder', monsterId2024: 'Sphinx of Wonder|XMM', monsterId2014: 'Sphinx of Wonder|XMM', ac: 13, hp: 24, speed: '20 ft., fly 40 ft.', pactOfTheChain: true, edition2024Only: true, quickNote: 'Magic Resistance, Burst of Ingenuity (2/day)' },
+  { id: 'skeleton', label: 'Skeleton', monsterId2024: 'Skeleton|XMM', monsterId2014: 'Skeleton|MM', ac: 14, hp: 13, speed: '30 ft.', pactOfTheChain: true, edition2024Only: true, quickNote: 'Darkvision 60 ft., Shortsword / Shortbow' },
+  { id: 'slaad-tadpole', label: 'Slaad Tadpole', monsterId2024: 'Slaad Tadpole|XMM', monsterId2014: 'Slaad Tadpole|MM', ac: 12, hp: 7, speed: '30 ft.', pactOfTheChain: true, edition2024Only: true, quickNote: 'Magic Resistance, Darkvision 60 ft.' },
 ];
 
 export const ALL_FAMILIAR_FORMS: readonly FamiliarFormOption[] = [
   ...STANDARD_FAMILIAR_FORMS,
   ...PACT_OF_THE_CHAIN_FORMS,
 ];
+
+/** Exact 15 classic 2014 PHB Find Familiar creature names (case-insensitive) */
+export const CLASSIC_2014_FAMILIAR_NAMES = new Set<string>([
+  'bat',
+  'cat',
+  'crab',
+  'frog',
+  'hawk',
+  'lizard',
+  'octopus',
+  'owl',
+  'poisonous snake',
+  'quipper',
+  'rat',
+  'raven',
+  'sea horse',
+  'seahorse',
+  'spider',
+  'weasel',
+]);
+
+/** 2014 Warlock Pact of the Chain bonus familiar forms */
+export const CHAIN_2014_FAMILIAR_NAMES = new Set<string>([
+  'imp',
+  'pseudodragon',
+  'quasit',
+  'sprite',
+]);
+
+/** 2024 Warlock Pact of the Chain bonus familiar forms (includes CR 1/8 Venomous Snake) */
+export const CHAIN_2024_FAMILIAR_NAMES = new Set<string>([
+  'imp',
+  'pseudodragon',
+  'quasit',
+  'skeleton',
+  'slaad tadpole',
+  'sphinx of wonder',
+  'sprite',
+  'venomous snake',
+]);
+
+export function isPactOfTheChainFamiliarName(monsterName: string, ruleset: Ruleset): boolean {
+  const n = monsterName.trim().toLowerCase();
+  return ruleset === '2024'
+    ? CHAIN_2024_FAMILIAR_NAMES.has(n)
+    : CHAIN_2014_FAMILIAR_NAMES.has(n);
+}
+
+/** Edition-aware preset forms for Find Familiar (2014 vs 2024 + Pact of the Chain) */
+export function getEligibleFamiliarPresetForms(
+  ruleset: Ruleset,
+  hasPactOfTheChain: boolean
+): FamiliarFormOption[] {
+  // In 2024, Venomous Snake is CR 1/8 and requires Pact of the Chain rather than standard CR 0 Beast
+  const baseForms =
+    ruleset === '2024'
+      ? STANDARD_FAMILIAR_FORMS.filter((f) => f.id !== 'snake' || hasPactOfTheChain)
+      : [...STANDARD_FAMILIAR_FORMS];
+  if (!hasPactOfTheChain) return baseForms;
+  const chainForms = PACT_OF_THE_CHAIN_FORMS.filter(
+    (f) => ruleset === '2024' || !f.edition2024Only
+  );
+  return [...baseForms, ...chainForms];
+}
+
+/**
+ * True if a MonsterIndexEntry is a legal Find Familiar form for the given ruleset & Pact of the Chain:
+ * - 2014: strictly the 15 classic PHB forms (+ Imp, Pseudodragon, Quasit, Sprite for Pact of the Chain); excludes 2024-only stat blocks.
+ * - 2024: any non-swarm CR 0 Beast (+ the 8 Pact of the Chain forms: Imp, Pseudodragon, Quasit, Skeleton, Slaad Tadpole, Sphinx of Wonder, Sprite, Venomous Snake).
+ */
+export function isMonsterEligibleForFindFamiliar(
+  monster: MonsterIndexEntry,
+  ruleset: Ruleset,
+  hasPactOfTheChain: boolean
+): boolean {
+  const nameLower = (monster.name ?? '').trim().toLowerCase();
+  if (!nameLower) return false;
+
+  if (ruleset === '2014') {
+    if (monster.edition === '2024') return false;
+    if (CLASSIC_2014_FAMILIAR_NAMES.has(nameLower)) return true;
+    return hasPactOfTheChain && CHAIN_2014_FAMILIAR_NAMES.has(nameLower);
+  }
+
+  // 2024 rules: any non-swarm CR 0 Beast
+  const typeLower = (monster.type ?? '').trim().toLowerCase();
+  if (/^beast\b/.test(typeLower) && !typeLower.includes('swarm') && parseCrNumeric(monster.cr) === 0) {
+    return true;
+  }
+  return hasPactOfTheChain && CHAIN_2024_FAMILIAR_NAMES.has(nameLower);
+}
+
+/**
+ * Deduplicate Find Familiar monster candidates by normalized name so 2024 XMM reprints
+ * win cleanly over 2014 MM duplicates when both sources are enabled.
+ */
+export function dedupeFamiliarMonstersByEdition(
+  monsters: MonsterIndexEntry[],
+  ruleset: Ruleset
+): MonsterIndexEntry[] {
+  const byName = new Map<string, MonsterIndexEntry>();
+  for (const m of monsters) {
+    const key = m.name.trim().toLowerCase();
+    const existing = byName.get(key);
+    if (!existing) {
+      byName.set(key, m);
+      continue;
+    }
+    const existingMatches = existing.edition === ruleset;
+    const candidateMatches = m.edition === ruleset;
+    if (candidateMatches && !existingMatches) {
+      byName.set(key, m);
+    }
+  }
+  return Array.from(byName.values());
+}
+
+export function isFindFamiliarSpellName(spellName: string): boolean {
+  return spellName.trim().toLowerCase() === 'find familiar';
+}
+
+export function isFindFamiliarCompanion(comp: CharacterCompanion): boolean {
+  return (
+    comp.kind === 'familiar' &&
+    comp.templateId !== 'wild-companion' &&
+    comp.summonSource !== 'wild-companion'
+  );
+}
+
+export function findPrimaryFindFamiliarCompanion(
+  companions: readonly CharacterCompanion[] | undefined
+): CharacterCompanion | null {
+  if (!companions || companions.length === 0) return null;
+  return companions.find(isFindFamiliarCompanion) ?? null;
+}
+
+export function familiarStateFromCompanion(comp: CharacterCompanion): CharacterFamiliarState {
+  const monsterId = comp.monsterId?.trim() || 'Owl|XMM';
+  const [rawName, rawSource] = monsterId.split('|');
+  const monsterName = (rawName || comp.name || 'Owl').trim();
+  const monsterSource = (rawSource || 'XMM').trim();
+  const trimmedName = comp.name.trim();
+  const customName =
+    trimmedName && trimmedName.toLowerCase() !== monsterName.toLowerCase()
+      ? trimmedName
+      : undefined;
+  return {
+    monsterId,
+    monsterSource,
+    monsterName,
+    ...(customName ? { customName } : {}),
+    creatureType: comp.creatureType ?? 'Fey',
+    currentHp: comp.currentHp,
+    maxHp: comp.maxHp,
+    tempHp: comp.tempHp,
+    ac: comp.ac,
+    ...(comp.form ? { speed: comp.form } : {}),
+    dismissed: !comp.active,
+  };
+}
+
+export function companionFromFamiliarState(
+  familiar: CharacterFamiliarState,
+  existing?: CharacterCompanion | null
+): CharacterCompanion {
+  const matchedPreset = ALL_FAMILIAR_FORMS.find(
+    (f) =>
+      f.monsterId2024.toLowerCase() === familiar.monsterId.toLowerCase() ||
+      f.monsterId2014.toLowerCase() === familiar.monsterId.toLowerCase() ||
+      f.label.toLowerCase() === familiar.monsterName.toLowerCase()
+  );
+  const maxHp = Math.max(1, familiar.maxHp ?? matchedPreset?.hp ?? existing?.maxHp ?? 1);
+  const currentHp = Math.max(
+    0,
+    Math.min(maxHp, familiar.currentHp ?? existing?.currentHp ?? maxHp)
+  );
+  const tempHp = Math.max(0, familiar.tempHp ?? existing?.tempHp ?? 0);
+  const ac = Math.max(0, familiar.ac ?? matchedPreset?.ac ?? existing?.ac ?? 10);
+  const form = matchedPreset?.id ?? familiar.speed ?? existing?.form ?? familiar.monsterName;
+  return {
+    id: existing?.id ?? generateCharacterId(),
+    kind: 'familiar',
+    templateId: 'find-familiar',
+    summonSource: 'find-familiar',
+    name: familiar.customName?.trim() || familiar.monsterName,
+    form,
+    creatureType: familiar.creatureType,
+    monsterId: familiar.monsterId,
+    currentHp,
+    maxHp,
+    tempHp,
+    ac,
+    ...(existing?.notes ? { notes: existing.notes } : {}),
+    active: !familiar.dismissed,
+  };
+}
+
+export function applyFamiliarToCompanions(
+  prevCompanions: readonly CharacterCompanion[],
+  nextFamiliar: CharacterFamiliarState | null
+): CharacterCompanion[] {
+  const existingIdx = prevCompanions.findIndex(isFindFamiliarCompanion);
+  if (!nextFamiliar) {
+    if (existingIdx === -1) return [...prevCompanions];
+    return prevCompanions.filter((_, i) => i !== existingIdx);
+  }
+  const existing = existingIdx >= 0 ? prevCompanions[existingIdx] : null;
+  const nextComp = companionFromFamiliarState(nextFamiliar, existing);
+  if (existingIdx >= 0) {
+    return prevCompanions.map((c, i) => (i === existingIdx ? nextComp : c));
+  }
+  return [...prevCompanions, nextComp];
+}
 
 export const FAMILIAR_CREATURE_TYPES: readonly CompanionCreatureType[] = [
   'Celestial',
@@ -989,6 +1204,7 @@ export function detectFamiliarAccess(sheet: CharacterSheet): {
     ...sheet.spellcasting.subclassSpells.map((s) => s.name),
     ...sheet.spellcasting.innateSpells.map((s) => s.name),
     ...sheet.spellcasting.wizardSpellbook.map((s) => s.name),
+    ...sheet.spellcasting.customSpells.map((s) => s.name),
   ];
   const hasSpell = allSpellNames.some((n) => n.trim().toLowerCase() === 'find familiar');
 
@@ -1154,11 +1370,11 @@ export function computeCompanionStats(
     const { hasPactOfTheChain } = detectFamiliarAccess(sheet);
     const formChoices = isWildCompanion
       ? STANDARD_FAMILIAR_FORMS
-      : hasPactOfTheChain
-        ? ALL_FAMILIAR_FORMS
-        : STANDARD_FAMILIAR_FORMS;
+      : getEligibleFamiliarPresetForms(ruleset, hasPactOfTheChain);
     const displayFormLabel =
       matchedForm?.label ?? (companion.monsterId ? companion.monsterId.split('|')[0] : companion.name);
+    const showPresetFormSelect =
+      !isWildCompanion && Boolean(matchedForm && formChoices.some((f) => f.id === matchedForm.id));
 
     return {
       companion,
@@ -1168,12 +1384,12 @@ export function computeCompanionStats(
       typeBadge: isWildCompanion
         ? `Wild Companion · Fey (${displayFormLabel})`
         : `Familiar · ${creatureType} (${displayFormLabel})`,
-      formOptions: isWildCompanion
-        ? undefined
-        : formChoices.map((f) => ({
+      formOptions: showPresetFormSelect
+        ? formChoices.map((f) => ({
             value: f.id,
             label: f.pactOfTheChain ? `${f.label} (Chain)` : f.label,
-          })),
+          }))
+        : undefined,
       supportsFamiliarCreatureType: !isWildCompanion,
       attacks:
         !isWildCompanion && hasPactOfTheChain

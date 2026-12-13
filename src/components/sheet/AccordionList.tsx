@@ -33,7 +33,7 @@ export const AccordionList = memo(function AccordionList({
   return (
     <div>
       {entries.length > 1 && (
-        <div className="mb-2 flex justify-end">
+        <div className="mb-2 flex justify-end print:hidden">
           <button
             type="button"
             onClick={toggleAll}
@@ -50,7 +50,7 @@ export const AccordionList = memo(function AccordionList({
           const hasDesc = Boolean(entry.description.trim());
 
           return (
-            <div key={entry.key} className="py-1.5 first:pt-0 last:pb-0">
+            <div key={entry.key} className="print-avoid-break py-1.5 first:pt-0 last:pb-0">
               <button
                 type="button"
                 disabled={!hasDesc}

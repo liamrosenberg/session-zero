@@ -288,7 +288,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               return (
                 <div
                   key={res.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
+                  className="print-avoid-break flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
@@ -487,7 +487,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               return (
                 <div
                   key={cres.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
+                  className="print-avoid-break flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
@@ -983,7 +983,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
             {sheet.attacks.map((atk) => {
               const masteryOpen = expandedMasteries.has(atk.instanceId);
               return (
-                <div key={atk.instanceId} className="py-2 first:pt-0 last:pb-0 text-xs">
+                <div key={atk.instanceId} className="print-avoid-break py-2 first:pt-0 last:pb-0 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">

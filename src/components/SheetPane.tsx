@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
   Backpack,
@@ -194,25 +194,41 @@ export function SheetPane({
   const [playTab, setPlayTab] = useState<PlayModeTab>('all');
   const [shortRestOpen, setShortRestOpen] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
+  const isPrintingRef = useRef(false);
 
-  // Mount every populated sheet section synchronously before the browser snapshots the print layout
+  const enterPrintMode = useCallback(() => {
+    if (isPrintingRef.current) return;
+    isPrintingRef.current = true;
+    flushSync(() => {
+      setIsPrinting(true);
+    });
+  }, []);
+
+  const exitPrintMode = useCallback(() => {
+    if (!isPrintingRef.current) return;
+    isPrintingRef.current = false;
+    setIsPrinting(false);
+  }, []);
+
+  // Mount every populated sheet section synchronously ONCE before the browser snapshots the print layout
   useEffect(() => {
     const handleBeforePrint = () => {
-      flushSync(() => {
-        setIsPrinting(true);
-      });
+      enterPrintMode();
     };
     const handleAfterPrint = () => {
-      setIsPrinting(false);
+      exitPrintMode();
     };
     const printMediaQuery =
       typeof window.matchMedia === 'function' ? window.matchMedia('print') : null;
     const handlePrintMediaChange = (e: MediaQueryListEvent) => {
-      flushSync(() => {
-        setIsPrinting(e.matches);
-      });
+      if (e.matches) {
+        enterPrintMode();
+      } else {
+        exitPrintMode();
+      }
     };
-    if (printMediaQuery?.matches) {
+    if (printMediaQuery?.matches && !isPrintingRef.current) {
+      isPrintingRef.current = true;
       setIsPrinting(true);
     }
     window.addEventListener('beforeprint', handleBeforePrint);
@@ -223,14 +239,12 @@ export function SheetPane({
       window.removeEventListener('afterprint', handleAfterPrint);
       printMediaQuery?.removeEventListener?.('change', handlePrintMediaChange);
     };
-  }, []);
+  }, [enterPrintMode, exitPrintMode]);
 
   const handlePrintSheet = useCallback(() => {
-    flushSync(() => {
-      setIsPrinting(true);
-    });
+    enterPrintMode();
     window.print();
-  }, []);
+  }, [enterPrintMode]);
 
   const openShortRestModal = useCallback(() => {
     if (readOnly) return;
@@ -508,7 +522,7 @@ export function SheetPane({
         <header
           role="region"
           aria-label="Printable character header"
-          className="print-tint hidden items-end justify-between gap-4 border-b-2 border-zinc-400 px-3 py-2 print:flex"
+          className="print-banner hidden items-end justify-between gap-4 border-b-2 border-zinc-400 px-3 py-2 print:flex"
         >
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-2">
@@ -627,7 +641,7 @@ export function SheetPane({
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
             Combat
           </h2>
-          <div className="h-px flex-1 bg-zinc-800/90" />
+          <div className="print-section-rule h-px flex-1 bg-zinc-800/90" />
         </div>
       )}
 
@@ -671,7 +685,7 @@ export function SheetPane({
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
             Skills &amp; Proficiencies
           </h2>
-          <div className="h-px flex-1 bg-zinc-800/90" />
+          <div className="print-section-rule h-px flex-1 bg-zinc-800/90" />
         </div>
       )}
 
@@ -697,7 +711,7 @@ export function SheetPane({
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
             Spellcasting
           </h2>
-          <div className="h-px flex-1 bg-zinc-800/90" />
+          <div className="print-section-rule h-px flex-1 bg-zinc-800/90" />
         </div>
       )}
 
@@ -707,8 +721,10 @@ export function SheetPane({
           sheet={sheet}
           isPlayMode={isPlayMode}
           readOnly={readOnly}
+          campaignAllowedSources={campaignAllowedSources}
           showEmptyStateWhenDisabled={isPlayMode && playTab === 'spellcasting'}
           wizardCopyableSpells={wizardCopyableSpells}
+          onUpdateCompanions={onUpdateCompanions}
           onToggleConcentration={onToggleConcentration}
           onToggleSpellSlot={onToggleSpellSlot}
           onTogglePactSlot={onTogglePactSlot}
@@ -729,7 +745,7 @@ export function SheetPane({
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
             Inventory
           </h2>
-          <div className="h-px flex-1 bg-zinc-800/90" />
+          <div className="print-section-rule h-px flex-1 bg-zinc-800/90" />
         </div>
       )}
 
@@ -755,7 +771,7 @@ export function SheetPane({
             <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
               Notes &amp; RP
             </h2>
-            <div className="h-px flex-1 bg-zinc-800/90" />
+            <div className="print-section-rule h-px flex-1 bg-zinc-800/90" />
           </div>
         )}
 
@@ -777,7 +793,7 @@ export function SheetPane({
           <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
             Features
           </h2>
-          <div className="h-px flex-1 bg-zinc-800/90" />
+          <div className="print-section-rule h-px flex-1 bg-zinc-800/90" />
         </div>
       )}
 

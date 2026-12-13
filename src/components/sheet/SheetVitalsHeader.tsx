@@ -41,6 +41,10 @@ const MonsterStatBlockPanel = lazy(() =>
   import('../MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
 );
 
+const HEADER_ACTION_BTN_BASE =
+  'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium leading-none whitespace-nowrap transition';
+const HEADER_ACTION_ICON = 'h-3.5 w-3.5 shrink-0';
+
 interface SheetVitalsHeaderProps {
   sheet: CharacterSheet;
   isPlayMode: boolean;
@@ -320,9 +324,9 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
 
       {/* Editorial Header + Rest Controls + Vitals + HP/Death Saves/Hit Dice/Conditions + Abilities */}
       <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800/80 pb-4 sm:gap-4 print:hidden">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 border-b border-zinc-800/80 pb-4 print:hidden">
+          <div className="flex min-w-0 flex-col">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="min-w-0 break-words text-xl font-semibold tracking-tight text-zinc-50 sm:text-2xl">
                 {sheet.state.name.trim() || 'Unnamed Adventurer'}
               </h2>
@@ -346,6 +350,19 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                   Shared
                 </span>
               )}
+            </div>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              {speciesDisplay ? `${speciesDisplay} · ` : ''}
+              <span className="text-zinc-200">{sheet.classSummaryLabel}</span>
+              {sheet.backgroundName ? ` · ${sheet.backgroundName}` : ''}
+            </p>
+          </div>
+
+          {((canManageEditors && onUpdateCharacterEditors) ||
+            onExportCharacter ||
+            onPrintSheet ||
+            (!readOnly && onOpenLevelUp && sheet.totalLevel < 20)) && (
+            <div className="flex flex-wrap items-center gap-1.5">
               {canManageEditors && onUpdateCharacterEditors && (
                 <CharacterEditorsPopover
                   characterName={sheet.state.name.trim() || 'Character'}
@@ -354,7 +371,8 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                   suggestedPlayers={suggestedEditorPlayers}
                   isBusy={isShareBusy}
                   align="left"
-                  compact
+                  triggerClassName={HEADER_ACTION_BTN_BASE}
+                  iconClassName={HEADER_ACTION_ICON}
                   isOwner={isOwner}
                   pendingTransfer={sheet.state.pendingTransfer ?? null}
                   onUpdateEditors={onUpdateCharacterEditors}
@@ -367,9 +385,9 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                   type="button"
                   onClick={onExportCharacter}
                   title="Export character as JSON"
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                  className={`${HEADER_ACTION_BTN_BASE} border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100`}
                 >
-                  <Download className="h-3 w-3" />
+                  <Download className={HEADER_ACTION_ICON} />
                   <span>Export</span>
                 </button>
               )}
@@ -378,9 +396,9 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                   type="button"
                   onClick={onPrintSheet}
                   title="Print or save character sheet as PDF"
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 print:hidden"
+                  className={`${HEADER_ACTION_BTN_BASE} border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100 print:hidden`}
                 >
-                  <Printer className="h-3 w-3" />
+                  <Printer className={HEADER_ACTION_ICON} />
                   <span>Print / PDF</span>
                 </button>
               )}
@@ -389,19 +407,14 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                   type="button"
                   onClick={onOpenLevelUp}
                   title="Guided Level-Up Wizard"
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-600 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-100 transition hover:border-zinc-400 hover:bg-zinc-800 print:hidden"
+                  className={`${HEADER_ACTION_BTN_BASE} border-zinc-600 bg-zinc-900 text-zinc-100 hover:border-zinc-400 hover:bg-zinc-800 print:hidden`}
                 >
-                  <ArrowUpCircle className="h-3 w-3" />
+                  <ArrowUpCircle className={HEADER_ACTION_ICON} />
                   <span>Level Up</span>
                 </button>
               )}
             </div>
-            <p className="mt-1 text-xs text-zinc-400">
-              {speciesDisplay ? `${speciesDisplay} · ` : ''}
-              <span className="text-zinc-200">{sheet.classSummaryLabel}</span>
-              {sheet.backgroundName ? ` · ${sheet.backgroundName}` : ''}
-            </p>
-          </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -416,7 +429,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                       : 'Heroic Inspiration inactive (View only)'
                     : 'Toggle Heroic Inspiration (reroll any die / gain Advantage)'
                 }
-                className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                className={`${HEADER_ACTION_BTN_BASE} ${
                   sheet.state.heroicInspiration
                     ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
                     : readOnly
@@ -424,8 +437,8 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                       : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
                 } ${readOnly ? 'cursor-default' : ''}`}
               >
-                <Sparkles className="h-3 w-3" />
-                Heroic Inspiration
+                <Sparkles className={HEADER_ACTION_ICON} />
+                <span>Heroic Inspiration</span>
               </button>
               <button
                 type="button"
@@ -436,14 +449,14 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                     ? 'View only'
                     : 'Spend Hit Dice to heal and restore Pact Magic & short-rest resources'
                 }
-                className={`inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium transition md:h-auto ${
+                className={`${HEADER_ACTION_BTN_BASE} border-zinc-800 bg-zinc-950 ${
                   readOnly
                     ? 'cursor-not-allowed text-zinc-500 opacity-40'
                     : 'text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
                 }`}
               >
-                <Sun className="h-3 w-3" />
-                Short Rest
+                <Sun className={HEADER_ACTION_ICON} />
+                <span>Short Rest</span>
               </button>
               <button
                 type="button"
@@ -454,14 +467,14 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                     ? 'View only'
                     : 'Restore HP, spell slots, Mystic Arcanum, class/custom resources, Death Saves, and Hit Dice'
                 }
-                className={`inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium transition md:h-auto ${
+                className={`${HEADER_ACTION_BTN_BASE} border-zinc-800 bg-zinc-950 ${
                   readOnly
                     ? 'cursor-not-allowed text-zinc-500 opacity-40'
                     : 'text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
                 }`}
               >
-                <Moon className="h-3 w-3" />
-                Long Rest
+                <Moon className={HEADER_ACTION_ICON} />
+                <span>Long Rest</span>
               </button>
             </div>
 
@@ -489,7 +502,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
         </div>
 
         {/* Combat Vitals Strip */}
-        <div className="print-grid-frame mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-zinc-800/90 bg-zinc-800/80 sm:grid-cols-5 print:mt-0 print:grid-cols-5">
+        <div className="print-avoid-break print-grid-frame mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-zinc-800/90 bg-zinc-800/80 sm:grid-cols-5 print:mt-0 print:grid-cols-5">
           <div title={sheet.acFormula} className="bg-zinc-950 p-3">
             <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
               <span>Armor Class</span>
@@ -575,7 +588,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
 
           <div
             title={sheet.senses.length > 0 ? sheet.senses.join(' · ') : 'Normal vision'}
-            className="col-span-2 bg-zinc-950 p-3 sm:col-span-1"
+            className="col-span-2 bg-zinc-950 p-3 sm:col-span-1 print:col-span-1"
           >
             <div className="text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500">
               Passive Perc.
@@ -1188,7 +1201,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
               <div
                 key={ab}
                 title={tooltip}
-                className="flex flex-col items-center rounded-lg border border-zinc-800/80 bg-zinc-950/80 px-2 py-2.5"
+                className="print-avoid-break flex flex-col items-center rounded-lg border border-zinc-800/80 bg-zinc-950/80 px-2 py-2.5"
               >
                 <div className="flex items-center gap-1">
                   <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-zinc-500">
@@ -1215,8 +1228,8 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                     <span
                       className={`h-1.5 w-1.5 rounded-full border ${
                         save.proficient
-                          ? 'border-zinc-100 bg-zinc-100'
-                          : 'border-zinc-700 bg-transparent'
+                          ? 'print-pip-filled border-zinc-100 bg-zinc-100'
+                          : 'print-pip-empty border-zinc-700 bg-transparent'
                       }`}
                     />
                     <span className="text-zinc-500">Save</span>

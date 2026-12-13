@@ -14,6 +14,8 @@ interface MonsterStatBlockPanelProps {
   embedded?: boolean;
   /** Whether to display the "DM Only" badge (default true for Initiative Tracker) */
   showDmBadge?: boolean;
+  /** Optional creature type override (e.g. Celestial/Fey/Fiend for Find Familiar) */
+  creatureTypeOverride?: string;
 }
 
 const ABILITY_META: Array<{ key: keyof MonsterStatBlock['abilities']; label: string }> = [
@@ -74,6 +76,7 @@ export const MonsterStatBlockPanel = memo(function MonsterStatBlockPanel({
   onClose,
   embedded = false,
   showDmBadge = true,
+  creatureTypeOverride,
 }: MonsterStatBlockPanelProps) {
   const displayName = statBlock?.name ?? combatantName ?? monsterId.split('|')[0];
 
@@ -111,7 +114,17 @@ export const MonsterStatBlockPanel = memo(function MonsterStatBlockPanel({
           </div>
           {statBlock && (
             <p className="mt-0.5 text-[11px] italic text-zinc-400">
-              {statBlock.size} {statBlock.type}
+              {statBlock.size}{' '}
+              {creatureTypeOverride ? (
+                <>
+                  <span className="font-medium not-italic text-zinc-200">
+                    {creatureTypeOverride}
+                  </span>{' '}
+                  <span className="text-zinc-500">(originally {statBlock.type})</span>
+                </>
+              ) : (
+                statBlock.type
+              )}
               {statBlock.alignment ? `, ${statBlock.alignment}` : ''}
             </p>
           )}

@@ -495,7 +495,7 @@ export function CampaignView({
   };
 
   return (
-    <div className="mx-auto max-w-[1640px] space-y-4 px-3 py-4 sm:px-5 sm:py-5 print:p-0">
+    <div className="print-campaign-shell mx-auto max-w-[1640px] space-y-4 px-3 py-4 sm:px-5 sm:py-5 print:p-0">
       {/* Campaign Header */}
       <div
         className={`rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3 py-3 sm:px-4 sm:py-3.5 ${

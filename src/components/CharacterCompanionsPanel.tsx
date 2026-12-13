@@ -7,6 +7,7 @@ import {
   EyeOff,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Shield,
   Sparkles,
@@ -28,12 +29,18 @@ import {
   DRAKE_ESSENCES,
   FAMILIAR_CREATURE_TYPES,
   WILD_COMPANION_NOTE,
+  applyFamiliarToCompanions,
   computeCompanionStats,
   createCompanionFromTemplate,
+  dedupeFamiliarMonstersByEdition,
+  detectFamiliarAccess,
   detectSuggestedCompanions,
   detectWildCompanionAccess,
   getFamiliarMonsterId,
+  isFindFamiliarCompanion,
+  isMonsterEligibleForFindFamiliar,
   isMonsterEligibleForWildCompanion,
+  isPactOfTheChainFamiliarName,
   type SubclassPetTemplateId,
 } from '../rules/companions';
 import { WildShapeKnownFormsSection } from './WildShapeKnownFormsSection';
@@ -79,6 +86,7 @@ export function CharacterCompanionsPanel({
 }: CharacterCompanionsPanelProps) {
   const companions = sheet.state.companions ?? [];
   const suggestedTemplates = useMemo(() => detectSuggestedCompanions(sheet), [sheet]);
+  const { hasPactOfTheChain } = useMemo(() => detectFamiliarAccess(sheet), [sheet]);
   const hasWildCompanion = useMemo(() => detectWildCompanionAccess(sheet), [sheet]);
   const wildShapeLimits = sheet.wildShapeLimits2024;
   const wildShapeRes = sheet.resources.find((r) => r.id === 'druid-wild-shape') ?? null;
@@ -92,6 +100,11 @@ export function CharacterCompanionsPanel({
   const [selectedWildCompBeast, setSelectedWildCompBeast] = useState<MonsterIndexEntry | null>(
     null
   );
+  const [familiarQuery, setFamiliarQuery] = useState('');
+  const [selectedFamiliarMonster, setSelectedFamiliarMonster] =
+    useState<MonsterIndexEntry | null>(null);
+  const [changingFormCompId, setChangingFormCompId] = useState<string | null>(null);
+  const [changeFormQuery, setChangeFormQuery] = useState('');
   const [monsterQuery, setMonsterQuery] = useState('');
   const [showAllSources, setShowAllSources] = useState(false);
 
@@ -101,8 +114,9 @@ export function CharacterCompanionsPanel({
   const [draftMaxHp, setDraftMaxHp] = useState('10');
   const [draftNotes, setDraftNotes] = useState('');
   const [draftMonsterId, setDraftMonsterId] = useState<string | undefined>(undefined);
-  const [draftFamiliarForm, setDraftFamiliarForm] = useState('owl');
-  const [draftFamiliarType, setDraftFamiliarType] = useState<CompanionCreatureType>('Fey');
+  const [draftFamiliarType, setDraftFamiliarType] = useState<CompanionCreatureType>(
+    hasPactOfTheChain ? 'Fiend' : 'Fey'
+  );
 
   // Inline HP & Temp HP controls
   const [hpDeltas, setHpDeltas] = useState<Record<string, string>>({});
@@ -147,6 +161,37 @@ export function CharacterCompanionsPanel({
     limit: 30,
   });
 
+  const getFamiliarSecondary = useCallback(
+    (m: MonsterIndexEntry) => `${m.size} ${m.source} ${m.speed ?? ''} ${m.type}`,
+    []
+  );
+
+  const familiarMonsterFilter = useCallback(
+    (m: MonsterIndexEntry) =>
+      isMonsterEligibleForFindFamiliar(m, sheet.state.ruleset, hasPactOfTheChain),
+    [sheet.state.ruleset, hasPactOfTheChain]
+  );
+
+  const {
+    filteredMonsters: rawFamiliarMonsters,
+    loading: familiarLoading,
+    error: familiarError,
+  } = useMonsterIndex({
+    enabled: !readOnly && ((addOpen && addMode === 'familiar') || Boolean(changingFormCompId)),
+    allowedSources: campaignAllowedSources,
+    ignoreSourceFilter: showAllSources,
+    search: changingFormCompId ? changeFormQuery : familiarQuery,
+    customFilter: familiarMonsterFilter,
+    getSecondary: getFamiliarSecondary,
+    useDomainScore: false,
+    limit: 60,
+  });
+
+  const eligibleFamiliarMonsters = useMemo(
+    () => dedupeFamiliarMonstersByEdition(rawFamiliarMonsters, sheet.state.ruleset).slice(0, 35),
+    [rawFamiliarMonsters, sheet.state.ruleset]
+  );
+
   const handleSummonWildCompanion = (expendWildShape: boolean) => {
     if (readOnly || !onUpdateCompanions) return;
     if (expendWildShape) {
@@ -188,34 +233,88 @@ export function CharacterCompanionsPanel({
       setAddOpen(true);
       return;
     }
+    if (templateId === 'find-familiar') {
+      setAddMode('familiar');
+      setAddOpen(true);
+      return;
+    }
     const created = createCompanionFromTemplate(templateId, sheet);
     onUpdateCompanions((prev) => [...prev, created]);
+  };
+
+  const handleApplyFamiliarMonsterToCard = (
+    comp: CharacterCompanion,
+    monster: MonsterIndexEntry
+  ) => {
+    if (readOnly || !onUpdateCompanions) return;
+    const oldBaseName = (comp.monsterId?.split('|')[0] || '').toLowerCase();
+    const shouldRename = !oldBaseName || comp.name.trim().toLowerCase() === oldBaseName;
+    const nextHp = Math.max(1, monster.hp || 1);
+    onUpdateCompanions((prev) =>
+      prev.map((c) => {
+        if (c.id !== comp.id) return c;
+        return {
+          ...c,
+          name: shouldRename ? monster.name : c.name,
+          form: monster.speed || monster.name.toLowerCase(),
+          monsterId: monster.id,
+          ac: monster.ac,
+          maxHp: nextHp,
+          currentHp: nextHp,
+        };
+      })
+    );
+    setChangingFormCompId(null);
+    setChangeFormQuery('');
+    if (statLoader.activeTarget?.key === comp.id) {
+      statLoader.openStatBlock({ key: comp.id, monsterId: monster.id });
+    }
   };
 
   const handleAddManualCompanion = () => {
     if (readOnly || !onUpdateCompanions) return;
 
     if (addMode === 'familiar') {
-      const formObj =
-        ALL_FAMILIAR_FORMS.find((f) => f.id === draftFamiliarForm) ?? ALL_FAMILIAR_FORMS[0];
-      const created: CharacterCompanion = {
-        id: generateCharacterId(),
-        kind: 'familiar',
-        templateId: 'find-familiar',
-        name: draftName.trim() || formObj.label,
-        form: formObj.id,
-        creatureType: draftFamiliarType,
-        monsterId: getFamiliarMonsterId(formObj, sheet.state.ruleset),
-        currentHp: formObj.hp,
-        maxHp: formObj.hp,
-        tempHp: 0,
-        ac: formObj.ac,
-        ...(draftNotes.trim() ? { notes: draftNotes.trim() } : {}),
-        active: true,
-      };
-      onUpdateCompanions((prev) => [...prev, created]);
+      if (selectedFamiliarMonster) {
+        const [, sourcePart] = selectedFamiliarMonster.id.split('|');
+        const nextHp = Math.max(1, selectedFamiliarMonster.hp || 1);
+        onUpdateCompanions((prev) =>
+          applyFamiliarToCompanions(prev, {
+            monsterId: selectedFamiliarMonster.id,
+            monsterSource: sourcePart || selectedFamiliarMonster.source,
+            monsterName: selectedFamiliarMonster.name,
+            ...(draftName.trim() ? { customName: draftName.trim() } : {}),
+            creatureType: draftFamiliarType,
+            currentHp: nextHp,
+            maxHp: nextHp,
+            tempHp: 0,
+            ac: selectedFamiliarMonster.ac,
+            ...(selectedFamiliarMonster.speed ? { speed: selectedFamiliarMonster.speed } : {}),
+            dismissed: false,
+          })
+        );
+      } else {
+        const fallback = createCompanionFromTemplate('find-familiar', sheet);
+        const [, sourcePart] = (fallback.monsterId || 'Owl|XMM').split('|');
+        onUpdateCompanions((prev) =>
+          applyFamiliarToCompanions(prev, {
+            monsterId: fallback.monsterId || 'Owl|XMM',
+            monsterSource: sourcePart || (sheet.state.ruleset === '2024' ? 'XMM' : 'MM'),
+            monsterName: fallback.name,
+            ...(draftName.trim() ? { customName: draftName.trim() } : {}),
+            creatureType: draftFamiliarType,
+            currentHp: fallback.maxHp,
+            maxHp: fallback.maxHp,
+            tempHp: 0,
+            ac: fallback.ac,
+            dismissed: false,
+          })
+        );
+      }
       setDraftName('');
       setDraftNotes('');
+      setFamiliarQuery('');
+      setSelectedFamiliarMonster(null);
       setAddOpen(false);
       return;
     }
@@ -582,52 +681,106 @@ export function CharacterCompanionsPanel({
               </div>
             </div>
           ) : addMode === 'familiar' ? (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-              <div className="sm:col-span-4">
-                <label className="mb-1 block text-[10px] text-zinc-500">Familiar Form</label>
-                <select
-                  value={draftFamiliarForm}
-                  onChange={(e) => setDraftFamiliarForm(e.target.value)}
-                  className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                >
-                  {ALL_FAMILIAR_FORMS.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.pactOfTheChain ? `${f.label} (Pact of the Chain)` : f.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:col-span-3">
-                <label className="mb-1 block text-[10px] text-zinc-500">Creature Type</label>
-                <select
-                  value={draftFamiliarType}
-                  onChange={(e) => setDraftFamiliarType(e.target.value as CompanionCreatureType)}
-                  className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                >
-                  {FAMILIAR_CREATURE_TYPES.map((ct) => (
-                    <option key={ct} value={ct}>
-                      {ct}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:col-span-3">
-                <label className="mb-1 block text-[10px] text-zinc-500">Name (optional)</label>
-                <input
-                  type="text"
-                  value={draftName}
-                  onChange={(e) => setDraftName(e.target.value)}
-                  placeholder="e.g. Hoot"
-                  className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-                />
-              </div>
-              <div className="flex items-end sm:col-span-2">
+            <div className="space-y-2.5">
+              <p className="text-[11px] text-zinc-400">
+                {sheet.state.ruleset === '2024' ? (
+                  <>
+                    <strong className="text-zinc-200">2024 Find Familiar:</strong> choose any{' '}
+                    <strong className="text-zinc-200">CR 0 Beast</strong>
+                    {hasPactOfTheChain ? ' or one of the 8 Pact of the Chain forms' : ''} as a{' '}
+                    <strong className="text-zinc-200">Celestial, Fey, or Fiend</strong>.
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-zinc-200">2014 Find Familiar:</strong> choose one of the
+                    15 PHB forms
+                    {hasPactOfTheChain
+                      ? ' or a Pact of the Chain form (Imp, Pseudodragon, Quasit, Sprite)'
+                      : ''}{' '}
+                    as a <strong className="text-zinc-200">Celestial, Fey, or Fiend</strong>.
+                  </>
+                )}
+              </p>
+              <MonsterSearchPicker
+                monsters={eligibleFamiliarMonsters}
+                loading={familiarLoading}
+                error={familiarError}
+                query={familiarQuery}
+                onQueryChange={setFamiliarQuery}
+                placeholder={
+                  sheet.state.ruleset === '2024'
+                    ? hasPactOfTheChain
+                      ? 'Search CR 0 Beast or Chain form (Owl, Cat, Imp, Sphinx of Wonder...)'
+                      : 'Search any CR 0 Beast (Owl, Cat, Raven, Badger, Spider...)'
+                    : hasPactOfTheChain
+                      ? 'Search PHB or Chain form (Owl, Cat, Imp, Pseudodragon, Quasit, Sprite...)'
+                      : 'Search PHB familiar form (Owl, Cat, Raven, Bat, Spider...)'
+                }
+                searchAriaLabel="Search Find Familiar forms"
+                showClearButton
+                hasSourceFilter={Boolean(allowedSourceSet)}
+                showAllSources={showAllSources}
+                onToggleShowAllSources={() => setShowAllSources((v) => !v)}
+                selectedMonsterId={selectedFamiliarMonster?.id ?? null}
+                onSelectMonster={(m) => {
+                  setSelectedFamiliarMonster(m);
+                  if (!draftName.trim()) setDraftName(m.name);
+                }}
+                loadingLabel="Loading eligible familiar forms..."
+                emptyLabel="No matching familiar forms."
+                listMaxHeightClass="max-h-36"
+                renderRowPrimary={(m) => {
+                  const isChain = isPactOfTheChainFamiliarName(m.name, sheet.state.ruleset);
+                  return (
+                    <span className="flex min-w-0 items-center gap-1.5 truncate">
+                      <strong className="truncate font-medium">{m.name}</strong>
+                      {isChain && (
+                        <span className="shrink-0 rounded border border-zinc-600 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-200">
+                          Chain
+                        </span>
+                      )}
+                      <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+                        ({m.source} · CR {m.cr})
+                      </span>
+                    </span>
+                  );
+                }}
+              />
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-[120px]">
+                  <label className="mb-1 block text-[10px] text-zinc-500">Creature Type</label>
+                  <select
+                    value={draftFamiliarType}
+                    onChange={(e) => setDraftFamiliarType(e.target.value as CompanionCreatureType)}
+                    className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  >
+                    {FAMILIAR_CREATURE_TYPES.map((ct) => (
+                      <option key={ct} value={ct}>
+                        {ct}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="min-w-[150px] flex-1">
+                  <label className="mb-1 block text-[10px] text-zinc-500">
+                    Custom Name (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftName}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    placeholder={selectedFamiliarMonster?.name ?? 'e.g. Hoot'}
+                    className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={handleAddManualCompanion}
-                  className="w-full rounded bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white"
+                  className="rounded bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white"
                 >
-                  Summon
+                  {selectedFamiliarMonster
+                    ? `Summon ${selectedFamiliarMonster.name}`
+                    : 'Summon Familiar'}
                 </button>
               </div>
             </div>
@@ -787,7 +940,7 @@ export function CharacterCompanionsPanel({
                       )}
                       {!comp.active && (
                         <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.2 font-mono text-[9px] uppercase text-zinc-500">
-                          Dismissed
+                          {isFindFamiliarCompanion(comp) ? 'In Pocket Dimension' : 'Dismissed'}
                         </span>
                       )}
                     </div>
@@ -834,6 +987,19 @@ export function CharacterCompanionsPanel({
                                 </option>
                               ))}
                             </select>
+                          )}
+                          {isFindFamiliarCompanion(comp) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setChangeFormQuery('');
+                                setChangingFormCompId((prev) => (prev === comp.id ? null : comp.id));
+                              }}
+                              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 print:hidden"
+                            >
+                              <RefreshCw className="h-2.5 w-2.5" />
+                              {changingFormCompId === comp.id ? 'Cancel Form' : 'Search Form'}
+                            </button>
                           )}
                           {computed.supportsEssence && (
                             <select
@@ -894,21 +1060,25 @@ export function CharacterCompanionsPanel({
                         type="button"
                         onClick={() => handleToggleActive(comp)}
                         title={
-                          comp.active
-                            ? 'Dismiss companion (e.g. pocket dimension)'
-                            : 'Summon / activate companion'
+                          isFindFamiliarCompanion(comp)
+                            ? comp.active
+                              ? 'Temporarily dismiss familiar into a pocket dimension'
+                              : 'Cause familiar to reappear within 30 ft.'
+                            : comp.active
+                              ? 'Dismiss companion (e.g. pocket dimension)'
+                              : 'Summon / activate companion'
                         }
                         className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
                       >
                         {comp.active ? (
                           <>
                             <EyeOff className="h-2.5 w-2.5" />
-                            Dismiss
+                            {isFindFamiliarCompanion(comp) ? 'Pocket Dim.' : 'Dismiss'}
                           </>
                         ) : (
                           <>
                             <Eye className="h-2.5 w-2.5" />
-                            Summon
+                            {isFindFamiliarCompanion(comp) ? 'Reappear' : 'Summon'}
                           </>
                         )}
                       </button>
@@ -923,6 +1093,50 @@ export function CharacterCompanionsPanel({
                     </div>
                   )}
                 </div>
+
+                {/* Inline Change Familiar Form Picker (shared MonsterSearchPicker) */}
+                {!readOnly && changingFormCompId === comp.id && isFindFamiliarCompanion(comp) && (
+                  <div className="mt-2.5 rounded-lg border border-zinc-800 bg-zinc-900/50 p-2.5 print:hidden">
+                    <MonsterSearchPicker
+                      monsters={eligibleFamiliarMonsters}
+                      loading={familiarLoading}
+                      error={familiarError}
+                      query={changeFormQuery}
+                      onQueryChange={setChangeFormQuery}
+                      placeholder={
+                        sheet.state.ruleset === '2024'
+                          ? 'Change familiar to any CR 0 Beast...'
+                          : 'Change familiar to any PHB form...'
+                      }
+                      searchAriaLabel={`Search new form for ${comp.name}`}
+                      showClearButton
+                      hasSourceFilter={Boolean(allowedSourceSet)}
+                      showAllSources={showAllSources}
+                      onToggleShowAllSources={() => setShowAllSources((v) => !v)}
+                      selectedMonsterId={comp.monsterId ?? null}
+                      onSelectMonster={(m) => handleApplyFamiliarMonsterToCard(comp, m)}
+                      loadingLabel="Loading eligible familiar forms..."
+                      emptyLabel="No matching familiar forms."
+                      listMaxHeightClass="max-h-36"
+                      renderRowPrimary={(m) => {
+                        const isChain = isPactOfTheChainFamiliarName(m.name, sheet.state.ruleset);
+                        return (
+                          <span className="flex min-w-0 items-center gap-1.5 truncate">
+                            <strong className="truncate font-medium">{m.name}</strong>
+                            {isChain && (
+                              <span className="shrink-0 rounded border border-zinc-600 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-200">
+                                Chain
+                              </span>
+                            )}
+                            <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+                              ({m.source} · CR {m.cr})
+                            </span>
+                          </span>
+                        );
+                      }}
+                    />
+                  </div>
+                )}
 
                 {/* Vitals Row: AC, Speed, Interactive HP / Temp HP */}
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-zinc-900/45 px-2.5 py-2 text-xs">
@@ -1136,6 +1350,9 @@ export function CharacterCompanionsPanel({
                             embedded
                             showDmBadge={false}
                             combatantName={comp.name}
+                            creatureTypeOverride={
+                              comp.kind === 'familiar' ? comp.creatureType ?? 'Fey' : undefined
+                            }
                             monsterId={computed.monsterId}
                             statBlock={statLoader.getCachedStatBlock(computed.monsterId) ?? null}
                             isLoading={

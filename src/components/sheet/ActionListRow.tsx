@@ -37,7 +37,7 @@ export const ActionListRow = memo(function ActionListRow({
     Boolean(action.damageOrEffect);
 
   return (
-    <div className="py-2 first:pt-0 last:pb-0 text-xs">
+    <div className="print-avoid-break py-2 first:pt-0 last:pb-0 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">

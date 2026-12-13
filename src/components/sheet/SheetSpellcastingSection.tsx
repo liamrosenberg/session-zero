@@ -1,8 +1,16 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Plus, Sparkles, X } from 'lucide-react';
 import type { CompendiumSpell } from '../../types/compendium';
-import type { CharacterSheet, SubclassTrackerState } from '../../types/character';
+import type {
+  CharacterCompanion,
+  CharacterSheet,
+  SubclassTrackerState,
+} from '../../types/character';
 import { ABILITY_SHORT, formatSigned } from '../../engine/constants';
+import {
+  detectFamiliarAccess,
+  findPrimaryFindFamiliarCompanion,
+} from '../../rules/companions';
 import {
   getAvailableCastSlotOptions,
   type SpellSlotCastOption,
@@ -27,8 +35,12 @@ interface SheetSpellcastingSectionProps {
   sheet: CharacterSheet;
   isPlayMode: boolean;
   readOnly: boolean;
+  campaignAllowedSources?: string[] | null;
   showEmptyStateWhenDisabled: boolean;
   wizardCopyableSpells?: CompendiumSpell[];
+  onUpdateCompanions?: (
+    updater: (prev: CharacterCompanion[]) => CharacterCompanion[]
+  ) => void;
   onToggleConcentration: (spellName: string) => void;
   onToggleSpellSlot: (spellLevel: number, slotIndex: number) => void;
   onTogglePactSlot: (slotIndex: number) => void;
@@ -45,8 +57,10 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
   sheet,
   isPlayMode,
   readOnly,
+  campaignAllowedSources = null,
   showEmptyStateWhenDisabled,
   wizardCopyableSpells,
+  onUpdateCompanions,
   onToggleConcentration,
   onToggleSpellSlot,
   onTogglePactSlot,
@@ -84,6 +98,18 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
     ? sheet.spellcastingBlockedReasons.join(' · ')
     : undefined;
 
+  const familiarContext = useMemo(() => {
+    const { hasPactOfTheChain } = detectFamiliarAccess(sheet);
+    const familiarCompanion = findPrimaryFindFamiliarCompanion(sheet.state.companions);
+    return {
+      sheet,
+      familiarCompanion,
+      hasPactOfTheChain,
+      campaignAllowedSources,
+      onUpdateCompanions,
+    };
+  }, [sheet, campaignAllowedSources, onUpdateCompanions]);
+
   const spellRowContext = useMemo<SpellRowContext>(
     () => ({
       concentratingSpell: sheet.state.concentratingSpell,
@@ -102,6 +128,7 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
       radiantSoulBonus: sheet.subclassMeta.celestialWarlock?.radiantSoulBonus ?? null,
       empoweredEvocationBonus: sheet.subclassMeta.evocationWizard?.empoweredIntBonus ?? null,
       characterLevel: sheet.totalLevel,
+      familiarContext,
     }),
     [
       sheet.state.concentratingSpell,
@@ -119,6 +146,7 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
       sheet.subclassMeta.celestialWarlock?.radiantSoulBonus,
       sheet.subclassMeta.evocationWizard?.empoweredIntBonus,
       sheet.totalLevel,
+      familiarContext,
     ]
   );
 

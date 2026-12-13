@@ -48,6 +48,10 @@ import {
 } from './data/sources';
 import { createDefaultCharacter, generateCharacterId } from './data/defaultCharacter';
 import {
+  familiarStateFromCompanion,
+  findPrimaryFindFamiliarCompanion,
+} from './rules/companions';
+import {
   acceptCharacterTransfer,
   canEditCharacter,
   canManageCharacterEditors,
@@ -3050,10 +3054,15 @@ export default function App() {
 
   const handleUpdateCompanions = useCallback(
     (updater: (prev: CharacterCompanion[]) => CharacterCompanion[]) => {
-      updateCharacter((prev) => ({
-        ...prev,
-        companions: updater(prev.companions ?? []),
-      }));
+      updateCharacter((prev) => {
+        const nextCompanions = updater(prev.companions ?? []);
+        const primaryFamiliar = findPrimaryFindFamiliarCompanion(nextCompanions);
+        return {
+          ...prev,
+          companions: nextCompanions,
+          familiar: primaryFamiliar ? familiarStateFromCompanion(primaryFamiliar) : null,
+        };
+      });
     },
     [updateCharacter]
   );
@@ -5306,7 +5315,7 @@ export default function App() {
     }
     if (readOnly) {
       return (
-        <div className="mx-auto max-w-5xl space-y-4 print:max-w-none">
+        <div className="print-workspace-root mx-auto max-w-5xl space-y-4 print:max-w-none">
           <div className="rounded-lg border border-zinc-700 bg-zinc-900/70 px-4 py-2.5 text-xs text-zinc-300 print:hidden">
             Viewing <strong className="text-zinc-100">@{character.ownerUsername}</strong>&apos;s
             character sheet (Read-only — only{' '}
@@ -5373,7 +5382,7 @@ export default function App() {
 
     if (effectiveSheetMode === 'play') {
       return (
-        <div className="mx-auto max-w-5xl print:max-w-none">
+        <div className="print-workspace-root mx-auto max-w-5xl print:max-w-none">
           <Suspense
             fallback={
               <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
@@ -5473,7 +5482,7 @@ export default function App() {
     }
 
     return (
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12 print:block">
+      <div className="print-workspace-root grid grid-cols-1 items-start gap-5 lg:grid-cols-12 print:block">
         <div className="lg:col-span-5 print:hidden">
           <Suspense
             fallback={
@@ -5537,7 +5546,7 @@ export default function App() {
           </Suspense>
         </div>
 
-        <div className="lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-height,96px)+0.75rem)] lg:z-10 lg:max-h-[calc(100vh-var(--topbar-height,96px)-1.5rem)] lg:overflow-y-auto lg:pr-1 print:static print:col-span-12 print:max-h-none print:overflow-visible print:pr-0">
+        <div className="print-workspace-root lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-height,96px)+0.75rem)] lg:z-10 lg:max-h-[calc(100vh-var(--topbar-height,96px)-1.5rem)] lg:overflow-y-auto lg:pr-1 print:static print:col-span-12 print:max-h-none print:overflow-visible print:pr-0">
           <Suspense
             fallback={
               <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
@@ -5622,7 +5631,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
+    <div className="print-app-shell min-h-screen bg-zinc-950 text-zinc-100">
       <TopBar
         viewMode={viewMode}
         onChangeViewMode={handleChangeViewMode}
@@ -5890,7 +5899,7 @@ export default function App() {
           </Suspense>
         ) : (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-[2px] sm:p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-[2px] sm:p-4 print:hidden"
             onClick={() => setQuickSearchOpen(false)}
           >
             <div

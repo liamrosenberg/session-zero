@@ -1,6 +1,7 @@
 /* ============================================================================
  * Session Zero — Ink-Friendly Monochrome Print / Save-to-PDF Stylesheet
  * Pure CSS @media print (zero PDF libraries). Preserves dark screen UI 100%.
+ * Placed outside Tailwind @layer blocks so print rules cleanly override utilities.
  * ============================================================================ */
 
 @page {
@@ -9,101 +10,129 @@
 }
 
 @media print {
+  :root,
+  html,
+  body {
+    color-scheme: light !important;
+  }
+
+  /* Flatten top-level layout roots to pure white display:block to eliminate black canvas
+     and prevent multi-page flexbox/min-h-screen fragmentation stalls. */
+  html,
+  body,
+  #root,
+  .print-app-shell,
+  main,
+  .print-campaign-shell,
+  .print-workspace-root,
+  .sheet-print-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    background-image: none !important;
+    color: #111111 !important;
+  }
+
   html,
   body,
   #root {
-    background-color: #ffffff !important;
-    color: #111111 !important;
     font-size: 9.5pt !important;
     line-height: 1.3 !important;
     margin: 0 !important;
     padding: 0 !important;
-    width: 100% !important;
-    min-height: 0 !important;
-    overflow: visible !important;
   }
 
-  /* Strip outer app container padding/shadows in print */
-  main {
-    max-width: 100% !important;
-    padding: 0 !important;
+  .print-app-shell,
+  main,
+  .print-campaign-shell,
+  .print-workspace-root {
     margin: 0 !important;
+    padding: 0 !important;
   }
 
-  /* Dark-to-paper color inversion across all zinc dark surfaces */
-  .sheet-print-root,
-  .sheet-print-root * {
+  /* Fast, zero-wildcard reset across printable descendants:
+     - Transparent backgrounds sit cleanly on the white page canvas (no black bars or gaps)
+     - Strips rasterization-heavy effects (shadows, blur, filters, animations, transitions) */
+  .sheet-print-root *,
+  .sheet-print-root *::before,
+  .sheet-print-root *::after {
+    background-color: transparent !important;
+    background-image: none !important;
+    color: #111111 !important;
+    border-color: #cccccc !important;
     box-shadow: none !important;
     text-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    filter: none !important;
+    animation: none !important;
+    transition: none !important;
   }
 
-  .sheet-print-root [class*='bg-zinc-950'],
-  .sheet-print-root [class*='bg-zinc-900'],
-  .sheet-print-root [class*='bg-zinc-800'],
-  .sheet-print-root [class*='bg-black'] {
-    background-color: #ffffff !important;
-  }
-
-  /* Subtle light-gray tint ONLY for compact header strips & badges */
-  .sheet-print-root .print-tint,
-  .sheet-print-root [class*='bg-zinc-100'] {
-    background-color: #f4f4f5 !important;
-    color: #111111 !important;
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
-  }
-
-  /* Crisp dark ink for text */
-  .sheet-print-root [class*='text-zinc-50'],
-  .sheet-print-root [class*='text-zinc-100'],
-  .sheet-print-root [class*='text-zinc-200'],
-  .sheet-print-root [class*='text-zinc-300'],
-  .sheet-print-root [class*='text-white'] {
-    color: #111111 !important;
-  }
-
-  .sheet-print-root [class*='text-zinc-400'],
-  .sheet-print-root [class*='text-zinc-500'],
-  .sheet-print-root [class*='text-zinc-600'],
-  .sheet-print-root [class*='text-zinc-700'] {
+  /* Muted ink hierarchy using fast indexed exact class selectors (no [class*=...] scans) */
+  .sheet-print-root .text-zinc-400,
+  .sheet-print-root .text-zinc-500,
+  .sheet-print-root .text-zinc-600,
+  .sheet-print-root .text-zinc-700 {
     color: #444444 !important;
   }
 
-  /* Clean paper-friendly borders & grid dividers */
-  .sheet-print-root [class*='border-zinc-900'],
-  .sheet-print-root [class*='border-zinc-800'],
-  .sheet-print-root [class*='border-zinc-700'],
-  .sheet-print-root [class*='divide-zinc-800'] {
-    border-color: #cccccc !important;
-  }
-
-  .sheet-print-root [class*='border-zinc-600'],
-  .sheet-print-root [class*='border-zinc-500'],
-  .sheet-print-root [class*='border-zinc-400'],
-  .sheet-print-root [class*='border-zinc-300'],
-  .sheet-print-root [class*='border-zinc-200'] {
+  /* Slightly stronger vector borders on emphasized badges/frames */
+  .sheet-print-root .border-zinc-600,
+  .sheet-print-root .border-zinc-500,
+  .sheet-print-root .border-zinc-400,
+  .sheet-print-root .border-zinc-300,
+  .sheet-print-root .border-zinc-200 {
     border-color: #888888 !important;
   }
 
-  /* Keep divide-y hairline dividers subtle on paper */
-  .sheet-print-root [class*='divide-zinc-800'] > :not(:first-child) {
-    border-top-color: #dddddd !important;
+  /* Print-only Character Banner: crisp white paper header with dark vector underline */
+  .sheet-print-root .print-banner {
+    background-color: #ffffff !important;
+    border-bottom: 2px solid #222222 !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
   }
 
-  /* Grid gap divider strips (bg-zinc-800/80 used as 1px cell borders) */
+  /* Section divider headers (COMBAT, SKILLS & PROFICIENCIES, etc.): dark text + grey hairline */
+  .sheet-print-root .print-section-heading {
+    background-color: transparent !important;
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
+  .sheet-print-root .print-section-heading h2 {
+    color: #222222 !important;
+  }
+
+  .sheet-print-root .print-section-rule {
+    height: 0 !important;
+    border-top: 1px solid #999999 !important;
+    background-color: transparent !important;
+  }
+
+  /* Combat Vitals 5-column strip: vector borders without container background fill */
   .sheet-print-root .print-grid-frame {
-    background-color: #cccccc !important;
+    gap: 0 !important;
+    background-color: #ffffff !important;
     border: 1px solid #999999 !important;
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
   }
 
-  /* Pencil-markable pips (resource boxes, spell slots, death save circles) */
+  .sheet-print-root .print-grid-frame > * + * {
+    border-left: 1px solid #cccccc !important;
+  }
+
+  /* Pencil-markable pips & dots: print-color-adjust: exact scoped STRICTLY to tiny filled indicators */
   .sheet-print-root .print-pip-empty {
     background-color: #ffffff !important;
     border: 1.25px solid #222222 !important;
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
   }
 
   .sheet-print-root .print-pip-filled {
@@ -113,20 +142,16 @@
     -webkit-print-color-adjust: exact;
   }
 
-  /* Unclip any scrollable or height-constrained containers */
-  .sheet-print-root [class*='overflow-y-auto'],
-  .sheet-print-root [class*='overflow-x-auto'],
-  .sheet-print-root [class*='overflow-hidden'],
-  .sheet-print-root [class*='max-h-'] {
+  /* Unclip scrollable containers using exact class selectors */
+  .sheet-print-root .overflow-y-auto,
+  .sheet-print-root .overflow-x-auto,
+  .sheet-print-root .overflow-hidden,
+  .sheet-print-root .overflow-auto {
     overflow: visible !important;
     max-height: none !important;
   }
 
-  /* Compact spacing so a full character sheet fits cleanly across ~2-4 pages */
-  .sheet-print-root {
-    gap: 0.5rem !important;
-  }
-
+  /* Compact spacing so a full character sheet prints cleanly across ~2-4 pages */
   .sheet-print-root > * + * {
     margin-top: 0.5rem !important;
   }
@@ -140,24 +165,22 @@
     border-radius: 3px !important;
   }
 
-  /* Pagination hygiene: prevent awkward slicing of cards, rows, and headings */
+  /* Pagination hygiene: keep headings attached to first block; avoid breaking ONLY small leaf items */
   .sheet-print-root h2,
   .sheet-print-root h3,
-  .sheet-print-root h4,
-  .sheet-print-root .print-section-heading {
+  .sheet-print-root h4 {
     break-after: avoid !important;
     page-break-after: avoid !important;
   }
 
   .sheet-print-root .print-avoid-break,
   .sheet-print-root li,
-  .sheet-print-root tr,
-  .sheet-print-root .rounded-lg {
+  .sheet-print-root tr {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
 
-  /* Clean form controls that remain visible (e.g. currency readouts) */
+  /* Clean visible form controls (e.g., currency readouts) */
   .sheet-print-root input,
   .sheet-print-root textarea,
   .sheet-print-root select {

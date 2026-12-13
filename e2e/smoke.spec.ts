@@ -661,11 +661,16 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     const printBtn = page.getByRole('button', { name: /Print \/ PDF/i });
     await expect(printBtn).toBeVisible();
 
-    // Trigger beforeprint (expands all Play Mode tabs for printing) + emulate print media
+    // Trigger beforeprint (expands all Play Mode tabs for printing) + emulate print media and time the transition
+    const printStartMs = Date.now();
     await page.evaluate(() => {
       window.dispatchEvent(new Event('beforeprint'));
     });
     await page.emulateMedia({ media: 'print' });
+    // Force a full layout/style flush in print media to measure end-to-end readiness
+    await page.evaluate(() => document.body.getBoundingClientRect().height);
+    const printRenderMs = Date.now() - printStartMs;
+    expect(printRenderMs).toBeLessThan(2000);
 
     // Interactive chrome must be hidden in print
     await expect(page.locator('header').filter({ hasText: 'Session Zero' })).toBeHidden();
@@ -693,24 +698,110 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     ).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Features', exact: true })).toBeVisible();
 
-    // Verify ink-friendly light background, crisp dark text, and zero horizontal overflow
+    // Verify ink-friendly white canvas, zero dark container backgrounds, readable section dividers & fast block layout
     const printMetrics = await page.evaluate(() => {
-      const bodyBg = window.getComputedStyle(document.body).backgroundColor;
+      const parseRgba = (color: string): [number, number, number, number] | null => {
+        const m = color.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
+        if (!m) return null;
+        return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+      };
+      const isWhiteOrTransparent = (color: string) => {
+        if (color === 'transparent') return true;
+        const rgba = parseRgba(color);
+        if (!rgba) return false;
+        const [r, g, b, a] = rgba;
+        return a === 0 || (r >= 245 && g >= 245 && b >= 245);
+      };
+
+      const htmlStyle = window.getComputedStyle(document.documentElement);
+      const bodyStyle = window.getComputedStyle(document.body);
+      const rootEl = document.getElementById('root');
+      const rootStyle = rootEl ? window.getComputedStyle(rootEl) : null;
+      const appShell = document.querySelector('.print-app-shell');
+      const appShellStyle = appShell ? window.getComputedStyle(appShell) : null;
+      const sheetRoot = document.querySelector('.sheet-print-root');
+      const sheetRootStyle = sheetRoot ? window.getComputedStyle(sheetRoot) : null;
+
+      // Scan every visible element in the print tree for dark backgrounds (excluding tiny explicit .print-pip-filled dots)
+      const darkBackgroundOffenders: Array<{ tag: string; cls: string; bg: string }> = [];
+      const allElements = document.querySelectorAll('body *');
+      for (const el of allElements) {
+        if (!(el instanceof HTMLElement)) continue;
+        if (el.classList.contains('print-pip-filled')) continue;
+        const cs = window.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        const rgba = parseRgba(cs.backgroundColor);
+        if (rgba && rgba[3] > 0.05) {
+          const [r, g, b] = rgba;
+          // Any visible non-white/non-light background (e.g. rgb(0,0,0), rgb(9,9,11), rgb(24,24,27)) is a failure
+          if (r < 220 || g < 220 || b < 220) {
+            darkBackgroundOffenders.push({
+              tag: el.tagName,
+              cls: el.className.toString().slice(0, 80),
+              bg: cs.backgroundColor,
+            });
+          }
+        }
+      }
+
+      // Inspect section divider headers (COMBAT, SKILLS & PROFICIENCIES, etc.)
+      const sectionDividers = Array.from(document.querySelectorAll('.print-section-heading')).map(
+        (el) => {
+          const h2 = el.querySelector('h2');
+          const rule = el.querySelector('.print-section-rule');
+          const elStyle = window.getComputedStyle(el);
+          const h2Style = h2 ? window.getComputedStyle(h2) : null;
+          const ruleStyle = rule ? window.getComputedStyle(rule) : null;
+          return {
+            title: h2?.textContent?.trim() ?? '',
+            bgOk: isWhiteOrTransparent(elStyle.backgroundColor),
+            textColor: h2Style?.color ?? '',
+            ruleBgOk: ruleStyle ? isWhiteOrTransparent(ruleStyle.backgroundColor) : false,
+            ruleBorderTop: ruleStyle?.borderTopColor ?? '',
+          };
+        }
+      );
+
       const heading = document.querySelector(
         'header[aria-label="Printable character header"] h1'
       );
       const headingColor = heading ? window.getComputedStyle(heading).color : '';
+
       return {
-        bodyBg,
+        htmlBg: htmlStyle.backgroundColor,
+        bodyBg: bodyStyle.backgroundColor,
+        rootBg: rootStyle?.backgroundColor ?? '',
+        appShellBg: appShellStyle?.backgroundColor ?? '',
+        appShellDisplay: appShellStyle?.display ?? '',
+        sheetRootBg: sheetRootStyle?.backgroundColor ?? '',
+        sheetRootDisplay: sheetRootStyle?.display ?? '',
         headingColor,
+        darkBackgroundOffenders,
+        sectionDividers,
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth,
         scrollHeight: document.documentElement.scrollHeight,
       };
     });
 
+    expect(printMetrics.htmlBg).toBe('rgb(255, 255, 255)');
     expect(printMetrics.bodyBg).toBe('rgb(255, 255, 255)');
+    expect(printMetrics.rootBg).toBe('rgb(255, 255, 255)');
+    expect(printMetrics.appShellBg).toBe('rgb(255, 255, 255)');
+    expect(printMetrics.appShellDisplay).toBe('block');
+    expect(printMetrics.sheetRootBg).toBe('rgb(255, 255, 255)');
+    expect(printMetrics.sheetRootDisplay).toBe('block');
     expect(printMetrics.headingColor).toBe('rgb(17, 17, 17)');
+    expect(printMetrics.darkBackgroundOffenders).toEqual([]);
+    expect(printMetrics.sectionDividers.length).toBeGreaterThanOrEqual(4);
+    for (const divider of printMetrics.sectionDividers) {
+      expect(divider.bgOk).toBe(true);
+      expect(divider.textColor).toBe('rgb(34, 34, 34)');
+      expect(divider.ruleBgOk).toBe(true);
+      expect(divider.ruleBorderTop).toBe('rgb(153, 153, 153)');
+    }
     expect(printMetrics.scrollWidth).toBeLessThanOrEqual(printMetrics.innerWidth + 1);
     // Compact layout: a Lv 1 Wizard sheet should fit comfortably within 2-4 Letter pages (~960px printable height/page)
     expect(printMetrics.scrollHeight).toBeGreaterThan(800);

@@ -27,7 +27,7 @@ const SkillRow = memo(function SkillRow({
   return (
     <div
       title={skill.sources.length > 0 ? skill.sources.join(', ') : undefined}
-      className={`flex items-center justify-between py-1.5 text-xs ${
+      className={`print-avoid-break flex items-center justify-between py-1.5 text-xs ${
         withBorder ? 'border-b border-zinc-800/50' : ''
       }`}
     >
@@ -118,7 +118,7 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
       <div className="space-y-4">
         {/* Passive Scores Strip */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3">
+          <div className="print-avoid-break rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3">
             <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
               Passive Perception
             </div>
@@ -127,7 +127,7 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
             </div>
             <div className="text-[10px] text-zinc-500">Wisdom (Perception)</div>
           </div>
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3">
+          <div className="print-avoid-break rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3">
             <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
               Passive Insight
             </div>
@@ -136,7 +136,7 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
             </div>
             <div className="text-[10px] text-zinc-500">Wisdom (Insight)</div>
           </div>
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3">
+          <div className="print-avoid-break rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3">
             <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
               Passive Investigation
             </div>

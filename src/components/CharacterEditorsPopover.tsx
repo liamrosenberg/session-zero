@@ -11,6 +11,10 @@ interface CharacterEditorsPopoverProps {
   isBusy?: boolean;
   align?: 'left' | 'right';
   compact?: boolean;
+  /** Optional shared button box-sizing class override for aligned header bars */
+  triggerClassName?: string;
+  /** Optional icon sizing class override */
+  iconClassName?: string;
   /** Strictly true ONLY when the active user owns this character */
   isOwner?: boolean;
   pendingTransfer?: PendingCharacterTransfer | null;
@@ -27,6 +31,8 @@ export function CharacterEditorsPopover({
   isBusy = false,
   align = 'right',
   compact = false,
+  triggerClassName,
+  iconClassName,
   isOwner = false,
   pendingTransfer = null,
   onUpdateEditors,
@@ -136,7 +142,7 @@ export function CharacterEditorsPopover({
   };
 
   return (
-    <div ref={containerRef} className="relative inline-block">
+    <div ref={containerRef} className="relative inline-flex items-center">
       <button
         type="button"
         onClick={() => {
@@ -146,15 +152,19 @@ export function CharacterEditorsPopover({
         }}
         aria-expanded={open}
         title={`Manage edit permissions for ${characterName}`}
-        className={`inline-flex items-center gap-1 rounded-md border font-medium transition ${
-          compact ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-1.5 text-[11px]'
+        className={`${
+          triggerClassName
+            ? triggerClassName
+            : `inline-flex items-center gap-1 rounded-md border font-medium transition ${
+                compact ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-1.5 text-[11px]'
+              }`
         } ${
           open
             ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
             : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
         }`}
       >
-        <Share2 className="h-3 w-3" />
+        <Share2 className={iconClassName ?? 'h-3 w-3 shrink-0'} />
         <span>Share</span>
         {editors.length > 0 && (
           <span className="rounded bg-zinc-800 px-1 font-mono text-[9px] text-zinc-200">

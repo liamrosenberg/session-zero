@@ -6,6 +6,7 @@ import type {
   BackgroundAbilityBonusChoice,
   CharacterClassEntry,
   CharacterCompanion,
+  CharacterFamiliarState,
   CharacterHomebrew,
   CharacterRpNotes,
   CharacterState,
@@ -27,6 +28,11 @@ import type {
 } from '../types/character';
 import { generateCharacterId } from '../data/defaultCharacter';
 import { migrateWizardSpellbookByBudget } from '../engine/spellCasting';
+import {
+  applyFamiliarToCompanions,
+  familiarStateFromCompanion,
+  findPrimaryFindFamiliarCompanion,
+} from '../rules/companions';
 import {
   ASCENDANT_DRAGON_ELEMENTS,
   DIVINE_SOUL_AFFINITIES,
@@ -445,6 +451,52 @@ function sanitizeCharacterHomebrew(raw: unknown): CharacterHomebrew | undefined 
   };
 }
 
+function sanitizeCharacterFamiliar(raw: unknown): CharacterFamiliarState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const x = raw as RawAny;
+  const monsterId = typeof x.monsterId === 'string' ? x.monsterId.trim().slice(0, 120) : '';
+  if (!monsterId) return null;
+  const [fallbackName, fallbackSource] = monsterId.split('|');
+  const monsterName =
+    typeof x.monsterName === 'string' && x.monsterName.trim()
+      ? x.monsterName.trim().slice(0, 80)
+      : (fallbackName || 'Owl').trim().slice(0, 80);
+  const monsterSource =
+    typeof x.monsterSource === 'string' && x.monsterSource.trim()
+      ? x.monsterSource.trim().slice(0, 24)
+      : (fallbackSource || 'XMM').trim().slice(0, 24);
+  const customName =
+    typeof x.customName === 'string' && x.customName.trim()
+      ? x.customName.trim().slice(0, 80)
+      : undefined;
+  const creatureType: CompanionCreatureType =
+    typeof x.creatureType === 'string' &&
+    VALID_COMPANION_CREATURE_TYPES.has(x.creatureType as CompanionCreatureType)
+      ? (x.creatureType as CompanionCreatureType)
+      : 'Fey';
+  const maxHp = toOptionalFiniteInt(x.maxHp, 1, 9999);
+  const currentHp = toOptionalFiniteInt(x.currentHp, 0, maxHp ?? 9999);
+  const tempHp = toOptionalFiniteInt(x.tempHp, 0, 9999);
+  const ac = toOptionalFiniteInt(x.ac, 0, 99);
+  const speed =
+    typeof x.speed === 'string' && x.speed.trim() ? x.speed.trim().slice(0, 120) : undefined;
+  const dismissed = Boolean(x.dismissed);
+
+  return {
+    monsterId,
+    monsterSource,
+    monsterName,
+    ...(customName ? { customName } : {}),
+    creatureType,
+    ...(currentHp !== undefined ? { currentHp } : {}),
+    ...(maxHp !== undefined ? { maxHp } : {}),
+    ...(tempHp !== undefined ? { tempHp } : {}),
+    ...(ac !== undefined ? { ac } : {}),
+    ...(speed ? { speed } : {}),
+    dismissed,
+  };
+}
+
 function sanitizeCharacterCompanions(raw: unknown): CharacterCompanion[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
@@ -844,6 +896,17 @@ export function normalizeCharacterState(
     : [];
 
   const sanitizedHomebrew = sanitizeCharacterHomebrew(raw.homebrew);
+  const rawCompanions = sanitizeCharacterCompanions(raw.companions);
+  const hasExplicitFamiliar = raw.familiar !== undefined;
+  const sanitizedFamiliar = sanitizeCharacterFamiliar(raw.familiar);
+  let syncedCompanions = rawCompanions;
+  let syncedFamiliar: CharacterFamiliarState | null = sanitizedFamiliar;
+  if (sanitizedFamiliar) {
+    syncedCompanions = applyFamiliarToCompanions(rawCompanions, sanitizedFamiliar);
+  } else if (!hasExplicitFamiliar) {
+    const legacyFamiliar = findPrimaryFindFamiliarCompanion(rawCompanions);
+    syncedFamiliar = legacyFamiliar ? familiarStateFromCompanion(legacyFamiliar) : null;
+  }
 
   return {
     id:
@@ -1157,7 +1220,8 @@ export function normalizeCharacterState(
       typeof raw.relentlessRageDc === 'number' && Number.isFinite(raw.relentlessRageDc)
         ? Math.max(10, Math.min(50, Math.floor(raw.relentlessRageDc)))
         : 10,
-    companions: sanitizeCharacterCompanions(raw.companions),
+    companions: syncedCompanions,
+    familiar: syncedFamiliar,
     ...(sanitizedHomebrew ? { homebrew: sanitizedHomebrew } : {}),
   };
 }

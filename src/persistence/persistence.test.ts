@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CharacterState } from '../types/character';
+import type { MonsterIndexEntry } from '../types/monster';
+import {
+  dedupeFamiliarMonstersByEdition,
+  getEligibleFamiliarPresetForms,
+  isMonsterEligibleForFindFamiliar,
+} from '../rules/companions';
 
 // Mock localStorage in Node test environment
 class MemoryStorage implements Storage {
@@ -3028,5 +3034,148 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
       showPartyExactHp: false,
     });
     expect(parsed.backup.initiativeState.combatants[1].hiddenFromPlayers).toBe(true);
+  });
+
+  it('enforces 2014 vs 2024 Find Familiar & Pact of the Chain monster eligibility and deduplication', () => {
+    const mk = (
+      id: string,
+      name: string,
+      source: string,
+      edition: '2014' | '2024',
+      cr: string,
+      type: string
+    ): MonsterIndexEntry => ({
+      id,
+      name,
+      source,
+      edition,
+      cr,
+      type,
+      size: 'Tiny',
+      ac: 11,
+      hp: 1,
+      dexMod: 1,
+    });
+
+    const owl2014 = mk('Owl|MM', 'Owl', 'MM', '2014', '0', 'Beast');
+    const owl2024 = mk('Owl|XMM', 'Owl', 'XMM', '2024', '0', 'Beast');
+    const badger2014 = mk('Badger|MM', 'Badger', 'MM', '2014', '0', 'Beast');
+    const badger2024 = mk('Badger|XMM', 'Badger', 'XMM', '2024', '0', 'Beast');
+    const swarm2024 = mk('Swarm of Rats|XMM', 'Swarm of Rats', 'XMM', '2024', '0', 'Swarm of Tiny Beasts');
+    const poisonousSnake = mk('Poisonous Snake|MM', 'Poisonous Snake', 'MM', '2014', '1/8', 'Beast');
+    const venomousSnake = mk('Venomous Snake|XMM', 'Venomous Snake', 'XMM', '2024', '1/8', 'Beast');
+    const imp2014 = mk('Imp|MM', 'Imp', 'MM', '2014', '1', 'Fiend');
+    const imp2024 = mk('Imp|XMM', 'Imp', 'XMM', '2024', '1', 'Fiend');
+    const sphinx2024 = mk('Sphinx of Wonder|XMM', 'Sphinx of Wonder', 'XMM', '2024', '1', 'Celestial');
+    const skeleton2014 = mk('Skeleton|MM', 'Skeleton', 'MM', '2014', '1/4', 'Undead');
+    const skeleton2024 = mk('Skeleton|XMM', 'Skeleton', 'XMM', '2024', '1/4', 'Undead');
+
+    // 2014 non-Chain: classic 15 PHB forms only, excludes non-PHB CR 0 beasts, 2024 stat blocks, and Chain forms
+    expect(isMonsterEligibleForFindFamiliar(owl2014, '2014', false)).toBe(true);
+    expect(isMonsterEligibleForFindFamiliar(poisonousSnake, '2014', false)).toBe(true);
+    expect(isMonsterEligibleForFindFamiliar(owl2024, '2014', false)).toBe(false);
+    expect(isMonsterEligibleForFindFamiliar(badger2014, '2014', false)).toBe(false);
+    expect(isMonsterEligibleForFindFamiliar(imp2014, '2014', false)).toBe(false);
+
+    // 2014 Pact of the Chain: adds the 4 classic Chain forms, excludes 2024-only Chain forms
+    expect(isMonsterEligibleForFindFamiliar(imp2014, '2014', true)).toBe(true);
+    expect(isMonsterEligibleForFindFamiliar(sphinx2024, '2014', true)).toBe(false);
+    expect(isMonsterEligibleForFindFamiliar(skeleton2014, '2014', true)).toBe(false);
+    expect(getEligibleFamiliarPresetForms('2014', true).some((f) => f.id === 'sphinx-of-wonder')).toBe(false);
+
+    // 2024 non-Chain: any non-swarm CR 0 Beast, blocks swarms and CR 1/8+ / Chain forms
+    expect(isMonsterEligibleForFindFamiliar(owl2024, '2024', false)).toBe(true);
+    expect(isMonsterEligibleForFindFamiliar(badger2024, '2024', false)).toBe(true);
+    expect(isMonsterEligibleForFindFamiliar(swarm2024, '2024', false)).toBe(false);
+    expect(isMonsterEligibleForFindFamiliar(venomousSnake, '2024', false)).toBe(false);
+    expect(isMonsterEligibleForFindFamiliar(imp2024, '2024', false)).toBe(false);
+
+    // 2024 Pact of the Chain: adds all 8 2024 Chain forms including Sphinx of Wonder, Skeleton & Venomous Snake
+    expect(isMonsterEligibleForFindFamiliar(imp2024, '2024', true)).toBe(true);
+    expect(isMonsterEligibleForFindFamiliar(sphinx2024, '2024', true)).toBe(true);
+    expect(isMonsterEligibleForFindFamiliar(skeleton2024, '2024', true)).toBe(true);
+    expect(isMonsterEligibleForFindFamiliar(venomousSnake, '2024', true)).toBe(true);
+
+    // Deduplication prefers active edition (XMM over MM for 2024)
+    const deduped = dedupeFamiliarMonstersByEdition([owl2014, owl2024, badger2024], '2024');
+    expect(deduped.map((m) => m.id)).toEqual(['Owl|XMM', 'Badger|XMM']);
+  });
+
+  it('sanitizes CharacterState.familiar and keeps it bidirectionally synced with companions', () => {
+    const fromFamiliar = normalizeCharacterState({
+      name: 'Milo',
+      ruleset: '2024',
+      familiar: {
+        monsterId: 'Sphinx of Wonder|XMM',
+        monsterSource: 'XMM',
+        monsterName: 'Sphinx of Wonder',
+        customName: 'Pip',
+        creatureType: 'Celestial',
+        currentHp: 19,
+        maxHp: 24,
+        tempHp: 4,
+        ac: 13,
+        dismissed: true,
+      },
+    });
+    expect(fromFamiliar.familiar).toEqual({
+      monsterId: 'Sphinx of Wonder|XMM',
+      monsterSource: 'XMM',
+      monsterName: 'Sphinx of Wonder',
+      customName: 'Pip',
+      creatureType: 'Celestial',
+      currentHp: 19,
+      maxHp: 24,
+      tempHp: 4,
+      ac: 13,
+      dismissed: true,
+    });
+    expect(fromFamiliar.companions).toHaveLength(1);
+    expect(fromFamiliar.companions?.[0]).toMatchObject({
+      kind: 'familiar',
+      templateId: 'find-familiar',
+      name: 'Pip',
+      monsterId: 'Sphinx of Wonder|XMM',
+      creatureType: 'Celestial',
+      currentHp: 19,
+      maxHp: 24,
+      tempHp: 4,
+      ac: 13,
+      active: false,
+    });
+
+    // Legacy save with Find Familiar only in companions auto-populates state.familiar
+    const fromLegacy = normalizeCharacterState({
+      name: 'Vex',
+      ruleset: '2014',
+      companions: [
+        {
+          id: 'fam-legacy',
+          kind: 'familiar',
+          templateId: 'find-familiar',
+          name: 'Hoot',
+          form: 'owl',
+          creatureType: 'Fey',
+          monsterId: 'Owl|MM',
+          currentHp: 1,
+          maxHp: 1,
+          tempHp: 2,
+          ac: 11,
+          active: true,
+        },
+      ],
+    });
+    expect(fromLegacy.familiar).toMatchObject({
+      monsterId: 'Owl|MM',
+      monsterSource: 'MM',
+      monsterName: 'Owl',
+      customName: 'Hoot',
+      creatureType: 'Fey',
+      currentHp: 1,
+      maxHp: 1,
+      tempHp: 2,
+      ac: 11,
+      dismissed: false,
+    });
   });
 });

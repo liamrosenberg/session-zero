@@ -57,7 +57,7 @@ function InventoryItemRow({
   const hasDesc = Boolean(item.description?.trim());
 
   return (
-    <div className="py-2 first:pt-0 last:pb-0">
+    <div className="print-avoid-break py-2 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex min-w-0 flex-1 items-start gap-1.5">
           {hasDesc ? (

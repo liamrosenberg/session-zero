@@ -296,6 +296,20 @@ export interface CharacterHomebrew {
   customSpells?: HomebrewSpell[];
 }
 
+export interface CharacterFamiliarState {
+  monsterId: string;
+  monsterSource: string;
+  monsterName: string;
+  customName?: string;
+  creatureType: CompanionCreatureType;
+  currentHp?: number;
+  maxHp?: number;
+  tempHp?: number;
+  ac?: number;
+  speed?: string;
+  dismissed?: boolean;
+}
+
 export interface CharacterCompanion {
   id: string;
   kind: 'familiar' | 'subclass_pet' | 'custom';
@@ -373,6 +387,8 @@ export interface CharacterState {
   rpNotes?: CharacterRpNotes;
   /** Character familiars, subclass pets, mounts, and custom companions */
   companions?: CharacterCompanion[];
+  /** Dedicated Find Familiar state (synced with the primary Find Familiar entry in companions) */
+  familiar?: CharacterFamiliarState | null;
   /** 2024 Druid Wild Shape Known Forms */
   wildShapeKnownForms?: WildShapeKnownForm[];
   /** Currently active Wild Shape Beast monsterId (e.g. "Wolf|XMM"), or null if not transformed */
