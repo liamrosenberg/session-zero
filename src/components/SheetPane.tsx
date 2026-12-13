@@ -59,6 +59,7 @@ interface SheetPaneProps {
   onRequestCharacterTransfer?: (toUsername: string) => Promise<boolean>;
   onCancelCharacterTransfer?: () => Promise<boolean>;
   onExportCharacter?: () => void;
+  onOpenLevelUp?: () => void;
   onUpdateRpNotes?: (patch: Partial<CharacterRpNotes>) => void;
   onUpdateCurrency?: (key: keyof CurrencyPouch, value: number) => void;
   onToggleEquip?: (instanceId: string) => void;
@@ -139,6 +140,7 @@ export function SheetPane({
   onRequestCharacterTransfer,
   onCancelCharacterTransfer,
   onExportCharacter,
+  onOpenLevelUp,
   onUpdateRpNotes,
   onUpdateCurrency,
   onToggleEquip,
@@ -561,6 +563,7 @@ export function SheetPane({
         onCancelCharacterTransfer={onCancelCharacterTransfer}
         onExportCharacter={onExportCharacter}
         onPrintSheet={handlePrintSheet}
+        onOpenLevelUp={onOpenLevelUp}
         onToggleHeroicInspiration={onToggleHeroicInspiration}
         onOpenShortRest={openShortRestModal}
         onLongRest={onLongRest}

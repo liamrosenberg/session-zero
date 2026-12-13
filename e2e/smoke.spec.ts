@@ -911,4 +911,84 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     await page.getByRole('button', { name: 'Back to DM View', exact: true }).click();
     await expect(page.getByText('Shadow Assassin').first()).toBeVisible();
   });
+
+  test('13. Guided Level-Up Modal: 2024 Wizard Lv 1 -> 2 with manual physical HP roll, 2 new spells, 375px overflow check & reload persistence', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await stubOfflineAndOpenStandalone(page, 'edit');
+
+    // Create a fresh 2024 Level 1 Wizard
+    await page.getByRole('button', { name: /^New$/i }).click();
+    await page.getByRole('button', { name: '2024', exact: true }).click();
+    const nameInput = page.getByPlaceholder('Character name');
+    await nameInput.fill('Talia Vance');
+    await nameInput.blur();
+    await page.getByLabel('Class 1', { exact: true }).selectOption('wizard-xphb');
+    await saveActiveCharacter(page);
+
+    // Open Guided Level-Up Modal from BuilderPane
+    await page.getByRole('button', { name: 'Level Up', exact: true }).first().click();
+    const modal = page.getByRole('dialog', { name: /Level Up/i });
+    await expect(modal).toBeVisible();
+    await expect(modal).toContainText('Lv 1 → 2');
+
+    // Assert zero horizontal overflow at 375x812 while modal is open
+    const metrics = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.innerWidth + 1);
+
+    // Step 1: Enter physical HP roll = 5 (d6) -> advance to next step
+    const rollInput = modal.getByLabel('Physical HP roll');
+    await rollInput.fill('5');
+    await modal.getByRole('button', { name: 'Next', exact: true }).click();
+
+    // Step 2: Features & Choices (Scholar Lv 2) -> advance to Spells step
+    await expect(modal).toContainText(/Scholar|Features/i);
+    await modal.getByRole('button', { name: 'Next', exact: true }).click();
+
+    // Step 3: Spells & Spellbook -> pick 2 new Wizard Level-Up spells
+    await expect(modal).toContainText('Add New Wizard Level-Up Spells');
+    const spellSearch = modal.getByPlaceholder(/Search Wizard spells/i);
+    await spellSearch.fill('Magic Missile');
+    await modal.getByRole('button', { name: 'Add', exact: true }).first().click();
+
+    await spellSearch.fill('Shield');
+    await modal.getByRole('button', { name: 'Add', exact: true }).first().click();
+    await expect(modal).toContainText('Added 2 / 2 new');
+
+    // Step 4: Review & Apply
+    await modal.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(modal).toContainText('1 → 2');
+    await expect(modal).toContainText('Magic Missile');
+    await expect(modal).toContainText('Shield');
+    await modal.getByRole('button', { name: 'Apply Level Up', exact: true }).click();
+    await expect(modal).toBeHidden();
+
+    // Save & reload, then verify Level 2, updated Max HP (d6 Lv1=6 + Lv2 roll=5 + 2*CON(+2) = 15), and spells persist
+    await saveActiveCharacter(page);
+    await page.reload();
+
+    const standaloneBtn = page.getByRole('button', { name: /^Standalone/i });
+    await expect(standaloneBtn).toBeVisible({ timeout: 15_000 });
+    await standaloneBtn.click();
+
+    await expect(page.getByRole('heading', { name: 'Talia Vance' })).toBeVisible();
+    await expect(page.getByText(/Wizard 2/).first()).toBeVisible();
+    await expect(page.getByText('/ 15').first()).toBeVisible();
+
+    // Switch to Play Mode -> Spellcasting tab and confirm both spells persisted in the spellbook
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Play$/i })
+      .click();
+    await page
+      .getByRole('navigation', { name: 'Character sheet tabs' })
+      .getByRole('button', { name: /^Spellcasting/i })
+      .click();
+    await expect(page.getByText('Magic Missile').first()).toBeVisible();
+    await expect(page.getByText('Shield').first()).toBeVisible();
+  });
 });

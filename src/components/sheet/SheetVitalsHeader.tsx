@@ -1,6 +1,7 @@
 import { Suspense, lazy, memo, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpCircle,
   BookOpen,
   Dices,
   Download,
@@ -63,6 +64,7 @@ interface SheetVitalsHeaderProps {
   onCancelCharacterTransfer?: () => Promise<boolean>;
   onExportCharacter?: () => void;
   onPrintSheet?: () => void;
+  onOpenLevelUp?: () => void;
   onToggleHeroicInspiration: () => void;
   onOpenShortRest: () => void;
   onLongRest: () => void;
@@ -105,6 +107,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
   onCancelCharacterTransfer,
   onExportCharacter,
   onPrintSheet,
+  onOpenLevelUp,
   onToggleHeroicInspiration,
   onOpenShortRest,
   onLongRest,
@@ -379,6 +382,17 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                 >
                   <Printer className="h-3 w-3" />
                   <span>Print / PDF</span>
+                </button>
+              )}
+              {!readOnly && onOpenLevelUp && sheet.totalLevel < 20 && (
+                <button
+                  type="button"
+                  onClick={onOpenLevelUp}
+                  title="Guided Level-Up Wizard"
+                  className="inline-flex items-center gap-1 rounded-md border border-zinc-600 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-100 transition hover:border-zinc-400 hover:bg-zinc-800 print:hidden"
+                >
+                  <ArrowUpCircle className="h-3 w-3" />
+                  <span>Level Up</span>
                 </button>
               )}
             </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpCircle,
   BookOpen,
   ChevronDown,
   ChevronRight,
@@ -121,6 +122,7 @@ interface BuilderPaneProps {
   readOnly?: boolean;
   autoSaveStatus?: 'idle' | 'saving' | 'saved';
   onUpdateRpNotes?: (patch: Partial<CharacterRpNotes>) => void;
+  onOpenLevelUp?: () => void;
 }
 
 export function BuilderPane({
@@ -166,6 +168,7 @@ export function BuilderPane({
   readOnly = false,
   autoSaveStatus = 'idle',
   onUpdateRpNotes,
+  onOpenLevelUp,
 }: BuilderPaneProps) {
   const [spellbookOpen, setSpellbookOpen] = useState(false);
   const [copiedSpellOpen, setCopiedSpellOpen] = useState(false);
@@ -846,15 +849,27 @@ export function BuilderPane({
             </span>
           </div>
 
-          <button
-            type="button"
-            disabled={sheet.totalLevel >= 20}
-            onClick={onAddClass}
-            className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Plus className="h-3 w-3" />
-            Add Class
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!readOnly && onOpenLevelUp && sheet.totalLevel < 20 && (
+              <button
+                type="button"
+                onClick={onOpenLevelUp}
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-600 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-100 transition hover:border-zinc-400 hover:bg-zinc-800 print:hidden"
+              >
+                <ArrowUpCircle className="h-3 w-3" />
+                Level Up
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={sheet.totalLevel >= 20}
+              onClick={onAddClass}
+              className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Plus className="h-3 w-3" />
+              Add Class
+            </button>
+          </div>
         </div>
 
         <div className="space-y-2.5">

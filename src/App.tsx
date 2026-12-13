@@ -142,6 +142,9 @@ const CampaignView = lazy(() =>
 const CompendiumSearchModal = lazy(() =>
   import('./components/CompendiumSearchModal').then((m) => ({ default: m.CompendiumSearchModal }))
 );
+const LevelUpModal = lazy(() =>
+  import('./components/LevelUpModal').then((m) => ({ default: m.LevelUpModal }))
+);
 
 const NOOP = () => {};
 
@@ -241,6 +244,7 @@ export default function App() {
   const [currentUsername, setCurrentUsername] = useState<string>(() => getStoredUsername());
   const [viewMode, setViewMode] = useState<AppViewMode>('campaigns');
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+  const [levelUpModalOpen, setLevelUpModalOpen] = useState(false);
 
   // Global Ctrl/Cmd + K shortcut for Compendium & Rules Quick-Search
   useEffect(() => {
@@ -1520,6 +1524,24 @@ export default function App() {
       })();
     },
     [currentUsername, recordSavedSignature, broadcastSavedVitals, flashStatus]
+  );
+
+  const handleOpenLevelUp = useCallback(() => {
+    if (isReadOnlyRef.current) return;
+    if (!compendium) {
+      void triggerCompendiumLoad();
+    }
+    setLevelUpModalOpen(true);
+  }, [compendium, triggerCompendiumLoad]);
+
+  const handleApplyLevelUp = useCallback(
+    (nextCharacter: CharacterState) => {
+      if (isReadOnlyRef.current) return;
+      updateCharacter(() => nextCharacter);
+      const nextTotal = nextCharacter.classes.reduce((sum, c) => sum + c.level, 0);
+      flashStatus(`Leveled up "${nextCharacter.name}" to Level ${nextTotal}.`, 4500);
+    },
+    [updateCharacter, flashStatus]
   );
 
   const buildCampaignSourceSet = useCallback(
@@ -5390,6 +5412,7 @@ export default function App() {
             }
             onCancelCharacterTransfer={() => handleCancelCharacterTransfer(character.id)}
             onExportCharacter={() => handleExportCharacter(character)}
+            onOpenLevelUp={handleOpenLevelUp}
             onUpdateRpNotes={handleUpdateRpNotes}
             onUpdateCurrency={handleUpdateCurrency}
             onToggleEquip={handleToggleEquip}
@@ -5509,6 +5532,7 @@ export default function App() {
                     : 'idle'
               }
               onUpdateRpNotes={handleUpdateRpNotes}
+              onOpenLevelUp={handleOpenLevelUp}
             />
           </Suspense>
         </div>
@@ -5543,6 +5567,7 @@ export default function App() {
               }
               onCancelCharacterTransfer={() => handleCancelCharacterTransfer(character.id)}
               onExportCharacter={() => handleExportCharacter(character)}
+              onOpenLevelUp={handleOpenLevelUp}
               onToggleHeroicInspiration={handleToggleHeroicInspiration}
               onToggleBuff={handleToggleBuff}
               onToggleConcentration={handleToggleConcentration}
@@ -5802,6 +5827,52 @@ export default function App() {
             setCampaignSubTab('roster');
           }}
         />
+      )}
+
+      {levelUpModalOpen && character && !isReadOnlySheet && (
+        compendium ? (
+          <Suspense
+            fallback={
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 print:hidden">
+                <div className="rounded-xl border border-zinc-700 bg-zinc-950 px-6 py-4 text-xs text-zinc-300">
+                  Loading level-up wizard...
+                </div>
+              </div>
+            }
+          >
+            <LevelUpModal
+              character={character}
+              compendium={compendium}
+              campaignAllowedSources={activeCharacterCampaign?.allowed_sources ?? null}
+              onClose={() => setLevelUpModalOpen(false)}
+              onApplyLevelUp={handleApplyLevelUp}
+            />
+          </Suspense>
+        ) : (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-[2px] sm:p-4 print:hidden"
+            onClick={() => setLevelUpModalOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Loading rules compendium"
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-950 p-4 shadow-2xl sm:max-w-md"
+            >
+              {renderCompendiumGate('Loading rules compendium…')}
+              <div className="mt-2 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setLevelUpModalOpen(false)}
+                  className="rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )
       )}
 
       {quickSearchOpen &&
