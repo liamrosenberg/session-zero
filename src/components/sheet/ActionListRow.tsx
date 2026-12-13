@@ -99,7 +99,7 @@ export const ActionListRow = memo(function ActionListRow({
         </div>
 
         {hasRightMetrics && (
-          <div className="flex shrink-0 items-center gap-4 font-mono tabular-nums">
+          <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums sm:shrink-0 sm:gap-4">
             {action.attackBonus !== undefined && (
               <div className="text-right">
                 <div className="text-[9px] uppercase text-zinc-500">To Hit</div>

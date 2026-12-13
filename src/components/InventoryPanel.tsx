@@ -335,7 +335,7 @@ export function InventoryPanel({
       )}
 
       {/* Currency Pouch */}
-      <div className="mb-3 grid grid-cols-5 gap-1.5">
+      <div className="mb-3 grid grid-cols-3 gap-1.5 sm:grid-cols-5">
         {CURRENCY_KEYS.map(({ key, label }) => (
           <div
             key={key}

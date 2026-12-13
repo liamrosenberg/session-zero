@@ -5180,7 +5180,7 @@ export default function App() {
       {/* Incoming Character Ownership Transfers Banner */}
       {incomingTransfers.length > 0 && (
         <div className="border-b border-zinc-800/90 bg-zinc-900/75">
-          <div className="mx-auto max-w-[1640px] space-y-2 px-5 py-2.5">
+          <div className="mx-auto max-w-[1640px] space-y-2 px-3 py-2.5 sm:px-5">
             {incomingTransfers.map((rec) => {
               const fromUser = rec.data.pendingTransfer?.fromUsername ?? 'Unknown';
               const isViewingThis = showingSheet && character.id === rec.id;
@@ -5239,13 +5239,13 @@ export default function App() {
       )}
 
       {viewMode === 'standalone' ? (
-        <main className="mx-auto max-w-[1640px] px-5 py-5">
+        <main className="mx-auto max-w-[1640px] px-3 py-4 sm:px-5 sm:py-5">
           {renderCharacterWorkspace(isReadOnlySheet)}
         </main>
       ) : activeCampaign ? (
         <Suspense
           fallback={
-            <div className="mx-auto max-w-[1640px] px-5 py-10">
+            <div className="mx-auto max-w-[1640px] px-3 py-10 sm:px-5">
               <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
                 Loading campaign view...
               </div>

@@ -141,7 +141,7 @@ export const MonsterStatBlockPanel = memo(function MonsterStatBlockPanel({
           Stat block not found for <span className="font-mono text-zinc-300">{monsterId}</span>.
         </div>
       ) : (
-        <div className={embedded ? 'mt-3 space-y-3' : 'mt-3 max-h-[70vh] space-y-3 overflow-y-auto pr-1'}>
+        <div className={embedded ? 'mt-3 space-y-3 break-words' : 'mt-3 max-h-[75dvh] space-y-3 overflow-y-auto break-words pr-1'}>
           {/* Core Combat Vitals */}
           <div className="grid grid-cols-2 gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-2.5 text-xs sm:grid-cols-4">
             <div>
@@ -188,7 +188,7 @@ export const MonsterStatBlockPanel = memo(function MonsterStatBlockPanel({
           </div>
 
           {/* 6-Stat Grid */}
-          <div className="grid grid-cols-6 gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
             {ABILITY_META.map(({ key, label }) => {
               const score = statBlock.abilities[key];
               const mod = getAbilityModifier(score);

@@ -181,7 +181,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
             value={saveCurrentPresetName}
             onChange={(e) => setSaveCurrentPresetName(e.target.value)}
             placeholder='e.g. "Road Ambush"'
-            className="min-w-[160px] flex-1 rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+            className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500 sm:min-w-[160px]"
           />
           <button
             type="submit"

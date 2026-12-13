@@ -1051,7 +1051,7 @@ export function BuilderPane({
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6">
           {ABILITY_ORDER.map((ab) => {
             const computed = sheet.abilities[ab];
             return (
@@ -1175,7 +1175,7 @@ export function BuilderPane({
                 Roll Lv 2+
               </button>
             </div>
-            <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-5">
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
               {sheet.levelHitDice.map((slot, idx) => {
                 const val = state.hpRolls?.[idx] ?? slot.defaultRoll;
                 return (
@@ -1387,7 +1387,7 @@ export function BuilderPane({
                         },
                       });
                     }}
-                    className="max-w-[230px] rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100 outline-none focus:border-zinc-500"
+                    className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100 outline-none focus:border-zinc-500 sm:w-auto sm:max-w-[230px]"
                   >
                     <option value="">Default: {grant.spellName}</option>
                     {options.map((sp) => (
@@ -2023,7 +2023,7 @@ export function BuilderPane({
             </button>
 
             {notesSectionOpen && (
-              <div className="border-t border-zinc-800/80 p-3.5">
+              <div className="border-t border-zinc-800/80 p-2.5 sm:p-3.5">
                 <PlayModeNotesTab
                   characterId={state.id}
                   rpNotes={resolvedRpNotes}

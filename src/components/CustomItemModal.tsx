@@ -176,14 +176,14 @@ export function CustomItemModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-xs sm:p-4"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="custom-item-modal-title"
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl"
+        className="max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 shadow-2xl sm:max-w-lg sm:p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between border-b border-zinc-800 pb-3">

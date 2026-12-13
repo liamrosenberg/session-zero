@@ -491,7 +491,7 @@ export function SheetPane({
       {isPlayMode && (
         <nav
           aria-label="Character sheet tabs"
-          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-1.5"
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-1.5 sm:flex-wrap sm:overflow-visible"
         >
           {playTabs.map((tab) => {
             const Icon = tab.icon;
@@ -501,7 +501,7 @@ export function SheetPane({
                 key={tab.id}
                 type="button"
                 onClick={() => setPlayTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   active
                     ? 'bg-zinc-100 text-zinc-950'
                     : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'

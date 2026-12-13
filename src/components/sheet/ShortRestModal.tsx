@@ -120,7 +120,7 @@ export const ShortRestModal = memo(function ShortRestModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-[2px] sm:p-4"
       onClick={onClose}
     >
       <div
@@ -128,7 +128,7 @@ export const ShortRestModal = memo(function ShortRestModal({
         aria-modal="true"
         aria-labelledby="short-rest-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md rounded-xl border border-zinc-700 bg-zinc-950 p-5 shadow-2xl"
+        className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-950 p-4 shadow-2xl sm:max-w-md sm:p-5"
       >
         <div className="flex items-start justify-between gap-2 border-b border-zinc-800/90 pb-3">
           <div>

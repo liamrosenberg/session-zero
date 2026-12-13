@@ -2265,7 +2265,7 @@ export function InitiativeTracker({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     {/* Left: Initiative score + Name + Type + AC */}
-                    <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
                       <div className="flex flex-col items-center">
                         {canEdit ? (
                           <input
@@ -2951,7 +2951,7 @@ export function InitiativeTracker({
                           value={newTagLabel}
                           onChange={(e) => setNewTagLabel(e.target.value)}
                           placeholder="Custom tag (e.g. Faerie Fire, Dodge...)"
-                          className="min-w-[160px] flex-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                          className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500 sm:min-w-[160px]"
                         />
                         <input
                           type="number"
@@ -3016,13 +3016,13 @@ export function InitiativeTracker({
           aria-modal="true"
           aria-label="Add Companions to Initiative"
           onClick={() => setCompanionsModalOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-[2px] sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md overflow-hidden rounded-xl border border-zinc-700/90 bg-zinc-950 shadow-2xl"
+            className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-zinc-700/90 bg-zinc-950 shadow-2xl sm:max-w-md"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-zinc-800 px-4 py-3">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800 px-4 py-3">
               <div className="flex items-center gap-2">
                 <UserPlus className="h-4 w-4 text-zinc-300" />
                 <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-zinc-100">

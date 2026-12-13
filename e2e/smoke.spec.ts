@@ -537,4 +537,102 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     await expect(page.getByText('Goblin Mage').first()).toBeVisible();
     await expect(page.getByText('Orc Brute').first()).toBeVisible();
   });
+
+  test('9. Mobile 375x812 responsive layout: zero horizontal overflow across Edit Mode, Play Mode, Stat Block & Initiative AoE Modal', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.route(/supabase\.(co|in)/i, (route) => route.abort());
+
+    const assertNoHorizontalOverflow = async (label: string) => {
+      const metrics = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(
+        metrics.scrollWidth,
+        `Horizontal overflow detected in ${label}: scrollWidth=${metrics.scrollWidth} > innerWidth=${metrics.innerWidth}`
+      ).toBeLessThanOrEqual(metrics.innerWidth + 1);
+    };
+
+    // 1. Boot cleanly at 375x812
+    await page.goto('/');
+    const standaloneBtn = page.getByRole('button', { name: /^Standalone/i });
+    await expect(standaloneBtn).toBeVisible({ timeout: 15_000 });
+    await assertNoHorizontalOverflow('Campaigns Hub boot');
+
+    // 2. Standalone Edit Mode (2024 Druid Lv 2 + Notes & RP + Homebrew expanded + Beast Known Form)
+    await standaloneBtn.click();
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Edit$/i })
+      .click();
+    await expect(page.getByPlaceholder('Character name')).toBeVisible();
+    await page.getByRole('button', { name: '2024', exact: true }).click();
+    await page.getByLabel('Class 1', { exact: true }).selectOption('druid-xphb');
+    await page.getByLabel('Increase Class 1 level').click();
+
+    // Expand Notes & RP and Custom & Homebrew inside Edit Mode
+    await page.getByRole('button', { name: /Notes & RP/i }).click();
+    await page.getByRole('button', { name: /Custom & Homebrew/i }).click();
+    await assertNoHorizontalOverflow('Edit Mode (Notes & RP + Homebrew expanded)');
+
+    // Add a Wild Shape Known Form (Wolf) so we can open its stat block in Play Mode
+    await page.getByRole('button', { name: 'Add Beast Form' }).click();
+    await page.getByPlaceholder(/Search eligible Beasts/i).fill('Wolf');
+    await page.getByRole('button', { name: /^Wolf\b/i }).first().click();
+
+    // 3. Play Mode: Vitals, Combat, Spells & Beast Stat Block
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Play$/i })
+      .click();
+    await assertNoHorizontalOverflow('Play Mode Combat & Vitals');
+
+    // Open Beast Stat Block inside Play Mode
+    await page.getByRole('button', { name: 'Stat Block', exact: true }).first().click();
+    await expect(page.getByText(/Pack Tactics|Bite/i).first()).toBeVisible();
+    await assertNoHorizontalOverflow('Play Mode Beast Stat Block');
+
+    // Switch to Spellcasting tab
+    await page
+      .getByRole('navigation', { name: 'Character sheet tabs' })
+      .getByRole('button', { name: /^Spellcasting/i })
+      .click();
+    await assertNoHorizontalOverflow('Play Mode Spellcasting');
+
+    // 4. Campaign Initiative Tracker + AoE Modal viewport containment
+    await saveActiveCharacter(page);
+    await page.getByRole('button', { name: /^Campaigns/i }).click();
+    const campaignInput = page.getByPlaceholder(/Curse of Strahd/i);
+    await expect(campaignInput).toBeVisible();
+    await campaignInput.fill('Mobile Table Test');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+
+    await page.getByRole('button', { name: /Initiative Tracker/i }).click();
+    await page.getByRole('button', { name: 'Custom NPC', exact: true }).click();
+    await page.getByPlaceholder('e.g. Goblin, Owlbear...').fill('Bandit Captain');
+    await page.getByLabel('Custom NPC HP').fill('35');
+    await page.getByLabel('Custom NPC AC').fill('15');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await assertNoHorizontalOverflow('Initiative Tracker with combatant');
+
+    // Open AoE / Group Damage modal and verify buttons stay inside 375x812 viewport
+    await page.getByRole('button', { name: 'AoE / Group Damage' }).click();
+    const aoeDialog = page.getByRole('dialog', { name: 'AoE / Group Damage' });
+    await expect(aoeDialog).toBeVisible();
+    await assertNoHorizontalOverflow('Initiative Tracker AoE Modal');
+
+    const applyBtn = aoeDialog.getByRole('button', { name: /Apply Damage/i });
+    const cancelBtn = aoeDialog.getByRole('button', { name: 'Cancel', exact: true });
+    const applyBox = await applyBtn.boundingBox();
+    const cancelBox = await cancelBtn.boundingBox();
+    expect(applyBox).not.toBeNull();
+    expect(cancelBox).not.toBeNull();
+    expect(applyBox!.x).toBeGreaterThanOrEqual(0);
+    expect(applyBox!.x + applyBox!.width).toBeLessThanOrEqual(375);
+    expect(applyBox!.y + applyBox!.height).toBeLessThanOrEqual(812);
+    expect(cancelBox!.x).toBeGreaterThanOrEqual(0);
+    expect(cancelBox!.y + cancelBox!.height).toBeLessThanOrEqual(812);
+  });
 });

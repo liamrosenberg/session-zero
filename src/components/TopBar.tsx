@@ -171,7 +171,7 @@ export function TopBar({
       />
 
       {/* Tier 1: Global Navigation Bar */}
-      <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-2.5 px-5 py-2">
+      <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-2 px-3 py-2 sm:gap-2.5 sm:px-5">
         {/* Left: Wordmark + Segmented Mode Switcher */}
         <div className="flex min-w-0 flex-wrap items-center gap-2.5 sm:gap-3">
           <div className="flex shrink-0 items-center gap-2.5">
@@ -225,7 +225,7 @@ export function TopBar({
         </div>
 
         {/* Right: Quick-Search, Global Account & Sync Status */}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {onOpenQuickSearch && (
             <button
               type="button"
@@ -324,9 +324,9 @@ export function TopBar({
       {/* Tier 2: Contextual Character Toolbar */}
       {showCharacterToolbar && (
         <div className="border-t border-zinc-800/80 bg-zinc-900/45">
-          <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-2 px-5 py-1.5">
+          <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:px-5">
             {/* Left: Character Switcher, + New, Move to Campaign (Standalone) or Campaign Sheet label */}
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-initial">
               {viewMode === 'standalone' ? (
                 <>
                   <label htmlFor="character-switcher" className="sr-only">
@@ -340,7 +340,7 @@ export function TopBar({
                         onSelectCharacter(e.target.value);
                       }
                     }}
-                    className="h-8 min-w-[180px] max-w-[250px] rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
+                    className="h-8 min-w-0 max-w-full flex-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500 sm:min-w-[180px] sm:max-w-[250px] sm:flex-initial"
                   >
                     {!hasActiveSavedStandalone && (
                       <option value="__unsaved__">
@@ -404,7 +404,7 @@ export function TopBar({
             </div>
 
             {/* Right: Play/Edit Segmented Toggle + Primary Save Button + Compact "⋯" More Actions Menu */}
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {canEditActiveSheet ? (
                 <>
                   <div

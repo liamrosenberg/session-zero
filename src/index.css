@@ -31,6 +31,15 @@
   background: #3f3f46;
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Monochrome Mechanical Split-Flap Display */
 @keyframes splitFlapTopFold {
   0% {

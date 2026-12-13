@@ -236,7 +236,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               value={newResName}
               onChange={(e) => setNewResName(e.target.value)}
               placeholder="Resource name (e.g. Wand Charges)"
-              className="min-w-[160px] flex-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+              className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500 sm:min-w-[160px]"
             />
             <label className="flex items-center gap-1 text-[11px] text-zinc-400">
               <span>Max</span>
@@ -288,9 +288,9 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               return (
                 <div
                   key={res.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-xs font-medium text-zinc-100">
                         {res.name}
@@ -981,7 +981,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               return (
                 <div key={atk.instanceId} className="py-2 first:pt-0 last:pb-0 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-medium text-zinc-100">{atk.name}</span>
                         {atk.isPactWeapon && (

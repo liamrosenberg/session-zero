@@ -109,13 +109,13 @@ export const AoEDamageModal = memo(function AoEDamageModal({
       role="dialog"
       aria-modal="true"
       aria-label="AoE / Group Damage"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-xl rounded-xl border border-zinc-700 bg-zinc-950 p-4 shadow-2xl">
-        <div className="flex items-start justify-between gap-2 border-b border-zinc-800 pb-3">
+      <div className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-zinc-700 bg-zinc-950 p-3.5 shadow-2xl sm:max-w-xl sm:p-4">
+        <div className="flex shrink-0 items-start justify-between gap-2 border-b border-zinc-800 pb-3">
           <div>
             <h3 className="text-sm font-semibold text-zinc-100">AoE / Group Damage &amp; Healing</h3>
             <p className="mt-0.5 text-[11px] text-zinc-500">
@@ -218,7 +218,7 @@ export const AoEDamageModal = memo(function AoEDamageModal({
             No combatants with HP in the initiative tracker.
           </p>
         ) : (
-          <div className="mt-2 max-h-72 space-y-1.5 overflow-y-auto pr-0.5">
+          <div className="mt-2 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-0.5">
             {targets.map((t) => {
               const checked = selectedIds.has(t.combatantId);
               const mode: AoETargetMode = targetModes[t.combatantId] ?? 'full';
@@ -322,7 +322,7 @@ export const AoEDamageModal = memo(function AoEDamageModal({
         )}
 
         {/* Footer */}
-        <div className="mt-4 flex items-center justify-end gap-2 border-t border-zinc-800 pt-3">
+        <div className="mt-4 flex shrink-0 items-center justify-end gap-2 border-t border-zinc-800 pt-3">
           <button
             type="button"
             onClick={onClose}

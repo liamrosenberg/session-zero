@@ -57,7 +57,7 @@ export const ConditionQuickPopover = memo(function ConditionQuickPopover({
         <div
           role="dialog"
           aria-label={`Conditions for ${combatantName}`}
-          className="absolute left-0 top-full z-40 mt-1.5 w-60 rounded-lg border border-zinc-700 bg-zinc-950 p-2 shadow-2xl"
+          className="absolute left-0 top-full z-40 mt-1.5 w-[min(15rem,calc(100vw-2rem))] rounded-lg border border-zinc-700 bg-zinc-950 p-2 shadow-2xl"
         >
           <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
             <span>Core Conditions</span>

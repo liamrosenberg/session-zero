@@ -417,11 +417,11 @@ export function CampaignView({
   };
 
   return (
-    <div className="mx-auto max-w-[1640px] space-y-4 px-5 py-5">
+    <div className="mx-auto max-w-[1640px] space-y-4 px-3 py-4 sm:px-5 sm:py-5">
       {/* Campaign Header */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3.5">
+      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3 py-3 sm:px-4 sm:py-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={onBackToHub}
@@ -473,8 +473,8 @@ export function CampaignView({
                 </button>
               </form>
             ) : (
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-semibold tracking-tight text-zinc-50">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h2 className="min-w-0 truncate text-lg font-semibold tracking-tight text-zinc-50">
                   {campaign.name}
                 </h2>
                 {primaryDm ? (
@@ -924,11 +924,11 @@ export function CampaignView({
         )}
 
         {/* Sub-Navigation Tabs */}
-        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-zinc-800/70 pt-3">
+        <div className="no-scrollbar mt-3 flex items-center gap-1.5 overflow-x-auto border-t border-zinc-800/70 pt-3 sm:flex-wrap sm:overflow-visible">
           <button
             type="button"
             onClick={() => onChangeSubTab('roster')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
               subTab === 'roster'
                 ? 'bg-zinc-100 text-zinc-950'
                 : 'border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-100'
@@ -942,7 +942,7 @@ export function CampaignView({
           <button
             type="button"
             onClick={() => onChangeSubTab('initiative')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
               subTab === 'initiative'
                 ? 'bg-zinc-100 text-zinc-950'
                 : 'border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-100'
@@ -962,7 +962,7 @@ export function CampaignView({
           <button
             type="button"
             onClick={() => onChangeSubTab('shared')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
               subTab === 'shared'
                 ? 'bg-zinc-100 text-zinc-950'
                 : 'border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-100'
@@ -976,13 +976,13 @@ export function CampaignView({
             <button
               type="button"
               onClick={() => onChangeSubTab('sheet')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
                 subTab === 'sheet'
                   ? 'bg-zinc-100 text-zinc-950'
                   : 'border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-100'
               }`}
             >
-              Sheet: {activeSheetName || 'Character'}
+              <span className="max-w-[160px] truncate">Sheet: {activeSheetName || 'Character'}</span>
             </button>
           )}
         </div>
@@ -1115,7 +1115,7 @@ export function CampaignView({
                       </div>
 
                       {/* At-a-glance combat stats */}
-                      <div className="mt-3 grid grid-cols-4 gap-px overflow-hidden rounded-lg border border-zinc-800/90 bg-zinc-800/80 text-center">
+                      <div className="mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-zinc-800/90 bg-zinc-800/80 text-center sm:grid-cols-4">
                         <div className="bg-zinc-950 px-2 py-1.5">
                           <div className="text-[9px] uppercase text-zinc-500">HP</div>
                           <div className="font-mono text-xs font-semibold text-zinc-100 tabular-nums">

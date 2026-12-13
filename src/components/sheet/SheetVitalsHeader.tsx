@@ -313,11 +313,11 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
       )}
 
       {/* Editorial Header + Rest Controls + Vitals + HP/Death Saves/Hit Dice/Conditions + Abilities */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-800/80 pb-4">
-          <div>
+      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800/80 pb-4 sm:gap-4">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="text-2xl font-semibold tracking-tight text-zinc-50">
+              <h2 className="min-w-0 break-words text-xl font-semibold tracking-tight text-zinc-50 sm:text-2xl">
                 {sheet.state.name.trim() || 'Unnamed Adventurer'}
               </h2>
               <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
@@ -408,7 +408,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                     ? 'View only'
                     : 'Spend Hit Dice to heal and restore Pact Magic & short-rest resources'
                 }
-                className={`inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium transition ${
+                className={`inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium transition md:h-auto ${
                   readOnly
                     ? 'cursor-not-allowed text-zinc-500 opacity-40'
                     : 'text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
@@ -426,7 +426,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                     ? 'View only'
                     : 'Restore HP, spell slots, Mystic Arcanum, class/custom resources, Death Saves, and Hit Dice'
                 }
-                className={`inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium transition ${
+                className={`inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] font-medium transition md:h-auto ${
                   readOnly
                     ? 'cursor-not-allowed text-zinc-500 opacity-40'
                     : 'text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
@@ -644,20 +644,20 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                 </label>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <input
                   type="number"
                   min={1}
                   value={hpDeltaInput}
                   onChange={(e) => setHpDeltaInput(e.target.value)}
                   aria-label="Damage or Heal amount"
-                  className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="h-8 w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500 md:h-auto"
                 />
                 <button
                   type="button"
                   disabled={parsedDelta <= 0}
                   onClick={() => parsedDelta > 0 && onApplyDamage(parsedDelta)}
-                  className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
+                  className="inline-flex h-8 items-center rounded border border-zinc-700 bg-zinc-900 px-2.5 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40 md:h-auto md:px-2"
                 >
                   Damage
                 </button>
@@ -665,7 +665,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                   type="button"
                   disabled={parsedDelta <= 0}
                   onClick={() => parsedDelta > 0 && onApplyHeal(parsedDelta)}
-                  className="rounded bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                  className="inline-flex h-8 items-center rounded bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40 md:h-auto md:px-2"
                 >
                   Heal
                 </button>

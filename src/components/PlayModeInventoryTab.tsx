@@ -275,7 +275,7 @@ export function PlayModeInventoryTab({
             </span>
           </div>
 
-          <div className="grid grid-cols-5 gap-2">
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
             {CURRENCY_KEYS.map(({ key, label }) => {
               const val = sheet.state.currency[key] ?? 0;
               return (
@@ -409,14 +409,14 @@ export function PlayModeInventoryTab({
               value={questName}
               onChange={(e) => setQuestName(e.target.value)}
               placeholder="Key item name (e.g. Obsidian Signet, Letter from Strahd)..."
-              className="min-w-[180px] flex-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+              className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500 sm:min-w-[180px]"
             />
             <input
               type="text"
               value={questNote}
               onChange={(e) => setQuestNote(e.target.value)}
               placeholder="Optional note / clue..."
-              className="min-w-[160px] flex-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+              className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500 sm:min-w-[160px]"
             />
             <button
               type="submit"

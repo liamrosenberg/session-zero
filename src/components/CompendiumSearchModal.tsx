@@ -532,7 +532,7 @@ export function CompendiumSearchModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/75 p-4 pt-[7vh] backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/75 p-2 pt-[4vh] backdrop-blur-[2px] sm:p-4 sm:pt-[7vh]"
       onClick={onClose}
     >
       <div
@@ -540,7 +540,7 @@ export function CompendiumSearchModal({
         aria-modal="true"
         aria-label="Compendium & Rules Quick-Search"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[82vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-zinc-700 bg-zinc-950 shadow-2xl"
+        className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-zinc-700 bg-zinc-950 shadow-2xl sm:max-h-[82vh] sm:max-w-4xl"
       >
         {/* Top Search Input + Escape Hint */}
         <div className="flex items-center gap-2.5 border-b border-zinc-800/90 px-4 py-3">
