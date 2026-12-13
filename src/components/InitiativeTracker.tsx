@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Save,
   Skull,
+  SlidersHorizontal,
   Tag,
   Trash2,
   UserPlus,
@@ -56,6 +57,16 @@ import {
   renameEncounterPreset,
   snapshotMonstersToPreset,
 } from '../utils/initiativeHelpers';
+import {
+  projectPlayerInitiativeState,
+  resolveInitiativeSettings,
+  type LiveCharacterVitals,
+  type LiveCompanionVitals,
+} from '../utils/initiativePrivacy';
+
+const PlayerInitiativeView = lazy(() =>
+  import('./campaign/PlayerInitiativeView').then((m) => ({ default: m.PlayerInitiativeView }))
+);
 
 const MonsterStatBlockPanel = lazy(() =>
   import('./MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
@@ -292,6 +303,82 @@ export function InitiativeTracker({
   // DM "Add Companions" selection modal state
   const [companionsModalOpen, setCompanionsModalOpen] = useState(false);
   const [selectedCompanionIds, setSelectedCompanionIds] = useState<Set<string>>(() => new Set());
+  // DM Player View settings popover & Player Preview toggle
+  const [playerPreviewOpen, setPlayerPreviewOpen] = useState(false);
+  const [playerSettingsOpen, setPlayerSettingsOpen] = useState(false);
+  const playerSettingsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!playerSettingsOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (playerSettingsRef.current && !playerSettingsRef.current.contains(e.target as Node)) {
+        setPlayerSettingsOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPlayerSettingsOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [playerSettingsOpen]);
+
+  const resolvedPlayerSettings = resolveInitiativeSettings(campaign.shared_data.initiativeSettings);
+
+  const handleTogglePlayerSetting = async (
+    key: 'showMonsterHealthStatus' | 'showPartyExactHp'
+  ) => {
+    if (!canEdit || !onSaveSharedData) return;
+    const nextSettings = {
+      showMonsterHealthStatus: resolvedPlayerSettings.showMonsterHealthStatus,
+      showPartyExactHp: resolvedPlayerSettings.showPartyExactHp,
+      [key]: !resolvedPlayerSettings[key],
+    };
+    await onSaveSharedData(
+      {
+        ...campaign.shared_data,
+        initiativeSettings: nextSettings,
+      },
+      ['initiativeSettings']
+    );
+  };
+
+  const previewProjectedState = useMemo(() => {
+    if (!playerPreviewOpen) return null;
+    const liveVitalsByCharId = new Map<string, LiveCharacterVitals>();
+    for (const { record, sheet } of rosterEntries) {
+      liveVitalsByCharId.set(record.id, {
+        currentHp: sheet.currentHp,
+        maxHp: sheet.maxHp,
+        tempHp: sheet.tempHp,
+        concentratingSpell: sheet.state.concentratingSpell,
+      });
+    }
+    const liveCompanionsById = new Map<string, LiveCompanionVitals>();
+    for (const comp of campaignCompanions) {
+      liveCompanionsById.set(comp.id, {
+        currentHp: comp.currentHp,
+        maxHp: comp.maxHp,
+        tempHp: comp.tempHp,
+        visibleToPlayers: comp.visibleToPlayers,
+      });
+    }
+    return projectPlayerInitiativeState(
+      initState,
+      campaign.shared_data.initiativeSettings,
+      null,
+      { liveVitalsByCharId, liveCompanionsById }
+    );
+  }, [
+    playerPreviewOpen,
+    initState,
+    campaign.shared_data.initiativeSettings,
+    rosterEntries,
+    campaignCompanions,
+  ]);
 
   const encounterPresets = campaign.shared_data.encounterPresets ?? [];
   const noteTimersRef = useRef<Record<string, number>>({});
@@ -1548,6 +1635,27 @@ export function InitiativeTracker({
     (c) => resolveCombatantRole(c, resolveLinkedRoster(c), resolveLinkedCompanion(c)) === 'monster'
   );
 
+  if (canEdit && playerPreviewOpen && previewProjectedState) {
+    return (
+      <Suspense
+        fallback={
+          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+            Loading player preview...
+          </div>
+        }
+      >
+        <PlayerInitiativeView
+          projected={previewProjectedState}
+          isSupabaseMode={isSupabaseMode}
+          isSyncing={isSyncing}
+          onRefresh={onRefresh}
+          isDmPreview
+          onExitPreview={() => setPlayerPreviewOpen(false)}
+        />
+      </Suspense>
+    );
+  }
+
   if (!canEdit && !isVisibleToPlayers) {
     return (
       <div className="space-y-4">
@@ -1681,32 +1789,108 @@ export function InitiativeTracker({
               </button>
             )}
             {canEdit && (
-              <button
-                type="button"
-                onClick={handleToggleVisibility}
-                title={
-                  isVisibleToPlayers
-                    ? 'Click to hide initiative tracker from regular players'
-                    : 'Click to show initiative tracker to regular players'
-                }
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
-                  isVisibleToPlayers
-                    ? 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
-                    : 'border-zinc-500 bg-zinc-800 text-zinc-100 hover:border-zinc-400'
-                }`}
-              >
-                {isVisibleToPlayers ? (
-                  <>
-                    <Eye className="h-3 w-3 text-zinc-400" />
-                    Visible to Players
-                  </>
-                ) : (
-                  <>
-                    <EyeOff className="h-3 w-3 text-zinc-200" />
-                    Hidden from Players
-                  </>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setPlayerPreviewOpen(true)}
+                  title="Preview exact Player Initiative View (redacted monster HP, AC, notes & hidden foes)"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                >
+                  <Eye className="h-3 w-3 text-zinc-400" />
+                  Player Preview
+                </button>
+
+                {onSaveSharedData && (
+                  <div ref={playerSettingsRef} className="relative inline-flex items-center">
+                    <button
+                      type="button"
+                      aria-expanded={playerSettingsOpen}
+                      aria-label="Player view settings"
+                      onClick={() => setPlayerSettingsOpen((v) => !v)}
+                      title="Configure Player View fog-of-war settings"
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                        playerSettingsOpen
+                          ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                          : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                      }`}
+                    >
+                      <SlidersHorizontal className="h-3 w-3 text-zinc-400" />
+                      Player View
+                    </button>
+
+                    {playerSettingsOpen && (
+                      <div
+                        role="dialog"
+                        aria-label="Player View Settings"
+                        className="absolute right-0 top-full z-40 mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-zinc-700 bg-zinc-950 p-3 shadow-xl"
+                      >
+                        <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                          Player View Settings
+                        </div>
+                        <div className="space-y-2.5 text-xs">
+                          <label className="flex cursor-pointer items-start gap-2 text-zinc-200">
+                            <input
+                              type="checkbox"
+                              checked={resolvedPlayerSettings.showMonsterHealthStatus}
+                              onChange={() =>
+                                void handleTogglePlayerSetting('showMonsterHealthStatus')
+                              }
+                              className="mt-0.5 h-3.5 w-3.5 accent-zinc-100"
+                            />
+                            <div>
+                              <div className="font-medium text-zinc-100">Show Monster Health</div>
+                              <div className="text-[10px] text-zinc-500">
+                                Healthy / Bloodied / Critical / Down bands
+                              </div>
+                            </div>
+                          </label>
+                          <label className="flex cursor-pointer items-start gap-2 text-zinc-200">
+                            <input
+                              type="checkbox"
+                              checked={resolvedPlayerSettings.showPartyExactHp}
+                              onChange={() => void handleTogglePlayerSetting('showPartyExactHp')}
+                              className="mt-0.5 h-3.5 w-3.5 accent-zinc-100"
+                            />
+                            <div>
+                              <div className="font-medium text-zinc-100">Show Party Exact HP</div>
+                              <div className="text-[10px] text-zinc-500">
+                                Players always see exact HP on their own PC
+                              </div>
+                            </div>
+                          </label>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
-              </button>
+
+                <button
+                  type="button"
+                  onClick={handleToggleVisibility}
+                  title={
+                    isVisibleToPlayers
+                      ? 'Click to hide initiative tracker from regular players'
+                      : 'Click to show initiative tracker to regular players'
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                    isVisibleToPlayers
+                      ? 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                      : 'border-zinc-500 bg-zinc-800 text-zinc-100 hover:border-zinc-400'
+                  }`}
+                >
+                  {isVisibleToPlayers ? (
+                    <>
+                      <Eye className="h-3 w-3 text-zinc-400" />
+                      Visible to Players
+                    </>
+                  ) : (
+                    <>
+                      <EyeOff className="h-3 w-3 text-zinc-200" />
+                      Hidden from Players
+                    </>
+                  )}
+                </button>
+              </>
             )}
             <span
               title={
@@ -2260,8 +2444,10 @@ export function InitiativeTracker({
                   className={`rounded-lg border p-3 transition ${
                     isActive
                       ? 'border-zinc-300 bg-zinc-900/90'
-                      : 'border-zinc-800/90 bg-zinc-950/70'
-                  } ${isDown && !linkedRoster ? 'opacity-65' : ''}`}
+                      : c.hiddenFromPlayers
+                        ? 'border-dashed border-zinc-700 bg-zinc-950/45'
+                        : 'border-zinc-800/90 bg-zinc-950/70'
+                  } ${(isDown && !linkedRoster) || c.hiddenFromPlayers ? 'opacity-65' : ''}`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     {/* Left: Initiative score + Name + Type + AC */}
@@ -2373,6 +2559,12 @@ export function InitiativeTracker({
                                 ? 'PC'
                                 : 'NPC'}
                           </span>
+                          {canEdit && c.hiddenFromPlayers && (
+                            <span className="inline-flex items-center gap-0.5 rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] uppercase text-zinc-300">
+                              <EyeOff className="h-2.5 w-2.5" />
+                              Hidden
+                            </span>
+                          )}
                           {displayAc !== undefined && (
                             <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 font-mono text-[10px] text-zinc-400">
                               AC {displayAc}
@@ -2495,6 +2687,32 @@ export function InitiativeTracker({
                             >
                               <Tag className="h-2.5 w-2.5 shrink-0" />
                               + Tag
+                            </button>
+                          )}
+
+                          {canEdit && combatantRole === 'monster' && (
+                            <button
+                              type="button"
+                              aria-pressed={Boolean(c.hiddenFromPlayers)}
+                              aria-label={`Toggle visibility for ${displayName}`}
+                              onClick={() =>
+                                handleUpdateCombatant(c.id, {
+                                  hiddenFromPlayers: !c.hiddenFromPlayers,
+                                })
+                              }
+                              title={
+                                c.hiddenFromPlayers
+                                  ? 'Hidden from players (click to reveal)'
+                                  : 'Hide this combatant from Player View'
+                              }
+                              className={`inline-flex h-6 items-center gap-1 rounded border px-2 font-mono text-[11px] font-medium leading-none transition ${
+                                c.hiddenFromPlayers
+                                  ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
+                                  : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
+                              }`}
+                            >
+                              <EyeOff className="h-2.5 w-2.5 shrink-0" />
+                              {c.hiddenFromPlayers ? 'Hidden' : 'Hide'}
                             </button>
                           )}
 

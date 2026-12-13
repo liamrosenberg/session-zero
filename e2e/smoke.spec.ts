@@ -812,4 +812,103 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
       'Secret entrance behind the waterfall.'
     );
   });
+
+  test('12. Player-Safe Initiative View: Bloodied health band, redacted monster HP/AC/notes, hidden foe masked & zero 375px overflow', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.route(/supabase\.(co|in)/i, (route) => route.abort());
+    await page.goto('/');
+
+    // Create a campaign and add 1 Party PC
+    const campaignInput = page.getByPlaceholder(/Curse of Strahd/i);
+    await expect(campaignInput).toBeVisible({ timeout: 15_000 });
+    await campaignInput.fill('Fog of War Cavern');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Fog of War Cavern' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await page.getByRole('button', { name: /New Character/i }).click();
+    const nameInput = page.getByPlaceholder('Character name');
+    await expect(nameInput).toBeVisible({ timeout: 20_000 });
+    await nameInput.fill('Bram Shield');
+    await nameInput.blur();
+    await saveActiveCharacter(page);
+
+    // Open Initiative Tracker -> Add Party + 2 Custom NPCs (Owlbear & Shadow Assassin)
+    await page.getByRole('button', { name: /Initiative Tracker/i }).click();
+    await page.getByRole('button', { name: /Add Party/i }).click();
+    await page.getByRole('button', { name: 'Custom NPC', exact: true }).click();
+
+    await page.getByPlaceholder('e.g. Goblin, Owlbear...').fill('Owlbear');
+    await page.getByLabel('Custom NPC HP').fill('40');
+    await page.getByLabel('Custom NPC AC').fill('13');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+
+    await page.getByPlaceholder('e.g. Goblin, Owlbear...').fill('Shadow Assassin');
+    await page.getByLabel('Custom NPC HP').fill('78');
+    await page.getByLabel('Custom NPC AC').fill('15');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+
+    await expect(page.getByText('Owlbear').first()).toBeVisible();
+    await expect(page.getByText('Shadow Assassin').first()).toBeVisible();
+
+    // Damage Owlbear by 22 HP (40 -> 18, <= 50% -> Bloodied) via AoE Modal
+    await page.getByRole('button', { name: 'AoE / Group Damage' }).click();
+    const aoeDialog = page.getByRole('dialog', { name: 'AoE / Group Damage' });
+    await expect(aoeDialog).toBeVisible();
+    await aoeDialog.getByRole('button', { name: 'Clear', exact: true }).click();
+    await aoeDialog.getByRole('checkbox', { name: 'Select Owlbear' }).check();
+    await aoeDialog.getByLabel('AoE Amount').fill('22');
+    await aoeDialog.getByRole('button', { name: /Apply Damage \(1\)/i }).click();
+
+    // Add DM Notes to Owlbear and mark Shadow Assassin as Hidden
+    const owlbearRow = page
+      .locator('div.rounded-lg')
+      .filter({ hasText: 'Owlbear' })
+      .filter({ has: page.getByPlaceholder('Notes...') })
+      .first();
+    const owlbearNoteInput = owlbearRow.getByPlaceholder('Notes...');
+    await owlbearNoteInput.fill('Secret DM note: vulnerable to silver');
+    await owlbearNoteInput.blur();
+
+    const hideAssassinBtn = page.getByRole('button', {
+      name: 'Toggle visibility for Shadow Assassin',
+    });
+    await hideAssassinBtn.click();
+    await expect(hideAssassinBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Toggle Player Preview
+    await page.getByRole('button', { name: /Player Preview/i }).click();
+    await expect(page.getByText('Previewing Player View')).toBeVisible();
+
+    const playerList = page.getByRole('list', { name: 'Player initiative turn order' });
+    await expect(playerList).toBeVisible();
+
+    // Owlbear is visible with Bloodied status
+    await expect(playerList).toContainText('Owlbear');
+    await expect(playerList).toContainText('Bloodied');
+    await expect(playerList).toContainText('Bram Shield');
+
+    // Privacy check: exact monster HP (18/40), AC 13, DM notes, and Hidden Shadow Assassin MUST NOT exist in DOM
+    const playerDomText = (await playerList.textContent()) ?? '';
+    expect(playerDomText).not.toContain('Shadow Assassin');
+    expect(playerDomText).not.toContain('Secret DM note');
+    expect(playerDomText).not.toContain('vulnerable to silver');
+    expect(playerDomText).not.toContain('AC 13');
+    expect(playerDomText).not.toContain('18/40');
+    expect(playerDomText).not.toContain('/40');
+
+    // Zero horizontal overflow at 375x812 in Player View
+    const metrics = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.innerWidth + 1);
+
+    // Exit Player Preview back to DM View cleanly
+    await page.getByRole('button', { name: 'Back to DM View', exact: true }).click();
+    await expect(page.getByText('Shadow Assassin').first()).toBeVisible();
+  });
 });

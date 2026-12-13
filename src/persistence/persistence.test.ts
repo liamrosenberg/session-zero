@@ -2937,4 +2937,96 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
     const restoredMatchingParty = prepareRestoredSharedData(parsed.backup, [charRec]);
     expect(restoredMatchingParty.initiativeState.combatants[0].characterId).toBe('old-char-1');
   });
+
+  it('normalizes hiddenFromPlayers and initiativeSettings, redacts hidden foes in sanitizeCampaignForUser, and round-trips through Campaign Backup', () => {
+    const rawShared = normalizeCampaignSharedData({
+      initiativeSettings: {
+        showMonsterHealthStatus: false,
+        showPartyExactHp: false,
+      },
+    });
+    expect(rawShared.initiativeSettings).toEqual({
+      showMonsterHealthStatus: false,
+      showPartyExactHp: false,
+    });
+
+    const rawInit = normalizeInitiativeState({
+      round: 2,
+      activeIndex: 0,
+      combatants: [
+        {
+          id: 'm-1',
+          name: 'Goblin Boss',
+          initiative: 14,
+          type: 'monster',
+          currentHp: 10,
+          maxHp: 21,
+          ac: 17,
+          notes: 'Carries the dungeon key',
+          monsterId: 'Goblin Boss|MM',
+        },
+        {
+          id: 'm-2',
+          name: 'Ambush Bugbear',
+          initiative: 11,
+          type: 'monster',
+          currentHp: 27,
+          maxHp: 27,
+          ac: 16,
+          notes: 'Hiding behind pillar',
+          hiddenFromPlayers: true,
+        },
+      ],
+    });
+    expect(rawInit.combatants[0].hiddenFromPlayers).toBeUndefined();
+    expect(rawInit.combatants[1].hiddenFromPlayers).toBe(true);
+
+    // sanitizeCampaignForUser masks hidden monster identity & computes qualitative health for visible monsters
+    const camp = {
+      id: 'camp-fog-1',
+      name: 'Cragmaw Cave',
+      join_code: 'FOG123',
+      dm_username: 'DM_Liam',
+      editor_usernames: [],
+      member_usernames: ['Player_Bob'],
+      allowed_sources: null as string[] | null,
+      shared_data: {
+        ...createEmptySharedData(),
+        initiativeSettings: { showMonsterHealthStatus: true, showPartyExactHp: false },
+      },
+      initiative_state: rawInit,
+      created_at: '2026-12-01T00:00:00.000Z',
+      updated_at: '2026-12-12T00:00:00.000Z',
+    };
+
+    const forPlayer = sanitizeCampaignForUser(camp, 'Player_Bob');
+    expect(forPlayer.shared_data.initiativeSettings).toEqual({
+      showMonsterHealthStatus: true,
+      showPartyExactHp: false,
+    });
+    const visibleFoe = forPlayer.initiative_state.combatants[0];
+    expect(visibleFoe.name).toBe('Goblin Boss');
+    expect(visibleFoe.healthStatus).toBe('Bloodied'); // 10/21 <= 50%
+    expect(visibleFoe.currentHp).toBeUndefined();
+    expect(visibleFoe.maxHp).toBeUndefined();
+    expect(visibleFoe.ac).toBeUndefined();
+    expect(visibleFoe.notes).toBeUndefined();
+    expect(visibleFoe.monsterId).toBeUndefined();
+
+    const hiddenFoe = forPlayer.initiative_state.combatants[1];
+    expect(hiddenFoe.hiddenFromPlayers).toBe(true);
+    expect(hiddenFoe.name).toBe('Hidden Combatant');
+    expect(hiddenFoe.notes).toBeUndefined();
+
+    // Round-trip through Campaign Backup JSON export & import preserves both fields
+    const bundle = buildCampaignBackupBundle(camp, [], { includeCharacters: false });
+    const parsed = parseCampaignBackupJson(JSON.stringify(bundle));
+    expect('backup' in parsed).toBe(true);
+    if (!('backup' in parsed)) return;
+    expect(parsed.backup.sharedData.initiativeSettings).toEqual({
+      showMonsterHealthStatus: true,
+      showPartyExactHp: false,
+    });
+    expect(parsed.backup.initiativeState.combatants[1].hiddenFromPlayers).toBe(true);
+  });
 });

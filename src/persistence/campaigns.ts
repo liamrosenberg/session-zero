@@ -1,6 +1,7 @@
 import type {
   CampaignCompanion,
   CampaignHandout,
+  CampaignInitiativeSettings,
   CampaignRecapEntry,
   CampaignRecord,
   CampaignSharedData,
@@ -10,7 +11,9 @@ import type {
   InitiativeCombatantTag,
   InitiativeState,
   PartyStashItem,
+  QualitativeHealthStatus,
 } from '../types/campaign';
+import { getQualitativeHealthStatus } from '../utils/initiativePrivacy';
 import { generateCharacterId } from '../data/defaultCharacter';
 import { normalizeAllowedSources } from '../data/sources';
 import { normalizeUsernameList } from './sanitize';
@@ -109,9 +112,20 @@ export function sanitizeCampaignForUser(
       ? { round: 1, activeIndex: 0, combatants: [], visibleToPlayers: false }
       : {
           ...initState,
-          // Never expose enemy monster stat blocks, HP, or AC to non-DM players;
-          // only retain monsterId on allied (non-monster) combatants whose companion explicitly shares its stat block
+          // Never expose enemy monster stat blocks, HP, AC, DM notes, or hidden ambush identities to non-DM players;
+          // compute qualitative healthStatus before stripping exact monster HP so Player View remains accurate.
           combatants: initState.combatants.map((c) => {
+            if (c.hiddenFromPlayers === true) {
+              return {
+                id: c.id,
+                name: 'Hidden Combatant',
+                initiative: c.initiative,
+                type: 'monster' as const,
+                isPc: false,
+                conditions: [],
+                hiddenFromPlayers: true,
+              };
+            }
             if (c.type !== 'monster') {
               let next = c;
               if (next.companionId && !visibleCompanionIds.has(next.companionId)) {
@@ -122,6 +136,7 @@ export function sanitizeCampaignForUser(
                   currentHp: _chp,
                   tempHp: _thp,
                   ac: _ac,
+                  notes: _notes,
                   ...safeHiddenAlly
                 } = next;
                 return { ...safeHiddenAlly, type: 'companion' as const, isPc: false };
@@ -132,6 +147,12 @@ export function sanitizeCampaignForUser(
               }
               return next;
             }
+            const computedHealthStatus: QualitativeHealthStatus | undefined =
+              shared.initiativeSettings?.showMonsterHealthStatus !== false
+                ? typeof c.currentHp === 'number' && typeof c.maxHp === 'number'
+                  ? getQualitativeHealthStatus(c.currentHp, c.maxHp)
+                  : c.healthStatus
+                : undefined;
             const {
               monsterId: _mid,
               companionId: _cid,
@@ -139,9 +160,14 @@ export function sanitizeCampaignForUser(
               currentHp: _chp,
               tempHp: _thp,
               ac: _ac,
+              notes: _notes,
+              healthStatus: _hs,
               ...safeMonster
             } = c;
-            return safeMonster;
+            return {
+              ...safeMonster,
+              ...(computedHealthStatus ? { healthStatus: computedHealthStatus } : {}),
+            };
           }),
         },
   };
@@ -352,6 +378,21 @@ export function normalizeCampaignSharedData(raw: unknown): CampaignSharedData {
         })
     : [];
 
+  let initiativeSettings: CampaignInitiativeSettings | undefined;
+  if (rec.initiativeSettings && typeof rec.initiativeSettings === 'object') {
+    const rawSettings = rec.initiativeSettings as Record<string, unknown>;
+    const normalizedSettings: CampaignInitiativeSettings = {};
+    if (typeof rawSettings.showMonsterHealthStatus === 'boolean') {
+      normalizedSettings.showMonsterHealthStatus = rawSettings.showMonsterHealthStatus;
+    }
+    if (typeof rawSettings.showPartyExactHp === 'boolean') {
+      normalizedSettings.showPartyExactHp = rawSettings.showPartyExactHp;
+    }
+    if (Object.keys(normalizedSettings).length > 0) {
+      initiativeSettings = normalizedSettings;
+    }
+  }
+
   return {
     recaps,
     handouts,
@@ -360,6 +401,7 @@ export function normalizeCampaignSharedData(raw: unknown): CampaignSharedData {
     dmNotes: typeof rec.dmNotes === 'string' ? rec.dmNotes : '',
     ...(encounterPresets.length > 0 ? { encounterPresets } : {}),
     ...(companions.length > 0 ? { companions } : {}),
+    ...(initiativeSettings ? { initiativeSettings } : {}),
   };
 }
 
@@ -432,6 +474,13 @@ export function normalizeInitiativeState(raw: unknown): InitiativeState {
         ? c.conditions.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
         : [],
       ...(c.concentrating === true ? { concentrating: true } : {}),
+      ...(c.hiddenFromPlayers === true ? { hiddenFromPlayers: true } : {}),
+      ...(c.healthStatus === 'Healthy' ||
+      c.healthStatus === 'Bloodied' ||
+      c.healthStatus === 'Critical' ||
+      c.healthStatus === 'Down'
+        ? { healthStatus: c.healthStatus }
+        : {}),
       ...(Array.isArray(c.tags)
         ? {
             tags: c.tags

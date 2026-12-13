@@ -59,11 +59,19 @@ import {
 import { computeCharacterSheetCore } from '../engine/calculatorCore';
 import { formatSigned } from '../engine/constants';
 import type { CharacterVitalsAction } from '../engine/vitals';
+import {
+  projectPlayerInitiativeState,
+  type LiveCharacterVitals,
+  type LiveCompanionVitals,
+} from '../utils/initiativePrivacy';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
 import { CampaignCompanionsSection } from './CampaignCompanionsSection';
 
 const InitiativeTracker = lazy(() =>
   import('./InitiativeTracker').then((m) => ({ default: m.InitiativeTracker }))
+);
+const PlayerInitiativeView = lazy(() =>
+  import('./campaign/PlayerInitiativeView').then((m) => ({ default: m.PlayerInitiativeView }))
 );
 const CampaignSharedHub = lazy(() =>
   import('./CampaignSharedHub').then((m) => ({ default: m.CampaignSharedHub }))
@@ -310,6 +318,57 @@ export function CampaignView({
     () => rosterEntries.map((entry) => entry.record),
     [rosterEntries]
   );
+
+  // Player-safe initiative projection (strictly redacts monster HP, AC, stat blocks, notes, and hidden foes)
+  const viewerCharacterIds = useMemo(() => {
+    const ids = new Set<string>();
+    const lowerUser = currentUsername.trim().toLowerCase();
+    for (const { record } of rosterEntries) {
+      const owner = (record.username ?? record.data.ownerUsername ?? '').trim().toLowerCase();
+      if (
+        (lowerUser && owner === lowerUser) ||
+        canEditCharacter(record, campaign, currentUsername)
+      ) {
+        ids.add(record.id);
+      }
+    }
+    return ids;
+  }, [rosterEntries, campaign, currentUsername]);
+
+  const playerProjectedInitiative = useMemo(() => {
+    if (canManage) return null;
+    const liveVitalsByCharId = new Map<string, LiveCharacterVitals>();
+    for (const { record, sheet } of rosterEntries) {
+      liveVitalsByCharId.set(record.id, {
+        currentHp: sheet.currentHp,
+        maxHp: sheet.maxHp,
+        tempHp: sheet.tempHp,
+        concentratingSpell: sheet.state.concentratingSpell,
+      });
+    }
+    const liveCompanionsById = new Map<string, LiveCompanionVitals>();
+    for (const comp of campaign.shared_data.companions ?? []) {
+      liveCompanionsById.set(comp.id, {
+        currentHp: comp.currentHp,
+        maxHp: comp.maxHp,
+        tempHp: comp.tempHp,
+        visibleToPlayers: comp.visibleToPlayers,
+      });
+    }
+    return projectPlayerInitiativeState(
+      campaign.initiative_state,
+      campaign.shared_data.initiativeSettings,
+      viewerCharacterIds,
+      { liveVitalsByCharId, liveCompanionsById }
+    );
+  }, [
+    canManage,
+    campaign.initiative_state,
+    campaign.shared_data.initiativeSettings,
+    campaign.shared_data.companions,
+    rosterEntries,
+    viewerCharacterIds,
+  ]);
 
   // All campaign members (excluding primary DM) from member_usernames, editor_usernames,
   // character owners, AND character.editor_usernames (players shared onto campaign characters)
@@ -1130,7 +1189,9 @@ export function CampaignView({
             Initiative Tracker
             {!canManage && campaign.initiative_state.visibleToPlayers === false ? (
               <span className="font-mono text-[10px] opacity-60">(Hidden)</span>
-            ) : campaign.initiative_state.combatants.length > 0 ? (
+            ) : (!canManage
+                ? (playerProjectedInitiative?.combatants.length ?? 0) > 0
+                : campaign.initiative_state.combatants.length > 0) ? (
               <span className="font-mono text-[10px] opacity-75">
                 (Rd {campaign.initiative_state.round})
               </span>
@@ -1425,7 +1486,7 @@ export function CampaignView({
         </div>
       )}
 
-      {/* Tab 2: Live Initiative Tracker */}
+      {/* Tab 2: Live Initiative Tracker (DM gets full tracker; Players strictly get PlayerInitiativeView) */}
       {subTab === 'initiative' && (
         <Suspense
           fallback={
@@ -1434,19 +1495,31 @@ export function CampaignView({
             </div>
           }
         >
-          <InitiativeTracker
-            campaign={campaign}
-            rosterEntries={rosterEntries}
-            currentUsername={currentUsername}
-            canEdit={canManage}
-            isSupabaseMode={isSupabaseMode}
-            isSyncing={isBusy}
-            onUpdateInitiative={onUpdateInitiative}
-            onUpdateLinkedCharacterVitals={onUpdateLinkedCharacterVitals}
-            onSaveSharedData={onSaveSharedData}
-            onOpenCharacter={onOpenCharacter}
-            onRefresh={onRefreshCampaign}
-          />
+          {canManage ? (
+            <InitiativeTracker
+              campaign={campaign}
+              rosterEntries={rosterEntries}
+              currentUsername={currentUsername}
+              canEdit={canManage}
+              isSupabaseMode={isSupabaseMode}
+              isSyncing={isBusy}
+              onUpdateInitiative={onUpdateInitiative}
+              onUpdateLinkedCharacterVitals={onUpdateLinkedCharacterVitals}
+              onSaveSharedData={onSaveSharedData}
+              onOpenCharacter={onOpenCharacter}
+              onRefresh={onRefreshCampaign}
+            />
+          ) : (
+            playerProjectedInitiative && (
+              <PlayerInitiativeView
+                projected={playerProjectedInitiative}
+                viewerCharacterIds={viewerCharacterIds}
+                isSupabaseMode={isSupabaseMode}
+                isSyncing={isBusy}
+                onRefresh={onRefreshCampaign}
+              />
+            )
+          )}
         </Suspense>
       )}
 

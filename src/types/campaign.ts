@@ -1,5 +1,14 @@
 import type { CurrencyPouch } from './character';
 
+export type QualitativeHealthStatus = 'Healthy' | 'Bloodied' | 'Critical' | 'Down';
+
+export interface CampaignInitiativeSettings {
+  /** Whether players see Healthy / Bloodied / Critical / Down pills on monsters/NPCs (default true) */
+  showMonsterHealthStatus?: boolean;
+  /** Whether players see exact numeric HP for other party PCs (default true; own PC always shows exact HP) */
+  showPartyExactHp?: boolean;
+}
+
 export interface InitiativeCombatantTag {
   id: string;
   label: string;
@@ -27,6 +36,10 @@ export interface InitiativeCombatant {
   conditions?: string[];
   /** DM-tracked concentration toggle for NPCs / monsters / manual tracker rows */
   concentrating?: boolean;
+  /** DM fog-of-war toggle: when true, combatant is completely hidden from non-DM players */
+  hiddenFromPlayers?: boolean;
+  /** Pre-computed qualitative health band (used when exact HP is stripped for non-DM players) */
+  healthStatus?: QualitativeHealthStatus;
   /** Custom condition / buff / concentration tags with optional round countdown timers */
   tags?: InitiativeCombatantTag[];
   notes?: string;
@@ -110,6 +123,8 @@ export interface CampaignSharedData {
   encounterPresets?: EncounterPreset[];
   /** Allied NPCs & party companions managed by the DM/Co-DM */
   companions?: CampaignCompanion[];
+  /** DM fog-of-war & Player View settings for the Initiative Tracker */
+  initiativeSettings?: CampaignInitiativeSettings;
 }
 
 export interface CampaignRecord {

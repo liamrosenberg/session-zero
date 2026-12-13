@@ -38,6 +38,7 @@ import { computeCompanionStats, get2024WildShapeLimits } from './rules/companion
 import {
   getCompendiumSnapshot,
   loadCompendiumData,
+  subscribeToCompendiumLoad,
   type CompendiumLoadStatus,
 } from './data/loader';
 import {
@@ -603,6 +604,21 @@ export default function App() {
       }
       return null;
     }
+  }, []);
+
+  // Sync React state with the singleton compendium loader (handles StrictMode & concurrent callers cleanly)
+  useEffect(() => {
+    const syncSnapshot = () => {
+      const snap = getCompendiumSnapshot();
+      setCompendiumStatus(snap.status);
+      setLoadError(snap.error);
+      if (snap.data) {
+        setNormalizerSpellLevelLookup(new Map(snap.data.spells.map((sp) => [sp.id, sp.level])));
+        setCompendium(snap.data);
+      }
+    };
+    syncSnapshot();
+    return subscribeToCompendiumLoad(syncSnapshot);
   }, []);
 
   // 1. Background Compendium Preload (non-blocking: starts after initial paint via requestIdleCallback fallback)
