@@ -17,7 +17,7 @@ async function stubOfflineAndOpenStandalone(page: Page, mode: 'edit' | 'play' = 
 
   if (mode === 'edit') {
     await modeGroup.getByRole('button', { name: /^Edit$/i }).click();
-    await expect(page.getByPlaceholder('Character name')).toBeVisible();
+    await expect(page.getByPlaceholder('Character name')).toBeVisible({ timeout: 20_000 });
   } else {
     await modeGroup.getByRole('button', { name: /^Play$/i }).click();
   }
@@ -723,5 +723,93 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     });
     await expect(printBtn).toBeVisible();
     await expect(printHeader).toBeHidden();
+  });
+
+  test('11. Full Campaign Backup Export & Import preserves Encounter Presets and Shared Data across reload', async ({
+    page,
+  }) => {
+    await page.route(/supabase\.(co|in)/i, (route) => route.abort());
+    await page.goto('/');
+
+    // Create a fresh campaign directly from CampaignHub (non-blocking first paint)
+    const campaignInput = page.getByPlaceholder(/Curse of Strahd/i);
+    await expect(campaignInput).toBeVisible({ timeout: 15_000 });
+    await campaignInput.fill('Backup Fortress');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Backup Fortress' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // 1. Add an Encounter Preset via Initiative Tracker
+    await page.getByRole('button', { name: /Initiative Tracker/i }).click();
+    await page.getByRole('button', { name: 'Custom NPC', exact: true }).click();
+    await page.getByPlaceholder('e.g. Goblin, Owlbear...').fill('Town Guard');
+    await page.getByLabel('Custom NPC HP').fill('18');
+    await page.getByLabel('Custom NPC AC').fill('16');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+
+    await page.getByRole('button', { name: 'Save Current as Preset' }).click();
+    await page.getByLabel('Preset name for current encounter').fill('Guard Patrol');
+    await page.getByRole('button', { name: 'Save Preset', exact: true }).click();
+    await expect(page.getByText('Guard Patrol')).toBeVisible();
+
+    // 2. Add DM Screen notes in Shared Hub
+    await page.getByRole('button', { name: /Shared Hub/i }).click();
+    await page.getByRole('button', { name: /DM Screen/i }).click();
+    const notesBox = page.getByPlaceholder(/Secret plot twists/i);
+    await expect(notesBox).toBeVisible();
+    await notesBox.fill('Secret entrance behind the waterfall.');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Saved').first()).toBeVisible();
+
+    // 3. Export Campaign JSON from Campaign Settings
+    await page.getByRole('button', { name: /^Settings$/i }).click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /Export Campaign JSON/i }).click(),
+    ]);
+    expect(download.suggestedFilename()).toMatch(/^backup-fortress-backup-\d{4}-\d{2}-\d{2}\.json$/);
+    const downloadedPath = await download.path();
+    expect(downloadedPath).toBeTruthy();
+
+    // 4. Return to CampaignHub and import the backup as a new campaign
+    await page.getByRole('button', { name: 'Campaigns', exact: true }).click();
+    const importInput = page.locator('input[aria-label="Import campaign backup JSON file"]');
+    await importInput.setInputFiles(downloadedPath!);
+
+    const importDialog = page.getByRole('dialog', { name: /Import Campaign Backup/i });
+    await expect(importDialog).toBeVisible();
+    await expect(importDialog).toContainText('Encounter Presets');
+    await importDialog.getByLabel('Campaign Name').fill('Backup Fortress Restored');
+    await importDialog.getByRole('button', { name: 'Import Campaign', exact: true }).click();
+
+    // 5. Verify imported campaign opens, then reload and confirm preset & shared data persist
+    await expect(page.getByRole('heading', { name: 'Backup Fortress Restored' })).toBeVisible();
+    await page.reload();
+
+    // Open the imported campaign from CampaignHub after reload
+    await expect(page.getByText('Backup Fortress Restored').first()).toBeVisible({
+      timeout: 15_000,
+    });
+    await page
+      .locator('div')
+      .filter({ has: page.getByRole('heading', { name: 'Backup Fortress Restored' }) })
+      .getByRole('button', { name: /Open/i })
+      .first()
+      .click();
+
+    await expect(page.getByRole('heading', { name: 'Backup Fortress Restored' })).toBeVisible();
+
+    // Verify Encounter Preset survived import + reload
+    await page.getByRole('button', { name: /Initiative Tracker/i }).click();
+    await page.getByRole('button', { name: /Presets/i }).click();
+    await expect(page.getByText('Guard Patrol')).toBeVisible();
+
+    // Verify DM Screen note survived import + reload
+    await page.getByRole('button', { name: /Shared Hub/i }).click();
+    await page.getByRole('button', { name: /DM Screen/i }).click();
+    await expect(page.getByPlaceholder(/Secret plot twists/i)).toHaveValue(
+      'Secret entrance behind the waterfall.'
+    );
   });
 });

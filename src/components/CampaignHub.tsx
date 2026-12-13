@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -7,17 +7,26 @@ import {
   KeyRound,
   Plus,
   Shield,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
 import type { CampaignRecord } from '../types/campaign';
 import type { StoredCharacterRecord } from '../persistence/storage';
 import {
+  MAX_CAMPAIGN_BACKUP_BYTES,
+  parseCampaignBackupJson,
+  type ParsedCampaignBackup,
+} from '../persistence/campaignBackup';
+import {
   canEditCampaign,
   collectCampaignMembers,
   isCampaignEditor,
   isPrimaryDm,
 } from '../persistence/campaigns';
+const CampaignImportModal = lazy(() =>
+  import('./campaign/CampaignImportModal').then((m) => ({ default: m.CampaignImportModal }))
+);
 
 interface CampaignHubProps {
   campaigns: CampaignRecord[];
@@ -28,6 +37,10 @@ interface CampaignHubProps {
   onDismissError?: () => void;
   onCreateCampaign: (name: string) => Promise<boolean>;
   onJoinCampaign: (joinCode: string) => Promise<boolean>;
+  onImportCampaignBackup?: (
+    backup: ParsedCampaignBackup,
+    options: { campaignName: string; includeCharacters: boolean }
+  ) => Promise<boolean>;
   onOpenCampaign: (campaignId: string) => void;
 }
 
@@ -40,12 +53,16 @@ export function CampaignHub({
   onDismissError,
   onCreateCampaign,
   onJoinCampaign,
+  onImportCampaignBackup,
   onOpenCampaign,
 }: CampaignHubProps) {
   const [newName, setNewName] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [pendingBackup, setPendingBackup] = useState<ParsedCampaignBackup | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const importFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     return () => {
@@ -72,40 +89,91 @@ export function CampaignHub({
     }
   };
 
+  const handleSelectBackupFile = async (file: File) => {
+    setImportError(null);
+    if (file.size > MAX_CAMPAIGN_BACKUP_BYTES) {
+      setImportError('Import failed: backup file exceeds the 10 MB size limit.');
+      return;
+    }
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      setImportError('Import failed: could not read the selected file.');
+      return;
+    }
+    const parsed = parseCampaignBackupJson(text);
+    if ('error' in parsed) {
+      setImportError(parsed.error);
+      return;
+    }
+    setPendingBackup(parsed.backup);
+  };
+
+  const displayError = importError || errorMessage || null;
+
   return (
-    <div className="mx-auto max-w-5xl space-y-5 px-5 py-6">
+    <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-5">
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-zinc-800/90 pb-4">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-xl font-semibold tracking-tight text-zinc-50">Campaigns</h2>
           <p className="mt-1 text-xs text-zinc-400">
             Create a campaign as DM, join a table with a 6-character code, manage party rosters, and
             run live initiative.
           </p>
         </div>
-        <span className="rounded-md border border-zinc-800 bg-zinc-900/60 px-2.5 py-1 font-mono text-[11px] text-zinc-400">
-          Signed in as <strong className="text-zinc-100">@{currentUsername}</strong>
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {onImportCampaignBackup && (
+            <>
+              <input
+                ref={importFileRef}
+                type="file"
+                accept=".json,application/json"
+                aria-label="Import campaign backup JSON file"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void handleSelectBackupFile(f);
+                }}
+              />
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => importFileRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/70 px-2.5 py-1 text-xs font-medium text-zinc-200 transition hover:border-zinc-600 hover:text-white disabled:opacity-40 print:hidden"
+              >
+                <Upload className="h-3.5 w-3.5 text-zinc-400" />
+                <span>Import Campaign</span>
+              </button>
+            </>
+          )}
+          <span className="rounded-md border border-zinc-800 bg-zinc-900/60 px-2.5 py-1 font-mono text-[11px] text-zinc-400">
+            Signed in as <strong className="text-zinc-100">@{currentUsername}</strong>
+          </span>
+        </div>
       </div>
 
-      {errorMessage && (
+      {displayError && (
         <div
           role="alert"
           className="flex items-start justify-between gap-3 rounded-lg border border-zinc-600 bg-zinc-900/90 px-3.5 py-2.5 text-xs text-zinc-100"
         >
           <div className="flex items-start gap-2">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-zinc-300" />
-            <span className="break-words">{errorMessage}</span>
+            <span className="break-words">{displayError}</span>
           </div>
-          {onDismissError && (
-            <button
-              type="button"
-              onClick={onDismissError}
-              aria-label="Dismiss error"
-              className="rounded p-0.5 text-zinc-400 transition hover:text-zinc-100"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              setImportError(null);
+              onDismissError?.();
+            }}
+            aria-label="Dismiss error"
+            className="rounded p-0.5 text-zinc-400 transition hover:text-zinc-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -290,6 +358,24 @@ export function CampaignHub({
           </div>
         )}
       </div>
+
+      {pendingBackup && onImportCampaignBackup && (
+        <Suspense fallback={null}>
+          <CampaignImportModal
+            backup={pendingBackup}
+            isBusy={isBusy}
+            errorMessage={errorMessage}
+            onCancel={() => setPendingBackup(null)}
+            onConfirmImport={async (opts) => {
+              const ok = await onImportCampaignBackup(pendingBackup, opts);
+              if (ok) {
+                setPendingBackup(null);
+              }
+              return ok;
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

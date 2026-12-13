@@ -35,7 +35,11 @@ import {
 } from './engine/spellCasting';
 import { applyCharacterVitalsAction, type CharacterVitalsAction } from './engine/vitals';
 import { computeCompanionStats, get2024WildShapeLimits } from './rules/companions';
-import { loadCompendiumData } from './data/loader';
+import {
+  getCompendiumSnapshot,
+  loadCompendiumData,
+  type CompendiumLoadStatus,
+} from './data/loader';
 import {
   isSourceAllowed,
   normalizeAllowedSources,
@@ -86,6 +90,7 @@ import {
   clearLocalCampaignCache,
   collectCampaignMembers,
   createCampaign,
+  createCampaignFromBackup,
   deleteCampaign,
   fetchCampaignByIdWithStatus,
   getStoredUsername,
@@ -98,6 +103,7 @@ import {
   regenerateCampaignJoinCode,
   removeCampaignMember,
   renameCampaign,
+  restoreCampaignBackupData,
   saveCampaignInitiative,
   saveCampaignSharedData,
   setStoredUsername,
@@ -105,6 +111,11 @@ import {
   updateCampaignAllowedSources,
   updateCampaignEditors,
 } from './persistence/campaigns';
+import {
+  prepareImportedCampaign,
+  prepareRestoredSharedData,
+  type ParsedCampaignBackup,
+} from './persistence/campaignBackup';
 import {
   normalizeCharacterState,
   setNormalizerSpellLevelLookup,
@@ -116,7 +127,6 @@ import {
 } from './persistence/exportImport';
 import { TopBar, type AppViewMode, type SheetMode } from './components/TopBar';
 import { CampaignHub } from './components/CampaignHub';
-import { SplitFlapLoader } from './components/SplitFlapLoader';
 import type { CampaignSubTab } from './components/CampaignView';
 
 const SheetPane = lazy(() =>
@@ -215,8 +225,15 @@ export interface ShortRestRequest {
 }
 
 export default function App() {
-  const [compendium, setCompendium] = useState<CompendiumData | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [compendium, setCompendium] = useState<CompendiumData | null>(
+    () => getCompendiumSnapshot().data
+  );
+  const [compendiumStatus, setCompendiumStatus] = useState<CompendiumLoadStatus>(
+    () => getCompendiumSnapshot().status
+  );
+  const [loadError, setLoadError] = useState<string | null>(
+    () => getCompendiumSnapshot().error
+  );
 
   const [savedCharacters, setSavedCharacters] = useState<StoredCharacterRecord[]>([]);
   const [campaigns, setCampaigns] = useState<CampaignRecord[]>([]);
@@ -249,7 +266,11 @@ export default function App() {
   const currentUsernameRef = useRef<string>(currentUsername);
   currentUsernameRef.current = currentUsername;
 
-  const [character, setCharacter] = useState<CharacterState | null>(null);
+  const [character, setCharacter] = useState<CharacterState | null>(() => ({
+    ...createDefaultCharacter(getCompendiumSnapshot().data, '2024'),
+    ownerUsername: getStoredUsername(),
+    editorUsernames: [],
+  }));
   const [editVersion, setEditVersion] = useState<number>(0);
   const [savedVersion, setSavedVersion] = useState<number>(0);
   const autoSaveTimerRef = useRef<number | null>(null);
@@ -549,25 +570,76 @@ export default function App() {
     [patchOpenCharacterPreservingDirty]
   );
 
+  const compendiumMountedRef = useRef(true);
+  useEffect(() => {
+    compendiumMountedRef.current = true;
+    return () => {
+      compendiumMountedRef.current = false;
+    };
+  }, []);
+
+  const triggerCompendiumLoad = useCallback(async (): Promise<CompendiumData | null> => {
+    const snap = getCompendiumSnapshot();
+    if (snap.data) {
+      setCompendium(snap.data);
+      setCompendiumStatus('ready');
+      setLoadError(null);
+      return snap.data;
+    }
+    setCompendiumStatus('loading');
+    setLoadError(null);
+    try {
+      const data = await loadCompendiumData();
+      if (!compendiumMountedRef.current) return data;
+      setNormalizerSpellLevelLookup(new Map(data.spells.map((sp) => [sp.id, sp.level])));
+      setCompendium(data);
+      setCompendiumStatus('ready');
+      setLoadError(null);
+      return data;
+    } catch (err) {
+      if (compendiumMountedRef.current) {
+        setCompendiumStatus('error');
+        setLoadError(err instanceof Error ? err.message : 'Failed to load compendium data.');
+      }
+      return null;
+    }
+  }, []);
+
+  // 1. Background Compendium Preload (non-blocking: starts after initial paint via requestIdleCallback fallback)
+  useEffect(() => {
+    let idleHandle: number | null = null;
+    let timeoutHandle: number | null = null;
+
+    const start = () => {
+      void triggerCompendiumLoad();
+    };
+
+    const winWithIdle = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    if (typeof winWithIdle.requestIdleCallback === 'function') {
+      idleHandle = winWithIdle.requestIdleCallback(start, { timeout: 250 });
+    } else {
+      timeoutHandle = window.setTimeout(start, 0);
+    }
+
+    return () => {
+      if (idleHandle !== null && typeof winWithIdle.cancelIdleCallback === 'function') {
+        winWithIdle.cancelIdleCallback(idleHandle);
+      }
+      if (timeoutHandle !== null) {
+        window.clearTimeout(timeoutHandle);
+      }
+    };
+  }, [triggerCompendiumLoad]);
+
+  // 2. Immediate Persistence Boot (renders CampaignHub and saved lists on first paint without awaiting compendium)
   useEffect(() => {
     let cancelled = false;
 
-    async function boot() {
-      let data: CompendiumData;
-      try {
-        data = await loadCompendiumData();
-      } catch (err) {
-        if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : 'Failed to load compendium data.');
-        }
-        return;
-      }
-      if (cancelled) return;
-      setNormalizerSpellLevelLookup(new Map(data.spells.map((sp) => [sp.id, sp.level])));
-      setCompendium(data);
-
-      // U5: Isolate persistence errors from compendium loading so network/storage failures
-      // never show the misleading "Failed to Load Compendium" screen.
+    async function bootPersistence() {
       const bootUser = getStoredUsername();
       try {
         const res = await listCharacters(bootUser);
@@ -585,7 +657,7 @@ export default function App() {
           if (!readStoredSheetMode()) setSheetMode('play');
         } else {
           const starter = {
-            ...createDefaultCharacter(data, '2024'),
+            ...createDefaultCharacter(getCompendiumSnapshot().data, '2024'),
             ownerUsername: bootUser,
             editorUsernames: [],
           };
@@ -605,7 +677,7 @@ export default function App() {
       } catch (err) {
         if (!cancelled) {
           const starter = {
-            ...createDefaultCharacter(data, '2024'),
+            ...createDefaultCharacter(getCompendiumSnapshot().data, '2024'),
             ownerUsername: bootUser,
             editorUsernames: [],
           };
@@ -618,7 +690,7 @@ export default function App() {
       }
     }
 
-    boot();
+    void bootPersistence();
     return () => {
       cancelled = true;
     };
@@ -3481,12 +3553,14 @@ export default function App() {
   );
 
   const handleCreateNew = useCallback(() => {
-    if (!compendium) return;
     if (
       hasUnsavedChanges &&
       !window.confirm('You have unsaved changes. Create a new character and discard them?')
     ) {
       return;
+    }
+    if (!compendium) {
+      void triggerCompendiumLoad();
     }
     cancelPendingRpAutoSave();
     const next: CharacterState = {
@@ -3499,6 +3573,7 @@ export default function App() {
     setSheetMode('edit');
   }, [
     compendium,
+    triggerCompendiumLoad,
     character?.ruleset,
     currentUsername,
     hasUnsavedChanges,
@@ -3507,7 +3582,7 @@ export default function App() {
   ]);
 
   const handleDelete = useCallback(async () => {
-    if (!character || !compendium || !canManageActiveCharacter) return;
+    if (!character || !canManageActiveCharacter) return;
     if (!window.confirm(`Delete "${character.name}" permanently?`)) return;
     cancelPendingRpAutoSave();
     setIsBusy(true);
@@ -3667,7 +3742,10 @@ export default function App() {
       }
       if (hasUnsavedChanges) discardUnsavedChanges();
       else cancelPendingRpAutoSave();
-      if (nextMode === 'standalone' && compendium) {
+      if (nextMode === 'standalone') {
+        if (!compendium) {
+          void triggerCompendiumLoad();
+        }
         const standalone = savedCharacters.find((r) =>
           isVisibleStandaloneCharacter(r, currentUsername)
         );
@@ -4146,13 +4224,120 @@ export default function App() {
     }
   }, [activeCampaign, currentUsername, userCharacterCampaignIds, flashStatus]);
 
+  const handleImportCampaignBackup = useCallback(
+    async (
+      backup: ParsedCampaignBackup,
+      options: { campaignName: string; includeCharacters: boolean }
+    ): Promise<boolean> => {
+      setCampaignError(null);
+      setIsBusy(true);
+      try {
+        // Ensure spell-level lookup is initialized before normalizing bundled characters
+        if (!compendium && options.includeCharacters && backup.characters.length > 0) {
+          await triggerCompendiumLoad();
+        }
+        const prepared = prepareImportedCampaign(backup, {
+          campaignName: options.campaignName,
+          currentUsername,
+          includeCharacters: options.includeCharacters,
+        });
+        const createdRes = await createCampaignFromBackup(
+          {
+            name: prepared.campaignName,
+            allowedSources: prepared.allowedSources,
+            sharedData: prepared.sharedData,
+            initiativeState: prepared.initiativeState,
+          },
+          currentUsername
+        );
+        if (createdRes.error || !createdRes.campaign) {
+          setCampaignError(createdRes.error ?? 'Failed to import campaign backup.');
+          return false;
+        }
+        const createdCampaign = createdRes.campaign;
+        setCampaigns((prev) => [
+          createdCampaign,
+          ...prev.filter((c) => c.id !== createdCampaign.id),
+        ]);
+
+        let importedCharCount = 0;
+        if (options.includeCharacters && prepared.characters.length > 0) {
+          const newRecords: StoredCharacterRecord[] = [];
+          for (const bundledChar of prepared.characters) {
+            const linkedChar: CharacterState = {
+              ...bundledChar,
+              campaignId: createdCampaign.id,
+            };
+            const saveRes = await saveCharacter(linkedChar, currentUsername);
+            setStorageMode(saveRes.backend);
+            recordSavedSignature(saveRes.record);
+            newRecords.push(saveRes.record);
+            importedCharCount += 1;
+          }
+          if (newRecords.length > 0) {
+            const importedIds = new Set(newRecords.map((r) => r.id));
+            const nextSaved = [
+              ...newRecords,
+              ...savedCharactersRef.current.filter((r) => !importedIds.has(r.id)),
+            ];
+            savedCharactersRef.current = nextSaved;
+            setSavedCharacters(nextSaved);
+          }
+        }
+
+        setActiveCampaignId(createdCampaign.id);
+        setCampaignSubTab('roster');
+        flashStatus(
+          importedCharCount > 0
+            ? `Imported "${createdCampaign.name}" with ${importedCharCount} character${importedCharCount === 1 ? '' : 's'}.`
+            : `Imported "${createdCampaign.name}".`,
+          5000
+        );
+        return true;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [compendium, triggerCompendiumLoad, currentUsername, recordSavedSignature, flashStatus]
+  );
+
+  const handleRestoreCampaignBackup = useCallback(
+    async (backup: ParsedCampaignBackup): Promise<boolean> => {
+      if (!activeCampaign) return false;
+      if (!isPrimaryDm(activeCampaign, currentUsername)) {
+        flashStatus('Only the primary DM can restore shared data from a backup.', 5000);
+        return false;
+      }
+      setIsBusy(true);
+      try {
+        const activeCampChars = savedCharactersRef.current.filter(
+          (r) => r.campaign_id === activeCampaign.id
+        );
+        const restored = prepareRestoredSharedData(backup, activeCampChars);
+        const res = await restoreCampaignBackupData(activeCampaign, restored);
+        setCampaigns((prev) => prev.map((c) => (c.id === res.campaign.id ? res.campaign : c)));
+        flashStatus(
+          res.warning ?? `Restored shared data from "${backup.campaignName}" into "${activeCampaign.name}".`,
+          5000
+        );
+        return true;
+      } finally {
+        setIsBusy(false);
+      }
+    },
+    [activeCampaign, currentUsername, flashStatus]
+  );
+
   const handleCreateCharacterInCampaign = useCallback(() => {
-    if (!compendium || !activeCampaign) return;
+    if (!activeCampaign) return;
     if (
       hasUnsavedChanges &&
       !window.confirm('You have unsaved changes. Create a new campaign character and discard them?')
     ) {
       return;
+    }
+    if (!compendium) {
+      void triggerCompendiumLoad();
     }
     cancelPendingRpAutoSave();
     const next: CharacterState = {
@@ -4166,10 +4351,12 @@ export default function App() {
     setCampaignSubTab('sheet');
   }, [
     compendium,
+    triggerCompendiumLoad,
     activeCampaign,
     currentUsername,
     hasUnsavedChanges,
     cancelPendingRpAutoSave,
+    setDirtyNewCharacter,
   ]);
 
   const handleAssignCharacterToCampaign = useCallback(
@@ -4662,6 +4849,11 @@ export default function App() {
         return;
       }
 
+      // Ensure spell-level lookup is initialized before normalizing an imported character
+      if (!compendium) {
+        await triggerCompendiumLoad();
+      }
+
       const parsed = parseImportedCharacterJson(rawText, {
         currentUsername,
         campaignId: targetCampaignId,
@@ -5032,28 +5224,48 @@ export default function App() {
     buildCampaignSourceSet,
   ]);
 
-  if (loadError) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-6">
-        <div className="max-w-md rounded-xl border border-zinc-800 bg-zinc-900/50 p-6 text-center">
-          <h1 className="text-sm font-semibold text-zinc-100">Failed to Load Compendium</h1>
-          <p className="mt-2 text-xs text-zinc-400">{loadError}</p>
-          <p className="mt-3 text-[11px] text-zinc-500">
-            Run <code className="font-mono text-zinc-300">npm run ingest</code> to generate{' '}
-            <code className="font-mono text-zinc-300">public/data/*.json</code>.
-          </p>
-        </div>
+  const renderCompendiumGate = (subtitle = 'Loading rules compendium…') => (
+    <div className="mx-auto max-w-md py-12">
+      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/40 p-6 text-center">
+        {compendiumStatus === 'error' || loadError ? (
+          <>
+            <h2 className="text-sm font-semibold text-zinc-100">
+              Failed to Load Rules Compendium
+            </h2>
+            <p className="mt-2 text-xs text-zinc-400">
+              {loadError ?? 'Could not fetch rules data.'}
+            </p>
+            <div className="mt-4 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => void triggerCompendiumLoad()}
+                className="rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white"
+              >
+                Retry
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col items-center gap-3">
+            <div className="h-5 w-5 animate-spin rounded-full border-2 border-zinc-700 border-t-zinc-200" />
+            <div>
+              <p className="text-xs font-medium text-zinc-200">{subtitle}</p>
+              <p className="mt-1 text-[11px] text-zinc-500">
+                Preparing 5e classes, species, spells, and items.
+              </p>
+            </div>
+          </div>
+        )}
       </div>
-    );
-  }
-
-  if (!compendium || !character || !sheet) {
-    return <SplitFlapLoader />;
-  }
+    </div>
+  );
 
   const effectiveSheetMode: SheetMode = isReadOnlySheet ? 'play' : sheetMode;
 
   const renderCharacterWorkspace = (readOnly: boolean) => {
+    if (!compendium || !character || !sheet) {
+      return renderCompendiumGate('Loading rules compendium…');
+    }
     if (readOnly) {
       return (
         <div className="mx-auto max-w-5xl space-y-4 print:max-w-none">
@@ -5380,8 +5592,8 @@ export default function App() {
         campaigns={visibleCampaigns}
         activeCampaignName={activeCampaign?.name ?? null}
         standaloneCharacters={standaloneCharacters}
-        activeId={character.id}
-        activeName={character.name}
+        activeId={character?.id ?? ''}
+        activeName={character?.name ?? 'Unnamed Adventurer'}
         showSheetActions={showingSheet}
         canEditActiveSheet={!isReadOnlySheet}
         canDeleteActiveSheet={canManageActiveCharacter}
@@ -5393,14 +5605,16 @@ export default function App() {
         storageMode={storageMode}
         realtimeConnectionState={realtimeConnectionState}
         statusMessage={statusMessage}
-        manifest={compendium.manifest}
+        manifest={compendium?.manifest ?? null}
         onSelectCharacter={handleSelectCharacter}
         onCreateNew={handleCreateNew}
         onImportStandaloneCharacter={(file) => handleImportCharacterFile(file, null)}
-        onExportCurrentCharacter={() => handleExportCharacter(character)}
-        onAssignCurrentToCampaign={(targetCampId) =>
-          handleAssignCharacterToCampaign(character.id, targetCampId)
-        }
+        onExportCurrentCharacter={() => {
+          if (character) handleExportCharacter(character);
+        }}
+        onAssignCurrentToCampaign={(targetCampId) => {
+          if (character) void handleAssignCharacterToCampaign(character.id, targetCampId);
+        }}
         onSave={handleSave}
         onReload={handleReload}
         onDelete={handleDelete}
@@ -5413,7 +5627,7 @@ export default function App() {
           <div className="mx-auto max-w-[1640px] space-y-2 px-3 py-2.5 sm:px-5">
             {incomingTransfers.map((rec) => {
               const fromUser = rec.data.pendingTransfer?.fromUsername ?? 'Unknown';
-              const isViewingThis = showingSheet && character.id === rec.id;
+              const isViewingThis = showingSheet && character?.id === rec.id;
               return (
                 <div
                   key={`transfer-${rec.id}`}
@@ -5473,6 +5687,11 @@ export default function App() {
           {renderCharacterWorkspace(isReadOnlySheet)}
         </main>
       ) : activeCampaign ? (
+        !compendium ? (
+          <main className="mx-auto max-w-[1640px] px-3 py-4 sm:px-5 sm:py-5">
+            {renderCompendiumGate('Loading rules compendium…')}
+          </main>
+        ) : (
         <Suspense
           fallback={
             <div className="mx-auto max-w-[1640px] px-3 py-10 sm:px-5">
@@ -5525,6 +5744,7 @@ export default function App() {
             onSaveSharedData={handleSaveCampaignSharedData}
             onRemoveMember={handleRemoveCampaignMember}
             onRegenerateJoinCode={handleRegenerateJoinCode}
+            onRestoreCampaignBackup={handleRestoreCampaignBackup}
             onDeleteCampaign={handleDeleteCampaign}
             onLeaveCampaign={handleLeaveCampaign}
             onCreateCharacterInCampaign={handleCreateCharacterInCampaign}
@@ -5548,6 +5768,7 @@ export default function App() {
             sheetSlot={campaignSubTab === 'sheet' ? renderCharacterWorkspace(isReadOnlySheet) : null}
           />
         </Suspense>
+        )
       ) : (
         <CampaignHub
           campaigns={visibleCampaigns}
@@ -5558,6 +5779,7 @@ export default function App() {
           onDismissError={() => setCampaignError(null)}
           onCreateCampaign={handleCreateCampaign}
           onJoinCampaign={handleJoinCampaign}
+          onImportCampaignBackup={handleImportCampaignBackup}
           onOpenCampaign={(campId) => {
             setCampaignError(null);
             setActiveCampaignId(campId);
@@ -5566,19 +5788,44 @@ export default function App() {
         />
       )}
 
-      {quickSearchOpen && (
-        <Suspense fallback={null}>
-          <CompendiumSearchModal
-            open={quickSearchOpen}
-            onClose={() => setQuickSearchOpen(false)}
-            compendium={compendium}
-            ruleset={character.ruleset}
-            allowedSources={
-              activeCampaign?.allowed_sources ?? activeCharacterCampaign?.allowed_sources ?? null
-            }
-          />
-        </Suspense>
-      )}
+      {quickSearchOpen &&
+        (compendium ? (
+          <Suspense fallback={null}>
+            <CompendiumSearchModal
+              open={quickSearchOpen}
+              onClose={() => setQuickSearchOpen(false)}
+              compendium={compendium}
+              ruleset={character?.ruleset ?? '2024'}
+              allowedSources={
+                activeCampaign?.allowed_sources ?? activeCharacterCampaign?.allowed_sources ?? null
+              }
+            />
+          </Suspense>
+        ) : (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-[2px] sm:p-4"
+            onClick={() => setQuickSearchOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Loading rules compendium"
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-950 p-4 shadow-2xl sm:max-w-md"
+            >
+              {renderCompendiumGate('Loading rules compendium…')}
+              <div className="mt-2 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setQuickSearchOpen(false)}
+                  className="rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
     </div>
   );
 }

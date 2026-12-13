@@ -78,6 +78,20 @@ import {
   parseImportedCharacterJson,
   sanitizeCharacterFilename,
 } from './exportImport';
+import {
+  CAMPAIGN_BACKUP_FORMAT,
+  CAMPAIGN_BACKUP_VERSION,
+  buildCampaignBackupBundle,
+  parseCampaignBackupJson,
+  prepareImportedCampaign,
+  prepareRestoredSharedData,
+  sanitizeCampaignBackupFilename,
+} from './campaignBackup';
+import {
+  getCompendiumSnapshot,
+  loadCompendiumData,
+  resetCompendiumLoaderForTests,
+} from '../data/loader';
 import { normalizeCharacterState } from './normalizer';
 import {
   duplicateEncounterPreset,
@@ -2695,5 +2709,232 @@ describe('Campaign & Character Supabase Persistence Safeguards', () => {
         hasUnsavedLocalEdits: true,
       })
     ).toBe('flush_local');
+  });
+
+  it('deduplicates concurrent loadCompendiumData calls and recovers cleanly on retry after transient failure', async () => {
+    resetCompendiumLoaderForTests();
+    const originalFetch = globalThis.fetch;
+
+    try {
+      let shouldFail = true;
+      const fetchSpy = vi.fn(async (url: string) => {
+        if (shouldFail) {
+          return { ok: false, status: 503, json: async () => ({}) } as Response;
+        }
+        if (url.endsWith('/manifest.json')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              generatedAt: '2026-12-13T00:00:00.000Z',
+              sourceType: '5etools-src',
+              counts: { classes: 0, races: 0, backgrounds: 0, feats: 0, spells: 0, optionalFeatures: 0, items: 0 },
+              sourceLabels: { XPHB: "Player's Handbook (2024)" },
+              sources2024: ['XPHB'],
+            }),
+          } as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [],
+        } as Response;
+      });
+      vi.stubGlobal('fetch', fetchSpy);
+
+      // Two concurrent calls share one in-flight fetch (9 split files total, NOT 18) and reject cleanly
+      const [r1, r2] = await Promise.allSettled([loadCompendiumData(), loadCompendiumData()]);
+      expect(r1.status).toBe('rejected');
+      expect(r2.status).toBe('rejected');
+      expect(fetchSpy).toHaveBeenCalledTimes(9);
+      expect(getCompendiumSnapshot().status).toBe('error');
+      expect(getCompendiumSnapshot().data).toBeNull();
+
+      // Retry after transient failure succeeds and deduplicates concurrent callers
+      shouldFail = false;
+      const [ok1, ok2] = await Promise.all([loadCompendiumData(), loadCompendiumData()]);
+      expect(ok1).toBe(ok2);
+      expect(fetchSpy).toHaveBeenCalledTimes(18);
+      expect(getCompendiumSnapshot().status).toBe('ready');
+      expect(getCompendiumSnapshot().data).toBe(ok1);
+
+      // Cached result returns immediately with zero additional fetches
+      const ok3 = await loadCompendiumData();
+      expect(ok3).toBe(ok1);
+      expect(fetchSpy).toHaveBeenCalledTimes(18);
+    } finally {
+      vi.stubGlobal('fetch', originalFetch);
+      resetCompendiumLoaderForTests();
+    }
+  });
+
+  it('exports portable campaign backups without sensitive fields, rejects invalid JSON, sanitizes payloads, and remaps IDs on import', () => {
+    const campaign = {
+      id: 'camp-secret-uuid',
+      name: 'Curse of Strahd!!',
+      join_code: 'LIVE99',
+      dm_username: 'secret_dm',
+      editor_usernames: ['co_dm'],
+      member_usernames: ['player_one'],
+      allowed_sources: ['XPHB', 'MM'],
+      shared_data: {
+        ...createEmptySharedData(),
+        dmNotes: 'Meet at Blood of the Vine.',
+        partyStash: [{ id: 'loot-1', name: 'Sunsword Hilt', quantity: 1, notes: 'Glowing' }],
+        companions: [
+          {
+            id: 'comp-1',
+            name: 'Ireena',
+            ac: 14,
+            maxHp: 22,
+            currentHp: 18,
+            tempHp: 0,
+            visibleToPlayers: true,
+          },
+        ],
+        encounterPresets: [
+          {
+            id: 'preset-1',
+            name: 'Wolf Pack',
+            combatants: [{ name: 'Dire Wolf', count: 2, maxHp: 37, ac: 14 }],
+          },
+        ],
+      },
+      initiative_state: {
+        round: 2,
+        activeIndex: 0,
+        visibleToPlayers: true,
+        combatants: [
+          {
+            id: 'comb-pc-1',
+            name: 'Lyra',
+            initiative: 17,
+            type: 'pc' as const,
+            isPc: true,
+            characterId: 'old-char-1',
+            maxHp: 24,
+            currentHp: 20,
+            ac: 16,
+            conditions: [],
+          },
+          {
+            id: 'comb-m-1',
+            name: 'Strahd Zombie',
+            initiative: 8,
+            type: 'monster' as const,
+            isPc: false,
+            maxHp: 30,
+            currentHp: 30,
+            ac: 8,
+            conditions: [],
+          },
+        ],
+      },
+      created_at: '2026-12-01T00:00:00.000Z',
+      updated_at: '2026-12-12T00:00:00.000Z',
+    };
+
+    const charRec: StoredCharacterRecord = {
+      id: 'old-char-1',
+      name: 'Lyra',
+      campaign_id: 'camp-secret-uuid',
+      username: 'player_one',
+      editor_usernames: ['co_dm'],
+      updated_at: '2026-12-12T00:00:00.000Z',
+      data: makeTestCharacter({
+        id: 'old-char-1',
+        name: 'Lyra',
+        campaignId: 'camp-secret-uuid',
+        ownerUsername: 'player_one',
+        editorUsernames: ['co_dm'],
+        pendingTransfer: {
+          fromUsername: 'player_one',
+          toUsername: 'other_user',
+          requestedAt: '2026-12-12T00:00:00.000Z',
+        },
+      }),
+    };
+
+    // Filename formatting
+    expect(sanitizeCampaignBackupFilename('Curse of Strahd!!', new Date(2026, 11, 12))).toBe(
+      'curse-of-strahd-backup-2026-12-12.json'
+    );
+
+    // Build portable bundle and confirm sensitive/environment fields are stripped
+    const bundle = buildCampaignBackupBundle(campaign, [charRec], { includeCharacters: true });
+    expect(bundle.format).toBe(CAMPAIGN_BACKUP_FORMAT);
+    expect(bundle.version).toBe(CAMPAIGN_BACKUP_VERSION);
+    expect('id' in bundle.campaign).toBe(false);
+    expect('join_code' in bundle.campaign).toBe(false);
+    expect('dm_username' in bundle.campaign).toBe(false);
+    expect('editor_usernames' in bundle.campaign).toBe(false);
+    expect('member_usernames' in bundle.campaign).toBe(false);
+    expect(bundle.characters).toHaveLength(1);
+    expect(bundle.characters![0].data.ownerUsername).toBeNull();
+    expect(bundle.characters![0].data.editorUsernames).toEqual([]);
+    expect(bundle.characters![0].data.pendingTransfer).toBeNull();
+    expect(bundle.characters![0].data.campaignId).toBeNull();
+
+    // Validation rejects empty, corrupt, unrecognized format, wrong version, and missing name
+    expect('error' in parseCampaignBackupJson('')).toBe(true);
+    expect('error' in parseCampaignBackupJson('{not json')).toBe(true);
+    expect('error' in parseCampaignBackupJson(JSON.stringify({ format: 'wrong', version: 1 }))).toBe(true);
+    expect(
+      'error' in
+        parseCampaignBackupJson(
+          JSON.stringify({ format: CAMPAIGN_BACKUP_FORMAT, version: 99, campaign: { name: 'X' } })
+        )
+    ).toBe(true);
+    expect(
+      'error' in
+        parseCampaignBackupJson(
+          JSON.stringify({ format: CAMPAIGN_BACKUP_FORMAT, version: 1, campaign: { name: '   ' } })
+        )
+    ).toBe(true);
+
+    // Parse & sanitize malformed values
+    const tampered = JSON.parse(JSON.stringify(bundle));
+    tampered.campaign.shared_data.encounterPresets[0].combatants[0].count = 999; // clamps to 20
+    const parsed = parseCampaignBackupJson(JSON.stringify(tampered));
+    expect('backup' in parsed).toBe(true);
+    if (!('backup' in parsed)) return;
+
+    expect(parsed.backup.sharedData.encounterPresets?.[0].combatants[0].count).toBe(20);
+    expect(parsed.backup.summary).toEqual({
+      encounterPresetCount: 1,
+      sharedNoteCount: 1,
+      lootCount: 1,
+      companionCount: 1,
+      initiativeCombatantCount: 2,
+      characterCount: 1,
+    });
+
+    // Import WITH characters -> fresh character UUID & remapped initiative characterId
+    const importedWithChars = prepareImportedCampaign(parsed.backup, {
+      campaignName: 'Strahd Imported',
+      currentUsername: 'new_dm',
+      includeCharacters: true,
+    });
+    expect(importedWithChars.campaignName).toBe('Strahd Imported');
+    expect(importedWithChars.characters).toHaveLength(1);
+    const newCharId = importedWithChars.characters[0].id;
+    expect(newCharId).not.toBe('old-char-1');
+    expect(importedWithChars.characters[0].ownerUsername).toBe('new_dm');
+    expect(importedWithChars.initiativeState.combatants[0].characterId).toBe(newCharId);
+
+    // Import WITHOUT characters -> stale characterId cleared safely
+    const importedNoChars = prepareImportedCampaign(parsed.backup, {
+      campaignName: 'Strahd Clean',
+      currentUsername: 'new_dm',
+      includeCharacters: false,
+    });
+    expect(importedNoChars.characters).toHaveLength(0);
+    expect(importedNoChars.initiativeState.combatants[0].characterId).toBeUndefined();
+
+    // Restore into active campaign -> clears unmatched characterId while preserving live match
+    const restoredEmptyParty = prepareRestoredSharedData(parsed.backup, []);
+    expect(restoredEmptyParty.initiativeState.combatants[0].characterId).toBeUndefined();
+    const restoredMatchingParty = prepareRestoredSharedData(parsed.backup, [charRec]);
+    expect(restoredMatchingParty.initiativeState.combatants[0].characterId).toBe('old-char-1');
   });
 });

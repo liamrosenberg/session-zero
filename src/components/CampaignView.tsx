@@ -30,6 +30,12 @@ import type {
 import type { CompendiumData } from '../types/compendium';
 import type { CharacterSheet, CharacterState } from '../types/character';
 import {
+  downloadCampaignBackupJson,
+  MAX_CAMPAIGN_BACKUP_BYTES,
+  parseCampaignBackupJson,
+  type ParsedCampaignBackup,
+} from '../persistence/campaignBackup';
+import {
   collectAvailableSources,
   getCoreSourcesForRuleset,
   getEditionSources,
@@ -107,6 +113,7 @@ interface CampaignViewProps {
   ) => Promise<boolean>;
   onRemoveMember: (username: string, detachCharacters: boolean) => Promise<boolean>;
   onRegenerateJoinCode: () => Promise<boolean>;
+  onRestoreCampaignBackup?: (backup: ParsedCampaignBackup) => Promise<boolean>;
   onDeleteCampaign: () => Promise<void>;
   onLeaveCampaign: () => void;
   onCreateCharacterInCampaign: () => void;
@@ -145,6 +152,7 @@ export function CampaignView({
   onSaveSharedData,
   onRemoveMember,
   onRegenerateJoinCode,
+  onRestoreCampaignBackup,
   onDeleteCampaign,
   onLeaveCampaign,
   onCreateCharacterInCampaign,
@@ -175,6 +183,12 @@ export function CampaignView({
   const sourcesSaveSeqRef = useRef(0);
   const sourcesSavedTimerRef = useRef<number | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const restoreBackupInputRef = useRef<HTMLInputElement>(null);
+  const [exportIncludeCharacters, setExportIncludeCharacters] = useState(true);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [pendingRestoreBackup, setPendingRestoreBackup] = useState<ParsedCampaignBackup | null>(
+    null
+  );
 
   const primaryDm = isPrimaryDm(campaign, currentUsername);
   const editorRole = isCampaignEditor(campaign, currentUsername);
@@ -291,6 +305,11 @@ export function CampaignView({
         sheet: getCachedRosterSheet(record.data, compendium),
       }));
   }, [allCharacters, campaign.id, compendium]);
+
+  const campaignCharacters = useMemo(
+    () => rosterEntries.map((entry) => entry.record),
+    [rosterEntries]
+  );
 
   // All campaign members (excluding primary DM) from member_usernames, editor_usernames,
   // character owners, AND character.editor_usernames (players shared onto campaign characters)
@@ -921,6 +940,161 @@ export function CampaignView({
                       </button>
                     </div>
                   </div>
+                </div>
+
+                {/* 4. Campaign Backup & Restore (DM Only) */}
+                <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3 print:hidden">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h4 className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                        Backup &amp; Restore
+                      </h4>
+                      <p className="mt-0.5 text-[11px] text-zinc-500">
+                        Export a portable JSON backup of encounter presets, shared notes, loot,
+                        companions, initiative, and optional party character snapshots.
+                      </p>
+                    </div>
+                    {backupNotice && (
+                      <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-[10px] text-zinc-200">
+                        {backupNotice}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] text-zinc-300">
+                      <input
+                        type="checkbox"
+                        checked={exportIncludeCharacters}
+                        onChange={(e) => setExportIncludeCharacters(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-zinc-100"
+                      />
+                      <span>
+                        Include party character snapshots ({campaignCharacters.length})
+                      </span>
+                    </label>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          const { filename } = downloadCampaignBackupJson(
+                            campaign,
+                            campaignCharacters,
+                            { includeCharacters: exportIncludeCharacters }
+                          );
+                          setBackupNotice(`Exported ${filename}`);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                      >
+                        <Download className="h-3 w-3" />
+                        Export Campaign JSON
+                      </button>
+
+                      {onRestoreCampaignBackup && (
+                        <>
+                          <input
+                            ref={restoreBackupInputRef}
+                            type="file"
+                            accept=".json,application/json"
+                            aria-label="Restore shared data from campaign backup JSON"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!f) return;
+                              setBackupNotice(null);
+                              if (f.size > MAX_CAMPAIGN_BACKUP_BYTES) {
+                                setBackupNotice('Restore failed: file exceeds 10 MB limit.');
+                                return;
+                              }
+                              try {
+                                const text = await f.text();
+                                const parsed = parseCampaignBackupJson(text);
+                                if ('error' in parsed) {
+                                  setBackupNotice(parsed.error);
+                                  return;
+                                }
+                                setPendingRestoreBackup(parsed.backup);
+                              } catch {
+                                setBackupNotice('Restore failed: could not read file.');
+                              }
+                            }}
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => restoreBackupInputRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
+                          >
+                            <Upload className="h-3 w-3" />
+                            Restore Shared Data
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {pendingRestoreBackup && onRestoreCampaignBackup && (
+                    <div className="mt-3 rounded-lg border border-zinc-600 bg-zinc-950/90 p-3 text-xs">
+                      <div className="font-medium text-zinc-100">
+                        Confirm Restore from &ldquo;{pendingRestoreBackup.campaignName}&rdquo;
+                      </div>
+                      <p className="mt-1 text-[11px] text-zinc-400">
+                        Replaces this campaign&apos;s shared data and initiative state with{' '}
+                        <strong className="text-zinc-200">
+                          {pendingRestoreBackup.summary.encounterPresetCount} preset
+                          {pendingRestoreBackup.summary.encounterPresetCount === 1 ? '' : 's'}
+                        </strong>
+                        ,{' '}
+                        <strong className="text-zinc-200">
+                          {pendingRestoreBackup.summary.sharedNoteCount} note
+                          {pendingRestoreBackup.summary.sharedNoteCount === 1 ? '' : 's'}
+                        </strong>
+                        ,{' '}
+                        <strong className="text-zinc-200">
+                          {pendingRestoreBackup.summary.lootCount} loot item
+                          {pendingRestoreBackup.summary.lootCount === 1 ? '' : 's'}
+                        </strong>
+                        ,{' '}
+                        <strong className="text-zinc-200">
+                          {pendingRestoreBackup.summary.companionCount} companion
+                          {pendingRestoreBackup.summary.companionCount === 1 ? '' : 's'}
+                        </strong>
+                        , and{' '}
+                        <strong className="text-zinc-200">
+                          {pendingRestoreBackup.summary.initiativeCombatantCount} initiative row
+                          {pendingRestoreBackup.summary.initiativeCombatantCount === 1 ? '' : 's'}
+                        </strong>
+                        . Existing player membership and character ownership will not be changed.
+                      </p>
+                      <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setPendingRestoreBackup(null)}
+                          className="rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            const ok = await onRestoreCampaignBackup(pendingRestoreBackup);
+                            if (ok) {
+                              setPendingRestoreBackup(null);
+                              setBackupNotice('Shared data restored');
+                            }
+                          }}
+                          className="rounded-md bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                        >
+                          Confirm Restore
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </>
             )}

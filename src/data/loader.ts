@@ -11,8 +11,53 @@ import type {
 } from '../types/compendium';
 import { registerManifestSourceLabels } from './sources';
 
+export type CompendiumLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+export interface CompendiumLoadSnapshot {
+  status: CompendiumLoadStatus;
+  data: CompendiumData | null;
+  error: string | null;
+}
+
 let cachedCompendium: CompendiumData | null = null;
 let inFlightLoad: Promise<CompendiumData> | null = null;
+let loadStatus: CompendiumLoadStatus = 'idle';
+let lastLoadError: string | null = null;
+const loadListeners = new Set<() => void>();
+
+function notifyCompendiumLoadListeners(): void {
+  for (const listener of loadListeners) {
+    try {
+      listener();
+    } catch {
+      // ignore subscriber errors
+    }
+  }
+}
+
+export function getCompendiumSnapshot(): CompendiumLoadSnapshot {
+  return {
+    status: loadStatus,
+    data: cachedCompendium,
+    error: lastLoadError,
+  };
+}
+
+export function subscribeToCompendiumLoad(listener: () => void): () => void {
+  loadListeners.add(listener);
+  return () => {
+    loadListeners.delete(listener);
+  };
+}
+
+/** Test-only helper to clear singleton loader cache/state between Vitest cases. */
+export function resetCompendiumLoaderForTests(): void {
+  cachedCompendium = null;
+  inFlightLoad = null;
+  loadStatus = 'idle';
+  lastLoadError = null;
+  loadListeners.clear();
+}
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -38,10 +83,14 @@ async function fetchOptionalJson<T>(url: string, fallback: T): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-/** Load the split static JSON files from `public/data/` in parallel */
+/** Load the split static JSON files from `public/data/` in parallel (deduplicated singleton with clean retry on failure) */
 export async function loadCompendiumData(): Promise<CompendiumData> {
   if (cachedCompendium) return cachedCompendium;
   if (inFlightLoad) return inFlightLoad;
+
+  loadStatus = 'loading';
+  lastLoadError = null;
+  notifyCompendiumLoadListeners();
 
   const base = import.meta.env.BASE_URL ?? '/';
   const prefix = `${base.endsWith('/') ? base : `${base}/`}data`;
@@ -80,16 +129,27 @@ export async function loadCompendiumData(): Promise<CompendiumData> {
         items: [...items, ...magicItems],
       };
       cachedCompendium = data;
+      loadStatus = 'ready';
+      lastLoadError = null;
+      if (inFlightLoad === loadPromise) {
+        inFlightLoad = null;
+      }
+      notifyCompendiumLoadListeners();
       return data;
+    },
+    (err: unknown) => {
+      // Clear failed promise immediately so subsequent Retry calls perform a fresh fetch
+      if (inFlightLoad === loadPromise) {
+        inFlightLoad = null;
+      }
+      loadStatus = 'error';
+      lastLoadError =
+        err instanceof Error ? err.message : 'Failed to load compendium data.';
+      notifyCompendiumLoadListeners();
+      throw err;
     }
   );
 
   inFlightLoad = loadPromise;
-  loadPromise.finally(() => {
-    if (inFlightLoad === loadPromise) {
-      inFlightLoad = null;
-    }
-  });
-
   return loadPromise;
 }

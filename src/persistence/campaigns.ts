@@ -989,6 +989,124 @@ export async function createCampaign(
   return { campaign: initial, backend: 'local' };
 }
 
+/** Create a brand-new campaign pre-populated with sanitized backup data (fresh ID & join code, owned by current DM). */
+export async function createCampaignFromBackup(
+  input: {
+    name: string;
+    allowedSources: string[] | null;
+    sharedData: CampaignSharedData;
+    initiativeState: InitiativeState;
+  },
+  dmUsername: string
+): Promise<{
+  campaign: CampaignRecord | null;
+  backend: StorageBackendMode;
+  error?: string;
+}> {
+  const cleanName = input.name.trim() || 'Imported Campaign';
+  const cleanDm = dmUsername.trim() || 'DM';
+  const now = new Date().toISOString();
+  const initial: CampaignRecord = {
+    id: generateCharacterId(),
+    name: cleanName,
+    join_code: generateJoinCode(6),
+    dm_username: cleanDm,
+    editor_usernames: [],
+    member_usernames: [],
+    allowed_sources: normalizeAllowedSources(input.allowedSources),
+    shared_data: normalizeCampaignSharedData(input.sharedData),
+    initiative_state: normalizeInitiativeState(input.initiativeState),
+    created_at: now,
+    updated_at: now,
+  };
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('campaigns')
+      .insert({
+        id: initial.id,
+        name: initial.name,
+        join_code: initial.join_code,
+        dm_username: initial.dm_username,
+        editor_usernames: [],
+        member_usernames: [],
+        allowed_sources: initial.allowed_sources,
+        shared_data: initial.shared_data,
+        initiative_state: initial.initiative_state,
+      })
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      return {
+        campaign: null,
+        backend: 'supabase',
+        error: `Failed to import campaign into Supabase: ${formatSupabaseError(error)}`,
+      };
+    }
+
+    const saved = normalizeCampaignRecord(data) ?? initial;
+    upsertLocalCampaign(saved);
+    rememberJoinedCampaign(saved.id, cleanDm);
+    return { campaign: saved, backend: 'supabase' };
+  }
+
+  upsertLocalCampaign(initial);
+  rememberJoinedCampaign(initial.id, cleanDm);
+  return { campaign: initial, backend: 'local' };
+}
+
+/** DM-only restore of sanitized `shared_data` + `initiative_state` from a backup without touching membership/ownership. */
+export async function restoreCampaignBackupData(
+  campaign: CampaignRecord,
+  patch: {
+    sharedData: CampaignSharedData;
+    initiativeState: InitiativeState;
+  }
+): Promise<{
+  campaign: CampaignRecord;
+  backend: StorageBackendMode;
+  warning?: string;
+}> {
+  const now = new Date().toISOString();
+  const normalizedShared = normalizeCampaignSharedData(patch.sharedData);
+  const normalizedInit = normalizeInitiativeState(patch.initiativeState);
+  const updated: CampaignRecord = {
+    ...campaign,
+    shared_data: normalizedShared,
+    initiative_state: normalizedInit,
+    updated_at: now,
+  };
+  upsertLocalCampaign(updated);
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('campaigns')
+      .update({
+        shared_data: normalizedShared,
+        initiative_state: normalizedInit,
+        updated_at: now,
+      })
+      .eq('id', campaign.id)
+      .select('*')
+      .single();
+
+    if (!error && data) {
+      const saved = normalizeCampaignRecord(data) ?? updated;
+      upsertLocalCampaign(saved);
+      return { campaign: saved, backend: 'supabase' };
+    }
+    console.error('[Session Zero] Supabase restoreCampaignBackupData failed:', error);
+    return {
+      campaign: updated,
+      backend: 'local',
+      warning: `Restored locally, but Supabase sync failed (${error?.message ?? 'unknown'}).`,
+    };
+  }
+
+  return { campaign: updated, backend: 'local' };
+}
+
 /** Join an existing campaign by exact Join Code (case-insensitive) and persist username to `member_usernames` */
 export async function joinCampaignByCode(
   joinCode: string,

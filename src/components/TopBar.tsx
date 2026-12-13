@@ -54,7 +54,7 @@ interface TopBarProps {
   storageMode: StorageBackendMode;
   realtimeConnectionState?: RealtimeConnectionState;
   statusMessage: string | null;
-  manifest: CompendiumManifest;
+  manifest?: CompendiumManifest | null;
   onSelectCharacter: (id: string) => void;
   onCreateNew: () => void;
   onImportStandaloneCharacter: (file: File) => void;
@@ -185,10 +185,16 @@ export function TopBar({
             <div className="flex items-baseline gap-2">
               <h1 className="text-sm font-semibold tracking-tight text-zinc-100">Session Zero</h1>
               <span
-                title={`${manifest.counts.classes} classes · ${manifest.counts.races} species · ${manifest.counts.spells} spells · ${manifest.counts.feats} feats`}
+                title={
+                  manifest
+                    ? `${manifest.counts.classes} classes · ${manifest.counts.races} species · ${manifest.counts.spells} spells · ${manifest.counts.feats} feats`
+                    : 'Preloading 5e rules compendium in the background…'
+                }
                 className="hidden text-[11px] text-zinc-500 lg:inline"
               >
-                5e · {manifest.sourceType === '5etools-src' ? '5etools' : 'Starter'}
+                {manifest
+                  ? `5e · ${manifest.sourceType === '5etools-src' ? '5etools' : 'Starter'}`
+                  : '5e · Loading…'}
               </span>
             </div>
           </div>

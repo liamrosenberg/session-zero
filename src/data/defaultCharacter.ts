@@ -13,11 +13,11 @@ export function generateCharacterId(): string {
 }
 
 export function createDefaultCharacter(
-  compendium: CompendiumData,
+  compendium?: CompendiumData | null,
   ruleset: Ruleset = '2024',
   name = 'John Dungeon'
 ): CharacterState {
-  const editionClasses = compendium.classes.filter((c) => c.edition === ruleset);
+  const editionClasses = (compendium?.classes ?? []).filter((c) => c.edition === ruleset);
   const preferredClass =
     editionClasses.find((c) => c.name.toLowerCase() === 'fighter') ?? editionClasses[0];
 
