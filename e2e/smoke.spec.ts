@@ -731,6 +731,23 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     await expect(page.getByRole('heading', { name: 'Features', exact: true })).toBeVisible();
 
     // Verify ink-friendly white canvas, zero dark container backgrounds, readable section dividers & fast block layout
+    await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(page.locator('#root')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(page.locator('.print-app-shell')).toHaveCSS(
+      'background-color',
+      'rgb(255, 255, 255)'
+    );
+    await expect(page.locator('.print-app-shell')).toHaveCSS('display', 'block');
+    await expect(page.locator('.sheet-print-root')).toHaveCSS(
+      'background-color',
+      'rgb(255, 255, 255)'
+    );
+    await expect(page.locator('.sheet-print-root')).toHaveCSS('display', 'block');
+    await expect(
+      page.locator('header[aria-label="Printable character header"] h1')
+    ).toHaveCSS('color', 'rgb(17, 17, 17)');
+
     const printMetrics = await page.evaluate(() => {
       const parseRgba = (color: string): [number, number, number, number] | null => {
         const m = color.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
@@ -849,79 +866,60 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
 
     // Switch to Obsidian Dark Mode, verify tokens/grain/button contrast, and verify @media print STILL prints pure white ink-on-paper
     await page.getByRole('button', { name: 'Switch to dark mode' }).click();
-    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
     // Toggle Heroic Inspiration active so both solid-ink (Level Up) and solid-accent (Heroic Inspiration) buttons are checked
     const inspirationBtn = page.getByRole('button', { name: 'Heroic Inspiration' });
     await inspirationBtn.click();
 
-    const darkTokensCheck = await page.evaluate(() => {
-      const rootStyle = window.getComputedStyle(document.documentElement);
-      const grain = document.querySelector('.folio-grain');
-      const levelUpBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Level Up')
-      );
-      const heroBtn = Array.from(document.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Heroic Inspiration')
-      );
-      return {
-        desk: rootStyle.getPropertyValue('--folio-desk').trim().toLowerCase(),
-        paper: rootStyle.getPropertyValue('--folio-paper').trim().toLowerCase(),
-        ink: rootStyle.getPropertyValue('--folio-ink').trim().toLowerCase(),
-        accent: rootStyle.getPropertyValue('--folio-accent').trim().toLowerCase(),
-        brass: rootStyle.getPropertyValue('--folio-brass').trim().toLowerCase(),
-        bodyBg: window.getComputedStyle(document.body).backgroundColor,
-        grainOpacity: grain ? window.getComputedStyle(grain).opacity : null,
-        levelUpBg: levelUpBtn ? window.getComputedStyle(levelUpBtn).backgroundColor : null,
-        levelUpColor: levelUpBtn ? window.getComputedStyle(levelUpBtn).color : null,
-        heroBg: heroBtn ? window.getComputedStyle(heroBtn).backgroundColor : null,
-        heroColor: heroBtn ? window.getComputedStyle(heroBtn).color : null,
-      };
-    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const rootStyle = window.getComputedStyle(document.documentElement);
+          return {
+            desk: rootStyle.getPropertyValue('--folio-desk').trim().toLowerCase(),
+            paper: rootStyle.getPropertyValue('--folio-paper').trim().toLowerCase(),
+            ink: rootStyle.getPropertyValue('--folio-ink').trim().toLowerCase(),
+            accent: rootStyle.getPropertyValue('--folio-accent').trim().toLowerCase(),
+            brass: rootStyle.getPropertyValue('--folio-brass').trim().toLowerCase(),
+          };
+        })
+      )
+      .toEqual({
+        desk: '#161616',
+        paper: '#1c1c1c',
+        ink: '#dadada',
+        accent: '#fb464c',
+        brass: '#e9973f',
+      });
 
-    expect(darkTokensCheck.desk).toBe('#161616');
-    expect(darkTokensCheck.paper).toBe('#1c1c1c');
-    expect(darkTokensCheck.ink).toBe('#dadada');
-    expect(darkTokensCheck.accent).toBe('#fb464c');
-    expect(darkTokensCheck.brass).toBe('#e9973f');
-    expect(darkTokensCheck.bodyBg).toBe('rgb(22, 22, 22)');
-    expect(darkTokensCheck.grainOpacity).toBe('0');
-    expect(darkTokensCheck.levelUpBg).toBe('rgb(218, 218, 218)');
-    expect(darkTokensCheck.levelUpColor).toBe('rgb(28, 28, 28)');
-    expect(darkTokensCheck.heroBg).toBe('rgb(251, 70, 76)');
-    expect(darkTokensCheck.heroColor).toBe('rgb(28, 28, 28)');
+    // Use Playwright auto-retrying toHaveCSS assertions so Tailwind transition-colors (150ms) settle cleanly on CI
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(22, 22, 22)');
+    await expect(page.locator('.folio-grain')).toHaveCSS('opacity', '0');
+
+    const levelUpBtn = page.getByRole('button', { name: 'Level Up' });
+    await expect(levelUpBtn).toHaveCSS('background-color', 'rgb(218, 218, 218)');
+    await expect(levelUpBtn).toHaveCSS('color', 'rgb(28, 28, 28)');
+
+    await expect(inspirationBtn).toHaveCSS('background-color', 'rgb(251, 70, 76)');
+    await expect(inspirationBtn).toHaveCSS('color', 'rgb(28, 28, 28)');
 
     // Open Level-Up modal in Dark Mode and verify elevated dark charcoal surface (#282828)
-    await page.getByRole('button', { name: 'Level Up' }).click();
-    await expect(page.getByRole('dialog', { name: /Level Up/i })).toBeVisible();
-    const modalDarkCheck = await page.evaluate(() => {
-      const dlg = document.querySelector('[role="dialog"]');
-      return dlg ? window.getComputedStyle(dlg).backgroundColor : null;
-    });
-    expect(modalDarkCheck).toBe('rgb(40, 40, 40)');
+    await levelUpBtn.click();
+    const levelUpDialog = page.getByRole('dialog', { name: /Level Up/i });
+    await expect(levelUpDialog).toBeVisible();
+    await expect(levelUpDialog).toHaveCSS('background-color', 'rgb(40, 40, 40)');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: /Level Up/i })).toBeHidden();
+    await expect(levelUpDialog).toBeHidden();
 
     // Verify Edit Mode active ruleset segment ('2024') has dark #1C1C1C text on #DADADA fill in Dark Mode
     await page
       .getByRole('group', { name: 'Character sheet mode' })
       .getByRole('button', { name: /^Edit$/i })
       .click();
-    const editActiveBtnCheck = await page.evaluate(() => {
-      const btn = Array.from(document.querySelectorAll('button')).find(
-        (b) => b.textContent?.trim() === '2024'
-      );
-      return btn
-        ? {
-            bg: window.getComputedStyle(btn).backgroundColor,
-            color: window.getComputedStyle(btn).color,
-          }
-        : null;
-    });
-    expect(editActiveBtnCheck).toEqual({
-      bg: 'rgb(218, 218, 218)',
-      color: 'rgb(28, 28, 28)',
-    });
+    const ruleset2024Btn = page.getByRole('button', { name: '2024', exact: true });
+    await expect(ruleset2024Btn).toHaveCSS('background-color', 'rgb(218, 218, 218)');
+    await expect(ruleset2024Btn).toHaveCSS('color', 'rgb(28, 28, 28)');
     await page
       .getByRole('group', { name: 'Character sheet mode' })
       .getByRole('button', { name: /^Play$/i })
@@ -932,41 +930,45 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     });
     await page.emulateMedia({ media: 'print' });
 
-    const darkPrintCheck = await page.evaluate(() => {
-      const parseRgba = (color: string): [number, number, number, number] | null => {
-        const m = color.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
-        if (!m) return null;
-        return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
-      };
-      const darkOffenders: string[] = [];
-      for (const el of document.querySelectorAll('body *')) {
-        if (!(el instanceof HTMLElement)) continue;
-        if (el.classList.contains('print-pip-filled')) continue;
-        const cs = window.getComputedStyle(el);
-        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) continue;
-        const rgba = parseRgba(cs.backgroundColor);
-        if (rgba && rgba[3] > 0.05 && (rgba[0] < 220 || rgba[1] < 220 || rgba[2] < 220)) {
-          darkOffenders.push(`${el.tagName}:${cs.backgroundColor}`);
-        }
-      }
-      return {
-        theme: document.documentElement.dataset.theme,
-        htmlBg: window.getComputedStyle(document.documentElement).backgroundColor,
-        bodyBg: window.getComputedStyle(document.body).backgroundColor,
-        appShellBg: window.getComputedStyle(document.querySelector('.print-app-shell')!).backgroundColor,
-        sheetRootBg: window.getComputedStyle(document.querySelector('.sheet-print-root')!).backgroundColor,
-        darkOffenders,
-      };
-    });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(page.locator('.print-app-shell')).toHaveCSS(
+      'background-color',
+      'rgb(255, 255, 255)'
+    );
+    await expect(page.locator('.sheet-print-root')).toHaveCSS(
+      'background-color',
+      'rgb(255, 255, 255)'
+    );
 
-    expect(darkPrintCheck.theme).toBe('dark');
-    expect(darkPrintCheck.htmlBg).toBe('rgb(255, 255, 255)');
-    expect(darkPrintCheck.bodyBg).toBe('rgb(255, 255, 255)');
-    expect(darkPrintCheck.appShellBg).toBe('rgb(255, 255, 255)');
-    expect(darkPrintCheck.sheetRootBg).toBe('rgb(255, 255, 255)');
-    expect(darkPrintCheck.darkOffenders).toEqual([]);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const parseRgba = (color: string): [number, number, number, number] | null => {
+            const m = color.match(
+              /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/
+            );
+            if (!m) return null;
+            return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+          };
+          const darkOffenders: string[] = [];
+          for (const el of document.querySelectorAll('body *')) {
+            if (!(el instanceof HTMLElement)) continue;
+            if (el.classList.contains('print-pip-filled')) continue;
+            const cs = window.getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+            const rect = el.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) continue;
+            const rgba = parseRgba(cs.backgroundColor);
+            if (rgba && rgba[3] > 0.05 && (rgba[0] < 220 || rgba[1] < 220 || rgba[2] < 220)) {
+              darkOffenders.push(`${el.tagName}:${cs.backgroundColor}`);
+            }
+          }
+          return darkOffenders;
+        })
+      )
+      .toEqual([]);
 
     // Restore screen media, verify dark theme survives page.reload(), and toggle cleanly back to light
     await page.emulateMedia({ media: 'screen' });
@@ -984,11 +986,11 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     await expect(page.getByRole('button', { name: 'Switch to light mode' })).toBeVisible({
       timeout: 15_000,
     });
-    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
     await page.getByRole('button', { name: 'Switch to light mode' }).click();
     await expect(page.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('light');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   });
 
   test('11. Full Campaign Backup Export & Import preserves Encounter Presets and Shared Data across reload', async ({
