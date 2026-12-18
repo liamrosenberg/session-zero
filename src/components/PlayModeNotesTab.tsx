@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, Check, Compass, ScrollText, Users } from 'lucide-react';
 import type { CharacterRpNotes } from '../types/character';
+import { FolioSectionRule } from './ui/FolioPrimitives';
 
 interface PlayModeNotesTabProps {
   characterId?: string;
@@ -105,20 +106,23 @@ export function PlayModeNotesTab({
     }, NOTES_DEBOUNCE_MS);
   };
 
-  const cardClass = embedded
-    ? 'rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3'
-    : 'rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4';
+  const sectionClass = embedded
+    ? 'rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3 text-[var(--folio-ink)]'
+    : 'space-y-2';
+
+  const textareaClass =
+    'folio-pencil-box w-full resize-y p-3 text-xs leading-relaxed text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none transition-colors focus:border-[var(--folio-rule-strong)] read-only:cursor-default read-only:opacity-85 print:hidden';
 
   const statusBadge = (
-    <span className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 font-mono text-[10px] text-zinc-400">
+    <span className="font-folio-mono inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2 py-0.5 text-[10px] text-[var(--folio-ink-muted)]">
       {readOnly ? (
         'Read-only'
       ) : hasPendingDraft || autoSaveStatus === 'saving' ? (
         'Auto-saving...'
       ) : autoSaveStatus === 'saved' ? (
         <>
-          <Check className="h-3 w-3 text-zinc-200" />
-          <span className="text-zinc-200">Auto-saved</span>
+          <Check className="h-3 w-3 text-[var(--folio-ink)]" />
+          <span className="text-[var(--folio-ink)]">Auto-saved</span>
         </>
       ) : (
         'Auto-saves as you type'
@@ -142,43 +146,39 @@ export function PlayModeNotesTab({
 
   return (
     <div
-      className={`${embedded ? 'space-y-3' : 'space-y-4'} ${
+      className={`${embedded ? 'space-y-3' : 'space-y-5'} ${
         !hasAnyNotesContent ? 'print:hidden' : ''
       }`}
     >
       {/* Header & Auto-Save Indicator */}
       {embedded ? (
         <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-          <p className="text-[11px] text-zinc-500">
+          <p className="text-[11px] italic text-[var(--folio-ink-muted)]">
             Track personality, appearance, backstory, quests, and session notes.
           </p>
           {statusBadge}
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3 print:hidden">
-          <div className="flex items-center gap-2">
-            <ScrollText className="h-4 w-4 text-zinc-400" />
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-zinc-200">
-                Notes &amp; Roleplay
-              </h3>
-              <p className="text-[11px] text-zinc-500">
-                Track session events, NPCs, quests, and character roleplay details.
-              </p>
-            </div>
-          </div>
-
-          {statusBadge}
-        </div>
+        <FolioSectionRule
+          as="h3"
+          title={
+            <span className="inline-flex items-center gap-1.5">
+              <ScrollText className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              Notes &amp; Roleplay
+            </span>
+          }
+          subtitle="Session events, NPCs, quests, and character details"
+          rightSlot={<div className="print:hidden">{statusBadge}</div>}
+        />
       )}
 
       {/* Session Scratchpad */}
-      <div className={`${cardClass} ${!draft.sessionScratchpad.trim() ? 'print:hidden' : ''}`}>
+      <div className={`${sectionClass} ${!draft.sessionScratchpad.trim() ? 'print:hidden' : ''}`}>
         <label
           htmlFor="rp-session-scratchpad"
-          className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400"
+          className="font-folio-mono mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]"
         >
-          <ScrollText className="h-3.5 w-3.5 text-zinc-500" />
+          <ScrollText className="h-3.5 w-3.5 text-[var(--folio-ink-faint)]" />
           Session Scratchpad
         </label>
         <textarea
@@ -193,10 +193,10 @@ export function PlayModeNotesTab({
               ? 'No session notes recorded.'
               : 'Jot down clues, loot splits, tavern rumors, and session recaps...'
           }
-          className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
+          className={textareaClass}
         />
         {draft.sessionScratchpad.trim() && (
-          <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+          <div className="hidden whitespace-pre-wrap text-xs leading-snug text-[var(--folio-ink)] print:block">
             {draft.sessionScratchpad}
           </div>
         )}
@@ -205,15 +205,15 @@ export function PlayModeNotesTab({
       {/* Active Quests & NPCs / Factions */}
       <div
         className={`${
-          embedded ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-4 lg:grid-cols-2'
+          embedded ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-5 lg:grid-cols-2'
         } ${!draft.activeQuests.trim() && !draft.npcsAndFactions.trim() ? 'print:hidden' : ''}`}
       >
-        <div className={`${cardClass} ${!draft.activeQuests.trim() ? 'print:hidden' : ''}`}>
+        <div className={`${sectionClass} ${!draft.activeQuests.trim() ? 'print:hidden' : ''}`}>
           <label
             htmlFor="rp-active-quests"
-            className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400"
+            className="font-folio-mono mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]"
           >
-            <Compass className="h-3.5 w-3.5 text-zinc-500" />
+            <Compass className="h-3.5 w-3.5 text-[var(--folio-ink-faint)]" />
             Active Quests
           </label>
           <textarea
@@ -228,21 +228,21 @@ export function PlayModeNotesTab({
                 ? 'No active quests recorded.'
                 : 'Current objectives, mysteries, leads, and promised rewards...'
             }
-            className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
+            className={textareaClass}
           />
           {draft.activeQuests.trim() && (
-            <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+            <div className="hidden whitespace-pre-wrap text-xs leading-snug text-[var(--folio-ink)] print:block">
               {draft.activeQuests}
             </div>
           )}
         </div>
 
-        <div className={`${cardClass} ${!draft.npcsAndFactions.trim() ? 'print:hidden' : ''}`}>
+        <div className={`${sectionClass} ${!draft.npcsAndFactions.trim() ? 'print:hidden' : ''}`}>
           <label
             htmlFor="rp-npcs-factions"
-            className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400"
+            className="font-folio-mono mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]"
           >
-            <Users className="h-3.5 w-3.5 text-zinc-500" />
+            <Users className="h-3.5 w-3.5 text-[var(--folio-ink-faint)]" />
             NPCs &amp; Factions
           </label>
           <textarea
@@ -257,10 +257,10 @@ export function PlayModeNotesTab({
                 ? 'No NPCs or factions recorded.'
                 : 'Allies, patrons, rivals, merchants, guild standings...'
             }
-            className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
+            className={textareaClass}
           />
           {draft.npcsAndFactions.trim() && (
-            <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+            <div className="hidden whitespace-pre-wrap text-xs leading-snug text-[var(--folio-ink)] print:block">
               {draft.npcsAndFactions}
             </div>
           )}
@@ -268,9 +268,9 @@ export function PlayModeNotesTab({
       </div>
 
       {/* Character Bio */}
-      <div className={`${cardClass} ${!hasBioContent ? 'print:hidden' : ''}`}>
-        <div className="mb-3 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
-          <BookOpen className="h-3.5 w-3.5 text-zinc-500" />
+      <div className={`${sectionClass} ${!hasBioContent ? 'print:hidden' : ''}`}>
+        <div className="font-folio-mono mb-2.5 flex items-center gap-1.5 border-b border-[var(--folio-rule)] pb-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
+          <BookOpen className="h-3.5 w-3.5 text-[var(--folio-ink-faint)]" />
           Character Bio
         </div>
 
@@ -278,7 +278,7 @@ export function PlayModeNotesTab({
           <div className={!draft.personalityTraits.trim() ? 'print:hidden' : ''}>
             <label
               htmlFor="rp-personality"
-              className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-500"
+              className="font-folio-mono mb-1 block text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]"
             >
               Personality Traits
             </label>
@@ -290,10 +290,10 @@ export function PlayModeNotesTab({
               onChange={(e) => handleChange('personalityTraits', e.target.value)}
               onBlur={flushPending}
               placeholder={readOnly ? '—' : 'Mannerisms, quirks, outlook...'}
-              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
+              className={textareaClass}
             />
             {draft.personalityTraits.trim() && (
-              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-[var(--folio-ink)] print:block">
                 {draft.personalityTraits}
               </div>
             )}
@@ -302,7 +302,7 @@ export function PlayModeNotesTab({
           <div className={!draft.ideals.trim() ? 'print:hidden' : ''}>
             <label
               htmlFor="rp-ideals"
-              className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-500"
+              className="font-folio-mono mb-1 block text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]"
             >
               Ideals
             </label>
@@ -314,10 +314,10 @@ export function PlayModeNotesTab({
               onChange={(e) => handleChange('ideals', e.target.value)}
               onBlur={flushPending}
               placeholder={readOnly ? '—' : 'Core principles, beliefs, ambitions...'}
-              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
+              className={textareaClass}
             />
             {draft.ideals.trim() && (
-              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-[var(--folio-ink)] print:block">
                 {draft.ideals}
               </div>
             )}
@@ -326,7 +326,7 @@ export function PlayModeNotesTab({
           <div className={!draft.bonds.trim() ? 'print:hidden' : ''}>
             <label
               htmlFor="rp-bonds"
-              className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-500"
+              className="font-folio-mono mb-1 block text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]"
             >
               Bonds
             </label>
@@ -340,10 +340,10 @@ export function PlayModeNotesTab({
               placeholder={
                 readOnly ? '—' : 'People, places, oaths, or relics that tie you to the world...'
               }
-              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
+              className={textareaClass}
             />
             {draft.bonds.trim() && (
-              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-[var(--folio-ink)] print:block">
                 {draft.bonds}
               </div>
             )}
@@ -352,7 +352,7 @@ export function PlayModeNotesTab({
           <div className={!draft.flaws.trim() ? 'print:hidden' : ''}>
             <label
               htmlFor="rp-flaws"
-              className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-500"
+              className="font-folio-mono mb-1 block text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]"
             >
               Flaws
             </label>
@@ -364,10 +364,10 @@ export function PlayModeNotesTab({
               onChange={(e) => handleChange('flaws', e.target.value)}
               onBlur={flushPending}
               placeholder={readOnly ? '—' : 'Weaknesses, secrets, vices, or fears...'}
-              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
+              className={textareaClass}
             />
             {draft.flaws.trim() && (
-              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-[var(--folio-ink)] print:block">
                 {draft.flaws}
               </div>
             )}
@@ -376,7 +376,7 @@ export function PlayModeNotesTab({
           <div className={`md:col-span-2 ${!draft.appearance.trim() ? 'print:hidden' : ''}`}>
             <label
               htmlFor="rp-appearance"
-              className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-500"
+              className="font-folio-mono mb-1 block text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]"
             >
               Appearance
             </label>
@@ -390,10 +390,10 @@ export function PlayModeNotesTab({
               placeholder={
                 readOnly ? '—' : 'Age, height, build, distinctive scars, attire, voice...'
               }
-              className="w-full resize-y rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-600 outline-none transition focus:border-zinc-500 read-only:cursor-default read-only:opacity-85 print:hidden"
+              className={textareaClass}
             />
             {draft.appearance.trim() && (
-              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-zinc-100 print:block">
+              <div className="hidden whitespace-pre-wrap text-xs leading-snug text-[var(--folio-ink)] print:block">
                 {draft.appearance}
               </div>
             )}

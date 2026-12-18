@@ -22,6 +22,7 @@ import {
   type LunarPhaseKey,
 } from '../../engine/subclassMechanics';
 import type { CastSpellRequest } from '../../App';
+import { FolioPencilSlot, FolioSectionRule } from '../ui/FolioPrimitives';
 import { WizardSpellPicker } from '../shared/WizardSpellPicker';
 import {
   ExpandableSpellRow,
@@ -175,10 +176,12 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
   if (!sheet.spellcasting.enabled) {
     if (!showEmptyStateWhenDisabled) return null;
     return (
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center">
-        <Sparkles className="mx-auto h-5 w-5 text-zinc-600" />
-        <p className="mt-2 text-xs font-medium text-zinc-300">No Spellcasting Unlocked</p>
-        <p className="mt-1 text-[11px] text-zinc-500">
+      <div className="border-y border-[var(--folio-rule)] py-8 text-center">
+        <Sparkles className="mx-auto h-5 w-5 text-[var(--folio-ink-faint)]" />
+        <p className="font-folio-display mt-2 text-sm font-semibold text-[var(--folio-ink)]">
+          No Spellcasting Unlocked
+        </p>
+        <p className="mt-1 text-[11px] italic text-[var(--folio-ink-muted)]">
           {readOnly
             ? 'This character has no spellcasting features unlocked.'
             : 'Switch to Edit Mode to add a spellcasting class, feat, or magic item with attached spells.'}
@@ -238,72 +241,70 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
     displayedCustomSpells.length > 0;
 
   return (
-    <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Spellcasting
-          </h3>
-          {sheet.spellcasting.isMulticlassCaster && (
-            <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-              Multiclass Caster Lv {sheet.spellcasting.effectiveCasterLevel}
-            </span>
-          )}
-          {sheet.subclassMeta.landDruid && !readOnly && onPatchSubclassTrackers && (
-            <select
-              aria-label="Circle of the Land Terrain"
-              value={sheet.subclassMeta.landDruid.terrain}
-              onChange={(e) =>
-                onPatchSubclassTrackers({ landDruidTerrain: e.target.value })
-              }
-              className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] capitalize text-zinc-200 outline-none focus:border-zinc-500"
+    <section className="space-y-3">
+      <FolioSectionRule
+        as="h3"
+        title="Spellcasting"
+        subtitle={
+          sheet.spellcasting.isMulticlassCaster
+            ? `Multiclass Caster Lv ${sheet.spellcasting.effectiveCasterLevel}`
+            : undefined
+        }
+        rightSlot={
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            {sheet.subclassMeta.landDruid && !readOnly && onPatchSubclassTrackers && (
+              <select
+                aria-label="Circle of the Land Terrain"
+                value={sheet.subclassMeta.landDruid.terrain}
+                onChange={(e) =>
+                  onPatchSubclassTrackers({ landDruidTerrain: e.target.value })
+                }
+                className="folio-pencil-box px-1.5 py-0.5 text-[10px] capitalize text-[var(--folio-ink)] outline-none"
+              >
+                {(sheet.subclassMeta.landDruid.ruleset === '2024'
+                  ? LAND_TERRAINS_2024
+                  : LAND_TERRAINS_2014
+                ).map((t) => (
+                  <option key={t} value={t}>
+                    Land: {t.charAt(0).toUpperCase() + t.slice(1)}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              onClick={() => setRitualsOnly((v) => !v)}
+              aria-pressed={ritualsOnly}
+              title="Filter spell list to Ritual spells for out-of-combat utility"
+              className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                ritualsOnly
+                  ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
+              }`}
             >
-              {(sheet.subclassMeta.landDruid.ruleset === '2024'
-                ? LAND_TERRAINS_2024
-                : LAND_TERRAINS_2014
-              ).map((t) => (
-                <option key={t} value={t}>
-                  Land: {t.charAt(0).toUpperCase() + t.slice(1)}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-        <div className="flex items-center gap-2.5 print:hidden">
-          <button
-            type="button"
-            onClick={() => setRitualsOnly((v) => !v)}
-            aria-pressed={ritualsOnly}
-            title="Filter spell list to Ritual spells for out-of-combat utility"
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium transition ${
-              ritualsOnly
-                ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-            }`}
-          >
-            <span>Rituals Only</span>
-            <span className="font-mono opacity-75">({totalRitualCount})</span>
-          </button>
-          <span className="hidden text-[10px] text-zinc-500 sm:inline">
-            Click any spell to view details
-          </span>
-        </div>
-      </div>
+              <span>Rituals Only</span>
+              <span className="font-folio-mono opacity-75">({totalRitualCount})</span>
+            </button>
+          </div>
+        }
+      />
 
       {/* Spellcasting Restriction Warning Banner (Non-Proficient Armor/Shield, Rage, Incapacitating Conditions) */}
       {hasSpellcastingBlockers && (
         <div
           role="alert"
-          className={`mb-3 flex flex-wrap items-start justify-between gap-3 rounded-lg border px-3 py-2.5 text-xs transition ${
+          className={`flex flex-wrap items-start justify-between gap-3 border-l-2 px-3 py-2 text-xs transition-colors ${
             overrideSpellRestriction
-              ? 'border-zinc-700 bg-zinc-950/60 text-zinc-400'
-              : 'border-zinc-400 bg-zinc-950 text-zinc-100'
+              ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)]'
+              : 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-ink)]'
           }`}
         >
           <div className="flex min-w-0 flex-1 items-start gap-2">
             <AlertTriangle
               className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                overrideSpellRestriction ? 'text-zinc-500' : 'text-zinc-100'
+                overrideSpellRestriction
+                  ? 'text-[var(--folio-ink-faint)]'
+                  : 'text-[var(--folio-accent)]'
               }`}
             />
             <div className="min-w-0 space-y-0.5">
@@ -314,12 +315,12 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                     : 'Spellcasting Restricted'}
                 </span>
                 {overrideSpellRestriction && (
-                  <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] uppercase tracking-wider text-zinc-300">
+                  <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 text-[9px] uppercase tracking-wider text-[var(--folio-ink-muted)]">
                     DM Override
                   </span>
                 )}
               </div>
-              <ul className="space-y-0.5 text-[11px] text-zinc-300">
+              <ul className="space-y-0.5 text-[11px] text-[var(--folio-ink-muted)]">
                 {sheet.spellcastingBlockedReasons.map((reason) => (
                   <li key={reason} className="leading-snug">
                     • {reason}
@@ -332,13 +333,13 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
           {!readOnly && (
             <label
               title="Allow casting despite active restrictions (DM house rule or magic item exception)"
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/90 px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-1 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-elevated)] print:hidden"
             >
               <input
                 type="checkbox"
                 checked={overrideSpellRestriction}
                 onChange={(e) => setOverrideSpellRestriction(e.target.checked)}
-                className="h-3 w-3 accent-zinc-100"
+                className="h-3 w-3 accent-[var(--folio-accent)]"
               />
               <span>Override</span>
             </label>
@@ -347,32 +348,34 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
       )}
 
       {sheet.subclassMeta.orderDomain && (
-        <div className="mb-3 rounded-md border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-[11px] text-zinc-400">
-          <strong className="font-medium text-zinc-200">Voice of Authority:</strong> Casting a
-          leveled spell targeting an ally lets 1 targeted ally use their Reaction to make 1 weapon
-          attack.
+        <div className="border-l-2 border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-3 py-1.5 text-[11px] text-[var(--folio-ink-muted)]">
+          <strong className="font-semibold text-[var(--folio-ink)]">Voice of Authority:</strong>{' '}
+          Casting a leveled spell targeting an ally lets 1 targeted ally use their Reaction to make
+          1 weapon attack.
         </div>
       )}
 
       {sheet.subclassMeta.lunarSorcery && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-[11px]">
-          <div className="flex flex-wrap items-center gap-2 text-zinc-400">
-            <strong className="font-medium text-zinc-200">Lunar Phase:</strong>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-3 py-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2 text-[var(--folio-ink-muted)]">
+            <strong className="font-semibold text-[var(--folio-ink)]">Lunar Phase:</strong>
             <span>{sheet.subclassMeta.lunarSorcery.schools}</span>
           </div>
-          <div className="inline-flex rounded border border-zinc-800 bg-zinc-900 p-0.5 text-[10px]">
-            {(Object.keys(LUNAR_PHASES) as LunarPhaseKey[]).map((key) => (
+          <div className="inline-flex overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[10px]">
+            {(Object.keys(LUNAR_PHASES) as LunarPhaseKey[]).map((key, idx) => (
               <button
                 key={key}
                 type="button"
                 disabled={readOnly}
                 onClick={() => onPatchSubclassTrackers?.({ lunarPhase: key })}
-                className={`rounded px-2 py-0.5 font-medium transition ${
+                className={`px-2 py-0.5 font-medium transition-colors ${
+                  idx > 0 ? 'border-l border-[var(--folio-rule)]' : ''
+                } ${
                   sheet.subclassMeta.lunarSorcery!.phase === key
-                    ? 'bg-zinc-100 text-zinc-950'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                     : readOnly
-                      ? 'cursor-default text-zinc-600'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'cursor-default text-[var(--folio-ink-faint)]'
+                      : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {LUNAR_PHASES[key].label}
@@ -383,48 +386,50 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
       )}
 
       {sheet.subclassMeta.scribesWizard && (
-        <div className="mb-3 rounded-md border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-[11px] text-zinc-400">
-          <strong className="font-medium text-zinc-200">Awakened Spellbook:</strong> Swap a leveled
-          Wizard spell&apos;s damage type to any damage type appearing in another spellbook spell
-          of the same level.
+        <div className="border-l-2 border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-3 py-1.5 text-[11px] text-[var(--folio-ink-muted)]">
+          <strong className="font-semibold text-[var(--folio-ink)]">Awakened Spellbook:</strong>{' '}
+          Swap a leveled Wizard spell&apos;s damage type to any damage type appearing in another
+          spellbook spell of the same level.
         </div>
       )}
 
       {sheet.subclassMeta.graviturgyWizard?.hasGravityWell && (
-        <div className="mb-3 rounded-md border border-zinc-800 bg-zinc-950/70 px-3 py-1.5 text-[11px] text-zinc-400">
-          <strong className="font-medium text-zinc-200">Gravity Well:</strong> Whenever you cast a
-          spell on a creature that hits, fails a save, or is willing, move it 5 ft to an unoccupied
-          space.
+        <div className="border-l-2 border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-3 py-1.5 text-[11px] text-[var(--folio-ink-muted)]">
+          <strong className="font-semibold text-[var(--folio-ink)]">Gravity Well:</strong> Whenever
+          you cast a spell on a creature that hits, fails a save, or is willing, move it 5 ft to an
+          unoccupied space.
         </div>
       )}
 
       {sheet.spellcasting.casters.length > 0 && (
-        <div className="mb-3 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
           {sheet.spellcasting.casters.map((caster) => (
             <div
               key={caster.classId}
-              className="flex items-center gap-3 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs"
+              className="flex items-center gap-3 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-3 py-1.5 text-xs"
             >
-              <span className="font-medium text-zinc-200">
+              <span className="font-semibold text-[var(--folio-ink)]">
                 {caster.className}{' '}
-                <span className="text-zinc-500">({ABILITY_SHORT[caster.ability]})</span>
+                <span className="font-folio-mono font-normal text-[var(--folio-ink-muted)]">
+                  ({ABILITY_SHORT[caster.ability]})
+                </span>
               </span>
-              <span className="text-zinc-500">
+              <span className="text-[var(--folio-ink-muted)]">
                 DC{' '}
-                <strong className="font-mono font-semibold text-zinc-100 tabular-nums">
+                <strong className="font-folio-mono font-semibold text-[var(--folio-ink)] tabular-nums">
                   {caster.spellSaveDC}
                 </strong>
               </span>
-              <span className="text-zinc-500">
+              <span className="text-[var(--folio-ink-muted)]">
                 Atk{' '}
-                <strong className="font-mono font-semibold text-zinc-100 tabular-nums">
+                <strong className="font-folio-mono font-semibold text-[var(--folio-ink)] tabular-nums">
                   {formatSigned(caster.spellAttackBonus)}
                 </strong>
               </span>
               {caster.spellAttackAdvantage && (
                 <span
                   title={`Advantage on ${caster.className} spell attack rolls (${caster.spellAttackAdvantage})`}
-                  className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100"
+                  className="font-folio-mono rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-1 text-[9px] text-[var(--folio-paper)]"
                 >
                   Adv
                 </span>
@@ -436,7 +441,7 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
 
       {/* Clickable Spell Slot & Pact Magic Pips */}
       {(activeSpellSlotLevels.length > 0 || sheet.spellcasting.pactSlots) && (
-        <div className="mb-3 flex flex-wrap items-stretch gap-2">
+        <div className="flex flex-wrap items-stretch gap-2">
           {activeSpellSlotLevels.map((slot) => {
             const expended = Math.min(
               slot.count,
@@ -446,11 +451,13 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
             return (
               <div
                 key={slot.level}
-                className="flex flex-col justify-between rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5"
+                className="folio-pencil-box flex flex-col justify-between px-2.5 py-1.5"
               >
                 <div className="mb-1 flex items-center justify-between gap-2 text-[10px]">
-                  <span className="uppercase text-zinc-500">Lv {slot.level}</span>
-                  <span className="font-mono text-zinc-400 tabular-nums">
+                  <span className="font-folio-mono uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                    Lv {slot.level}
+                  </span>
+                  <span className="font-folio-mono text-[var(--folio-ink)] tabular-nums">
                     {remaining}/{slot.count}
                   </span>
                 </div>
@@ -458,11 +465,13 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                   {Array.from({ length: slot.count }).map((_, i) => {
                     const isExpended = i < expended;
                     return (
-                      <button
+                      <FolioPencilSlot
                         key={i}
-                        type="button"
+                        checked={isExpended}
                         disabled={readOnly}
-                        onClick={() => !readOnly && onToggleSpellSlot(slot.level, i)}
+                        size="sm"
+                        variant="slash"
+                        onToggle={() => !readOnly && onToggleSpellSlot(slot.level, i)}
                         title={
                           readOnly
                             ? isExpended
@@ -472,15 +481,6 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                               ? `Lv ${slot.level} slot expended — click to restore`
                               : `Lv ${slot.level} slot available — click to expend`
                         }
-                        className={`h-3.5 w-3.5 rounded-[3px] border transition ${
-                          readOnly ? 'cursor-default' : ''
-                        } ${
-                          isExpended
-                            ? 'print-pip-filled border-zinc-700 bg-zinc-800/80'
-                            : readOnly
-                              ? 'print-pip-empty border-zinc-300 bg-zinc-100'
-                              : 'print-pip-empty border-zinc-300 bg-zinc-100 hover:bg-white'
-                        }`}
                       />
                     );
                   })}
@@ -490,12 +490,12 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
           })}
 
           {sheet.spellcasting.pactSlots && (
-            <div className="flex flex-col justify-between rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5">
+            <div className="folio-pencil-box flex flex-col justify-between border-[var(--folio-rule-strong)] px-3 py-1.5">
               <div className="mb-1 flex items-center justify-between gap-3 text-[10px]">
-                <span className="uppercase tracking-wider text-zinc-400">
+                <span className="font-folio-mono uppercase tracking-[0.08em] text-[var(--folio-ink)]">
                   Pact Magic (Lv {sheet.spellcasting.pactSlots.slotLevel})
                 </span>
-                <span className="font-mono text-zinc-300 tabular-nums">
+                <span className="font-folio-mono text-[var(--folio-ink)] tabular-nums">
                   {sheet.spellcasting.pactSlots.count -
                     Math.min(
                       sheet.spellcasting.pactSlots.count,
@@ -508,11 +508,14 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                 {Array.from({ length: sheet.spellcasting.pactSlots.count }).map((_, i) => {
                   const isExpended = i < sheet.state.expendedPactSlots;
                   return (
-                    <button
+                    <FolioPencilSlot
                       key={i}
-                      type="button"
+                      checked={isExpended}
                       disabled={readOnly}
-                      onClick={() => !readOnly && onTogglePactSlot(i)}
+                      size="sm"
+                      variant="slash"
+                      accent
+                      onToggle={() => !readOnly && onTogglePactSlot(i)}
                       title={
                         readOnly
                           ? isExpended
@@ -522,15 +525,6 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                             ? 'Pact slot expended — click to restore'
                             : 'Pact slot available — click to expend'
                       }
-                      className={`h-3.5 w-3.5 rounded-[3px] border transition ${
-                        readOnly ? 'cursor-default' : ''
-                      } ${
-                        isExpended
-                          ? 'print-pip-filled border-zinc-700 bg-zinc-800/80'
-                          : readOnly
-                            ? 'print-pip-empty border-zinc-200 bg-zinc-100'
-                            : 'print-pip-empty border-zinc-200 bg-zinc-100 hover:bg-white'
-                      }`}
                     />
                   );
                 })}
@@ -541,29 +535,31 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
       )}
 
       {ritualsOnly && !hasAnyVisibleSpellsAfterFilter && (
-        <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/60 p-5 text-center text-xs text-zinc-500">
+        <div className="border-y border-dashed border-[var(--folio-rule)] py-5 text-center text-xs italic text-[var(--folio-ink-muted)]">
           No ritual spells found in this character&apos;s current spell list.
         </div>
       )}
 
       {/* Expandable Cantrips & Prepared/Known Spells */}
       {(!ritualsOnly || displayedCantrips.length > 0 || displayedSpells.length > 0) && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {sheet.spellcasting.cantripsLimit > 0 &&
             (!ritualsOnly || displayedCantrips.length > 0) && (
-              <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-                <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
-                  <span>Cantrips</span>
-                  <span className="font-mono text-zinc-500">
+              <div className="space-y-1.5">
+                <div className="flex items-baseline justify-between border-b border-[var(--folio-rule-strong)] pb-1 text-[11px]">
+                  <span className="font-folio-display font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink)]">
+                    Cantrips
+                  </span>
+                  <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                     {displayedCantrips.length}/{sheet.spellcasting.cantripsLimit}
                   </span>
                 </div>
                 {displayedCantrips.length === 0 ? (
-                  <p className="text-[11px] text-zinc-600">
+                  <p className="text-[11px] italic text-[var(--folio-ink-muted)]">
                     {readOnly ? 'No cantrips selected.' : 'Select cantrips in Edit Mode.'}
                   </p>
                 ) : (
-                  <ul className="divide-y divide-zinc-800/50">
+                  <ul className="divide-y divide-[var(--folio-rule)]">
                     {displayedCantrips.map((sp) => (
                       <ExpandableSpellRow
                         key={`${sp.className}-${sp.id}`}
@@ -582,19 +578,21 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
 
           {sheet.spellcasting.spellsLimit > 0 &&
             (!ritualsOnly || displayedSpells.length > 0) && (
-              <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-                <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
-                  <span>Prepared / Known Spells</span>
-                  <span className="font-mono text-zinc-500">
+              <div className="space-y-1.5">
+                <div className="flex items-baseline justify-between border-b border-[var(--folio-rule-strong)] pb-1 text-[11px]">
+                  <span className="font-folio-display font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink)]">
+                    Prepared / Known Spells
+                  </span>
+                  <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                     {displayedSpells.length}/{sheet.spellcasting.spellsLimit}
                   </span>
                 </div>
                 {displayedSpells.length === 0 ? (
-                  <p className="text-[11px] text-zinc-600">
+                  <p className="text-[11px] italic text-[var(--folio-ink-muted)]">
                     {readOnly ? 'No prepared or known spells.' : 'Select spells in Edit Mode.'}
                   </p>
                 ) : (
-                  <ul className="divide-y divide-zinc-800/50">
+                  <ul className="divide-y divide-[var(--folio-rule)]">
                     {displayedSpells.map((sp) => (
                       <ExpandableSpellRow
                         key={`${sp.className}-${sp.id}`}
@@ -624,15 +622,17 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
 
       {/* Warlock Mystic Arcanum (6th–9th level 1/Long Rest spells) */}
       {displayedArcanum.length > 0 && (
-        <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-          <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
-            <span>Mystic Arcanum (1/Long Rest Each)</span>
-            <span className="font-mono text-zinc-500">
+        <div className="space-y-1.5 pt-1">
+          <div className="flex items-baseline justify-between border-b border-[var(--folio-rule-strong)] pb-1 text-[11px]">
+            <span className="font-folio-display font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink)]">
+              Mystic Arcanum (1/Long Rest Each)
+            </span>
+            <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
               {displayedArcanum.filter((a) => !a.expended).length}/
               {displayedArcanum.length} available
             </span>
           </div>
-          <div className="divide-y divide-zinc-800/50">
+          <div className="divide-y divide-[var(--folio-rule)]">
             {displayedArcanum.map((arc) => (
               <div
                 key={`arc-${arc.arcanumLevel}`}
@@ -649,10 +649,10 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                 </ul>
                 {readOnly ? (
                   <span
-                    className={`mt-0.5 inline-flex shrink-0 items-center rounded border px-2 py-0.5 text-[10px] font-medium ${
+                    className={`mt-0.5 inline-flex shrink-0 items-center rounded-[2px] border px-2 py-0.5 text-[10px] font-medium ${
                       arc.expended
-                        ? 'border-zinc-800 bg-zinc-900 text-zinc-500 line-through'
-                        : 'border-zinc-600 bg-zinc-900 text-zinc-200'
+                        ? 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-faint)] line-through'
+                        : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[var(--folio-ink)]'
                     }`}
                   >
                     {arc.expended ? 'Expended' : '1/LR Ready'}
@@ -666,10 +666,10 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                         ? 'Expended — click to restore'
                         : 'Available (1/Long Rest) — click to mark expended'
                     }
-                    className={`mt-0.5 inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                    className={`mt-0.5 inline-flex shrink-0 items-center gap-1.5 rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
                       arc.expended
-                        ? 'border-zinc-800 bg-zinc-900 text-zinc-500 line-through'
-                        : 'border-zinc-300 bg-zinc-100 text-zinc-950 hover:bg-white'
+                        ? 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-faint)] line-through'
+                        : 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)] hover:opacity-90'
                     }`}
                   >
                     {arc.expended ? 'Expended' : '1/LR Ready'}
@@ -703,12 +703,12 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
           const savantIs2024 = Boolean(sheet.spellcasting.wizardSavantIs2024);
 
           return (
-            <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-zinc-400">
+            <div className="space-y-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--folio-rule-strong)] pb-1.5 text-[11px]">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span>
+                  <span className="font-folio-display font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink)]">
                     Wizard Spellbook{' '}
-                    <span className="font-normal text-zinc-500">
+                    <span className="font-folio-mono font-normal normal-case tracking-normal text-[var(--folio-ink-muted)]">
                       (Prepared {sheet.spellcasting.wizardPreparedCount ?? 0}/
                       {sheet.spellcasting.wizardPreparedLimit ?? 0})
                     </span>
@@ -716,22 +716,24 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
 
                   {/* Compact Origin Filter Pills */}
                   {displayedSpellbook.length > 0 && (
-                    <div className="inline-flex items-center rounded border border-zinc-800 bg-zinc-900/80 p-0.5 text-[10px] print:hidden">
+                    <div className="inline-flex items-center overflow-hidden rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[10px] print:hidden">
                       {(
                         [
                           { id: 'all', label: `All (${displayedSpellbook.length})` },
                           { id: 'level-up', label: `Level-Up (${levelUpTabCount})` },
                           { id: 'copied', label: `Copied (${copiedTabCount})` },
                         ] as const
-                      ).map((tab) => (
+                      ).map((tab, idx) => (
                         <button
                           key={tab.id}
                           type="button"
                           onClick={() => setSpellbookOriginFilter(tab.id)}
-                          className={`rounded px-1.5 py-0.2 font-medium transition ${
+                          className={`px-1.5 py-0.5 font-medium transition-colors ${
+                            idx > 0 ? 'border-l border-[var(--folio-rule)]' : ''
+                          } ${
                             spellbookOriginFilter === tab.id
-                              ? 'bg-zinc-100 text-zinc-950'
-                              : 'text-zinc-400 hover:text-zinc-100'
+                              ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                              : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
                           }`}
                         >
                           {tab.label}
@@ -742,7 +744,7 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[10px] text-zinc-500">
+                  <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                     {sheet.spellcasting.wizardLevelUpCount ?? 0}/
                     {sheet.spellcasting.wizardLevelUpCap ??
                       sheet.spellcasting.wizardSpellbookExpectedCount ??
@@ -753,10 +755,10 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                     <button
                       type="button"
                       onClick={() => setPlayCopySpellOpen((v) => !v)}
-                      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition print:hidden ${
+                      className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors print:hidden ${
                         playCopySpellOpen
-                          ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                          : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500 hover:text-white'
+                          ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                          : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:bg-[var(--folio-paper-inset)]'
                       }`}
                     >
                       <Plus className="h-2.5 w-2.5" />
@@ -777,17 +779,19 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                   actionLabel="Copy"
                   emptyMessage="No matching Wizard spells available to copy."
                   maxVisible={40}
-                  containerClassName="mb-3 space-y-2 rounded-lg border border-zinc-800 bg-zinc-900/50 p-2.5"
-                  inputClassName="w-full rounded-md border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  containerClassName="mb-3 space-y-2 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-2.5"
+                  inputClassName="folio-pencil-box w-full py-1.5 pl-8 pr-2.5 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
                   listMaxHeightClass="max-h-40"
                   renderHeaderLeft={() => (
-                    <span className="text-[10px]">
+                    <span className="text-[10px] text-[var(--folio-ink-muted)]">
                       Transcribe a Wizard spell (Lv 1–{wizMaxLv}) into{' '}
-                      <strong className="font-medium text-zinc-200">Copied Spells</strong>
+                      <strong className="font-semibold text-[var(--folio-ink)]">
+                        Copied Spells
+                      </strong>
                     </span>
                   )}
                   headerRight={
-                    <span className="font-mono text-[10px] text-zinc-500">
+                    <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                       50 gp &amp; 2 hrs/lv
                       {savantSchool && !savantIs2024 ? ` · ½ for ${savantSchool}` : ''}
                     </span>
@@ -797,7 +801,7 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
               )}
 
               {filteredOriginSpellbook.length === 0 ? (
-                <p className="text-[11px] text-zinc-600">
+                <p className="text-[11px] italic text-[var(--folio-ink-muted)]">
                   {displayedSpellbook.length === 0
                     ? readOnly
                       ? 'No spells in spellbook.'
@@ -807,7 +811,7 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                       : 'No Level-Up spells match the current filter.'}
                 </p>
               ) : (
-                <div className="divide-y divide-zinc-800/50">
+                <div className="divide-y divide-[var(--folio-rule)]">
                   {filteredOriginSpellbook.map((sp) => {
                     const exceedsWizMax = sp.level > wizMaxLv;
                     const disablePrepare = !sp.prepared && exceedsWizMax;
@@ -863,16 +867,16 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                           {sp.alwaysPreparedReason ? (
                             <span
                               title={`${sp.alwaysPreparedReason}: always prepared and does not count against your prepared spell limit`}
-                              className="rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200"
+                              className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)]"
                             >
                               Always Prepared
                             </span>
                           ) : readOnly ? (
                             <span
-                              className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
+                              className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium ${
                                 sp.prepared
-                                  ? 'border-zinc-500 bg-zinc-900 text-zinc-200'
-                                  : 'border-zinc-800/80 bg-zinc-950 text-zinc-500'
+                                  ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
+                                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)]'
                               }`}
                             >
                               {sp.prepared ? 'Prepared' : 'Spellbook'}
@@ -889,12 +893,12 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                                     : 'Click to prepare'
                               }
                               onClick={() => onToggleWizardPrepared(sp.id)}
-                              className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                              className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
                                 sp.prepared
-                                  ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                                  ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                                   : disablePrepare
-                                    ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-600 print:hidden'
-                                    : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200 print:hidden'
+                                    ? 'cursor-not-allowed border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] opacity-50 print:hidden'
+                                    : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)] print:hidden'
                               }`}
                             >
                               {sp.prepared ? 'Prepared' : 'Prepare'}
@@ -905,7 +909,7 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
                               type="button"
                               onClick={() => onRemoveCopiedSpell(sp.id)}
                               title={`Remove ${sp.name} from Copied Spells`}
-                              className="rounded p-0.5 text-zinc-600 transition hover:bg-zinc-800 hover:text-zinc-200 print:hidden"
+                              className="rounded-[2px] p-0.5 text-[var(--folio-ink-faint)] transition-colors hover:bg-[var(--folio-accent-soft)] hover:text-[var(--folio-accent)] print:hidden"
                             >
                               <X className="h-3 w-3" />
                             </button>
@@ -922,16 +926,18 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
 
       {/* Always-Prepared Class & Subclass Spells */}
       {displayedSubclassSpells.length > 0 && (
-        <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-          <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
-            <span>
+        <div className="space-y-1.5 pt-1">
+          <div className="flex items-baseline justify-between border-b border-[var(--folio-rule-strong)] pb-1 text-[11px]">
+            <span className="font-folio-display font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink)]">
               {displayedSubclassSpells.some((sp) => Boolean(sp.freeCastBadge))
                 ? 'Always Prepared Spells'
                 : 'Subclass Spells (Always Prepared)'}
             </span>
-            <span className="font-mono text-zinc-500">{displayedSubclassSpells.length}</span>
+            <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+              {displayedSubclassSpells.length}
+            </span>
           </div>
-          <ul className="divide-y divide-zinc-800/50">
+          <ul className="divide-y divide-[var(--folio-rule)]">
             {displayedSubclassSpells.map((sp) => {
               const sigRes = sp.signatureResourceId
                 ? resourceById.get(sp.signatureResourceId) ?? null
@@ -969,12 +975,16 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
 
       {/* 2014 Warlock Patron Expanded Spell List */}
       {displayedPatronSpells.length > 0 && (
-        <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-          <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
-            <span>Patron Expanded Spell List (Selectable in Spells Known)</span>
-            <span className="font-mono text-zinc-500">{displayedPatronSpells.length}</span>
+        <div className="space-y-1.5 pt-1">
+          <div className="flex items-baseline justify-between border-b border-[var(--folio-rule-strong)] pb-1 text-[11px]">
+            <span className="font-folio-display font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink)]">
+              Patron Expanded Spell List (Selectable in Spells Known)
+            </span>
+            <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+              {displayedPatronSpells.length}
+            </span>
           </div>
-          <ul className="divide-y divide-zinc-800/50">
+          <ul className="divide-y divide-[var(--folio-rule)]">
             {displayedPatronSpells.map((sp) => (
               <ExpandableSpellRow
                 key={`${sp.subclassName}-${sp.id}`}
@@ -990,12 +1000,16 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
 
       {/* Innate Species & Invocation Spells */}
       {displayedInnateSpells.length > 0 && (
-        <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-          <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
-            <span>Innate &amp; Invocation Spells</span>
-            <span className="font-mono text-zinc-500">{displayedInnateSpells.length}</span>
+        <div className="space-y-1.5 pt-1">
+          <div className="flex items-baseline justify-between border-b border-[var(--folio-rule-strong)] pb-1 text-[11px]">
+            <span className="font-folio-display font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink)]">
+              Innate &amp; Invocation Spells
+            </span>
+            <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+              {displayedInnateSpells.length}
+            </span>
           </div>
-          <ul className="divide-y divide-zinc-800/50">
+          <ul className="divide-y divide-[var(--folio-rule)]">
             {displayedInnateSpells.map((sp) => (
               <ExpandableSpellRow
                 key={`${sp.sourceLabel}-${sp.id}`}
@@ -1019,12 +1033,16 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
 
       {/* Custom / Homebrew Spells */}
       {displayedCustomSpells.length > 0 && (
-        <div className="mt-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-          <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
-            <span>Custom / Homebrew Spells</span>
-            <span className="font-mono text-zinc-500">{displayedCustomSpells.length}</span>
+        <div className="space-y-1.5 pt-1">
+          <div className="flex items-baseline justify-between border-b border-[var(--folio-rule-strong)] pb-1 text-[11px]">
+            <span className="font-folio-display font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink)]">
+              Custom / Homebrew Spells
+            </span>
+            <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+              {displayedCustomSpells.length}
+            </span>
           </div>
-          <ul className="divide-y divide-zinc-800/50">
+          <ul className="divide-y divide-[var(--folio-rule)]">
             {displayedCustomSpells.map((sp) => (
               <ExpandableSpellRow
                 key={`custom-spell-${sp.id}`}
@@ -1050,6 +1068,6 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
           </ul>
         </div>
       )}
-    </div>
+    </section>
   );
 });

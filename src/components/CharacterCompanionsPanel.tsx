@@ -48,6 +48,7 @@ import { applyHpDelta } from '../engine/vitals';
 import { useMonsterIndex } from '../hooks/useMonsterIndex';
 import { useLazyMonsterStatBlock } from '../hooks/useLazyMonsterStatBlock';
 import { MonsterSearchPicker } from './shared/MonsterSearchPicker';
+import { FolioSectionRule } from './ui/FolioPrimitives';
 
 const MonsterStatBlockPanel = lazy(() =>
   import('./MonsterStatBlockPanel').then((m) => ({ default: m.MonsterStatBlockPanel }))
@@ -514,55 +515,51 @@ export function CharacterCompanionsPanel({
       )}
 
       {(!readOnly || companions.length > 0) && (
-      <div className={`rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 ${companions.length === 0 ? 'print:hidden' : ''}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Companions &amp; Familiars
-          </h3>
-          {companions.length > 0 && (
-            <span className="font-mono text-[10px] text-zinc-500">({companions.length})</span>
-          )}
-        </div>
-
-        {!readOnly && onUpdateCompanions && (
-          <div className="flex flex-wrap items-center gap-1.5 print:hidden">
-            {suggestedTemplates.map((tpl) => (
+      <section className={`space-y-3 ${companions.length === 0 ? 'print:hidden' : ''}`}>
+      <FolioSectionRule
+        as="h3"
+        title="Companions & Familiars"
+        subtitle={companions.length > 0 ? `(${companions.length})` : undefined}
+        rightSlot={
+          !readOnly && onUpdateCompanions ? (
+            <div className="flex flex-wrap items-center gap-1.5 print:hidden">
+              {suggestedTemplates.map((tpl) => (
+                <button
+                  key={tpl.templateId}
+                  type="button"
+                  onClick={() => handleSummonTemplate(tpl.templateId)}
+                  title={tpl.subtitle}
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)]"
+                >
+                  <Sparkles className="h-3 w-3 text-[var(--folio-ink-muted)]" />
+                  + {tpl.buttonLabel}
+                </button>
+              ))}
               <button
-                key={tpl.templateId}
                 type="button"
-                onClick={() => handleSummonTemplate(tpl.templateId)}
-                title={tpl.subtitle}
-                className="inline-flex items-center gap-1 rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-100 transition hover:border-zinc-400 hover:bg-zinc-800"
+                onClick={() => setAddOpen((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
               >
-                <Sparkles className="h-3 w-3 text-zinc-300" />
-                + {tpl.buttonLabel}
+                <Plus className="h-3 w-3" />
+                {addOpen ? 'Close' : 'Add Companion'}
               </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setAddOpen((v) => !v)}
-              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
-            >
-              <Plus className="h-3 w-3" />
-              {addOpen ? 'Close' : 'Add Companion'}
-            </button>
-          </div>
-        )}
-      </div>
+            </div>
+          ) : undefined
+        }
+      />
 
       {/* Manual Add Companion Drawer */}
       {!readOnly && addOpen && (
-        <div className="mt-3 space-y-3 rounded-lg border border-zinc-700/80 bg-zinc-950/90 p-3 print:hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2">
-            <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5 text-[10px]">
+        <div className="space-y-3 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-3 print:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--folio-rule)] pb-2">
+            <div className="inline-flex flex-wrap overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[10px]">
               <button
                 type="button"
                 onClick={() => setAddMode('monster')}
-                className={`rounded px-2 py-0.5 font-medium transition ${
+                className={`px-2 py-0.5 font-medium transition-colors ${
                   addMode === 'monster'
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-100'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 5etools Monster / Mount
@@ -571,10 +568,10 @@ export function CharacterCompanionsPanel({
                 <button
                   type="button"
                   onClick={() => setAddMode('wild-companion')}
-                  className={`rounded px-2 py-0.5 font-medium transition ${
+                  className={`border-l border-[var(--folio-rule)] px-2 py-0.5 font-medium transition-colors ${
                     addMode === 'wild-companion'
-                      ? 'bg-zinc-100 text-zinc-950'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                      : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
                   }`}
                 >
                   Wild Companion (Fey)
@@ -583,10 +580,10 @@ export function CharacterCompanionsPanel({
               <button
                 type="button"
                 onClick={() => setAddMode('familiar')}
-                className={`rounded px-2 py-0.5 font-medium transition ${
+                className={`border-l border-[var(--folio-rule)] px-2 py-0.5 font-medium transition-colors ${
                   addMode === 'familiar'
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-100'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 Find Familiar
@@ -597,10 +594,10 @@ export function CharacterCompanionsPanel({
                   setAddMode('custom');
                   setDraftMonsterId(undefined);
                 }}
-                className={`rounded px-2 py-0.5 font-medium transition ${
+                className={`border-l border-[var(--folio-rule)] px-2 py-0.5 font-medium transition-colors ${
                   addMode === 'custom'
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-100'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 Custom Pet
@@ -610,7 +607,7 @@ export function CharacterCompanionsPanel({
               type="button"
               onClick={() => setAddOpen(false)}
               aria-label="Close add companion panel"
-              className="rounded p-0.5 text-zinc-500 hover:text-zinc-200"
+              className="rounded-[2px] p-0.5 text-[var(--folio-ink-faint)] hover:text-[var(--folio-ink)]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -618,9 +615,14 @@ export function CharacterCompanionsPanel({
 
           {addMode === 'wild-companion' ? (
             <div className="space-y-2.5">
-              <p className="text-[11px] text-zinc-400">
-                {WILD_COMPANION_NOTE}. Choose any <strong className="text-zinc-200">CR 0 Beast</strong>{' '}
-                (summoned with the <strong className="text-zinc-200">Fey</strong> creature type).
+              <p className="text-[11px] italic text-[var(--folio-ink-muted)]">
+                {WILD_COMPANION_NOTE}. Choose any{' '}
+                <strong className="font-semibold not-italic text-[var(--folio-ink)]">
+                  CR 0 Beast
+                </strong>{' '}
+                (summoned with the{' '}
+                <strong className="font-semibold not-italic text-[var(--folio-ink)]">Fey</strong>{' '}
+                creature type).
               </p>
               <MonsterSearchPicker
                 monsters={filteredWildCompBeasts}
@@ -642,8 +644,8 @@ export function CharacterCompanionsPanel({
                 listMaxHeightClass="max-h-36"
                 renderRowPrimary={(m) => (
                   <span className="truncate">
-                    <strong className="font-medium">{m.name}</strong>{' '}
-                    <span className="font-mono text-[10px] text-zinc-500">
+                    <strong className="font-medium text-[var(--folio-ink)]">{m.name}</strong>{' '}
+                    <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                       ({m.source} · CR 0 · Fey)
                     </span>
                   </span>
@@ -651,7 +653,7 @@ export function CharacterCompanionsPanel({
               />
               <div className="flex flex-wrap items-end gap-2">
                 <div className="min-w-[160px] flex-1">
-                  <label className="mb-1 block text-[10px] text-zinc-500">
+                  <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
                     Custom Name (optional)
                   </label>
                   <input
@@ -659,14 +661,14 @@ export function CharacterCompanionsPanel({
                     value={draftName}
                     onChange={(e) => setDraftName(e.target.value)}
                     placeholder={selectedWildCompBeast?.name ?? 'e.g. Pip (Owl)'}
-                    className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    className="folio-pencil-box w-full px-2 py-1.5 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
                   />
                 </div>
                 <button
                   type="button"
                   disabled={Boolean(wildShapeRes && wildShapeRes.remaining <= 0)}
                   onClick={() => handleSummonWildCompanion(true)}
-                  className="rounded bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-2.5 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Summon (Expend 1 Wild Shape
                   {wildShapeRes ? ` · ${wildShapeRes.remaining} left` : ''})
@@ -674,7 +676,7 @@ export function CharacterCompanionsPanel({
                 <button
                   type="button"
                   onClick={() => handleSummonWildCompanion(false)}
-                  className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+                  className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2.5 py-1.5 text-xs font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)]"
                 >
                   Summon (Spell Slot)
                 </button>
@@ -682,22 +684,36 @@ export function CharacterCompanionsPanel({
             </div>
           ) : addMode === 'familiar' ? (
             <div className="space-y-2.5">
-              <p className="text-[11px] text-zinc-400">
+              <p className="text-[11px] italic text-[var(--folio-ink-muted)]">
                 {sheet.state.ruleset === '2024' ? (
                   <>
-                    <strong className="text-zinc-200">2024 Find Familiar:</strong> choose any{' '}
-                    <strong className="text-zinc-200">CR 0 Beast</strong>
+                    <strong className="font-semibold not-italic text-[var(--folio-ink)]">
+                      2024 Find Familiar:
+                    </strong>{' '}
+                    choose any{' '}
+                    <strong className="font-semibold not-italic text-[var(--folio-ink)]">
+                      CR 0 Beast
+                    </strong>
                     {hasPactOfTheChain ? ' or one of the 8 Pact of the Chain forms' : ''} as a{' '}
-                    <strong className="text-zinc-200">Celestial, Fey, or Fiend</strong>.
+                    <strong className="font-semibold not-italic text-[var(--folio-ink)]">
+                      Celestial, Fey, or Fiend
+                    </strong>
+                    .
                   </>
                 ) : (
                   <>
-                    <strong className="text-zinc-200">2014 Find Familiar:</strong> choose one of the
-                    15 PHB forms
+                    <strong className="font-semibold not-italic text-[var(--folio-ink)]">
+                      2014 Find Familiar:
+                    </strong>{' '}
+                    choose one of the 15 PHB forms
                     {hasPactOfTheChain
                       ? ' or a Pact of the Chain form (Imp, Pseudodragon, Quasit, Sprite)'
                       : ''}{' '}
-                    as a <strong className="text-zinc-200">Celestial, Fey, or Fiend</strong>.
+                    as a{' '}
+                    <strong className="font-semibold not-italic text-[var(--folio-ink)]">
+                      Celestial, Fey, or Fiend
+                    </strong>
+                    .
                   </>
                 )}
               </p>
@@ -733,13 +749,15 @@ export function CharacterCompanionsPanel({
                   const isChain = isPactOfTheChainFamiliarName(m.name, sheet.state.ruleset);
                   return (
                     <span className="flex min-w-0 items-center gap-1.5 truncate">
-                      <strong className="truncate font-medium">{m.name}</strong>
+                      <strong className="truncate font-medium text-[var(--folio-ink)]">
+                        {m.name}
+                      </strong>
                       {isChain && (
-                        <span className="shrink-0 rounded border border-zinc-600 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-200">
+                        <span className="font-folio-mono shrink-0 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1 text-[9px] text-[var(--folio-ink)]">
                           Chain
                         </span>
                       )}
-                      <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+                      <span className="font-folio-mono shrink-0 text-[10px] text-[var(--folio-ink-muted)]">
                         ({m.source} · CR {m.cr})
                       </span>
                     </span>
@@ -748,11 +766,13 @@ export function CharacterCompanionsPanel({
               />
               <div className="flex flex-wrap items-end gap-2">
                 <div className="min-w-[120px]">
-                  <label className="mb-1 block text-[10px] text-zinc-500">Creature Type</label>
+                  <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                    Creature Type
+                  </label>
                   <select
                     value={draftFamiliarType}
                     onChange={(e) => setDraftFamiliarType(e.target.value as CompanionCreatureType)}
-                    className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    className="folio-pencil-box w-full px-2 py-1.5 text-xs text-[var(--folio-ink)] outline-none"
                   >
                     {FAMILIAR_CREATURE_TYPES.map((ct) => (
                       <option key={ct} value={ct}>
@@ -762,7 +782,7 @@ export function CharacterCompanionsPanel({
                   </select>
                 </div>
                 <div className="min-w-[150px] flex-1">
-                  <label className="mb-1 block text-[10px] text-zinc-500">
+                  <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
                     Custom Name (optional)
                   </label>
                   <input
@@ -770,13 +790,13 @@ export function CharacterCompanionsPanel({
                     value={draftName}
                     onChange={(e) => setDraftName(e.target.value)}
                     placeholder={selectedFamiliarMonster?.name ?? 'e.g. Hoot'}
-                    className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    className="folio-pencil-box w-full px-2 py-1.5 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
                   />
                 </div>
                 <button
                   type="button"
                   onClick={handleAddManualCompanion}
-                  className="rounded bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white"
+                  className="rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-3 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition-opacity hover:opacity-90"
                 >
                   {selectedFamiliarMonster
                     ? `Summon ${selectedFamiliarMonster.name}`
@@ -811,43 +831,51 @@ export function CharacterCompanionsPanel({
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-12">
                 <div className="col-span-2 sm:col-span-4">
-                  <label className="mb-1 block text-[10px] text-zinc-500">Name</label>
+                  <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                    Name
+                  </label>
                   <input
                     type="text"
                     value={draftName}
                     onChange={(e) => setDraftName(e.target.value)}
                     placeholder="Companion name..."
-                    className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    className="folio-pencil-box w-full px-2 py-1.5 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="mb-1 block text-[10px] text-zinc-500">AC</label>
+                  <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                    AC
+                  </label>
                   <input
                     type="number"
                     min={0}
                     value={draftAc}
                     onChange={(e) => setDraftAc(e.target.value)}
-                    className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    className="folio-pencil-box font-folio-mono w-full px-2 py-1.5 text-center text-xs text-[var(--folio-ink)] outline-none"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="mb-1 block text-[10px] text-zinc-500">Max HP</label>
+                  <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                    Max HP
+                  </label>
                   <input
                     type="number"
                     min={1}
                     value={draftMaxHp}
                     onChange={(e) => setDraftMaxHp(e.target.value)}
-                    className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    className="folio-pencil-box font-folio-mono w-full px-2 py-1.5 text-center text-xs text-[var(--folio-ink)] outline-none"
                   />
                 </div>
                 <div className="col-span-2 sm:col-span-2">
-                  <label className="mb-1 block text-[10px] text-zinc-500">Notes</label>
+                  <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                    Notes
+                  </label>
                   <input
                     type="text"
                     value={draftNotes}
                     onChange={(e) => setDraftNotes(e.target.value)}
                     placeholder="Optional..."
-                    className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    className="folio-pencil-box w-full px-2 py-1.5 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
                   />
                 </div>
                 <div className="col-span-2 flex items-end sm:col-span-2">
@@ -855,7 +883,7 @@ export function CharacterCompanionsPanel({
                     type="button"
                     disabled={!draftName.trim()}
                     onClick={handleAddManualCompanion}
-                    className="w-full rounded bg-zinc-100 px-2.5 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                    className="w-full rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-2.5 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition-opacity hover:opacity-90 disabled:opacity-40"
                   >
                     Add
                   </button>
@@ -868,7 +896,7 @@ export function CharacterCompanionsPanel({
 
       {/* Companion Cards */}
       {companions.length > 0 && (
-        <div className="mt-3 space-y-3">
+        <div className="divide-y divide-[var(--folio-rule)]">
           {companions.map((comp) => {
             const computed = computeCompanionStats(comp, sheet);
             const effectiveMaxHp = computed.maxHp;
@@ -882,10 +910,8 @@ export function CharacterCompanionsPanel({
             return (
               <div
                 key={comp.id}
-                className={`rounded-lg border p-3 transition ${
-                  comp.active
-                    ? 'border-zinc-800 bg-zinc-950/80'
-                    : 'border-zinc-800/60 bg-zinc-950/40 opacity-65'
+                className={`py-3 first:pt-0 last:pb-0 transition-opacity ${
+                  comp.active ? '' : 'opacity-65'
                 }`}
               >
                 {/* Top Row: Name, Badges, Selectors, Active/Delete */}
@@ -906,10 +932,10 @@ export function CharacterCompanionsPanel({
                               setEditingNameId(null);
                             }
                           }}
-                          className="rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.5 text-sm font-semibold text-zinc-100 outline-none"
+                          className="folio-pencil-box px-1.5 py-0.5 text-sm font-semibold text-[var(--folio-ink)] outline-none"
                         />
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-sm font-semibold text-zinc-100">
+                        <span className="font-folio-display inline-flex items-center gap-1 text-base font-semibold text-[var(--folio-ink)]">
                           {comp.name}
                           {!readOnly && onUpdateCompanions && (
                             <button
@@ -919,34 +945,36 @@ export function CharacterCompanionsPanel({
                                 setEditingNameDraft(comp.name);
                               }}
                               title={`Rename ${comp.name}`}
-                              className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200 print:hidden"
+                              className="rounded-[2px] p-0.5 text-[var(--folio-ink-faint)] transition-colors hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)] print:hidden"
                             >
                               <Pencil className="h-3 w-3" />
                             </button>
                           )}
                         </span>
                       )}
-                      <span className="rounded border border-zinc-700/90 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] text-zinc-300">
+                      <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 text-[9px] text-[var(--folio-ink-muted)]">
                         {computed.typeBadge}
                       </span>
                       {(comp.summonSource === 'wild-companion' ||
                         comp.templateId === 'wild-companion') && (
                         <span
                           title="2024 Wild Companion overrides the Beast's creature type to Fey"
-                          className="rounded border border-zinc-400 bg-zinc-800 px-1.5 py-0.2 font-mono text-[9px] font-semibold text-zinc-100"
+                          className="font-folio-mono rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 text-[9px] font-semibold text-[var(--folio-ink)]"
                         >
                           Fey
                         </span>
                       )}
                       {!comp.active && (
-                        <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.2 font-mono text-[9px] uppercase text-zinc-500">
+                        <span className="font-folio-mono rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 text-[9px] uppercase text-[var(--folio-accent)]">
                           {isFindFamiliarCompanion(comp) ? 'In Pocket Dimension' : 'Dismissed'}
                         </span>
                       )}
                     </div>
                     {(comp.summonSource === 'wild-companion' ||
                       comp.templateId === 'wild-companion') && (
-                      <p className="text-[10px] text-zinc-400">{WILD_COMPANION_NOTE}</p>
+                      <p className="text-[10px] italic text-[var(--folio-ink-muted)]">
+                        {WILD_COMPANION_NOTE}
+                      </p>
                     )}
 
                     {/* Dynamic Form / Creature Type / Essence Selectors */}
@@ -954,13 +982,13 @@ export function CharacterCompanionsPanel({
                       (computed.formOptions ||
                         computed.supportsFamiliarCreatureType ||
                         computed.supportsEssence) && (
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5 print:hidden">
                           {computed.formOptions && (
                             <select
                               aria-label={`${comp.name} form`}
                               value={comp.form ?? computed.formOptions[0].value}
                               onChange={(e) => handleChangeForm(comp, e.target.value)}
-                              className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-200 outline-none focus:border-zinc-500"
+                              className="folio-pencil-box px-1.5 py-0.5 text-[11px] text-[var(--folio-ink)] outline-none"
                             >
                               {computed.formOptions.map((opt) => (
                                 <option key={opt.value} value={opt.value}>
@@ -979,7 +1007,7 @@ export function CharacterCompanionsPanel({
                                   e.target.value as CompanionCreatureType
                                 )
                               }
-                              className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-200 outline-none focus:border-zinc-500"
+                              className="folio-pencil-box px-1.5 py-0.5 text-[11px] text-[var(--folio-ink)] outline-none"
                             >
                               {FAMILIAR_CREATURE_TYPES.map((ct) => (
                                 <option key={ct} value={ct}>
@@ -995,7 +1023,7 @@ export function CharacterCompanionsPanel({
                                 setChangeFormQuery('');
                                 setChangingFormCompId((prev) => (prev === comp.id ? null : comp.id));
                               }}
-                              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 print:hidden"
+                              className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)]"
                             >
                               <RefreshCw className="h-2.5 w-2.5" />
                               {changingFormCompId === comp.id ? 'Cancel Form' : 'Search Form'}
@@ -1008,7 +1036,7 @@ export function CharacterCompanionsPanel({
                               onChange={(e) =>
                                 handleChangeEssence(comp, e.target.value as CompanionEssence)
                               }
-                              className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-200 outline-none focus:border-zinc-500"
+                              className="folio-pencil-box px-1.5 py-0.5 text-[11px] text-[var(--folio-ink)] outline-none"
                             >
                               {DRAKE_ESSENCES.map((es) => (
                                 <option key={es} value={es}>
@@ -1035,7 +1063,7 @@ export function CharacterCompanionsPanel({
                             })
                           }
                           title={`Add ${comp.name} to Campaign Initiative Tracker`}
-                          className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800"
+                          className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)]"
                         >
                           <Swords className="h-2.5 w-2.5" />
                           {sentInitId === comp.id ? 'Added!' : 'Send to Initiative'}
@@ -1050,7 +1078,7 @@ export function CharacterCompanionsPanel({
                             disabled={Boolean(wildShapeRes && wildShapeRes.remaining <= 0)}
                             onClick={() => handleResummonWildCompanion(comp, effectiveMaxHp)}
                             title="Re-summon via Wild Companion (expends 1 Wild Shape use)"
-                            className="inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                            className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--folio-paper)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             <Sparkles className="h-2.5 w-2.5" />
                             Summon (1 WS)
@@ -1068,7 +1096,7 @@ export function CharacterCompanionsPanel({
                               ? 'Dismiss companion (e.g. pocket dimension)'
                               : 'Summon / activate companion'
                         }
-                        className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+                        className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                       >
                         {comp.active ? (
                           <>
@@ -1086,7 +1114,7 @@ export function CharacterCompanionsPanel({
                         type="button"
                         onClick={() => handleDeleteCompanion(comp)}
                         title={`Remove ${comp.name}`}
-                        className="rounded p-1 text-zinc-600 transition hover:bg-zinc-800 hover:text-zinc-200"
+                        className="rounded-[2px] p-1 text-[var(--folio-ink-faint)] transition-colors hover:bg-[var(--folio-accent-soft)] hover:text-[var(--folio-accent)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1096,7 +1124,7 @@ export function CharacterCompanionsPanel({
 
                 {/* Inline Change Familiar Form Picker (shared MonsterSearchPicker) */}
                 {!readOnly && changingFormCompId === comp.id && isFindFamiliarCompanion(comp) && (
-                  <div className="mt-2.5 rounded-lg border border-zinc-800 bg-zinc-900/50 p-2.5 print:hidden">
+                  <div className="mt-2.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-2.5 print:hidden">
                     <MonsterSearchPicker
                       monsters={eligibleFamiliarMonsters}
                       loading={familiarLoading}
@@ -1122,13 +1150,15 @@ export function CharacterCompanionsPanel({
                         const isChain = isPactOfTheChainFamiliarName(m.name, sheet.state.ruleset);
                         return (
                           <span className="flex min-w-0 items-center gap-1.5 truncate">
-                            <strong className="truncate font-medium">{m.name}</strong>
+                            <strong className="truncate font-medium text-[var(--folio-ink)]">
+                              {m.name}
+                            </strong>
                             {isChain && (
-                              <span className="shrink-0 rounded border border-zinc-600 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-200">
+                              <span className="font-folio-mono shrink-0 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1 text-[9px] text-[var(--folio-ink)]">
                                 Chain
                               </span>
                             )}
-                            <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+                            <span className="font-folio-mono shrink-0 text-[10px] text-[var(--folio-ink-muted)]">
                               ({m.source} · CR {m.cr})
                             </span>
                           </span>
@@ -1139,21 +1169,21 @@ export function CharacterCompanionsPanel({
                 )}
 
                 {/* Vitals Row: AC, Speed, Interactive HP / Temp HP */}
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-zinc-900/45 px-2.5 py-2 text-xs">
+                <div className="folio-pencil-box mt-2.5 flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 text-xs">
                   <div className="flex flex-wrap items-center gap-3">
-                    <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-300">
-                      <Shield className="h-3 w-3 text-zinc-500" />
-                      AC <strong className="text-zinc-100">{computed.ac}</strong>
+                    <span className="font-folio-mono inline-flex items-center gap-1 text-[11px] text-[var(--folio-ink-muted)]">
+                      <Shield className="h-3 w-3 text-[var(--folio-ink-faint)]" />
+                      AC <strong className="text-[var(--folio-ink)]">{computed.ac}</strong>
                     </span>
-                    <span className="text-[11px] text-zinc-400">
-                      Speed <span className="text-zinc-200">{computed.speed}</span>
+                    <span className="text-[11px] text-[var(--folio-ink-muted)]">
+                      Speed <span className="text-[var(--folio-ink)]">{computed.speed}</span>
                     </span>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-xs text-zinc-200 tabular-nums">
-                      HP <strong className="text-zinc-50">{displayHp}</strong>
-                      <span className="text-zinc-500">/{effectiveMaxHp}</span>
+                    <span className="font-folio-mono text-xs text-[var(--folio-ink)] tabular-nums">
+                      HP <strong>{displayHp}</strong>
+                      <span className="text-[var(--folio-ink-muted)]">/{effectiveMaxHp}</span>
                     </span>
 
                     {!readOnly ? (
@@ -1181,7 +1211,7 @@ export function CharacterCompanionsPanel({
                               e.currentTarget.blur();
                             }
                           }}
-                          className="w-11 rounded border border-zinc-600 bg-zinc-900 px-1 py-0 text-center font-mono text-[11px] text-zinc-100 outline-none"
+                          className="font-folio-mono w-11 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1 py-0 text-center text-[11px] text-[var(--folio-ink)] outline-none"
                         />
                       ) : comp.tempHp > 0 ? (
                         <button
@@ -1190,7 +1220,7 @@ export function CharacterCompanionsPanel({
                             setTempDrafts((prev) => ({ ...prev, [comp.id]: String(comp.tempHp) }))
                           }
                           title="Click to edit Temp HP"
-                          className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-200 hover:border-zinc-500"
+                          className="font-folio-mono rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1.5 text-[10px] text-[var(--folio-ink)] hover:bg-[var(--folio-paper-elevated)]"
                         >
                           +{comp.tempHp} THP
                         </button>
@@ -1201,13 +1231,13 @@ export function CharacterCompanionsPanel({
                             setTempDrafts((prev) => ({ ...prev, [comp.id]: '0' }))
                           }
                           title="Set Temp HP"
-                          className="rounded border border-zinc-800 bg-zinc-950 px-1 py-0.2 font-mono text-[9px] text-zinc-500 hover:border-zinc-600 hover:text-zinc-300 print:hidden"
+                          className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 text-[9px] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)] print:hidden"
                         >
                           +THP
                         </button>
                       )
                     ) : comp.tempHp > 0 ? (
-                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-300">
+                      <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 text-[10px] text-[var(--folio-ink)]">
                         +{comp.tempHp} THP
                       </span>
                     ) : null}
@@ -1222,19 +1252,19 @@ export function CharacterCompanionsPanel({
                             setHpDeltas((prev) => ({ ...prev, [comp.id]: e.target.value }))
                           }
                           aria-label={`HP delta for ${comp.name}`}
-                          className="w-10 rounded border border-zinc-800 bg-zinc-950 px-1 py-0.5 text-center font-mono text-[11px] text-zinc-100 outline-none"
+                          className="font-folio-mono w-10 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 py-0.5 text-center text-[11px] text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)]"
                         />
                         <button
                           type="button"
                           onClick={() => handleAdjustHp(comp, effectiveMaxHp, -1)}
-                          className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-500"
+                          className="rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--folio-accent)] transition-opacity hover:opacity-85"
                         >
                           Dmg
                         </button>
                         <button
                           type="button"
                           onClick={() => handleAdjustHp(comp, effectiveMaxHp, 1)}
-                          className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-950 hover:bg-white"
+                          className="rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--folio-paper)] transition-opacity hover:opacity-90"
                         >
                           Heal
                         </button>
@@ -1246,7 +1276,7 @@ export function CharacterCompanionsPanel({
                               handleResetHp(comp, effectiveMaxHp, computed.recommendedTempHp ?? 0)
                             }
                             title="Restore to full HP"
-                            className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200"
+                            className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-1 text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                           >
                             <RotateCcw className="h-3 w-3" />
                           </button>
@@ -1258,39 +1288,35 @@ export function CharacterCompanionsPanel({
 
                 {/* Immunities */}
                 {computed.immunities && computed.immunities.length > 0 && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1 text-[10px]">
-                    <span className="uppercase tracking-wider text-zinc-500">Immune</span>
-                    {computed.immunities.map((imm) => (
-                      <span
-                        key={`${comp.id}-imm-${imm}`}
-                        className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 text-zinc-300"
-                      >
-                        {imm}
-                      </span>
-                    ))}
+                  <div className="mt-2 flex flex-wrap items-baseline gap-x-1.5 text-[11px]">
+                    <span className="font-folio-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                      Immune:
+                    </span>
+                    <span className="text-[var(--folio-ink)]">
+                      {computed.immunities.join(' · ')}
+                    </span>
                   </div>
                 )}
 
                 {/* Attacks */}
                 {computed.attacks.length > 0 && (
-                  <div className="mt-2 space-y-1">
+                  <div className="mt-2 divide-y divide-[var(--folio-rule)] border-t border-[var(--folio-rule)]">
                     {computed.attacks.map((atk) => (
-                      <div
-                        key={`${comp.id}-atk-${atk.name}`}
-                        className="rounded border border-zinc-800/70 bg-zinc-900/35 px-2.5 py-1.5 text-xs"
-                      >
+                      <div key={`${comp.id}-atk-${atk.name}`} className="py-1.5 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-100">
-                            <Swords className="h-3 w-3 text-zinc-500" />
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--folio-ink)]">
+                            <Swords className="h-3 w-3 text-[var(--folio-ink-faint)]" />
                             {atk.name}
                           </span>
-                          <span className="font-mono text-[11px] text-zinc-200">
+                          <span className="font-folio-mono text-[11px] text-[var(--folio-ink)]">
                             {atk.toHit ? `${atk.toHit} to hit · ` : ''}
                             {atk.damage}
                           </span>
                         </div>
                         {atk.notes && (
-                          <p className="mt-0.5 text-[11px] text-zinc-400">{atk.notes}</p>
+                          <p className="mt-0.5 text-[11px] italic text-[var(--folio-ink-muted)]">
+                            {atk.notes}
+                          </p>
                         )}
                       </div>
                     ))}
@@ -1299,22 +1325,24 @@ export function CharacterCompanionsPanel({
 
                 {/* Traits / Actions / Reactions */}
                 {computed.traits.length > 0 && (
-                  <div className="mt-2 space-y-1 text-[11px] leading-relaxed text-zinc-400">
+                  <div className="mt-2 space-y-1 text-[11px] leading-relaxed text-[var(--folio-ink-muted)]">
                     {computed.traits.map((tr) => (
                       <div key={`${comp.id}-tr-${tr.name}`}>
-                        <span className="font-semibold text-zinc-200">{tr.name}</span>
+                        <span className="font-semibold italic text-[var(--folio-ink)]">
+                          {tr.name}
+                        </span>
                         {tr.kind === 'reaction' && (
-                          <span className="ml-1 rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[9px] uppercase text-zinc-400">
+                          <span className="font-folio-mono ml-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 text-[9px] uppercase text-[var(--folio-ink-muted)]">
                             Reaction
                           </span>
                         )}
                         {tr.kind === 'action' && (
-                          <span className="ml-1 rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[9px] uppercase text-zinc-400">
+                          <span className="font-folio-mono ml-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 text-[9px] uppercase text-[var(--folio-ink-muted)]">
                             Action
                           </span>
                         )}
-                        <span className="text-zinc-500">. </span>
-                        <span>{tr.text}</span>
+                        <span className="text-[var(--folio-ink-faint)]">. </span>
+                        <span className="text-[var(--folio-ink)]">{tr.text}</span>
                       </div>
                     ))}
                   </div>
@@ -1322,26 +1350,26 @@ export function CharacterCompanionsPanel({
 
                 {/* Expandable Full 5etools Stat Block (Lazy-loaded for monsterId-backed companions) */}
                 {computed.monsterId && (
-                  <div className="mt-2.5 border-t border-zinc-800/70 pt-2">
+                  <div className="mt-2.5 border-t border-[var(--folio-rule)] pt-2">
                     <button
                       type="button"
                       onClick={() => handleToggleStatBlock(comp.id, computed.monsterId!)}
-                      className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-300 transition hover:text-zinc-100"
+                      className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--folio-ink)] transition-colors hover:text-[var(--folio-accent)] print:hidden"
                     >
-                      <BookOpen className="h-3 w-3 text-zinc-400" />
+                      <BookOpen className="h-3 w-3 text-[var(--folio-ink-muted)]" />
                       <span>{isStatExpanded ? 'Hide Full Stat Block' : 'View Full Stat Block'}</span>
                       {isStatExpanded ? (
-                        <ChevronUp className="h-3 w-3 text-zinc-500" />
+                        <ChevronUp className="h-3 w-3 text-[var(--folio-ink-faint)]" />
                       ) : (
-                        <ChevronDown className="h-3 w-3 text-zinc-500" />
+                        <ChevronDown className="h-3 w-3 text-[var(--folio-ink-faint)]" />
                       )}
                     </button>
 
                     {isStatExpanded && (
-                      <div className="mt-2 rounded-lg border border-zinc-800 bg-zinc-950 p-3">
+                      <div className="mt-2">
                         <Suspense
                           fallback={
-                            <div className="py-4 text-center text-xs text-zinc-500">
+                            <div className="py-4 text-center text-xs text-[var(--folio-ink-muted)]">
                               Loading stat block...
                             </div>
                           }
@@ -1370,7 +1398,7 @@ export function CharacterCompanionsPanel({
           })}
         </div>
       )}
-      </div>
+      </section>
       )}
     </div>
   );

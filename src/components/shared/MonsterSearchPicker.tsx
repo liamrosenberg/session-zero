@@ -56,14 +56,14 @@ export const MonsterSearchPicker = memo(function MonsterSearchPicker({
   loadingLabel = 'Loading bestiary index...',
   emptyLabel = 'No matching monsters.',
   listMaxHeightClass = 'max-h-44',
-  inputClassName = 'w-full rounded border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-zinc-500',
-  listContainerClassName = 'overflow-y-auto rounded border border-zinc-800/80 bg-zinc-900/50',
+  inputClassName = 'folio-pencil-box w-full py-1.5 pl-8 pr-3 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]',
+  listContainerClassName = 'overflow-y-auto rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)]',
 }: MonsterSearchPickerProps) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-0 flex-1 sm:min-w-[200px]">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--folio-ink-faint)]" />
           <input
             type="text"
             value={query}
@@ -78,7 +78,7 @@ export const MonsterSearchPicker = memo(function MonsterSearchPicker({
               type="button"
               onClick={() => onQueryChange('')}
               aria-label="Clear monster search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--folio-ink-faint)] hover:text-[var(--folio-ink)]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -95,10 +95,10 @@ export const MonsterSearchPicker = memo(function MonsterSearchPicker({
                 ? 'Showing all bestiary sources. Click to filter to Campaign Sources.'
                 : 'Filtered to Campaign Sources. Click to show all sources.')
             }
-            className={`shrink-0 rounded border px-2 py-1.5 font-mono text-[10px] font-medium transition ${
+            className={`font-folio-mono shrink-0 rounded-[2px] border px-2 py-1.5 text-[10px] font-medium transition-colors ${
               showAllSources
-                ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
             }`}
           >
             {showAllSources ? 'All Sources' : 'Campaign Sources'}
@@ -113,21 +113,25 @@ export const MonsterSearchPicker = memo(function MonsterSearchPicker({
       {showList && (
         <div className={`${listMaxHeightClass} ${listContainerClassName}`}>
           {loading ? (
-            <div className="py-5 text-center text-xs text-zinc-500">{loadingLabel}</div>
+            <div className="py-5 text-center text-xs italic text-[var(--folio-ink-muted)]">
+              {loadingLabel}
+            </div>
           ) : error ? (
-            <div className="py-4 text-center text-xs text-zinc-400">{error}</div>
+            <div className="py-4 text-center text-xs text-[var(--folio-accent)]">{error}</div>
           ) : monsters.length === 0 ? (
-            <div className="py-4 text-center text-xs text-zinc-500">{emptyLabel}</div>
+            <div className="py-4 text-center text-xs italic text-[var(--folio-ink-muted)]">
+              {emptyLabel}
+            </div>
           ) : (
-            <div className="divide-y divide-zinc-800/60">
+            <div className="divide-y divide-[var(--folio-rule)]">
               {monsters.map((m) => {
                 const isSelected = selectedMonsterId === m.id;
                 const primaryContent = renderRowPrimary ? (
                   renderRowPrimary(m)
                 ) : (
                   <span className="min-w-0 truncate">
-                    <strong className="font-medium text-zinc-100">{m.name}</strong>{' '}
-                    <span className="font-mono text-[10px] text-zinc-500">
+                    <strong className="font-medium text-[var(--folio-ink)]">{m.name}</strong>{' '}
+                    <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                       ({m.source} · CR {m.cr})
                     </span>
                   </span>
@@ -135,7 +139,7 @@ export const MonsterSearchPicker = memo(function MonsterSearchPicker({
                 const metricsContent = renderRowMetrics ? (
                   renderRowMetrics(m)
                 ) : (
-                  <span className="shrink-0 font-mono text-[10px] text-zinc-400">
+                  <span className="font-folio-mono shrink-0 text-[10px] text-[var(--folio-ink-muted)]">
                     AC {m.ac} · HP {m.hp}
                   </span>
                 );
@@ -144,8 +148,10 @@ export const MonsterSearchPicker = memo(function MonsterSearchPicker({
                   return (
                     <div
                       key={m.id}
-                      className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-xs transition ${
-                        isSelected ? 'bg-zinc-900/90' : 'hover:bg-zinc-900/50'
+                      className={`flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-xs transition-colors ${
+                        isSelected
+                          ? 'bg-[var(--folio-paper-inset)]'
+                          : 'hover:bg-[var(--folio-paper-inset)]'
                       }`}
                     >
                       <button
@@ -168,10 +174,10 @@ export const MonsterSearchPicker = memo(function MonsterSearchPicker({
                     key={m.id}
                     type="button"
                     onClick={() => onSelectMonster?.(m)}
-                    className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition ${
+                    className={`flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors ${
                       isSelected
-                        ? 'bg-zinc-800 text-zinc-50'
-                        : 'text-zinc-300 hover:bg-zinc-800/70 hover:text-zinc-50'
+                        ? 'bg-[var(--folio-paper-inset)] font-medium text-[var(--folio-ink)]'
+                        : 'text-[var(--folio-ink)] hover:bg-[var(--folio-paper-inset)]'
                     }`}
                   >
                     {primaryContent}

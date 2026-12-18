@@ -5317,17 +5317,24 @@ export default function App() {
     }
     if (readOnly) {
       return (
-        <div className="print-workspace-root mx-auto max-w-5xl space-y-4 rounded-[2px] border border-[var(--folio-rule-strong)] bg-zinc-950 p-3 text-zinc-100 sm:p-4 print:max-w-none print:border-0 print:bg-white print:p-0 print:text-black">
-          <div className="rounded-lg border border-zinc-700 bg-zinc-900/70 px-4 py-2.5 text-xs text-zinc-300 print:hidden">
-            Viewing <strong className="text-zinc-100">@{character.ownerUsername}</strong>&apos;s
-            character sheet (Read-only — only{' '}
-            <span className="font-mono text-zinc-100">@{character.ownerUsername}</span>
+        <div className="print-workspace-root mx-auto max-w-[1160px] space-y-4 print:max-w-none print:p-0">
+          <div className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] px-4 py-2.5 text-xs text-[var(--folio-ink-muted)] print:hidden">
+            Viewing{' '}
+            <strong className="font-folio-mono text-[var(--folio-ink)]">
+              @{character.ownerUsername}
+            </strong>
+            &apos;s character sheet (Read-only — only{' '}
+            <span className="font-folio-mono text-[var(--folio-ink)]">
+              @{character.ownerUsername}
+            </span>
             {activeCampaign
               ? (
                   <>
                     , DM{' '}
-                    <span className="font-mono text-zinc-100">@{activeCampaign.dm_username}</span>,
-                    campaign editors,
+                    <span className="font-folio-mono text-[var(--folio-ink)]">
+                      @{activeCampaign.dm_username}
+                    </span>
+                    , campaign editors,
                   </>
                 )
               : ''}
@@ -5335,7 +5342,7 @@ export default function App() {
           </div>
           <Suspense
             fallback={
-              <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+              <div className="folio-page p-8 text-center text-xs italic text-[var(--folio-ink-muted)]">
                 Loading character sheet...
               </div>
             }
@@ -5384,10 +5391,10 @@ export default function App() {
 
     if (effectiveSheetMode === 'play') {
       return (
-        <div className="print-workspace-root mx-auto max-w-5xl rounded-[2px] border border-[var(--folio-rule-strong)] bg-zinc-950 p-3 text-zinc-100 sm:p-4 print:max-w-none print:border-0 print:bg-white print:p-0 print:text-black">
+        <div className="print-workspace-root mx-auto max-w-[1160px] print:max-w-none print:p-0">
           <Suspense
             fallback={
-              <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+              <div className="folio-page p-8 text-center text-xs italic text-[var(--folio-ink-muted)]">
                 Loading character sheet...
               </div>
             }
@@ -5484,8 +5491,8 @@ export default function App() {
     }
 
     return (
-      <div className="print-workspace-root grid grid-cols-1 items-start gap-5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-zinc-950 p-3 text-zinc-100 sm:p-4 lg:grid-cols-12 print:block print:border-0 print:bg-white print:p-0 print:text-black">
-        <div className="lg:col-span-5 print:hidden">
+      <div className="print-workspace-root grid grid-cols-1 items-start gap-5 lg:grid-cols-12 print:block print:p-0">
+        <div className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-zinc-950 p-3 text-zinc-100 sm:p-4 lg:col-span-5 print:hidden">
           <Suspense
             fallback={
               <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-6 text-center text-xs text-zinc-500">
@@ -5551,7 +5558,7 @@ export default function App() {
         <div className="print-workspace-root lg:col-span-7 lg:sticky lg:top-[calc(var(--topbar-height,96px)+0.75rem)] lg:z-10 lg:max-h-[calc(100vh-var(--topbar-height,96px)-1.5rem)] lg:overflow-y-auto lg:pr-1 print:static print:col-span-12 print:max-h-none print:overflow-visible print:pr-0">
           <Suspense
             fallback={
-              <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+              <div className="folio-page p-8 text-center text-xs italic text-[var(--folio-ink-muted)]">
                 Loading character sheet...
               </div>
             }

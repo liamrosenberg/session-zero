@@ -1,14 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import {
-  Backpack,
-  Compass,
-  Layers,
-  LayoutGrid,
-  ScrollText,
-  Sparkles,
-  Swords,
-} from 'lucide-react';
 import type { CompendiumSpell } from '../types/compendium';
 import type {
   CharacterCompanion,
@@ -31,6 +22,7 @@ import { SheetSkillsSection } from './sheet/SheetSkillsSection';
 import { SheetSpellcastingSection } from './sheet/SheetSpellcastingSection';
 import { SheetVitalsHeader } from './sheet/SheetVitalsHeader';
 import { ShortRestModal } from './sheet/ShortRestModal';
+import { FolioSectionRule } from './ui/FolioPrimitives';
 
 export type PlayModeTab =
   | 'all'
@@ -438,12 +430,10 @@ export function SheetPane({
         {
           id: 'all' as const,
           label: 'All',
-          icon: LayoutGrid,
         },
         {
           id: 'combat' as const,
           label: 'Combat',
-          icon: Swords,
           count:
             sheet.attacks.length +
             sheet.speciesActions.length +
@@ -453,12 +443,10 @@ export function SheetPane({
         {
           id: 'skills' as const,
           label: 'Skills & Proficiencies',
-          icon: Compass,
         },
         {
           id: 'spellcasting' as const,
           label: 'Spellcasting',
-          icon: Sparkles,
           count: sheet.spellcasting.enabled
             ? sheet.spellcasting.selectedSpells.length +
               sheet.spellcasting.selectedCantrips.length +
@@ -470,24 +458,20 @@ export function SheetPane({
         {
           id: 'inventory' as const,
           label: 'Inventory',
-          icon: Backpack,
           count: sheet.inventory.length,
         },
         {
           id: 'notes' as const,
           label: 'Notes & RP',
-          icon: ScrollText,
         },
         {
           id: 'features' as const,
           label: 'Features',
-          icon: Layers,
           count: featureAccordionEntries.length + speciesAccordionEntries.length,
         },
       ] satisfies Array<{
         id: PlayModeTab;
         label: string;
-        icon: typeof Swords;
         count?: number;
       }>,
     [
@@ -515,116 +499,75 @@ export function SheetPane({
     [sheet.classes]
   );
 
-  return (
-    <section className="sheet-print-root space-y-4">
-      {/* Print-Only Character Sheet Banner (replaces hidden top navbar on paper) */}
-      {isPrinting && (
-        <header
-          role="region"
-          aria-label="Printable character header"
-          className="print-banner hidden items-end justify-between gap-4 border-b-2 border-zinc-400 px-3 py-2 print:flex"
-        >
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-baseline gap-2">
-              <h1 className="text-xl font-bold tracking-tight text-zinc-100">
-                {sheet.state.name.trim() || 'Unnamed Adventurer'}
-              </h1>
-              <span className="rounded border border-zinc-500 px-1.5 py-0.2 font-mono text-[10px] font-semibold">
-                {sheet.state.ruleset} Rules
-              </span>
-            </div>
-            <p className="mt-0.5 text-xs text-zinc-300">
-              {[
-                classSummaryLine
-                  ? `Lv ${sheet.totalLevel} · ${classSummaryLine}`
-                  : `Lv ${sheet.totalLevel}`,
-                speciesDisplay,
-                sheet.backgroundName,
-                `PB +${sheet.proficiencyBonus}`,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
-          </div>
-          <div className="shrink-0 text-right font-mono text-[10px] text-zinc-400">
-            {playerUsername && <div>Player: @{playerUsername}</div>}
-            {campaignName && <div>Campaign: {campaignName}</div>}
-          </div>
-        </header>
-      )}
+  const vitalsHeaderProps = {
+    sheet,
+    isPlayMode,
+    readOnly,
+    speciesDisplay,
+    concentrationPrompt,
+    canManageEditors,
+    isOwner,
+    isSharedEditor,
+    suggestedEditorPlayers,
+    isShareBusy,
+    activeWildShapeForm,
+    activeWildShapeAc,
+    activeWildShapeBlock,
+    activeWildShapeLoading,
+    activeWildShapeError,
+    wildShapeLimits,
+    onRevertWildShape,
+    onUpdateCharacterEditors,
+    onRequestCharacterTransfer,
+    onCancelCharacterTransfer,
+    onExportCharacter,
+    onPrintSheet: handlePrintSheet,
+    onOpenLevelUp,
+    onToggleHeroicInspiration,
+    onOpenShortRest: openShortRestModal,
+    onLongRest,
+    onSetCurrentHp,
+    onSetTempHp,
+    onApplyDamage,
+    onApplyHeal,
+    onDropConcentration,
+    onDismissConcentrationPrompt,
+    onToggleDeathSave,
+    onResetDeathSaves,
+    onSpendHitDie,
+    onAdjustHitDie,
+    onAddCondition,
+    onRemoveCondition,
+    onSetExhaustion,
+    onPatchSubclassTrackers,
+  };
 
-      {/* Vitals Header, Wild Shape Banner, Combat Strip, Conditions & Ability Scores */}
-      <SheetVitalsHeader
-        sheet={sheet}
-        isPlayMode={isPlayMode}
-        readOnly={readOnly}
-        speciesDisplay={speciesDisplay}
-        concentrationPrompt={concentrationPrompt}
-        canManageEditors={canManageEditors}
-        isOwner={isOwner}
-        isSharedEditor={isSharedEditor}
-        suggestedEditorPlayers={suggestedEditorPlayers}
-        isShareBusy={isShareBusy}
-        activeWildShapeForm={activeWildShapeForm}
-        activeWildShapeAc={activeWildShapeAc}
-        activeWildShapeBlock={activeWildShapeBlock}
-        activeWildShapeLoading={activeWildShapeLoading}
-        activeWildShapeError={activeWildShapeError}
-        wildShapeLimits={wildShapeLimits}
-        onRevertWildShape={onRevertWildShape}
-        onUpdateCharacterEditors={onUpdateCharacterEditors}
-        onRequestCharacterTransfer={onRequestCharacterTransfer}
-        onCancelCharacterTransfer={onCancelCharacterTransfer}
-        onExportCharacter={onExportCharacter}
-        onPrintSheet={handlePrintSheet}
-        onOpenLevelUp={onOpenLevelUp}
-        onToggleHeroicInspiration={onToggleHeroicInspiration}
-        onOpenShortRest={openShortRestModal}
-        onLongRest={onLongRest}
-        onSetCurrentHp={onSetCurrentHp}
-        onSetTempHp={onSetTempHp}
-        onApplyDamage={onApplyDamage}
-        onApplyHeal={onApplyHeal}
-        onDropConcentration={onDropConcentration}
-        onDismissConcentrationPrompt={onDismissConcentrationPrompt}
-        onToggleDeathSave={onToggleDeathSave}
-        onResetDeathSaves={onResetDeathSaves}
-        onSpendHitDie={onSpendHitDie}
-        onAdjustHitDie={onAdjustHitDie}
-        onAddCondition={onAddCondition}
-        onRemoveCondition={onRemoveCondition}
-        onSetExhaustion={onSetExhaustion}
-        onPatchSubclassTrackers={onPatchSubclassTrackers}
-      />
+  const hasPopulatedRpNotes = Object.values(resolvedRpNotes).some((v) => v.trim().length > 0);
 
-      {/* Play Mode Tab Navigation Bar */}
+  const rightWorkspaceContent = (
+    <>
+      {/* Play Mode Tab Navigation Bar (Editorial Ledger Strip) */}
       {isPlayMode && (
         <nav
           aria-label="Character sheet tabs"
-          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-1.5 sm:flex-wrap sm:overflow-visible print:hidden"
+          className="no-scrollbar flex items-center gap-4 overflow-x-auto border-b border-[var(--folio-rule-strong)] print:hidden"
         >
           {playTabs.map((tab) => {
-            const Icon = tab.icon;
             const active = playTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setPlayTab(tab.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex shrink-0 items-baseline gap-1.5 border-b-2 pb-2 pt-1 text-xs font-medium transition-colors ${
                   active
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100'
+                    ? 'border-[var(--folio-accent)] text-[var(--folio-ink)]'
+                    : 'border-transparent text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
                 <span>{tab.label}</span>
                 {tab.count !== undefined && (
-                  <span
-                    className={`font-mono text-[10px] tabular-nums ${
-                      active ? 'text-zinc-600' : 'text-zinc-500'
-                    }`}
-                  >
+                  <span className="font-folio-mono text-[10px] text-[var(--folio-ink-faint)]">
                     {tab.count}
                   </span>
                 )}
@@ -634,16 +577,16 @@ export function SheetPane({
         </nav>
       )}
 
-      {/* Play Mode "All" / Print Section Heading: Combat */}
-      {showSectionHeaders && (
-        <div className="print-section-heading flex items-center gap-2 pt-1">
-          <Swords className="h-3.5 w-3.5 text-zinc-500" />
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-            Combat
-          </h2>
-          <div className="print-section-rule h-px flex-1 bg-zinc-800/90" />
+      {/* Desktop hint when Skills tab is active (left mechanics rail already shows Skills on lg+) */}
+      {isPlayMode && playTab === 'skills' && !isPrinting && (
+        <div className="hidden rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-4 py-3 text-xs italic text-[var(--folio-ink-muted)] lg:block print:hidden">
+          Ability scores, saving throws, all 18 skills, passive senses, and proficiencies are
+          pinned in the left mechanics rail for quick reference alongside Combat and Spellcasting.
         </div>
       )}
+
+      {/* Play Mode "All" / Print Section Heading: Combat */}
+      {showSectionHeaders && <FolioSectionRule as="h2" title="Combat" className="pt-1" />}
 
       {/* Combat Section: Subclass Trackers, Resources, Attacks & Actions, Active Mechanics & Companions */}
       {showCombatSection && (
@@ -678,41 +621,29 @@ export function SheetPane({
         />
       )}
 
-      {/* Play Mode "All" / Print Section Heading: Skills & Proficiencies */}
-      {showSectionHeaders && (
-        <div className="print-section-heading flex items-center gap-2 pt-2">
-          <Compass className="h-3.5 w-3.5 text-zinc-500" />
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-            Skills &amp; Proficiencies
-          </h2>
-          <div className="print-section-rule h-px flex-1 bg-zinc-800/90" />
-        </div>
-      )}
-
-      {/* Play Mode Skills & Proficiencies OR Edit Mode Core Grid (Saves + Skills) */}
-      {(showSkillsSection || !isPlayMode) && (
-        <SheetSkillsSection
-          mode={isPlayMode ? 'play' : 'edit'}
-          skills={sheet.skills}
-          passivePerception={sheet.passivePerception}
-          passiveInsight={sheet.passiveInsight}
-          passiveInvestigation={sheet.passiveInvestigation}
-          senses={sheet.senses}
-          proficiencies={sheet.proficiencies}
-          savingThrows={!isPlayMode ? sheet.savingThrows : undefined}
-          activeMechanics={!isPlayMode ? sheet.activeMechanics : undefined}
-        />
+      {/* Edit Mode Core Grid (Saves + Skills) */}
+      {!isPlayMode && (
+        <>
+          {showSectionHeaders && (
+            <FolioSectionRule as="h2" title="Skills & Proficiencies" className="pt-2" />
+          )}
+          <SheetSkillsSection
+            mode="edit"
+            skills={sheet.skills}
+            passivePerception={sheet.passivePerception}
+            passiveInsight={sheet.passiveInsight}
+            passiveInvestigation={sheet.passiveInvestigation}
+            senses={sheet.senses}
+            proficiencies={sheet.proficiencies}
+            savingThrows={sheet.savingThrows}
+            activeMechanics={sheet.activeMechanics}
+          />
+        </>
       )}
 
       {/* Play Mode "All" / Print Section Heading: Spellcasting */}
       {showSectionHeaders && sheet.spellcasting.enabled && (
-        <div className="print-section-heading flex items-center gap-2 pt-2">
-          <Sparkles className="h-3.5 w-3.5 text-zinc-500" />
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-            Spellcasting
-          </h2>
-          <div className="print-section-rule h-px flex-1 bg-zinc-800/90" />
-        </div>
+        <FolioSectionRule as="h2" title="Spellcasting" className="pt-2" />
       )}
 
       {/* Spellcasting Section */}
@@ -739,15 +670,7 @@ export function SheetPane({
       )}
 
       {/* Play Mode "All" / Print Section Heading: Inventory */}
-      {showSectionHeaders && (
-        <div className="print-section-heading flex items-center gap-2 pt-2">
-          <Backpack className="h-3.5 w-3.5 text-zinc-500" />
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-            Inventory
-          </h2>
-          <div className="print-section-rule h-px flex-1 bg-zinc-800/90" />
-        </div>
-      )}
+      {showSectionHeaders && <FolioSectionRule as="h2" title="Inventory" className="pt-2" />}
 
       {/* Play Mode Tab 4: Inventory */}
       {showInventorySection && (
@@ -764,16 +687,9 @@ export function SheetPane({
       )}
 
       {/* Play Mode "All" / Print Section Heading: Notes & RP */}
-      {showSectionHeaders &&
-        (!isPrinting || Object.values(resolvedRpNotes).some((v) => v.trim().length > 0)) && (
-          <div className="print-section-heading flex items-center gap-2 pt-2">
-            <ScrollText className="h-3.5 w-3.5 text-zinc-500" />
-            <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-              Notes &amp; RP
-            </h2>
-            <div className="print-section-rule h-px flex-1 bg-zinc-800/90" />
-          </div>
-        )}
+      {showSectionHeaders && (!isPrinting || hasPopulatedRpNotes) && (
+        <FolioSectionRule as="h2" title="Notes & RP" className="pt-2" />
+      )}
 
       {/* Play Mode Tab 5: Notes & RP */}
       {showNotesSection && (
@@ -787,15 +703,7 @@ export function SheetPane({
       )}
 
       {/* Play Mode "All" / Print Section Heading: Features */}
-      {showSectionHeaders && (
-        <div className="print-section-heading flex items-center gap-2 pt-2">
-          <Layers className="h-3.5 w-3.5 text-zinc-500" />
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-            Features
-          </h2>
-          <div className="print-section-rule h-px flex-1 bg-zinc-800/90" />
-        </div>
-      )}
+      {showSectionHeaders && <FolioSectionRule as="h2" title="Features" className="pt-2" />}
 
       {/* Features, Species Traits & Defenses Card */}
       {showFeaturesSection && (
@@ -807,6 +715,90 @@ export function SheetPane({
           speciesAccordionEntries={speciesAccordionEntries}
           featureAccordionEntries={featureAccordionEntries}
         />
+      )}
+    </>
+  );
+
+  return (
+    <section className="sheet-print-root folio-page space-y-5 px-3.5 py-4 sm:px-6 sm:py-5">
+      {/* Print-Only Character Sheet Banner (replaces hidden top navbar on paper) */}
+      {isPrinting && (
+        <header
+          role="region"
+          aria-label="Printable character header"
+          className="print-banner hidden items-end justify-between gap-4 border-b-2 border-[var(--folio-rule-strong)] py-2 print:flex"
+        >
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <h1 className="font-folio-display text-xl font-bold tracking-tight text-[var(--folio-ink)]">
+                {sheet.state.name.trim() || 'Unnamed Adventurer'}
+              </h1>
+              <span className="font-folio-mono text-[10px] font-semibold text-[var(--folio-ink-muted)]">
+                {sheet.state.ruleset} Rules
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs italic text-[var(--folio-ink-muted)]">
+              {[
+                classSummaryLine
+                  ? `Lv ${sheet.totalLevel} · ${classSummaryLine}`
+                  : `Lv ${sheet.totalLevel}`,
+                speciesDisplay,
+                sheet.backgroundName,
+                `PB +${sheet.proficiencyBonus}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
+          <div className="font-folio-mono shrink-0 text-right text-[10px] text-[var(--folio-ink-muted)]">
+            {playerUsername && <div>Player: @{playerUsername}</div>}
+            {campaignName && <div>Campaign: {campaignName}</div>}
+          </div>
+        </header>
+      )}
+
+      {isPlayMode ? (
+        <>
+          {/* Full-Width Play Mode Editorial Masthead */}
+          <SheetVitalsHeader {...vitalsHeaderProps} section="header-only" />
+
+          {/* Asymmetric 2-Column Folio Sheet (Left Mechanics Rail + Right Play Workspace) */}
+          <div className="space-y-5 lg:flex lg:items-start lg:gap-6 lg:space-y-0 print:block">
+            {/* Right Play Workspace (first in DOM for mobile tab order & accessibility; lg:order-2 on desktop) */}
+            <div className="min-w-0 flex-1 space-y-5 lg:order-2">
+              <SheetVitalsHeader {...vitalsHeaderProps} section="vitals-only" />
+              {rightWorkspaceContent}
+            </div>
+
+            {/* Left Mechanics Rail: Abilities, Saves, Skills, Passives, Proficiencies (lg:order-1 on desktop) */}
+            <aside
+              aria-label="Abilities, saves, and skills"
+              className={`${
+                showSkillsSection ? 'block' : 'hidden lg:block'
+              } space-y-4 lg:order-1 lg:w-[276px] lg:shrink-0 lg:border-r lg:border-[var(--folio-rule)] lg:pr-5 print:mt-4 print:block print:w-full print:border-r-0 print:pr-0`}
+            >
+              {showSectionHeaders && (
+                <FolioSectionRule as="h2" title="Skills & Proficiencies" className="pt-1" />
+              )}
+              <SheetSkillsSection
+                mode="play"
+                abilities={sheet.abilities}
+                savingThrows={sheet.savingThrows}
+                skills={sheet.skills}
+                passivePerception={sheet.passivePerception}
+                passiveInsight={sheet.passiveInsight}
+                passiveInvestigation={sheet.passiveInvestigation}
+                senses={sheet.senses}
+                proficiencies={sheet.proficiencies}
+              />
+            </aside>
+          </div>
+        </>
+      ) : (
+        <>
+          <SheetVitalsHeader {...vitalsHeaderProps} section="full" />
+          {rightWorkspaceContent}
+        </>
       )}
 
       {/* Short Rest Hit Dice Selector Modal */}

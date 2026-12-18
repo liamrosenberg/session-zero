@@ -77,33 +77,33 @@ export function ArcaneWardHudStrip({
   };
 
   return (
-    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-700/90 bg-zinc-950/80 px-3 py-2 text-xs">
+    <div className="folio-pencil-box mt-2 flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
       <div className="flex flex-wrap items-center gap-2">
-        <Shield className="h-3.5 w-3.5 text-zinc-300" />
-        <span className="text-[11px] font-medium text-zinc-200">Arcane Ward</span>
-        <span className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-xs font-semibold text-zinc-100 tabular-nums">
+        <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+        <span className="text-[11px] font-semibold text-[var(--folio-ink)]">Arcane Ward</span>
+        <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-xs font-semibold text-[var(--folio-ink)] tabular-nums">
           {ward.currentHp} / {ward.maxHp}
         </span>
-        <span className="hidden text-[10px] text-zinc-500 sm:inline">
+        <span className="hidden text-[10px] italic text-[var(--folio-ink-muted)] sm:inline">
           (2 × Lv {ward.wizardLevel} + INT)
         </span>
       </div>
 
       {!readOnly && onPatchSubclassTrackers && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 print:hidden">
           <input
             type="number"
             min={1}
             value={wardDelta}
             onChange={(e) => setWardDelta(e.target.value)}
             aria-label="Arcane Ward damage or recharge amount"
-            className="w-12 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+            className="font-folio-mono w-12 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-0.5 text-center text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)]"
           />
           <button
             type="button"
             disabled={delta <= 0 || ward.currentHp <= 0}
             onClick={() => delta > 0 && setWardHp(ward.currentHp - delta)}
-            className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
+            className="rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-accent)] transition-opacity hover:opacity-85 disabled:opacity-40"
           >
             Damage
           </button>
@@ -112,7 +112,7 @@ export function ArcaneWardHudStrip({
             disabled={delta <= 0 || ward.currentHp >= ward.maxHp}
             onClick={() => delta > 0 && setWardHp(ward.currentHp + delta)}
             title="Recharge Arcane Ward (+2 × Abjuration spell level)"
-            className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+            className="rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-paper)] transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             Recharge
           </button>
@@ -121,7 +121,7 @@ export function ArcaneWardHudStrip({
             disabled={ward.currentHp >= ward.maxHp}
             onClick={() => setWardHp(ward.maxHp)}
             title="Restore Arcane Ward to maximum HP"
-            className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
+            className="inline-flex items-center gap-0.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)] disabled:opacity-40"
           >
             <RotateCcw className="h-2.5 w-2.5" />
             Max

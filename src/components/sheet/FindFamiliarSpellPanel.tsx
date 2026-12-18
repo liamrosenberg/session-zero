@@ -243,22 +243,22 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
         : '2014 Rules · 15 PHB Familiar forms';
 
   return (
-    <div className="mt-2 space-y-2.5 rounded-lg border border-zinc-800 bg-zinc-950/90 p-2.5 text-xs">
+    <div className="mt-2 space-y-2.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-3 text-xs">
       {/* Header strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--folio-rule)] pb-2">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-          <span className="font-semibold text-zinc-100">Find Familiar</span>
-          <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] text-zinc-400">
-            {rulesHint}
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--folio-ink-muted)]" />
+          <span className="font-folio-display font-semibold text-[var(--folio-ink)]">
+            Find Familiar
           </span>
+          <span className="text-[10px] italic text-[var(--folio-ink-muted)]">· {rulesHint}</span>
         </div>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
             aria-label="Close familiar panel"
-            className="rounded p-0.5 text-zinc-500 transition hover:text-zinc-200 print:hidden"
+            className="rounded-[2px] p-0.5 text-[var(--folio-ink-faint)] transition-colors hover:text-[var(--folio-ink)] print:hidden"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -282,10 +282,10 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
                       if (e.key === 'Enter') handleCommitRename();
                       else if (e.key === 'Escape') setEditingName(false);
                     }}
-                    className="rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.5 text-xs font-semibold text-zinc-100 outline-none"
+                    className="folio-pencil-box px-1.5 py-0.5 text-xs font-semibold text-[var(--folio-ink)] outline-none"
                   />
                 ) : (
-                  <span className="inline-flex items-center gap-1 font-semibold text-zinc-100">
+                  <span className="inline-flex items-center gap-1 font-semibold text-[var(--folio-ink)]">
                     {familiarCompanion.name}
                     {!readOnly && onUpdateCompanions && (
                       <button
@@ -295,7 +295,7 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
                           setEditingName(true);
                         }}
                         title={`Rename ${familiarCompanion.name}`}
-                        className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200 print:hidden"
+                        className="rounded-[2px] p-0.5 text-[var(--folio-ink-faint)] transition-colors hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)] print:hidden"
                       >
                         <Pencil className="h-3 w-3" />
                       </button>
@@ -303,40 +303,54 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
                   </span>
                 )}
 
-                <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] text-zinc-300">
+                <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 text-[9px] text-[var(--folio-ink-muted)]">
                   {computed.typeBadge}
                 </span>
 
                 {!familiarCompanion.active && (
-                  <span className="rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] uppercase text-zinc-300">
+                  <span className="font-folio-mono rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 text-[9px] uppercase text-[var(--folio-accent)]">
                     In Pocket Dimension
                   </span>
                 )}
               </div>
 
-              {/* Creature Type selector */}
+              {/* Creature Type segmented toggle */}
               {!readOnly && onUpdateCompanions && (
                 <div className="flex flex-wrap items-center gap-1.5 print:hidden">
-                  <label className="inline-flex items-center gap-1 text-[10px] text-zinc-500">
-                    <span>Type</span>
-                    <select
-                      aria-label="Familiar creature type"
-                      value={familiarCompanion.creatureType ?? 'Fey'}
-                      onChange={(e) =>
-                        updateCurrentFamiliar((c) => ({
-                          ...c,
-                          creatureType: e.target.value as CompanionCreatureType,
-                        }))
-                      }
-                      className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[11px] text-zinc-200 outline-none focus:border-zinc-500"
-                    >
-                      {FAMILIAR_CREATURE_TYPES.map((ct) => (
-                        <option key={ct} value={ct}>
+                  <span className="font-folio-mono text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-faint)]">
+                    Spirit
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Familiar creature type"
+                    className="inline-flex items-center overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)]"
+                  >
+                    {FAMILIAR_CREATURE_TYPES.map((ct, idx) => {
+                      const active = (familiarCompanion.creatureType ?? 'Fey') === ct;
+                      return (
+                        <button
+                          key={ct}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            updateCurrentFamiliar((c) => ({
+                              ...c,
+                              creatureType: ct,
+                            }))
+                          }
+                          className={`px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                            idx > 0 ? 'border-l border-[var(--folio-rule)]' : ''
+                          } ${
+                            active
+                              ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                              : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
+                          }`}
+                        >
                           {ct}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -346,7 +360,7 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
                 <button
                   type="button"
                   onClick={() => setPickerOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)]"
                 >
                   <RefreshCw className="h-2.5 w-2.5" />
                   <span>{pickerOpen ? 'Cancel Form' : 'Change Form'}</span>
@@ -361,7 +375,7 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
                       ? 'Temporarily dismiss familiar into a pocket dimension'
                       : 'Cause familiar to reappear within 30 ft.'
                   }
-                  className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                 >
                   {familiarCompanion.active ? (
                     <>
@@ -382,7 +396,7 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
                     updateCurrentFamiliar(() => null);
                   }}
                   title="Dismiss familiar permanently"
-                  className="rounded p-1 text-zinc-600 transition hover:bg-zinc-800 hover:text-zinc-200"
+                  className="rounded-[2px] p-1 text-[var(--folio-ink-faint)] transition-colors hover:bg-[var(--folio-accent-soft)] hover:text-[var(--folio-accent)]"
                 >
                   <Trash2 className="h-3 w-3" />
                 </button>
@@ -391,21 +405,21 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
           </div>
 
           {/* Vitals Bar: AC, Speed, HP, Temp HP */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800/80 bg-zinc-900/45 px-2.5 py-1.5">
+          <div className="folio-pencil-box flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="inline-flex items-center gap-1 font-mono text-[11px] text-zinc-300">
-                <Shield className="h-3 w-3 text-zinc-500" />
-                AC <strong className="text-zinc-100">{computed.ac}</strong>
+              <span className="font-folio-mono inline-flex items-center gap-1 text-[11px] text-[var(--folio-ink-muted)]">
+                <Shield className="h-3 w-3 text-[var(--folio-ink-faint)]" />
+                AC <strong className="text-[var(--folio-ink)]">{computed.ac}</strong>
               </span>
-              <span className="text-[11px] text-zinc-400">
-                Speed <span className="text-zinc-200">{computed.speed}</span>
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
+                Speed <span className="text-[var(--folio-ink)]">{computed.speed}</span>
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-xs text-zinc-200 tabular-nums">
-                HP <strong className="text-zinc-50">{displayHp}</strong>
-                <span className="text-zinc-500">/{effectiveMaxHp}</span>
+              <span className="font-folio-mono text-xs text-[var(--folio-ink)] tabular-nums">
+                HP <strong>{displayHp}</strong>
+                <span className="text-[var(--folio-ink-muted)]">/{effectiveMaxHp}</span>
               </span>
 
               {!readOnly ? (
@@ -427,14 +441,14 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
                         e.currentTarget.blur();
                       }
                     }}
-                    className="w-11 rounded border border-zinc-600 bg-zinc-900 px-1 py-0 text-center font-mono text-[11px] text-zinc-100 outline-none"
+                    className="font-folio-mono w-11 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1 py-0 text-center text-[11px] text-[var(--folio-ink)] outline-none"
                   />
                 ) : familiarCompanion.tempHp > 0 ? (
                   <button
                     type="button"
                     onClick={() => setTempDraft(String(familiarCompanion.tempHp))}
                     title="Click to edit familiar Temp HP"
-                    className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-200 hover:border-zinc-500"
+                    className="font-folio-mono rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1.5 text-[10px] text-[var(--folio-ink)] hover:bg-[var(--folio-paper-elevated)]"
                   >
                     +{familiarCompanion.tempHp} THP
                   </button>
@@ -443,13 +457,13 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
                     type="button"
                     onClick={() => setTempDraft('0')}
                     title="Set familiar Temp HP"
-                    className="rounded border border-zinc-800 bg-zinc-950 px-1 py-0.2 font-mono text-[9px] text-zinc-500 hover:border-zinc-600 hover:text-zinc-300 print:hidden"
+                    className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 text-[9px] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)] print:hidden"
                   >
                     +THP
                   </button>
                 )
               ) : familiarCompanion.tempHp > 0 ? (
-                <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-300">
+                <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 text-[10px] text-[var(--folio-ink)]">
                   +{familiarCompanion.tempHp} THP
                 </span>
               ) : null}
@@ -462,19 +476,19 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
                     value={hpDeltaInput}
                     onChange={(e) => setHpDeltaInput(e.target.value)}
                     aria-label="Familiar HP delta"
-                    className="w-10 rounded border border-zinc-800 bg-zinc-950 px-1 py-0.5 text-center font-mono text-[11px] text-zinc-100 outline-none"
+                    className="font-folio-mono w-10 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 py-0.5 text-center text-[11px] text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)]"
                   />
                   <button
                     type="button"
                     onClick={() => handleAdjustHp(-1)}
-                    className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-500"
+                    className="rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--folio-accent)] transition-opacity hover:opacity-85"
                   >
                     Dmg
                   </button>
                   <button
                     type="button"
                     onClick={() => handleAdjustHp(1)}
-                    className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-950 hover:bg-white"
+                    className="rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--folio-paper)] transition-opacity hover:opacity-90"
                   >
                     Heal
                   </button>
@@ -490,7 +504,7 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
                         }))
                       }
                       title="Restore familiar to full HP"
-                      className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200"
+                      className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-1 text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                     >
                       <RotateCcw className="h-3 w-3" />
                     </button>
@@ -502,7 +516,7 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
 
           {/* Expandable Full Stat Block */}
           {statMonsterId && (
-            <div className="border-t border-zinc-800/70 pt-2">
+            <div className="border-t border-[var(--folio-rule)] pt-2">
               <button
                 type="button"
                 onClick={() =>
@@ -511,22 +525,22 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
                     { toggle: true }
                   )
                 }
-                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-300 transition hover:text-zinc-100 print:hidden"
+                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--folio-ink)] transition-colors hover:text-[var(--folio-accent)] print:hidden"
               >
-                <BookOpen className="h-3 w-3 text-zinc-400" />
+                <BookOpen className="h-3 w-3 text-[var(--folio-ink-muted)]" />
                 <span>{isStatOpen ? 'Hide Full Stat Block' : 'View Full Stat Block'}</span>
                 {isStatOpen ? (
-                  <ChevronUp className="h-3 w-3 text-zinc-500" />
+                  <ChevronUp className="h-3 w-3 text-[var(--folio-ink-faint)]" />
                 ) : (
-                  <ChevronDown className="h-3 w-3 text-zinc-500" />
+                  <ChevronDown className="h-3 w-3 text-[var(--folio-ink-faint)]" />
                 )}
               </button>
 
               {isStatOpen && (
-                <div className="mt-2 rounded-lg border border-zinc-800 bg-zinc-950 p-3">
+                <div className="mt-2">
                   <Suspense
                     fallback={
-                      <div className="py-4 text-center text-xs text-zinc-500">
+                      <div className="py-4 text-center text-xs text-[var(--folio-ink-muted)]">
                         Loading stat block...
                       </div>
                     }
@@ -553,26 +567,42 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
 
       {/* Familiar Form Picker (shared MonsterSearchPicker) */}
       {!readOnly && pickerOpen && (
-        <div className="space-y-2 border-t border-zinc-800/70 pt-2 print:hidden">
+        <div className="space-y-2 border-t border-[var(--folio-rule)] pt-2 print:hidden">
           {!familiarCompanion && (
             <div className="flex flex-wrap items-end gap-2">
-              <div className="min-w-[120px]">
-                <label className="mb-1 block text-[10px] text-zinc-500">Spirit Type</label>
-                <select
+              <div>
+                <span className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-faint)]">
+                  Spirit Type
+                </span>
+                <div
+                  role="group"
                   aria-label="New familiar creature type"
-                  value={draftType}
-                  onChange={(e) => setDraftType(e.target.value as CompanionCreatureType)}
-                  className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="inline-flex items-center overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)]"
                 >
-                  {FAMILIAR_CREATURE_TYPES.map((ct) => (
-                    <option key={ct} value={ct}>
-                      {ct}
-                    </option>
-                  ))}
-                </select>
+                  {FAMILIAR_CREATURE_TYPES.map((ct, idx) => {
+                    const active = draftType === ct;
+                    return (
+                      <button
+                        key={ct}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setDraftType(ct)}
+                        className={`px-2 py-1 text-[11px] font-medium transition-colors ${
+                          idx > 0 ? 'border-l border-[var(--folio-rule)]' : ''
+                        } ${
+                          active
+                            ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                            : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
+                        }`}
+                      >
+                        {ct}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               <div className="min-w-[150px] flex-1">
-                <label className="mb-1 block text-[10px] text-zinc-500">
+                <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-faint)]">
                   Custom Name (optional)
                 </label>
                 <input
@@ -580,7 +610,7 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
                   value={draftCustomName}
                   onChange={(e) => setDraftCustomName(e.target.value)}
                   placeholder="e.g. Hoot"
-                  className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
                 />
               </div>
             </div>
@@ -615,13 +645,13 @@ export const FindFamiliarSpellPanel = memo(function FindFamiliarSpellPanel({
               const isChain = isPactOfTheChainFamiliarName(m.name, ruleset);
               return (
                 <span className="flex min-w-0 items-center gap-1.5 truncate">
-                  <strong className="truncate font-medium">{m.name}</strong>
+                  <strong className="truncate font-medium text-[var(--folio-ink)]">{m.name}</strong>
                   {isChain && (
-                    <span className="shrink-0 rounded border border-zinc-600 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-200">
+                    <span className="font-folio-mono shrink-0 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1 text-[9px] text-[var(--folio-ink)]">
                       Chain
                     </span>
                   )}
-                  <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+                  <span className="font-folio-mono shrink-0 text-[10px] text-[var(--folio-ink-muted)]">
                     ({m.source} · CR {m.cr})
                   </span>
                 </span>

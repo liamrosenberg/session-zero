@@ -337,26 +337,26 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
         <button
           type="button"
           onClick={() => hasDetails && setOpen((v) => !v)}
-          className={`flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-left ${
-            hasDetails ? 'cursor-pointer hover:text-zinc-50' : 'cursor-default'
+          className={`flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-left transition-colors ${
+            hasDetails ? 'cursor-pointer hover:text-[var(--folio-ink)]' : 'cursor-default'
           }`}
         >
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {hasDetails ? (
               open ? (
-                <ChevronDown className="h-3 w-3 shrink-0 text-zinc-500" />
+                <ChevronDown className="h-3 w-3 shrink-0 text-[var(--folio-ink-faint)]" />
               ) : (
-                <ChevronRight className="h-3 w-3 shrink-0 text-zinc-500" />
+                <ChevronRight className="h-3 w-3 shrink-0 text-[var(--folio-ink-faint)]" />
               )
             ) : (
               <span className="w-3 shrink-0" />
             )}
-            <span className="font-mono text-[10px] text-zinc-500">
+            <span className="font-folio-mono text-[10px] text-[var(--folio-ink-faint)]">
               {spell.level === 0 ? 'C' : `L${spell.level}`}
             </span>
-            <span className="truncate font-medium text-zinc-200">{spell.name}</span>
+            <span className="truncate font-medium text-[var(--folio-ink)]">{spell.name}</span>
             {badge && (
-              <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 text-[10px] text-zinc-400">
+              <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 text-[10px] text-[var(--folio-ink-muted)]">
                 {badge}
               </span>
             )}
@@ -369,12 +369,12 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                       ? 'Subclass-granted free spellbook spell'
                       : 'Learned via Wizard level-up'
                 }
-                className={`rounded border px-1 font-mono text-[9px] ${
+                className={`font-folio-mono rounded-[2px] border px-1 text-[9px] ${
                   originTag === 'Copied'
-                    ? 'border-zinc-700 bg-zinc-900/90 text-zinc-300'
+                    ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
                     : originTag === 'Subclass'
-                      ? 'border-zinc-700 bg-zinc-950 text-zinc-300'
-                      : 'border-zinc-800/90 bg-zinc-950 text-zinc-500'
+                      ? 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)]'
+                      : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)]'
                 }`}
               >
                 {originTag}
@@ -383,7 +383,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
             {freeCastBadge && (
               <span
                 title={freeCastTooltip ?? 'Free casts (does not expend a spell slot)'}
-                className="rounded border border-zinc-600 bg-zinc-900 px-1.5 font-mono text-[9px] font-medium text-zinc-100"
+                className="font-folio-mono rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 text-[9px] font-medium text-[var(--folio-ink)]"
               >
                 {freeCastBadge}
               </span>
@@ -391,7 +391,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
             {showDiscipleBadge && (
               <span
                 title={`Disciple of Life: +${2 + spell.level} extra HP (or +2 + slot level when upcast)`}
-                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+                className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 text-[9px] text-[var(--folio-ink)]"
               >
                 +{2 + spell.level} Life
               </span>
@@ -399,7 +399,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
             {showGraveMaxBadge && (
               <span
                 title="Circle of Mortality: restore maximum possible dice HP to creatures at 0 HP"
-                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+                className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 text-[9px] text-[var(--folio-ink)]"
               >
                 Max @ 0 HP
               </span>
@@ -407,7 +407,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
             {showDeathTwinBadge && (
               <span
                 title="Reaper: Necromancy cantrip can target two creatures within 5 ft of each other"
-                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+                className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 text-[9px] text-[var(--folio-ink)]"
               >
                 Twin 5 ft
               </span>
@@ -415,7 +415,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
             {showSavantBadge && (
               <span
                 title={`Alchemical Savant: +${alchemicalSavantBonus} (INT mod) to Acid/Fire/Necrotic/Poison damage or healing`}
-                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+                className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 text-[9px] text-[var(--folio-ink)]"
               >
                 +{alchemicalSavantBonus} Savant
               </span>
@@ -423,7 +423,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
             {showFirearmBadge && (
               <span
                 title="Arcane Firearm: +1d8 bonus damage to one spell damage roll"
-                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+                className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 text-[9px] text-[var(--folio-ink)]"
               >
                 +1d8 Firearm
               </span>
@@ -431,7 +431,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
             {showRadiantSoulBadge && (
               <span
                 title={`Radiant Soul: +${radiantSoulBonus} (CHA mod) to one Radiant or Fire damage roll`}
-                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+                className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 text-[9px] text-[var(--folio-ink)]"
               >
                 +{radiantSoulBonus} Radiant
               </span>
@@ -439,7 +439,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
             {showEmpoweredEvocBadge && (
               <span
                 title={`Empowered Evocation: +${empoweredEvocationBonus} (INT mod) to one Evocation damage roll`}
-                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+                className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 text-[9px] text-[var(--folio-ink)]"
               >
                 +{empoweredEvocationBonus} Evoc.
               </span>
@@ -451,7 +451,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                   {potentSpellcastingBonus.damageBonus > 0 && (
                     <span
                       title={`${potentSpellcastingBonus.label}: +${potentSpellcastingBonus.damageBonus} (WIS mod) to ${potentSpellcastingBonus.className} cantrip damage`}
-                      className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-100"
+                      className="font-folio-mono rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 text-[9px] text-[var(--folio-ink)]"
                     >
                       {cantripFormula
                         ? `${cantripFormula} + ${potentSpellcastingBonus.damageBonus}`
@@ -461,7 +461,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                   {potentSpellcastingBonus.extraNote && (
                     <span
                       title={potentSpellcastingBonus.label}
-                      className="rounded border border-zinc-800 bg-zinc-950 px-1.5 font-mono text-[9px] text-zinc-300"
+                      className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 text-[9px] text-[var(--folio-ink-muted)]"
                     >
                       {potentSpellcastingBonus.extraNote}
                     </span>
@@ -469,19 +469,29 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                 </>
               )}
             {spell.concentration && (
-              <span className="font-mono text-[9px] text-zinc-500" title="Concentration">
+              <span
+                className={`font-folio-mono text-[9px] font-semibold ${
+                  isConcentratingHere
+                    ? 'text-[var(--folio-accent)]'
+                    : 'text-[var(--folio-ink-faint)]'
+                }`}
+                title="Concentration"
+              >
                 C
               </span>
             )}
             {spell.ritual && (
-              <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
+              <span
+                className="font-folio-mono text-[9px] font-semibold text-[var(--folio-ink-faint)]"
+                title="Ritual"
+              >
                 R
               </span>
             )}
             {isFindFamiliarRow && activeFamiliar && (
               <span
                 title={`Active Familiar: ${activeFamiliar.name} (${activeFamiliar.creatureType ?? 'Fey'})`}
-                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 font-mono text-[9px] text-zinc-200"
+                className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 text-[9px] text-[var(--folio-ink)]"
               >
                 {activeFamiliar.name} · {activeFamiliar.creatureType ?? 'Fey'} ·{' '}
                 {activeFamiliar.active
@@ -490,7 +500,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
               </span>
             )}
           </div>
-          <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+          <span className="font-folio-mono shrink-0 text-[10px] text-[var(--folio-ink-muted)]">
             {rightNote ?? spell.castingTime ?? ''}
           </span>
         </button>
@@ -506,10 +516,10 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                       setFamiliarPanelMode((prev) => (prev === 'summary' ? null : 'summary'))
                     }
                     title="Manage familiar form, HP, creature type & pocket dimension"
-                    className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition print:hidden ${
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium transition-colors print:hidden ${
                       familiarPanelMode === 'summary' || familiarPanelMode === 'picker'
-                        ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                        : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500 hover:text-white'
+                        ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                        : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:bg-[var(--folio-paper-inset)]'
                     }`}
                   >
                     <Sparkles className="h-2.5 w-2.5" />
@@ -521,10 +531,10 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                       setFamiliarPanelMode((prev) => (prev === 'statblock' ? null : 'statblock'))
                     }
                     title={`View full stat block for ${activeFamiliar.name}`}
-                    className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition print:hidden ${
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium transition-colors print:hidden ${
                       familiarPanelMode === 'statblock'
-                        ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                        : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                        ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                        : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                     }`}
                   >
                     <BookOpen className="h-2.5 w-2.5" />
@@ -540,10 +550,10 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                       setFamiliarPanelMode((prev) => (prev === 'picker' ? null : 'picker'))
                     }
                     title="Choose your Find Familiar form & creature type"
-                    className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition print:hidden ${
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium transition-colors print:hidden ${
                       familiarPanelMode === 'picker'
-                        ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                        : 'border-zinc-600 bg-zinc-900 text-zinc-100 hover:border-zinc-400 hover:bg-zinc-800'
+                        ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                        : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:bg-[var(--folio-paper-inset)]'
                     }`}
                   >
                     <Sparkles className="h-2.5 w-2.5" />
@@ -574,19 +584,19 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                     ? 'Signature Spell free 3rd-level cast available (1/SR) — click to mark expended'
                     : 'Signature Spell free cast expended — click to restore'
               }
-              className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9px] font-medium transition ${
+              className={`font-folio-mono inline-flex shrink-0 items-center gap-1 rounded-[2px] border px-1.5 py-0.5 text-[9px] font-medium transition-colors ${
                 readOnly ? 'cursor-default' : ''
               } ${
                 signatureResource.remaining > 0
-                  ? 'border-zinc-300 bg-zinc-100 text-zinc-950 hover:bg-white'
-                  : 'border-zinc-800 bg-zinc-900 text-zinc-500 line-through hover:border-zinc-600 hover:text-zinc-300'
+                  ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-faint)] line-through hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
               }`}
             >
               <span
-                className={`h-2 w-2 rounded-[2px] border ${
+                className={`h-2 w-2 rounded-[1px] border ${
                   signatureResource.remaining > 0
-                    ? 'border-zinc-950 bg-zinc-950'
-                    : 'border-zinc-600 bg-transparent'
+                    ? 'border-[var(--folio-paper)] bg-[var(--folio-paper)]'
+                    : 'border-[var(--folio-rule-strong)] bg-transparent'
                 }`}
               />
               <span>{signatureResource.remaining > 0 ? '1/SR' : 'Used'}</span>
@@ -609,12 +619,12 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                         ? `Cast ${spell.name} as a Ritual (no slot)`
                         : `Cast ${spell.name}`
               }
-              className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium transition-colors print:hidden ${
                 readOnly || isArcanumDisabled || isCastBlocked
-                  ? 'cursor-not-allowed border-zinc-800/80 bg-zinc-950 text-zinc-600 opacity-50'
+                  ? 'cursor-not-allowed border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] opacity-50'
                   : castOpen
-                    ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                    : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-400 hover:bg-zinc-800 hover:text-zinc-50'
+                    ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:bg-[var(--folio-paper-inset)]'
               }`}
             >
               <Wand2 className="h-2.5 w-2.5" />
@@ -625,7 +635,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
           {spell.concentration &&
             (readOnly ? (
               isConcentratingHere ? (
-                <span className="shrink-0 rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-950">
+                <span className="shrink-0 rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--folio-accent)]">
                   Concentrating
                 </span>
               ) : null
@@ -642,12 +652,12 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                         ? `Concentrating on ${spell.name} — click to drop`
                         : `Start concentrating on ${spell.name}`
                   }
-                  className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                  className={`shrink-0 rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium transition-colors print:hidden ${
                     isCastBlocked
-                      ? 'cursor-not-allowed border-zinc-800/80 bg-zinc-950 text-zinc-600 opacity-50'
+                      ? 'cursor-not-allowed border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] opacity-50'
                       : isConcentratingHere
-                        ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                        : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                        ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
+                        : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                   }`}
                 >
                   {isConcentratingHere ? 'Concentrating' : 'Concentrate'}
@@ -659,11 +669,11 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
 
       {/* Inline Cast & Upcast Slot Picker Drawer */}
       {!readOnly && !isCastBlocked && castOpen && onCastSpell && (
-        <div className="mt-1.5 space-y-2 rounded-md border border-zinc-700/90 bg-zinc-950/95 p-2.5 text-[11px]">
+        <div className="mt-1.5 space-y-2 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-2.5 text-[11px] print:hidden">
           {isSimpleConfirmDrawer ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
-                <div className="font-medium text-zinc-100">
+                <div className="font-medium text-[var(--folio-ink)]">
                   Cast {spell.name}
                   {castMode === 'ritual-only'
                     ? ' (Ritual · No Slot)'
@@ -672,9 +682,9 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                       : ''}
                 </div>
                 {activeOtherConcentration && (
-                  <p className="text-[10px] text-zinc-400">
+                  <p className="text-[10px] text-[var(--folio-accent)]">
                     Replaces active concentration on{' '}
-                    <span className="font-medium text-zinc-200">{activeOtherConcentration}</span>.
+                    <span className="font-semibold">{activeOtherConcentration}</span>.
                   </p>
                 )}
               </div>
@@ -682,14 +692,14 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                 <button
                   type="button"
                   onClick={handleConfirmCast}
-                  className="rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 transition hover:bg-white"
+                  className="rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] transition-opacity hover:opacity-90"
                 >
                   Confirm Cast
                 </button>
                 <button
                   type="button"
                   onClick={() => setCastOpen(false)}
-                  className="rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[10px] text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                  className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[10px] text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                 >
                   Cancel
                 </button>
@@ -698,14 +708,14 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                <span className="font-folio-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                   Select Slot Level
                 </span>
                 <button
                   type="button"
                   onClick={() => setCastOpen(false)}
                   aria-label="Close cast options"
-                  className="text-zinc-500 hover:text-zinc-200"
+                  className="text-[var(--folio-ink-faint)] hover:text-[var(--folio-ink)]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -717,10 +727,10 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                   <button
                     type="button"
                     onClick={() => setSelectedChoiceKey('free')}
-                    className={`rounded border px-2 py-1 font-mono text-[10px] font-medium transition ${
+                    className={`font-folio-mono rounded-[2px] border px-2 py-1 text-[10px] font-medium transition-colors ${
                       isFreeChoiceSelected
-                        ? 'border-zinc-100 bg-zinc-100 text-zinc-950'
-                        : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500'
+                        ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                        : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:bg-[var(--folio-paper-inset)]'
                     }`}
                   >
                     {spellMasteryAtWill
@@ -752,22 +762,22 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                           ? `${opt.label}: 0/${opt.total} remaining`
                           : `Expend 1 ${opt.label} slot (${opt.remaining}/${opt.total} remaining)`
                       }
-                      className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] transition ${
+                      className={`font-folio-mono inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-1 text-[10px] transition-colors ${
                         depleted
-                          ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-600 line-through opacity-50'
+                          ? 'cursor-not-allowed border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] line-through opacity-50'
                           : isSelected
-                            ? 'border-zinc-100 bg-zinc-100 font-semibold text-zinc-950'
-                            : 'border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-500 hover:text-zinc-50'
+                            ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] font-semibold text-[var(--folio-paper)]'
+                            : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)] hover:bg-[var(--folio-paper-inset)]'
                       }`}
                     >
                       <span>{opt.label}</span>
-                      <span className={isSelected ? 'text-zinc-700' : 'text-zinc-500'}>
+                      <span className={isSelected ? 'opacity-75' : 'text-[var(--folio-ink-muted)]'}>
                         {opt.remaining}/{opt.total}
                       </span>
                       {isUpcastOpt && !depleted && (
                         <span
                           className={`text-[9px] ${
-                            isSelected ? 'text-zinc-700' : 'text-zinc-400'
+                            isSelected ? 'opacity-80' : 'text-[var(--folio-ink-muted)]'
                           }`}
                         >
                           ↑
@@ -778,7 +788,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                 })}
 
                 {slotOptions.length === 0 && castMode !== 'innate' && (
-                  <span className="text-[10px] text-zinc-500">
+                  <span className="text-[10px] italic text-[var(--folio-ink-muted)]">
                     No spell slots of level {spell.level} or higher on this character.
                   </span>
                 )}
@@ -786,9 +796,9 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
 
               {/* Upcast Scaling Preview */}
               {upcastSummary && (isFreeChoiceSelected || selectedSlotOption) && (
-                <div className="rounded border border-zinc-800/90 bg-zinc-900/60 px-2.5 py-2">
+                <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2.5 py-2">
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <span className="font-semibold text-zinc-100">
+                    <span className="font-semibold text-[var(--folio-ink)]">
                       {spell.name} (
                       {isFreeChoiceSelected
                         ? `Lv ${spell.level} Free`
@@ -798,23 +808,23 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                       )
                     </span>
                     {upcastSummary.scaledFormula && (
-                      <span className="font-mono font-semibold text-zinc-50">
+                      <span className="font-folio-mono font-semibold text-[var(--folio-ink)]">
                         — {upcastSummary.scaledFormula}
                       </span>
                     )}
                     {upcastSummary.isUpcast && upcastSummary.deltaNote && (
-                      <span className="rounded border border-zinc-600 bg-zinc-950 px-1.5 py-0.2 font-mono text-[9px] text-zinc-200">
+                      <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1.5 text-[9px] text-[var(--folio-ink)]">
                         {upcastSummary.deltaNote}
                       </span>
                     )}
                   </div>
                   {upcastSummary.isUpcast && upcastSummary.higherLevelText && (
-                    <p className="mt-1 text-[10px] leading-relaxed text-zinc-400">
+                    <p className="mt-1 text-[10px] leading-relaxed text-[var(--folio-ink-muted)]">
                       {upcastSummary.higherLevelText}
                     </p>
                   )}
                   {upcastSummary.isUpcast && !upcastSummary.higherLevelText && (
-                    <p className="mt-0.5 text-[10px] text-zinc-500">
+                    <p className="mt-0.5 text-[10px] italic text-[var(--folio-ink-faint)]">
                       No additional higher-level scaling listed for this spell.
                     </p>
                   )}
@@ -822,7 +832,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
               )}
 
               {!isFreeChoiceSelected && !selectedSlotOption && slotOptions.length > 0 && (
-                <p className="text-[10px] text-zinc-400">
+                <p className="text-[10px] text-[var(--folio-ink-muted)]">
                   All eligible spell slots (Lv {spell.level}+) are expended.
                 </p>
               )}
@@ -830,19 +840,16 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
               {/* Concentration Notice */}
               {spell.concentration && (
                 <div
-                  className={`rounded border px-2 py-1 text-[10px] ${
+                  className={`rounded-[2px] border px-2 py-1 text-[10px] ${
                     activeOtherConcentration
-                      ? 'border-zinc-600 bg-zinc-900 text-zinc-200'
-                      : 'border-zinc-800/80 bg-zinc-900/40 text-zinc-400'
+                      ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
+                      : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)]'
                   }`}
                 >
                   {activeOtherConcentration ? (
                     <>
                       Replaces active concentration on{' '}
-                      <strong className="font-semibold text-zinc-100">
-                        {activeOtherConcentration}
-                      </strong>
-                      .
+                      <strong className="font-semibold">{activeOtherConcentration}</strong>.
                     </>
                   ) : (
                     'Requires Concentration — starts automatically on cast.'
@@ -857,7 +864,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                     type="button"
                     disabled={!isFreeChoiceSelected && !selectedSlotOption}
                     onClick={handleConfirmCast}
-                    className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Wand2 className="h-3 w-3" />
                     <span>Confirm Cast</span>
@@ -867,7 +874,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                     <button
                       type="button"
                       onClick={handleRitualCast}
-                      className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800"
+                      className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-1 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)]"
                     >
                       <BookOpen className="h-3 w-3" />
                       <span>Cast as Ritual (No Slot)</span>
@@ -878,7 +885,7 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                 <button
                   type="button"
                   onClick={() => setCastOpen(false)}
-                  className="rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[10px] text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                  className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[10px] text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                 >
                   Cancel
                 </button>
@@ -902,11 +909,11 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
       )}
 
       {open && hasDetails && (
-        <div className="mt-1.5 space-y-1.5 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5 pl-3 text-[11px] leading-relaxed">
-          <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-zinc-400">
+        <div className="mt-1.5 space-y-1.5 border-l-2 border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] py-2 pl-3 pr-2.5 text-[11px] leading-relaxed">
+          <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-[var(--folio-ink-muted)]">
             {spell.school && (
               <span>
-                <strong className="font-medium text-zinc-300">
+                <strong className="font-medium italic text-[var(--folio-ink)]">
                   {spell.level === 0
                     ? `${spell.school} Cantrip`
                     : `Level ${spell.level} ${spell.school}`}
@@ -915,36 +922,36 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
             )}
             {spell.castingTime && (
               <span>
-                <span className="text-zinc-500">Cast:</span> {spell.castingTime}
+                <span className="text-[var(--folio-ink-faint)]">Cast:</span> {spell.castingTime}
               </span>
             )}
             {spell.range && (
               <span>
-                <span className="text-zinc-500">Range:</span> {spell.range}
+                <span className="text-[var(--folio-ink-faint)]">Range:</span> {spell.range}
               </span>
             )}
             {spell.components && (
               <span>
-                <span className="text-zinc-500">Comp:</span> {spell.components}
+                <span className="text-[var(--folio-ink-faint)]">Comp:</span> {spell.components}
               </span>
             )}
             {spell.duration && (
               <span>
-                <span className="text-zinc-500">Duration:</span> {spell.duration}
+                <span className="text-[var(--folio-ink-faint)]">Duration:</span> {spell.duration}
               </span>
             )}
           </div>
           {spell.description && (
-            <p className="whitespace-pre-line text-zinc-300">{spell.description}</p>
+            <p className="whitespace-pre-line text-[var(--folio-ink)]">{spell.description}</p>
           )}
           {spell.atHigherLevels && (
-            <p className="border-t border-zinc-800/70 pt-1.5 text-zinc-400">
-              <span className="font-semibold text-zinc-300">At Higher Levels:</span>{' '}
+            <p className="border-t border-[var(--folio-rule)] pt-1.5 text-[var(--folio-ink-muted)]">
+              <span className="font-semibold text-[var(--folio-ink)]">At Higher Levels:</span>{' '}
               {spell.atHigherLevels}
             </p>
           )}
           {canRenderCast && (
-            <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-800/70 pt-2">
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--folio-rule)] pt-2 print:hidden">
               <button
                 type="button"
                 disabled={readOnly || isArcanumDisabled || isCastBlocked}
@@ -958,10 +965,10 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                         ? 'Mystic Arcanum already expended'
                         : undefined
                 }
-                className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
                   readOnly || isArcanumDisabled || isCastBlocked
-                    ? 'cursor-not-allowed border-zinc-800 bg-zinc-950 text-zinc-600 opacity-50'
-                    : 'border-zinc-200 bg-zinc-100 text-zinc-950 hover:bg-white'
+                    ? 'cursor-not-allowed border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] opacity-50'
+                    : 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)] hover:opacity-90'
                 }`}
               >
                 <Wand2 className="h-3 w-3" />
@@ -979,10 +986,10 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                   disabled={isCastBlocked}
                   onClick={handleRitualCast}
                   title={isCastBlocked ? castBlockedReason : undefined}
-                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                  className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
                     isCastBlocked
-                      ? 'cursor-not-allowed border-zinc-800 bg-zinc-950 text-zinc-600 opacity-50'
-                      : 'border-zinc-700 bg-zinc-950 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
+                      ? 'cursor-not-allowed border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] opacity-50'
+                      : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:bg-[var(--folio-paper-inset)]'
                   }`}
                 >
                   <BookOpen className="h-3 w-3" />
@@ -1001,12 +1008,12 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
                         ? `Concentrating on ${spell.name} — click to drop`
                         : `Start concentrating on ${spell.name}`
                   }
-                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                  className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
                     isCastBlocked
-                      ? 'cursor-not-allowed border-zinc-800 bg-zinc-950 text-zinc-600 opacity-50'
+                      ? 'cursor-not-allowed border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] opacity-50'
                       : isConcentratingHere
-                        ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                        : 'border-zinc-700 bg-zinc-950 text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
+                        ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
+                        : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:bg-[var(--folio-paper-inset)]'
                   }`}
                 >
                   {isConcentratingHere ? 'Concentrating' : 'Concentrate'}

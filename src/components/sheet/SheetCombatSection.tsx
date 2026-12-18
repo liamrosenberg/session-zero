@@ -11,6 +11,7 @@ import type {
 import type { MonsterStatBlock } from '../../types/monster';
 import { ABILITY_SHORT, formatSigned } from '../../engine/constants';
 import { CharacterCompanionsPanel } from '../CharacterCompanionsPanel';
+import { FolioPencilSlot, FolioSectionRule } from '../ui/FolioPrimitives';
 import { ActionListRow, type UnifiedCombatActionItem } from './ActionListRow';
 import { ActiveMechanicsCard } from './ActiveMechanicsCard';
 
@@ -194,22 +195,23 @@ export const SheetCombatSection = memo(function SheetCombatSection({
       )}
 
       {/* Class, Feat & Custom Resources Panel */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-        <div className="mb-2.5 flex items-center justify-between gap-2">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Resources
-          </h3>
-          {!readOnly && (
-            <button
-              type="button"
-              onClick={() => setShowAddResource((v) => !v)}
-              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 print:hidden"
-            >
-              <Plus className="h-3 w-3" />
-              Add Resource
-            </button>
-          )}
-        </div>
+      <section className="space-y-2.5">
+        <FolioSectionRule
+          as="h3"
+          title="Resources"
+          rightSlot={
+            !readOnly ? (
+              <button
+                type="button"
+                onClick={() => setShowAddResource((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)] print:hidden"
+              >
+                <Plus className="h-3 w-3" />
+                Add Resource
+              </button>
+            ) : undefined
+          }
+        />
 
         {!readOnly && showAddResource && (
           <form
@@ -229,16 +231,16 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               setNewResRecharge('long');
               setShowAddResource(false);
             }}
-            className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs print:hidden"
+            className="flex flex-wrap items-center gap-2 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-2.5 text-xs print:hidden"
           >
             <input
               type="text"
               value={newResName}
               onChange={(e) => setNewResName(e.target.value)}
               placeholder="Resource name (e.g. Wand Charges)"
-              className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500 sm:min-w-[160px]"
+              className="folio-pencil-box min-w-0 flex-1 px-2 py-1 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)] sm:min-w-[160px]"
             />
-            <label className="flex items-center gap-1 text-[11px] text-zinc-400">
+            <label className="flex items-center gap-1 text-[11px] text-[var(--folio-ink-muted)]">
               <span>Max</span>
               <input
                 type="number"
@@ -246,7 +248,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                 max={999}
                 value={newResMax}
                 onChange={(e) => setNewResMax(e.target.value)}
-                className="w-14 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                className="folio-pencil-box font-folio-mono w-14 px-1.5 py-1 text-center text-xs text-[var(--folio-ink)] outline-none"
               />
             </label>
             <select
@@ -254,7 +256,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               onChange={(e) =>
                 setNewResRecharge(e.target.value as 'short' | 'long' | 'none')
               }
-              className="rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 outline-none"
+              className="folio-pencil-box px-2 py-1 text-xs text-[var(--folio-ink)] outline-none"
             >
               <option value="short">Short Rest</option>
               <option value="long">Long Rest</option>
@@ -262,7 +264,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
             </select>
             <button
               type="submit"
-              className="rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 hover:bg-white"
+              className="rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-paper)] transition-opacity hover:opacity-90"
             >
               Add
             </button>
@@ -270,13 +272,13 @@ export const SheetCombatSection = memo(function SheetCombatSection({
         )}
 
         {sheet.resources.length === 0 && sheet.state.customResources.length === 0 ? (
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs italic text-[var(--folio-ink-muted)]">
             {readOnly
               ? 'No active class or custom resources.'
               : 'No active class or custom resources yet. Use “+ Add Resource” to track item charges or homebrew pools.'}
           </p>
         ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-5 gap-y-1 sm:grid-cols-2">
             {sheet.resources.map((res) => {
               const rechargeLabel =
                 res.recharge === 'short'
@@ -288,39 +290,41 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               return (
                 <div
                   key={res.id}
-                  className="print-avoid-break flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
+                  className="print-avoid-break flex flex-wrap items-center justify-between gap-2 border-b border-[var(--folio-rule)] py-2"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-xs font-medium text-zinc-100">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="truncate text-xs font-medium text-[var(--folio-ink)]">
                         {res.name}
                       </span>
                       {res.note && (
-                        <span className="truncate font-mono text-[10px] text-zinc-500">
+                        <span className="font-folio-mono truncate text-[10px] text-[var(--folio-ink-muted)]">
                           {res.note}
                         </span>
                       )}
                     </div>
-                    <div className="text-[10px] text-zinc-500">
+                    <div className="text-[10px] italic text-[var(--folio-ink-muted)]">
                       {res.sourceLabel} · {rechargeLabel}
                     </div>
                   </div>
 
                   {res.unlimited ? (
-                    <span className="font-mono text-sm font-semibold text-zinc-200">∞</span>
+                    <span className="font-folio-mono text-sm font-semibold text-[var(--folio-ink)]">
+                      ∞
+                    </span>
                   ) : res.useCounter ? (
                     readOnly ? (
-                      <span className="shrink-0 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-xs text-zinc-100 tabular-nums">
+                      <span className="folio-pencil-box font-folio-mono shrink-0 px-2 py-0.5 text-xs text-[var(--folio-ink)] tabular-nums">
                         {res.remaining}
-                        <span className="text-[10px] text-zinc-500">/{res.max}</span>
+                        <span className="text-[10px] text-[var(--folio-ink-muted)]">/{res.max}</span>
                       </span>
                     ) : (
-                      <div className="flex shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-xs">
+                      <div className="folio-pencil-box flex shrink-0 items-center gap-1 px-1 py-0.5 text-xs">
                         <button
                           type="button"
                           disabled={res.remaining <= 0}
                           onClick={() => onSetResourceExpended(res.id, res.expended + 1)}
-                          className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 print:hidden"
+                          className="px-1 text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)] disabled:opacity-30 print:hidden"
                         >
                           −
                         </button>
@@ -336,14 +340,16 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                             );
                             onSetResourceExpended(res.id, res.max - rem);
                           }}
-                          className="w-10 bg-transparent text-center font-mono text-xs text-zinc-100 outline-none"
+                          className="font-folio-mono w-10 bg-transparent text-center text-xs text-[var(--folio-ink)] outline-none"
                         />
-                        <span className="font-mono text-[10px] text-zinc-500">/{res.max}</span>
+                        <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                          /{res.max}
+                        </span>
                         <button
                           type="button"
                           disabled={res.remaining >= res.max}
                           onClick={() => onSetResourceExpended(res.id, Math.max(0, res.expended - 1))}
-                          className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 print:hidden"
+                          className="px-1 text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)] disabled:opacity-30 print:hidden"
                         >
                           +
                         </button>
@@ -370,7 +376,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                                     ? 'Rage uses are already at maximum'
                                     : 'Expend Persistent Rage (1/LR, when rolling Initiative) to immediately restore all Rage uses'
                               }
-                              className="rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-100 transition hover:border-zinc-400 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40 print:hidden"
+                              className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)] disabled:cursor-not-allowed disabled:opacity-40 print:hidden"
                             >
                               Restore All Rages
                             </button>
@@ -380,11 +386,13 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                         {Array.from({ length: res.max }).map((_, i) => {
                           const isExpended = i < res.expended;
                           return (
-                            <button
+                            <FolioPencilSlot
                               key={i}
-                              type="button"
+                              checked={isExpended}
                               disabled={readOnly}
-                              onClick={() =>
+                              size="sm"
+                              variant="slash"
+                              onToggle={() =>
                                 !readOnly && onSetResourceExpended(res.id, isExpended ? i : i + 1)
                               }
                               title={
@@ -396,15 +404,6 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                                     ? 'Expended — click to restore'
                                     : 'Available — click to expend'
                               }
-                              className={`h-3.5 w-3.5 rounded-[3px] border transition ${
-                                readOnly ? 'cursor-default' : ''
-                              } ${
-                                isExpended
-                                  ? 'print-pip-filled border-zinc-700 bg-zinc-800/80'
-                                  : readOnly
-                                    ? 'print-pip-empty border-zinc-300 bg-zinc-100'
-                                    : 'print-pip-empty border-zinc-300 bg-zinc-100 hover:bg-white'
-                              }`}
                             />
                           );
                         })}
@@ -440,13 +439,13 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                       });
                       setEditingCustomResId(null);
                     }}
-                    className="flex flex-wrap items-center gap-1.5 rounded-lg border border-zinc-600 bg-zinc-950 px-2.5 py-2 text-xs"
+                    className="flex flex-wrap items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] px-2.5 py-2 text-xs"
                   >
                     <input
                       type="text"
                       value={editResName}
                       onChange={(e) => setEditResName(e.target.value)}
-                      className="min-w-[100px] flex-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-xs text-zinc-100 outline-none"
+                      className="folio-pencil-box min-w-[100px] flex-1 px-1.5 py-0.5 text-xs text-[var(--folio-ink)] outline-none"
                     />
                     <input
                       type="number"
@@ -454,14 +453,14 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                       max={999}
                       value={editResMax}
                       onChange={(e) => setEditResMax(e.target.value)}
-                      className="w-12 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-center font-mono text-xs text-zinc-100"
+                      className="folio-pencil-box font-folio-mono w-12 px-1 py-0.5 text-center text-xs text-[var(--folio-ink)]"
                     />
                     <select
                       value={editResRecharge}
                       onChange={(e) =>
                         setEditResRecharge(e.target.value as 'short' | 'long' | 'none')
                       }
-                      className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-200"
+                      className="folio-pencil-box px-1.5 py-0.5 text-[10px] text-[var(--folio-ink)]"
                     >
                       <option value="short">SR</option>
                       <option value="long">LR</option>
@@ -469,14 +468,14 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                     </select>
                     <button
                       type="submit"
-                      className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950"
+                      className="rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-paper)]"
                     >
                       Save
                     </button>
                     <button
                       type="button"
                       onClick={() => setEditingCustomResId(null)}
-                      className="text-zinc-500 hover:text-zinc-200"
+                      className="text-[var(--folio-ink-faint)] hover:text-[var(--folio-ink)]"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -487,29 +486,33 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               return (
                 <div
                   key={cres.id}
-                  className="print-avoid-break flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
+                  className="print-avoid-break flex items-center justify-between gap-2 border-b border-[var(--folio-rule)] py-2"
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-xs font-medium text-zinc-100">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="truncate text-xs font-medium text-[var(--folio-ink)]">
                         {cres.name}
                       </span>
-                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-400">
+                      <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 text-[9px] text-[var(--folio-ink-muted)]">
                         Custom
                       </span>
                     </div>
-                    <div className="text-[10px] text-zinc-500">{rechargeLabel}</div>
+                    <div className="text-[10px] italic text-[var(--folio-ink-muted)]">
+                      {rechargeLabel}
+                    </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
                     {cres.max > 10 ? (
                       readOnly ? (
-                        <span className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-xs text-zinc-100 tabular-nums">
+                        <span className="folio-pencil-box font-folio-mono px-2 py-0.5 text-xs text-[var(--folio-ink)] tabular-nums">
                           {cres.current}
-                          <span className="text-[10px] text-zinc-500">/{cres.max}</span>
+                          <span className="text-[10px] text-[var(--folio-ink-muted)]">
+                            /{cres.max}
+                          </span>
                         </span>
                       ) : (
-                        <div className="flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-xs">
+                        <div className="folio-pencil-box flex items-center gap-1 px-1 py-0.5 text-xs">
                           <button
                             type="button"
                             disabled={cres.current <= 0}
@@ -518,14 +521,16 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                                 current: Math.max(0, cres.current - 1),
                               })
                             }
-                            className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 print:hidden"
+                            className="px-1 text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)] disabled:opacity-30 print:hidden"
                           >
                             −
                           </button>
-                          <span className="min-w-[24px] text-center font-mono text-xs text-zinc-100 tabular-nums">
+                          <span className="font-folio-mono min-w-[24px] text-center text-xs text-[var(--folio-ink)] tabular-nums">
                             {cres.current}
                           </span>
-                          <span className="font-mono text-[10px] text-zinc-500">/{cres.max}</span>
+                          <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                            /{cres.max}
+                          </span>
                           <button
                             type="button"
                             disabled={cres.current >= cres.max}
@@ -534,7 +539,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                                 current: Math.min(cres.max, cres.current + 1),
                               })
                             }
-                            className="px-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 print:hidden"
+                            className="px-1 text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)] disabled:opacity-30 print:hidden"
                           >
                             +
                           </button>
@@ -545,11 +550,13 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                         {Array.from({ length: cres.max }).map((_, i) => {
                           const isExpended = i < expendedCount;
                           return (
-                            <button
+                            <FolioPencilSlot
                               key={i}
-                              type="button"
+                              checked={isExpended}
                               disabled={readOnly}
-                              onClick={() => {
+                              size="sm"
+                              variant="slash"
+                              onToggle={() => {
                                 if (readOnly) return;
                                 const nextExpended = isExpended ? i : i + 1;
                                 onUpdateCustomResource(cres.id, {
@@ -565,15 +572,6 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                                     ? 'Expended — click to restore'
                                     : 'Available — click to expend'
                               }
-                              className={`h-3.5 w-3.5 rounded-[3px] border transition ${
-                                readOnly ? 'cursor-default' : ''
-                              } ${
-                                isExpended
-                                  ? 'print-pip-filled border-zinc-700 bg-zinc-800/80'
-                                  : readOnly
-                                    ? 'print-pip-empty border-zinc-300 bg-zinc-100'
-                                    : 'print-pip-empty border-zinc-300 bg-zinc-100 hover:bg-white'
-                              }`}
                             />
                           );
                         })}
@@ -591,7 +589,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                             setEditResRecharge(cres.recharge);
                           }}
                           title="Edit custom resource"
-                          className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100 print:hidden"
+                          className="rounded-[2px] p-0.5 text-[var(--folio-ink-faint)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)] print:hidden"
                         >
                           <Pencil className="h-3 w-3" />
                         </button>
@@ -599,7 +597,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                           type="button"
                           onClick={() => onDeleteCustomResource(cres.id)}
                           title="Delete custom resource"
-                          className="rounded p-0.5 text-zinc-600 hover:bg-zinc-800 hover:text-zinc-200 print:hidden"
+                          className="rounded-[2px] p-0.5 text-[var(--folio-ink-faint)] hover:bg-[var(--folio-accent-soft)] hover:text-[var(--folio-accent)] print:hidden"
                         >
                           <X className="h-3 w-3" />
                         </button>
@@ -611,17 +609,14 @@ export const SheetCombatSection = memo(function SheetCombatSection({
             })}
           </div>
         )}
-      </div>
+      </section>
 
       {/* Attacks & Actions + Active Combat Buffs Strip */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Attacks &amp; Actions
-          </h3>
-
-          {/* Sleek Combat Buffs Toggle Strip */}
-          {(() => {
+      <section className="space-y-2.5">
+        <FolioSectionRule
+          as="h3"
+          title="Attacks & Actions"
+          rightSlot={(() => {
             if (readOnly) {
               const activeBuffs = sheet.availableBuffs.filter((b) => b.active);
               if (activeBuffs.length === 0) return null;
@@ -631,7 +626,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                     <span
                       key={buff.id}
                       title={buff.summary}
-                      className="rounded border border-zinc-200 bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950"
+                      className="rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-accent)]"
                     >
                       {buff.label}
                     </span>
@@ -654,10 +649,10 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                     type="button"
                     title={buff.summary}
                     onClick={() => onToggleBuff(buff.id)}
-                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                    className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
                       buff.active
-                        ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                        : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                        ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
+                        : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                     }`}
                   >
                     {buff.label}
@@ -672,7 +667,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                         wildMagicSurgeRoll: Math.floor(Math.random() * 8) + 1,
                       })
                     }
-                    className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-zinc-50"
+                    className="font-folio-mono inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)]"
                   >
                     <Dices className="h-2.5 w-2.5" />
                     <span>
@@ -690,7 +685,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                     onChange={(e) => {
                       if (e.target.value) onToggleBuff(e.target.value);
                     }}
-                    className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 outline-none hover:border-zinc-600 hover:text-zinc-200"
+                    className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink-muted)] outline-none hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                   >
                     <option value="">+ Buff</option>
                     {inactivePartyBuffs.map((b) => (
@@ -703,20 +698,20 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               </div>
             );
           })()}
-        </div>
+        />
 
         {/* 2024 Druid Active Wild Shape Compact Strip inside Attacks & Actions */}
         {isPlayMode && activeWildShapeForm && activeWildShapeAc && (
-          <div className="mb-2.5 rounded-lg border border-zinc-600/80 bg-zinc-950/85 p-2.5">
+          <div className="border-l-2 border-[var(--folio-accent)] bg-[var(--folio-paper-inset)] px-3 py-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded bg-zinc-100 px-1.5 py-0.2 font-mono text-[9px] font-semibold uppercase text-zinc-950">
+                <span className="font-folio-mono rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 text-[9px] font-semibold uppercase text-[var(--folio-accent)]">
                   Wild Shape
                 </span>
-                <span className="font-semibold text-zinc-100">
+                <span className="font-folio-display font-semibold text-[var(--folio-ink)]">
                   {activeWildShapeBlock?.name ?? activeWildShapeForm.name}
                 </span>
-                <span className="font-mono text-[10px] text-zinc-400">
+                <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                   AC {activeWildShapeAc.ac}
                   {activeWildShapeAc.raisedByMoon ? ' (13+WIS)' : ''} ·{' '}
                   {activeWildShapeBlock?.speed ?? activeWildShapeForm.speed ?? '—'}
@@ -726,7 +721,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                 <button
                   type="button"
                   onClick={() => setWildShapeCombatStatOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-elevated)]"
                 >
                   <BookOpen className="h-2.5 w-2.5" />
                   {wildShapeCombatStatOpen ? 'Hide Beast Actions' : 'Beast Actions'}
@@ -735,7 +730,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                   <button
                     type="button"
                     onClick={onRevertWildShape}
-                    className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100"
+                    className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                   >
                     Revert
                   </button>
@@ -743,10 +738,10 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               </div>
             </div>
             {wildShapeCombatStatOpen && (
-              <div className="mt-2 rounded border border-zinc-800 bg-zinc-950 p-2.5">
+              <div className="mt-2">
                 <Suspense
                   fallback={
-                    <div className="py-4 text-center text-xs text-zinc-500">
+                    <div className="py-4 text-center text-xs text-[var(--folio-ink-muted)]">
                       Loading stat block...
                     </div>
                   }
@@ -768,32 +763,35 @@ export const SheetCombatSection = memo(function SheetCombatSection({
 
         {sheet.availableBuffs.some((b) => b.id === 'reckless-attack' && b.active) &&
           !sheet.brutalStrikeMeta?.active && (
-            <p className="mb-2.5 rounded border border-zinc-700 bg-zinc-950/70 px-2.5 py-1.5 text-[11px] text-zinc-300">
-              <strong className="font-medium text-zinc-100">Reckless Attack Active:</strong> STR melee
-              attacks have Advantage; attack rolls against you have Advantage until your next turn.
+            <p className="border-l-2 border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-2.5 py-1.5 text-[11px] text-[var(--folio-ink)]">
+              <strong className="font-semibold text-[var(--folio-accent)]">
+                Reckless Attack Active:
+              </strong>{' '}
+              STR melee attacks have Advantage; attack rolls against you have Advantage until your
+              next turn.
             </p>
           )}
 
         {/* #16: 2024 Barbarian Lv 11 Relentless Rage Callout (shown while Rage is active) */}
         {sheet.relentlessRageMeta?.unlocked && sheet.relentlessRageMeta.rageActive && (
-          <div className="mb-2.5 rounded-lg border border-zinc-700 bg-zinc-950/85 px-3 py-2 text-xs">
+          <div className="border-l-2 border-[var(--folio-accent)] bg-[var(--folio-paper-inset)] px-3 py-2 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded bg-zinc-100 px-1.5 py-0.2 font-mono text-[9px] font-semibold uppercase text-zinc-950">
+                <span className="font-folio-mono rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 text-[9px] font-semibold uppercase text-[var(--folio-accent)]">
                   Relentless Rage
                 </span>
-                <span className="font-mono text-[11px] font-semibold text-zinc-100 tabular-nums">
+                <span className="font-folio-mono text-[11px] font-semibold text-[var(--folio-ink)] tabular-nums">
                   CON Save DC {sheet.relentlessRageMeta.dc}
                 </span>
-                <span className="font-mono text-[10px] text-zinc-400">
+                <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                   (CON {formatSigned(sheet.relentlessRageMeta.conSaveBonus)})
                 </span>
-                <span className="text-[11px] text-zinc-300">
+                <span className="text-[11px] text-[var(--folio-ink)]">
                   → Drop to{' '}
-                  <strong className="font-mono font-semibold text-zinc-100">
+                  <strong className="font-folio-mono font-semibold">
                     {sheet.relentlessRageMeta.recoveryHp} HP
                   </strong>{' '}
-                  <span className="text-[10px] text-zinc-500">
+                  <span className="text-[10px] text-[var(--folio-ink-muted)]">
                     {sheet.relentlessRageMeta.is2024 === false
                       ? '(2014)'
                       : `(2×Lv ${sheet.relentlessRageMeta.barbarianLevel})`}
@@ -807,7 +805,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                     type="button"
                     onClick={onIncrementRelentlessRageDc}
                     title="Triggered Relentless Rage: increase CON Save DC by +5 (resets to DC 10 on Short or Long Rest)"
-                    className="rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-100 transition hover:border-zinc-400 hover:bg-zinc-800"
+                    className="font-folio-mono rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-elevated)]"
                   >
                     +5 DC
                   </button>
@@ -816,7 +814,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                       type="button"
                       onClick={onResetRelentlessRageDc}
                       title="Reset Relentless Rage DC back to 10"
-                      className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-[10px] text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                      className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                     >
                       Reset (DC 10)
                     </button>
@@ -825,7 +823,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
               )}
             </div>
             {sheet.relentlessRageMeta.hasPersistentRage && (
-              <p className="mt-1 text-[10px] text-zinc-500">
+              <p className="mt-1 text-[10px] italic text-[var(--folio-ink-muted)]">
                 Persistent Rage: lasts 10 minutes without round-to-round upkeep (ends early only if
                 Unconscious or wearing Heavy armor).
               </p>
@@ -836,7 +834,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
         {/* #15: 2024 Barbarian Reckless Attack & Brutal Strike Combat Bar */}
         {sheet.brutalStrikeMeta && (
           <div
-            className={`mb-2.5 rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 ${
+            className={`rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-2.5 ${
               !sheet.brutalStrikeMeta.active ? 'print:hidden' : ''
             }`}
           >
@@ -847,10 +845,10 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                   disabled={readOnly}
                   onClick={() => !readOnly && onToggleBuff('reckless-attack')}
                   title="Gain Advantage on STR melee attacks; enemies have Advantage against you"
-                  className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                  className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
                     sheet.availableBuffs.some((b) => b.id === 'reckless-attack' && b.active)
-                      ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                      : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                      ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
+                      : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                   } ${readOnly ? 'cursor-default opacity-70' : ''}`}
                 >
                   Reckless
@@ -860,25 +858,17 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                   disabled={readOnly}
                   onClick={() => !readOnly && onToggleBuff('brutal-strike')}
                   title={`Forgo Reckless Advantage on a STR attack to deal +${sheet.brutalStrikeMeta.bonusDie} bonus damage and apply a Brutal Strike effect (1/turn)`}
-                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                  className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
                     sheet.brutalStrikeMeta.active
-                      ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                      : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                      ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
+                      : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)]'
                   } ${readOnly ? 'cursor-default opacity-70' : ''}`}
                 >
                   <span>Brutal Strike (+{sheet.brutalStrikeMeta.bonusDie})</span>
-                  <span
-                    className={`rounded px-1 font-mono text-[8px] ${
-                      sheet.brutalStrikeMeta.active
-                        ? 'bg-zinc-950/15 text-zinc-900'
-                        : 'bg-zinc-950 text-zinc-500'
-                    }`}
-                  >
-                    1/turn
-                  </span>
+                  <span className="font-folio-mono text-[8px] opacity-75">1/turn</span>
                 </button>
               </div>
-              <span className="font-mono text-[10px] text-zinc-500">
+              <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                 {sheet.brutalStrikeMeta.active
                   ? `Forgo Adv on STR attack · Pick ${sheet.brutalStrikeMeta.maxRiders === 2 ? 'up to 2' : '1'} effect`
                   : 'Barbarian Lv 9+'}
@@ -886,7 +876,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
             </div>
 
             {sheet.brutalStrikeMeta.active && (
-              <div className="mt-2 space-y-1.5 border-t border-zinc-800/80 pt-2">
+              <div className="mt-2 space-y-1.5 border-t border-[var(--folio-rule)] pt-2">
                 <div className="flex flex-wrap gap-1.5">
                   {sheet.brutalStrikeMeta.availableRiders.map((rider) => {
                     const selected = sheet.brutalStrikeMeta!.selectedRiders.includes(rider.id);
@@ -910,10 +900,10 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                         disabled={readOnly}
                         onClick={toggleRider}
                         title={rider.summary}
-                        className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                        className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
                           selected
-                            ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                            : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                            ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                            : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                         } ${readOnly ? 'cursor-default opacity-70' : ''}`}
                       >
                         {rider.label}
@@ -922,13 +912,15 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                   })}
                 </div>
                 {sheet.brutalStrikeMeta.selectedRiders.length > 0 && (
-                  <div className="space-y-0.5 text-[11px] text-zinc-400">
+                  <div className="space-y-0.5 text-[11px] text-[var(--folio-ink-muted)]">
                     {sheet.brutalStrikeMeta.selectedRiders.map((rid) => {
                       const def = sheet.brutalStrikeMeta!.availableRiders.find((r) => r.id === rid);
                       if (!def) return null;
                       return (
                         <p key={`brutal-desc-${rid}`}>
-                          <strong className="font-medium text-zinc-200">{def.label}:</strong>{' '}
+                          <strong className="font-medium text-[var(--folio-ink)]">
+                            {def.label}:
+                          </strong>{' '}
                           {def.summary}
                         </p>
                       );
@@ -942,32 +934,36 @@ export const SheetCombatSection = memo(function SheetCombatSection({
 
         {/* #8, #21, #25: Compact On-Hit & Cantrip Bonus Damage Strip */}
         {(sheet.onHitBonuses.length > 0 || sheet.cantripBonuses.length > 0) && (
-          <div className="mb-2.5 flex flex-wrap gap-1.5 rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-2.5 py-2 text-[10px]">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 border-y border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2.5 py-1.5 text-[10px]">
             {sheet.onHitBonuses.map((ohb) => (
               <span
                 key={ohb.id}
                 title={`${ohb.label}: ${ohb.damage} ${ohb.damageTypes} (${ohb.frequency} on ${ohb.appliesTo})`}
-                className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-zinc-200"
+                className="inline-flex items-baseline gap-1 text-[var(--folio-ink)]"
               >
-                <strong className="font-medium text-zinc-100">{ohb.label}</strong>
-                <span className="font-mono text-zinc-300">
+                <strong className="font-semibold">{ohb.label}:</strong>
+                <span className="font-folio-mono">
                   {ohb.damage} {ohb.damageTypes}
                 </span>
-                <span className="font-mono text-[9px] text-zinc-500">({ohb.frequency})</span>
+                <span className="font-folio-mono text-[9px] text-[var(--folio-ink-muted)]">
+                  ({ohb.frequency})
+                </span>
               </span>
             ))}
             {sheet.cantripBonuses.map((cb) => (
               <span
                 key={cb.id}
                 title={`${cb.label}: +${cb.damageBonus} WIS mod to ${cb.className} cantrip damage${cb.extraNote ? ` · ${cb.extraNote}` : ''}`}
-                className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-zinc-200"
+                className="inline-flex items-baseline gap-1 text-[var(--folio-ink)]"
               >
-                <strong className="font-medium text-zinc-100">{cb.label}</strong>
-                <span className="font-mono text-zinc-300">
+                <strong className="font-semibold">{cb.label}:</strong>
+                <span className="font-folio-mono">
                   +{cb.damageBonus} {cb.className} Cantrips
                 </span>
                 {cb.extraNote && (
-                  <span className="font-mono text-[9px] text-zinc-400">· {cb.extraNote}</span>
+                  <span className="font-folio-mono text-[9px] text-[var(--folio-ink-muted)]">
+                    · {cb.extraNote}
+                  </span>
                 )}
               </span>
             ))}
@@ -975,44 +971,36 @@ export const SheetCombatSection = memo(function SheetCombatSection({
         )}
 
         {sheet.attacks.length === 0 && unifiedActions.length === 0 ? (
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs italic text-[var(--folio-ink-muted)]">
             Equip a weapon in Inventory to display attack bonuses and damage here.
           </p>
         ) : (
-          <div className="divide-y divide-zinc-800/70">
+          <div className="divide-y divide-[var(--folio-rule)]">
             {sheet.attacks.map((atk) => {
               const masteryOpen = expandedMasteries.has(atk.instanceId);
+              const metaItems = [
+                atk.isPactWeapon ? 'Pact' : null,
+                atk.isBondedWeapon ? 'Bonded' : null,
+                atk.isSpellAttack ? 'Spell' : null,
+                atk.isUnarmedStrike ? 'Unarmed' : null,
+                !atk.proficient ? 'Non-Prof' : null,
+                ...atk.properties,
+                atk.range
+                  ? /ft|feet|self|touch|mile|sight/i.test(atk.range)
+                    ? `Range ${atk.range}`
+                    : `Range ${atk.range} ft`
+                  : null,
+              ].filter(Boolean) as string[];
+
               return (
-                <div key={atk.instanceId} className="print-avoid-break py-2 first:pt-0 last:pb-0 text-xs">
+                <div
+                  key={atk.instanceId}
+                  className="print-avoid-break py-2 first:pt-0 last:pb-0 text-xs"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium text-zinc-100">{atk.name}</span>
-                        {atk.isPactWeapon && (
-                          <span className="rounded border border-zinc-600 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100">
-                            Pact
-                          </span>
-                        )}
-                        {atk.isBondedWeapon && (
-                          <span className="rounded border border-zinc-600 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100">
-                            Bonded
-                          </span>
-                        )}
-                        {atk.isSpellAttack && (
-                          <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-300">
-                            Spell
-                          </span>
-                        )}
-                        {atk.isUnarmedStrike && (
-                          <span className="rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-400">
-                            Unarmed
-                          </span>
-                        )}
-                        {!atk.proficient && (
-                          <span className="rounded border border-zinc-700 px-1 font-mono text-[9px] text-zinc-400">
-                            Non-Prof
-                          </span>
-                        )}
+                        <span className="font-semibold text-[var(--folio-ink)]">{atk.name}</span>
                         {atk.advantage && (
                           <span
                             title={
@@ -1020,7 +1008,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                                 ? `Advantage (${atk.advantageReason})`
                                 : 'Advantage'
                             }
-                            className="rounded border border-zinc-300 bg-zinc-800 px-1 font-mono text-[9px] font-medium text-zinc-100"
+                            className="font-folio-mono rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-1 text-[9px] font-medium text-[var(--folio-paper)]"
                           >
                             Adv
                           </span>
@@ -1028,7 +1016,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                         {!atk.advantage && atk.forgoAdvantageNote && (
                           <span
                             title="Brutal Strike: forgo Reckless Advantage on this Strength attack for bonus damage & rider"
-                            className="rounded border border-zinc-500 bg-zinc-900 px-1 font-mono text-[9px] font-medium text-zinc-200"
+                            className="font-folio-mono rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1 text-[9px] font-medium text-[var(--folio-accent)]"
                           >
                             {atk.forgoAdvantageNote}
                           </span>
@@ -1040,19 +1028,19 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                                 ? `Disadvantage (${atk.disadvantageReason})`
                                 : 'Disadvantage'
                             }
-                            className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+                            className="font-folio-mono rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1 text-[9px] font-medium text-[var(--folio-accent)]"
                           >
                             Disadv
                           </span>
                         )}
-                        <span className="font-mono text-[10px] uppercase text-zinc-500">
+                        <span className="font-folio-mono text-[10px] uppercase text-[var(--folio-ink-faint)]">
                           {ABILITY_SHORT[atk.abilityUsed]}
                         </span>
                         {atk.masteryName && (
                           <button
                             type="button"
                             onClick={() => toggleMasteryNote(atk.instanceId)}
-                            className="inline-flex items-center gap-0.5 rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] font-medium text-zinc-200 hover:border-zinc-400"
+                            className="font-folio-mono inline-flex items-center gap-0.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-elevated)]"
                           >
                             {atk.masteryName}
                             {masteryOpen ? (
@@ -1063,43 +1051,36 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                           </button>
                         )}
                       </div>
-                      {(atk.properties.length > 0 || atk.range) && (
-                        <div className="text-[10px] text-zinc-500">
-                          {[
-                            ...atk.properties,
-                            atk.range
-                              ? /ft|feet|self|touch|mile|sight/i.test(atk.range)
-                                ? `Range ${atk.range}`
-                                : `Range ${atk.range} ft`
-                              : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
+                      {metaItems.length > 0 && (
+                        <div className="text-[10px] italic text-[var(--folio-ink-muted)]">
+                          {metaItems.join(' · ')}
                         </div>
                       )}
                       {atk.notes && atk.notes.length > 0 && (
-                        <div className="mt-0.5 flex flex-wrap gap-1">
+                        <div className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5">
                           {atk.notes.map((n, idx) => (
                             <span
                               key={`${atk.instanceId}-note-${idx}`}
-                              className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.2 font-mono text-[9px] text-zinc-400"
+                              className="font-folio-mono text-[9px] text-[var(--folio-ink-muted)]"
                             >
-                              {n}
+                              · {n}
                             </span>
                           ))}
                         </div>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-4 font-mono tabular-nums">
+                    <div className="font-folio-mono flex items-center gap-4 tabular-nums">
                       <div className="text-right">
-                        <div className="text-[9px] uppercase text-zinc-500">To Hit</div>
-                        <div className="font-semibold text-zinc-100">
+                        <div className="text-[9px] uppercase tracking-[0.06em] text-[var(--folio-ink-faint)]">
+                          To Hit
+                        </div>
+                        <div className="font-semibold text-[var(--folio-ink)]">
                           {formatSigned(atk.attackBonus)}
                           {atk.bonusDieNote && (
                             <span
                               title="Bless"
-                              className="ml-1 rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] font-normal text-zinc-200"
+                              className="ml-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 text-[9px] font-normal text-[var(--folio-ink)]"
                             >
                               {atk.bonusDieNote}
                             </span>
@@ -1107,17 +1088,20 @@ export const SheetCombatSection = memo(function SheetCombatSection({
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="text-[9px] uppercase text-zinc-500">Damage</div>
-                        <div className="text-zinc-200">
-                          {atk.damage} <span className="text-zinc-500">{atk.damageType}</span>
+                        <div className="text-[9px] uppercase tracking-[0.06em] text-[var(--folio-ink-faint)]">
+                          Damage
+                        </div>
+                        <div className="text-[var(--folio-ink)]">
+                          {atk.damage}{' '}
+                          <span className="text-[var(--folio-ink-muted)]">{atk.damageType}</span>
                         </div>
                       </div>
                     </div>
                   </div>
 
                   {masteryOpen && atk.masteryDescription && (
-                    <p className="mt-1.5 rounded border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-400">
-                      <strong className="font-medium text-zinc-200">
+                    <p className="mt-1.5 border-l-2 border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--folio-ink-muted)]">
+                      <strong className="font-semibold text-[var(--folio-ink)]">
                         Mastery ({atk.masteryName}):
                       </strong>{' '}
                       {atk.masteryDescription}
@@ -1138,7 +1122,7 @@ export const SheetCombatSection = memo(function SheetCombatSection({
             ))}
           </div>
         )}
-      </div>
+      </section>
 
       {/* Play Mode Combat Tab: Active Mechanics */}
       {isPlayMode && <ActiveMechanicsCard mechanics={sheet.activeMechanics} layout="grid" />}

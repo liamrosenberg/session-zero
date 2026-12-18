@@ -67,8 +67,8 @@ export const WizardSpellPicker = memo(function WizardSpellPicker({
   headerRight,
   emptyMessage = 'No matching Wizard spells available.',
   maxVisible,
-  containerClassName = 'mt-2.5 space-y-2 border-t border-zinc-800/70 pt-2.5',
-  inputClassName = 'w-full rounded-md border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500',
+  containerClassName = 'mt-2.5 space-y-2 border-t border-[var(--folio-rule)] pt-2.5',
+  inputClassName = 'folio-pencil-box w-full py-1.5 pl-8 pr-2.5 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]',
   listMaxHeightClass = 'max-h-44',
   onSelectSpell,
 }: WizardSpellPickerProps) {
@@ -99,7 +99,7 @@ export const WizardSpellPicker = memo(function WizardSpellPicker({
   return (
     <div className={containerClassName}>
       {(renderHeaderLeft || headerRight) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--folio-ink-muted)]">
           <span>{renderHeaderLeft ? renderHeaderLeft(filteredSpells.length) : null}</span>
           {headerRight}
         </div>
@@ -110,10 +110,10 @@ export const WizardSpellPicker = memo(function WizardSpellPicker({
           <button
             type="button"
             onClick={() => setLevelFilter('all')}
-            className={`rounded px-2 py-0.5 text-[10px] font-medium transition ${
+            className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
               effectiveLevelFilter === 'all'
-                ? 'bg-zinc-100 text-zinc-950'
-                : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
             }`}
           >
             All
@@ -126,12 +126,12 @@ export const WizardSpellPicker = memo(function WizardSpellPicker({
                 type="button"
                 onClick={() => setLevelFilter(lv)}
                 title={pill.title}
-                className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium transition ${
+                className={`font-folio-mono rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
                   effectiveLevelFilter === lv
-                    ? 'bg-zinc-100 text-zinc-950'
+                    ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                     : pill.locked
-                      ? 'bg-zinc-950 text-zinc-600 hover:text-zinc-400'
-                      : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                      ? 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-faint)] hover:text-[var(--folio-ink-muted)]'
+                      : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {pill.label}
@@ -142,7 +142,7 @@ export const WizardSpellPicker = memo(function WizardSpellPicker({
       )}
 
       <div className="relative">
-        <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+        <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--folio-ink-faint)]" />
         <input
           type="text"
           value={search}
@@ -152,9 +152,11 @@ export const WizardSpellPicker = memo(function WizardSpellPicker({
         />
       </div>
 
-      <div className={`${listMaxHeightClass} divide-y divide-zinc-800/50 overflow-y-auto pr-1`}>
+      <div className={`${listMaxHeightClass} divide-y divide-[var(--folio-rule)] overflow-y-auto pr-1`}>
         {visibleSpells.length === 0 ? (
-          <p className="py-3 text-center text-[11px] text-zinc-500">{emptyMessage}</p>
+          <p className="py-3 text-center text-[11px] italic text-[var(--folio-ink-muted)]">
+            {emptyMessage}
+          </p>
         ) : (
           visibleSpells.map((sp) => {
             const blockReason = (getBlockReason ? getBlockReason(sp) : null) ?? null;
@@ -171,26 +173,30 @@ export const WizardSpellPicker = memo(function WizardSpellPicker({
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-[10px] text-zinc-500">L{sp.level}</span>
+                    <span className="font-folio-mono text-[10px] text-[var(--folio-ink-faint)]">
+                      L{sp.level}
+                    </span>
                     <span
                       className={`truncate ${
-                        isBlocked ? 'text-zinc-500 line-through' : 'text-zinc-200'
+                        isBlocked
+                          ? 'text-[var(--folio-ink-faint)] line-through'
+                          : 'font-medium text-[var(--folio-ink)]'
                       }`}
                     >
                       {sp.name}
                     </span>
                     {sp.ritual && (
-                      <span className="rounded border border-zinc-800 px-1 font-mono text-[9px] text-zinc-400">
+                      <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] px-1 text-[9px] text-[var(--folio-ink-muted)]">
                         Ritual
                       </span>
                     )}
                     {blockReason && (
-                      <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[8px] text-zinc-500">
+                      <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 text-[8px] text-[var(--folio-ink-muted)]">
                         {blockReason}
                       </span>
                     )}
                   </div>
-                  <div className="text-[10px] text-zinc-500">
+                  <div className="text-[10px] italic text-[var(--folio-ink-muted)]">
                     {sp.school} · {sp.castingTime}
                   </div>
                 </div>
@@ -199,7 +205,7 @@ export const WizardSpellPicker = memo(function WizardSpellPicker({
                   disabled={isBlocked}
                   title={title}
                   onClick={() => onSelectSpell(sp)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Plus className="h-3 w-3" />
                   {actionLabel}

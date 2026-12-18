@@ -2,6 +2,7 @@ import { memo } from 'react';
 import type { AbilityKey } from '../../types/compendium';
 import type { ComputedResource } from '../../types/character';
 import { ABILITY_SHORT, formatSigned } from '../../engine/constants';
+import { FolioPencilSlot } from '../ui/FolioPrimitives';
 
 export interface UnifiedCombatActionItem {
   id: string;
@@ -36,31 +37,29 @@ export const ActionListRow = memo(function ActionListRow({
     action.saveDc !== undefined ||
     Boolean(action.damageOrEffect);
 
+  const metaParts = [
+    action.originBadge,
+    action.actionType,
+    action.abilityUsed ? ABILITY_SHORT[action.abilityUsed] : null,
+    action.rangeOrArea,
+  ].filter(Boolean);
+
   return (
     <div className="print-avoid-break py-2 first:pt-0 last:pb-0 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-medium text-zinc-100">{action.name}</span>
-            <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-300">
-              {action.originBadge}
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="font-semibold text-[var(--folio-ink)]">{action.name}</span>
+            <span className="text-[11px] italic text-[var(--folio-ink-muted)]">
+              {metaParts.join(' · ')}
             </span>
-            <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-400">
-              {action.actionType}
-            </span>
-            {action.abilityUsed && (
-              <span className="font-mono text-[10px] uppercase text-zinc-500">
-                {ABILITY_SHORT[action.abilityUsed]}
-              </span>
-            )}
-            {action.rangeOrArea && (
-              <span className="text-[10px] text-zinc-500">· {action.rangeOrArea}</span>
-            )}
           </div>
-          <p className="mt-0.5 text-[11px] leading-snug text-zinc-400">{action.summary}</p>
+          <p className="mt-0.5 text-[11px] leading-snug text-[var(--folio-ink-muted)]">
+            {action.summary}
+          </p>
           {linkedResource && (
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-[9px] uppercase text-zinc-500">
+              <span className="font-folio-mono text-[9px] uppercase tracking-[0.08em] text-[var(--folio-ink-faint)]">
                 Uses ({linkedResource.remaining}/{linkedResource.max}
                 {action.usesLabel ? ` · ${action.usesLabel.split('/')[1] ?? ''}` : ''})
               </span>
@@ -68,11 +67,12 @@ export const ActionListRow = memo(function ActionListRow({
                 {Array.from({ length: linkedResource.max }).map((_, idx) => {
                   const isUsed = idx < linkedResource.expended;
                   return (
-                    <button
+                    <FolioPencilSlot
                       key={`${action.id}-pip-${idx}`}
-                      type="button"
+                      checked={isUsed}
                       disabled={readOnly}
-                      onClick={() => {
+                      size="sm"
+                      onToggle={() => {
                         if (readOnly) return;
                         const nextExpended = isUsed ? idx : idx + 1;
                         onSetResourceExpended(linkedResource.id, nextExpended);
@@ -84,12 +84,7 @@ export const ActionListRow = memo(function ActionListRow({
                             ? 'Restore use'
                             : 'Expend use'
                       }
-                      aria-label={`${action.name} use ${idx + 1} (${isUsed ? 'expended' : 'available'})`}
-                      className={`h-3 w-3 rounded-sm border transition ${
-                        isUsed
-                          ? 'print-pip-filled border-zinc-700 bg-zinc-950'
-                          : 'print-pip-empty border-zinc-300 bg-zinc-200'
-                      } ${readOnly ? 'cursor-default opacity-70' : 'hover:border-zinc-100'}`}
+                      ariaLabel={`${action.name} use ${idx + 1} (${isUsed ? 'expended' : 'available'})`}
                     />
                   );
                 })}
@@ -99,22 +94,26 @@ export const ActionListRow = memo(function ActionListRow({
         </div>
 
         {hasRightMetrics && (
-          <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums sm:shrink-0 sm:gap-4">
+          <div className="font-folio-mono flex flex-wrap items-center gap-3 sm:shrink-0 sm:gap-4">
             {action.attackBonus !== undefined && (
               <div className="text-right">
-                <div className="text-[9px] uppercase text-zinc-500">To Hit</div>
-                <div className="font-semibold text-zinc-100">
+                <div className="text-[9px] uppercase tracking-[0.08em] text-[var(--folio-ink-faint)]">
+                  To Hit
+                </div>
+                <div className="font-semibold text-[var(--folio-ink)]">
                   {formatSigned(action.attackBonus)}
                 </div>
               </div>
             )}
             {action.saveDc !== undefined && (
               <div className="text-right">
-                <div className="text-[9px] uppercase text-zinc-500">Save DC</div>
-                <div className="font-semibold text-zinc-100">
+                <div className="text-[9px] uppercase tracking-[0.08em] text-[var(--folio-ink-faint)]">
+                  Save DC
+                </div>
+                <div className="font-semibold text-[var(--folio-ink)]">
                   DC {action.saveDc}
                   {action.saveAbility && (
-                    <span className="ml-1 text-[10px] font-normal text-zinc-400">
+                    <span className="ml-1 text-[10px] font-normal text-[var(--folio-ink-muted)]">
                       {action.saveAbility}
                     </span>
                   )}
@@ -123,12 +122,10 @@ export const ActionListRow = memo(function ActionListRow({
             )}
             {action.damageOrEffect && (
               <div className="text-right">
-                <div className="text-[9px] uppercase text-zinc-500">
-                  {action.attackBonus !== undefined || action.saveDc !== undefined
-                    ? 'Damage / Effect'
-                    : 'Effect'}
+                <div className="text-[9px] uppercase tracking-[0.08em] text-[var(--folio-ink-faint)]">
+                  Effect
                 </div>
-                <div className="text-zinc-200">{action.damageOrEffect}</div>
+                <div className="text-[var(--folio-ink)]">{action.damageOrEffect}</div>
               </div>
             )}
           </div>

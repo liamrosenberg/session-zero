@@ -3,6 +3,7 @@ import type { DefenseProfile } from '../../types/compendium';
 import type { ComputedSpeciesInfo } from '../../types/character';
 import { AccordionList, type AccordionEntry } from './AccordionList';
 import { DefensesStrip } from './DefensesStrip';
+import { FolioSectionRule } from '../ui/FolioPrimitives';
 
 interface SheetFeaturesSectionProps {
   showDefensesCard: boolean;
@@ -22,35 +23,36 @@ export const SheetFeaturesSection = memo(function SheetFeaturesSection({
   featureAccordionEntries,
 }: SheetFeaturesSectionProps) {
   return (
-    <>
+    <div className="space-y-5">
       {showDefensesCard && <DefensesStrip defenses={defenses} variant="card" />}
 
       {species && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              Species Traits — {speciesDisplay}
-            </h3>
-            <span className="font-mono text-[11px] text-zinc-500">
-              {species.size} · {species.speed.walk} ft
-              {species.darkvision ? ` · DV ${species.darkvision} ft` : ''}
-            </span>
-          </div>
+        <div className="space-y-2">
+          <FolioSectionRule
+            as="h3"
+            title={`Species Traits — ${speciesDisplay ?? species.name}`}
+            rightSlot={
+              <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                {species.size} · {species.speed.walk} ft
+                {species.darkvision ? ` · DV ${species.darkvision} ft` : ''}
+              </span>
+            }
+          />
 
           {speciesAccordionEntries.length === 0 ? (
-            <p className="text-xs text-zinc-500">No additional species traits listed.</p>
+            <p className="text-xs italic text-[var(--folio-ink-muted)]">
+              No additional species traits listed.
+            </p>
           ) : (
             <AccordionList entries={speciesAccordionEntries} />
           )}
         </div>
       )}
 
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-        <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-          Features, Invocations &amp; Feats
-        </h3>
+      <div className="space-y-2">
+        <FolioSectionRule as="h3" title="Features, Invocations & Feats" />
         <AccordionList entries={featureAccordionEntries} />
       </div>
-    </>
+    </div>
   );
 });

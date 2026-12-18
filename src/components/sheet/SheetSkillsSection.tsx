@@ -2,11 +2,17 @@ import { memo } from 'react';
 import type { AbilityKey } from '../../types/compendium';
 import type {
   ActiveMechanicNote,
+  CharacterSheet,
   ComputedSavingThrow,
   ComputedSkill,
 } from '../../types/character';
 import { ABILITY_ORDER, ABILITY_SHORT, formatSigned } from '../../engine/constants';
 import { ActiveMechanicsCard } from './ActiveMechanicsCard';
+import {
+  FolioAbilityFrame,
+  FolioProficiencyPip,
+  FolioSectionRule,
+} from '../ui/FolioPrimitives';
 
 const SkillRow = memo(function SkillRow({
   skill,
@@ -15,34 +21,38 @@ const SkillRow = memo(function SkillRow({
   skill: ComputedSkill;
   withBorder: boolean;
 }) {
-  const marker =
-    skill.proficiency === 'expertise'
-      ? { symbol: '◆', cls: 'text-zinc-100' }
-      : skill.proficiency === 'proficient'
-        ? { symbol: '●', cls: 'text-zinc-200' }
-        : skill.proficiency === 'half'
-          ? { symbol: '◐', cls: 'text-zinc-400' }
-          : { symbol: '○', cls: 'text-zinc-700' };
+  const isProficientOrBetter =
+    skill.proficiency === 'expertise' || skill.proficiency === 'proficient';
 
   return (
     <div
       title={skill.sources.length > 0 ? skill.sources.join(', ') : undefined}
-      className={`print-avoid-break flex items-center justify-between py-1.5 text-xs ${
-        withBorder ? 'border-b border-zinc-800/50' : ''
+      className={`print-avoid-break flex items-center justify-between gap-2 py-1 text-xs ${
+        withBorder ? 'border-b border-[var(--folio-rule)]/60 last:border-b-0' : ''
       }`}
     >
-      <div className="flex items-center gap-2">
-        <span className={`w-3.5 text-center text-[11px] ${marker.cls}`}>{marker.symbol}</span>
-        <span className={skill.proficiency !== 'none' ? 'font-medium text-zinc-100' : 'text-zinc-400'}>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <FolioProficiencyPip
+          level={skill.proficiency}
+          size={11}
+          className={isProficientOrBetter ? 'text-[var(--folio-ink)]' : 'text-[var(--folio-ink-muted)]'}
+        />
+        <span
+          className={`truncate ${
+            skill.proficiency !== 'none'
+              ? 'font-medium text-[var(--folio-ink)]'
+              : 'text-[var(--folio-ink-muted)]'
+          }`}
+        >
           {skill.label}
         </span>
-        <span className="font-mono text-[10px] uppercase text-zinc-600">
+        <span className="font-folio-mono shrink-0 text-[9px] uppercase tracking-wider text-[var(--folio-ink-faint)]">
           {ABILITY_SHORT[skill.ability]}
         </span>
         {skill.advantage && (
           <span
             title={skill.advantageReason ? `Advantage (${skill.advantageReason})` : 'Advantage'}
-            className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100"
+            className="font-folio-mono shrink-0 text-[9px] font-semibold text-[var(--folio-accent)]"
           >
             Adv
           </span>
@@ -52,9 +62,9 @@ const SkillRow = memo(function SkillRow({
             title={
               skill.disadvantageReason ? `Disadvantage (${skill.disadvantageReason})` : 'Disadvantage'
             }
-            className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+            className="font-folio-mono shrink-0 text-[9px] font-semibold text-[var(--folio-ink-muted)]"
           >
-            Disadv
+            Dis
           </span>
         )}
         {skill.minRoll && (
@@ -64,17 +74,17 @@ const SkillRow = memo(function SkillRow({
                 ? `${skill.minRollReason}: treat d20 rolls of ${skill.minRoll - 1} or lower as ${skill.minRoll}`
                 : `Minimum d20 roll ${skill.minRoll}`
             }
-            className="rounded border border-zinc-500 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-100"
+            className="font-folio-mono shrink-0 text-[9px] font-medium text-[var(--folio-brass)]"
           >
             Min {skill.minRoll}
           </span>
         )}
       </div>
       <span
-        className={`font-mono tabular-nums ${
-          skill.proficiency === 'expertise' || skill.proficiency === 'proficient'
-            ? 'font-semibold text-zinc-100'
-            : 'text-zinc-400'
+        className={`font-folio-mono shrink-0 ${
+          isProficientOrBetter
+            ? 'font-semibold text-[var(--folio-ink)]'
+            : 'text-[var(--folio-ink-muted)]'
         }`}
       >
         {formatSigned(skill.bonus)}
@@ -83,8 +93,101 @@ const SkillRow = memo(function SkillRow({
   );
 });
 
+const SavingThrowsLedger = memo(function SavingThrowsLedger({
+  savingThrows,
+}: {
+  savingThrows: Record<AbilityKey, ComputedSavingThrow>;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <FolioSectionRule as="h3" title="Saving Throws" />
+      <div className="divide-y divide-[var(--folio-rule)]/60">
+        {ABILITY_ORDER.map((ab) => {
+          const save = savingThrows[ab];
+          return (
+            <div
+              key={ab}
+              title={save.breakdown}
+              className="print-avoid-break flex items-center justify-between gap-2 py-1 text-xs"
+            >
+              <div className="flex min-w-0 items-center gap-1.5">
+                <FolioProficiencyPip
+                  level={save.proficient ? 'proficient' : 'none'}
+                  size={11}
+                  className={
+                    save.proficient ? 'text-[var(--folio-ink)]' : 'text-[var(--folio-ink-muted)]'
+                  }
+                />
+                <span
+                  className={`truncate ${
+                    save.proficient
+                      ? 'font-medium text-[var(--folio-ink)]'
+                      : 'text-[var(--folio-ink-muted)]'
+                  }`}
+                >
+                  {save.label}
+                </span>
+                {save.autoFail && (
+                  <span
+                    title={
+                      save.autoFailReason
+                        ? `Automatically fails (${save.autoFailReason})`
+                        : 'Automatically fails'
+                    }
+                    className="font-folio-mono shrink-0 text-[9px] font-semibold uppercase text-[var(--folio-accent)]"
+                  >
+                    Auto-Fail
+                  </span>
+                )}
+                {!save.autoFail && save.advantage && (
+                  <span
+                    title={save.advantageReason ? `Advantage (${save.advantageReason})` : 'Advantage'}
+                    className="font-folio-mono shrink-0 text-[9px] font-semibold text-[var(--folio-accent)]"
+                  >
+                    Adv
+                  </span>
+                )}
+                {!save.autoFail && save.disadvantage && (
+                  <span
+                    title={
+                      save.disadvantageReason
+                        ? `Disadvantage (${save.disadvantageReason})`
+                        : 'Disadvantage'
+                    }
+                    className="font-folio-mono shrink-0 text-[9px] font-semibold text-[var(--folio-ink-muted)]"
+                  >
+                    Dis
+                  </span>
+                )}
+              </div>
+              <span
+                className={`font-folio-mono shrink-0 ${
+                  save.proficient
+                    ? 'font-semibold text-[var(--folio-ink)]'
+                    : 'text-[var(--folio-ink-muted)]'
+                }`}
+              >
+                {formatSigned(save.bonus)}
+                {save.bonusDieNote && (
+                  <span
+                    title="Bless"
+                    className="ml-1 text-[9px] font-normal text-[var(--folio-brass)]"
+                  >
+                    {save.bonusDieNote}
+                  </span>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
 interface SheetSkillsSectionProps {
   mode: 'play' | 'edit';
+  abilities?: CharacterSheet['abilities'];
   skills: ComputedSkill[];
   passivePerception: number;
   passiveInsight: number;
@@ -97,13 +200,13 @@ interface SheetSkillsSectionProps {
     languages: string[];
     custom?: string[];
   };
-  /** Used in Edit Mode core grid alongside Skills */
   savingThrows?: Record<AbilityKey, ComputedSavingThrow>;
   activeMechanics?: ActiveMechanicNote[];
 }
 
 export const SheetSkillsSection = memo(function SheetSkillsSection({
   mode,
+  abilities,
   skills,
   passivePerception,
   passiveInsight,
@@ -115,132 +218,157 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
 }: SheetSkillsSectionProps) {
   if (mode === 'play') {
     return (
-      <div className="space-y-4">
-        {/* Passive Scores Strip */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="print-avoid-break rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              Passive Perception
-            </div>
-            <div className="mt-1 font-mono text-2xl font-semibold text-zinc-50 tabular-nums">
-              {passivePerception}
-            </div>
-            <div className="text-[10px] text-zinc-500">Wisdom (Perception)</div>
+      <div className="space-y-5">
+        {/* 6 Ability Score Lockups (3×2 on 375px mobile, 2×3 in desktop left rail) */}
+        {abilities && (
+          <div className="grid grid-cols-3 gap-2 lg:grid-cols-2 print:grid-cols-6">
+            {ABILITY_ORDER.map((ab) => {
+              const score = abilities[ab];
+              const save = savingThrows?.[ab];
+              const tooltip = [
+                score.sources.length > 0
+                  ? `Score: ${score.sources.join(', ')}`
+                  : `Base ${score.total}`,
+                score.checkAdvantage && score.checkAdvantageSources?.length
+                  ? `Advantage on ${ABILITY_SHORT[ab]} checks — ${score.checkAdvantageSources.join(', ')}`
+                  : null,
+                save ? `Save: ${save.breakdown}` : null,
+              ]
+                .filter(Boolean)
+                .join(' | ');
+              return (
+                <FolioAbilityFrame
+                  key={ab}
+                  label={ABILITY_SHORT[ab]}
+                  modifier={formatSigned(score.modifier)}
+                  score={score.total}
+                  title={tooltip}
+                  badge={
+                    score.checkAdvantage ? (
+                      <span
+                        title={`Advantage on ${ABILITY_SHORT[ab]} checks — ${score.checkAdvantageSources?.join(', ') ?? 'Active feature'}`}
+                        className="font-folio-mono text-[8px] font-semibold uppercase text-[var(--folio-accent)]"
+                      >
+                        Adv
+                      </span>
+                    ) : undefined
+                  }
+                />
+              );
+            })}
           </div>
-          <div className="print-avoid-break rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              Passive Insight
-            </div>
-            <div className="mt-1 font-mono text-2xl font-semibold text-zinc-50 tabular-nums">
-              {passiveInsight}
-            </div>
-            <div className="text-[10px] text-zinc-500">Wisdom (Insight)</div>
-          </div>
-          <div className="print-avoid-break rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              Passive Investigation
-            </div>
-            <div className="mt-1 font-mono text-2xl font-semibold text-zinc-50 tabular-nums">
-              {passiveInvestigation}
-            </div>
-            <div className="text-[10px] text-zinc-500">Intelligence (Investigation)</div>
-          </div>
-        </div>
+        )}
 
-        {/* All 18 Skills (2-Column Grid on Desktop) */}
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              Skills (18)
-            </h3>
-            <div className="flex items-center gap-3 text-[10px] text-zinc-500">
-              <span>● Prof</span>
-              <span>◆ Exp</span>
-              <span>◐ Half</span>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 gap-x-6 md:grid-cols-2">
+        {/* Saving Throws Ledger */}
+        {savingThrows && <SavingThrowsLedger savingThrows={savingThrows} />}
+
+        {/* All 18 Skills Ledger */}
+        <div className="space-y-1.5">
+          <FolioSectionRule
+            as="h3"
+            title="Skills (18)"
+            rightSlot={
+              <div className="font-folio-mono flex items-center gap-2 text-[9px] text-[var(--folio-ink-faint)]">
+                <span className="inline-flex items-center gap-1">
+                  <FolioProficiencyPip level="proficient" size={8} />
+                  Prof
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <FolioProficiencyPip level="expertise" size={8} />
+                  Exp
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <FolioProficiencyPip level="half" size={8} />
+                  Half
+                </span>
+              </div>
+            }
+          />
+          <div className="grid grid-cols-1 gap-x-5 sm:grid-cols-2 lg:grid-cols-1 print:grid-cols-2">
             {skills.map((skill) => (
               <SkillRow key={skill.key} skill={skill} withBorder />
             ))}
           </div>
         </div>
 
-        {/* Senses, Languages & Tool/Weapon/Armor Proficiencies */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-            <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              Senses &amp; Languages
-            </h3>
-            <dl className="space-y-2.5 text-xs">
-              <div>
-                <dt className="text-[11px] font-medium text-zinc-500">Senses</dt>
-                <dd className="mt-1 flex flex-wrap gap-1.5">
-                  {senses.length > 0 ? (
-                    senses.map((s) => (
-                      <span
-                        key={`psense-${s}`}
-                        className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-200"
-                      >
-                        {s}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-zinc-400">Normal vision</span>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-medium text-zinc-500">Languages</dt>
-                <dd className="mt-1 flex flex-wrap gap-1.5">
-                  {proficiencies.languages.length > 0 ? (
-                    proficiencies.languages.map((lang) => (
-                      <span
-                        key={`plang-${lang}`}
-                        className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-200"
-                      >
-                        {lang}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-zinc-400">Common</span>
-                  )}
-                </dd>
-              </div>
-            </dl>
+        {/* Passive Senses Hairline Strip */}
+        <div className="space-y-1.5">
+          <FolioSectionRule as="h3" title="Passive Senses" />
+          <div className="divide-y divide-[var(--folio-rule)]/60">
+            <div className="print-avoid-break flex items-center justify-between py-1 text-xs">
+              <span className="text-[var(--folio-ink-muted)]">Passive Perception</span>
+              <span className="font-folio-mono font-semibold text-[var(--folio-ink)]">
+                {passivePerception}
+              </span>
+            </div>
+            <div className="print-avoid-break flex items-center justify-between py-1 text-xs">
+              <span className="text-[var(--folio-ink-muted)]">Passive Insight</span>
+              <span className="font-folio-mono font-semibold text-[var(--folio-ink)]">
+                {passiveInsight}
+              </span>
+            </div>
+            <div className="print-avoid-break flex items-center justify-between py-1 text-xs">
+              <span className="text-[var(--folio-ink-muted)]">Passive Investigation</span>
+              <span className="font-folio-mono font-semibold text-[var(--folio-ink)]">
+                {passiveInvestigation}
+              </span>
+            </div>
           </div>
+        </div>
 
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-            <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              Armor, Weapon &amp; Tool Proficiencies
-            </h3>
-            <dl className="space-y-2 text-xs">
-              <div>
-                <dt className="text-[11px] font-medium text-zinc-500">Armor &amp; Shields</dt>
-                <dd className="capitalize text-zinc-300">
-                  {proficiencies.armor.length > 0 ? proficiencies.armor.join(', ') : 'None'}
-                </dd>
+        {/* Senses, Languages & Proficiencies Open Ledger */}
+        <div className="space-y-1.5">
+          <FolioSectionRule as="h3" title="Proficiencies & Senses" />
+          <dl className="space-y-2 text-xs">
+            <div className="print-avoid-break">
+              <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
+                Senses
+              </dt>
+              <dd className="mt-0.5 text-[var(--folio-ink)]">
+                {senses.length > 0 ? senses.join(' · ') : 'Normal vision'}
+              </dd>
+            </div>
+            <div className="print-avoid-break">
+              <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
+                Languages
+              </dt>
+              <dd className="mt-0.5 text-[var(--folio-ink)]">
+                {proficiencies.languages.length > 0 ? proficiencies.languages.join(' · ') : 'Common'}
+              </dd>
+            </div>
+            <div className="print-avoid-break">
+              <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
+                Armor &amp; Shields
+              </dt>
+              <dd className="mt-0.5 capitalize text-[var(--folio-ink)]">
+                {proficiencies.armor.length > 0 ? proficiencies.armor.join(', ') : 'None'}
+              </dd>
+            </div>
+            <div className="print-avoid-break">
+              <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
+                Weapons
+              </dt>
+              <dd className="mt-0.5 capitalize text-[var(--folio-ink)]">
+                {proficiencies.weapons.length > 0 ? proficiencies.weapons.join(', ') : 'None'}
+              </dd>
+            </div>
+            <div className="print-avoid-break">
+              <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
+                Tools &amp; Instruments
+              </dt>
+              <dd className="mt-0.5 text-[var(--folio-ink)]">
+                {proficiencies.tools.length > 0 ? proficiencies.tools.join(', ') : 'None'}
+              </dd>
+            </div>
+            {proficiencies.custom && proficiencies.custom.length > 0 && (
+              <div className="print-avoid-break">
+                <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
+                  Custom Proficiencies
+                </dt>
+                <dd className="mt-0.5 text-[var(--folio-ink)]">{proficiencies.custom.join(', ')}</dd>
               </div>
-              <div>
-                <dt className="text-[11px] font-medium text-zinc-500">Weapons</dt>
-                <dd className="capitalize text-zinc-300">
-                  {proficiencies.weapons.length > 0 ? proficiencies.weapons.join(', ') : 'None'}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] font-medium text-zinc-500">Tools &amp; Instruments</dt>
-                <dd className="text-zinc-300">
-                  {proficiencies.tools.length > 0 ? proficiencies.tools.join(', ') : 'None'}
-                </dd>
-              </div>
-              {proficiencies.custom && proficiencies.custom.length > 0 && (
-                <div>
-                  <dt className="text-[11px] font-medium text-zinc-500">Custom Proficiencies</dt>
-                  <dd className="text-zinc-300">{proficiencies.custom.join(', ')}</dd>
-                </div>
-              )}
-            </dl>
-          </div>
+            )}
+          </dl>
         </div>
       </div>
     );
@@ -248,125 +376,51 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
 
   // Edit Mode Core Grid: Saves / Active Mechanics / Proficiencies | Skills
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+    <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
       <div className="space-y-4 xl:col-span-5">
-        {savingThrows && (
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-            <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              Saving Throws
-            </h3>
-            <div className="divide-y divide-zinc-800/60">
-              {ABILITY_ORDER.map((ab) => {
-                const save = savingThrows[ab];
-                return (
-                  <div
-                    key={ab}
-                    title={save.breakdown}
-                    className="flex items-center justify-between py-1.5 text-xs"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className={`h-2 w-2 rounded-full border ${
-                          save.proficient
-                            ? 'border-zinc-100 bg-zinc-100'
-                            : 'border-zinc-700 bg-transparent'
-                        }`}
-                      />
-                      <span
-                        className={save.proficient ? 'font-medium text-zinc-100' : 'text-zinc-400'}
-                      >
-                        {save.label}
-                      </span>
-                      {save.autoFail && (
-                        <span
-                          title={
-                            save.autoFailReason
-                              ? `Automatically fails (${save.autoFailReason})`
-                              : 'Automatically fails'
-                          }
-                          className="rounded border border-zinc-200 bg-zinc-100 px-1 font-mono text-[9px] font-semibold text-zinc-950"
-                        >
-                          Auto-Fail
-                        </span>
-                      )}
-                      {!save.autoFail && save.advantage && (
-                        <span
-                          title={
-                            save.advantageReason ? `Advantage (${save.advantageReason})` : 'Advantage'
-                          }
-                          className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100"
-                        >
-                          Adv
-                        </span>
-                      )}
-                      {!save.autoFail && save.disadvantage && (
-                        <span
-                          title={
-                            save.disadvantageReason
-                              ? `Disadvantage (${save.disadvantageReason})`
-                              : 'Disadvantage'
-                          }
-                          className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
-                        >
-                          Disadv
-                        </span>
-                      )}
-                    </div>
-                    <span
-                      className={`font-mono tabular-nums ${
-                        save.proficient ? 'font-semibold text-zinc-100' : 'text-zinc-400'
-                      }`}
-                    >
-                      {formatSigned(save.bonus)}
-                      {save.bonusDieNote && (
-                        <span
-                          title="Bless"
-                          className="ml-1 rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] font-normal text-zinc-200"
-                        >
-                          {save.bonusDieNote}
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        {savingThrows && <SavingThrowsLedger savingThrows={savingThrows} />}
 
         <ActiveMechanicsCard mechanics={activeMechanics ?? []} layout="stack" />
 
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-          <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Proficiencies &amp; Languages
-          </h3>
+        <div className="space-y-1.5">
+          <FolioSectionRule as="h3" title="Proficiencies & Languages" />
           <dl className="space-y-2 text-xs">
             <div>
-              <dt className="text-[11px] font-medium text-zinc-500">Armor &amp; Shields</dt>
-              <dd className="capitalize text-zinc-300">
+              <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
+                Armor &amp; Shields
+              </dt>
+              <dd className="capitalize text-[var(--folio-ink)]">
                 {proficiencies.armor.length > 0 ? proficiencies.armor.join(', ') : 'None'}
               </dd>
             </div>
             <div>
-              <dt className="text-[11px] font-medium text-zinc-500">Weapons</dt>
-              <dd className="capitalize text-zinc-300">
+              <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
+                Weapons
+              </dt>
+              <dd className="capitalize text-[var(--folio-ink)]">
                 {proficiencies.weapons.length > 0 ? proficiencies.weapons.join(', ') : 'None'}
               </dd>
             </div>
             <div>
-              <dt className="text-[11px] font-medium text-zinc-500">Tools &amp; Instruments</dt>
-              <dd className="text-zinc-300">
+              <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
+                Tools &amp; Instruments
+              </dt>
+              <dd className="text-[var(--folio-ink)]">
                 {proficiencies.tools.length > 0 ? proficiencies.tools.join(', ') : 'None'}
               </dd>
             </div>
             <div>
-              <dt className="text-[11px] font-medium text-zinc-500">Languages</dt>
-              <dd className="text-zinc-300">{proficiencies.languages.join(', ')}</dd>
+              <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
+                Languages
+              </dt>
+              <dd className="text-[var(--folio-ink)]">{proficiencies.languages.join(', ')}</dd>
             </div>
             {proficiencies.custom && proficiencies.custom.length > 0 && (
               <div>
-                <dt className="text-[11px] font-medium text-zinc-500">Custom Proficiencies</dt>
-                <dd className="text-zinc-300">{proficiencies.custom.join(', ')}</dd>
+                <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
+                  Custom Proficiencies
+                </dt>
+                <dd className="text-[var(--folio-ink)]">{proficiencies.custom.join(', ')}</dd>
               </div>
             )}
           </dl>
@@ -374,19 +428,29 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
       </div>
 
       {/* All 18 Skills */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 xl:col-span-7">
-        <div className="mb-2.5 flex items-center justify-between">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Skills
-          </h3>
-          <div className="flex items-center gap-3 text-[10px] text-zinc-500">
-            <span>● Prof</span>
-            <span>◆ Exp</span>
-            <span>◐ Half</span>
-          </div>
-        </div>
+      <div className="space-y-1.5 xl:col-span-7">
+        <FolioSectionRule
+          as="h3"
+          title="Skills (18)"
+          rightSlot={
+            <div className="font-folio-mono flex items-center gap-2 text-[9px] text-[var(--folio-ink-faint)]">
+              <span className="inline-flex items-center gap-1">
+                <FolioProficiencyPip level="proficient" size={8} />
+                Prof
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <FolioProficiencyPip level="expertise" size={8} />
+                Exp
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <FolioProficiencyPip level="half" size={8} />
+                Half
+              </span>
+            </div>
+          }
+        />
 
-        <div className="divide-y divide-zinc-800/50">
+        <div className="divide-y divide-[var(--folio-rule)]/60">
           {skills.map((skill) => (
             <SkillRow key={skill.key} skill={skill} withBorder={false} />
           ))}

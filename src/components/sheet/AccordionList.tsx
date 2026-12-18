@@ -33,18 +33,18 @@ export const AccordionList = memo(function AccordionList({
   return (
     <div>
       {entries.length > 1 && (
-        <div className="mb-2 flex justify-end print:hidden">
+        <div className="mb-1.5 flex justify-end print:hidden">
           <button
             type="button"
             onClick={toggleAll}
-            className="text-[10px] font-medium text-zinc-500 transition hover:text-zinc-200"
+            className="text-[10px] font-medium text-[var(--folio-ink-muted)] underline-offset-2 transition-colors hover:text-[var(--folio-ink)] hover:underline"
           >
             {allOpen ? 'Collapse all' : 'Expand all'}
           </button>
         </div>
       )}
 
-      <div className="divide-y divide-zinc-800/70">
+      <div className="divide-y divide-[var(--folio-rule)]/70">
         {entries.map((entry) => {
           const isOpen = openKeys.has(entry.key);
           const hasDesc = Boolean(entry.description.trim());
@@ -55,28 +55,32 @@ export const AccordionList = memo(function AccordionList({
                 type="button"
                 disabled={!hasDesc}
                 onClick={() => hasDesc && toggle(entry.key)}
-                className={`flex w-full items-center justify-between gap-2 py-1 text-left ${
-                  hasDesc ? 'cursor-pointer hover:text-zinc-50' : 'cursor-default'
+                className={`flex w-full items-center justify-between gap-2 py-0.5 text-left ${
+                  hasDesc ? 'cursor-pointer hover:text-[var(--folio-accent)]' : 'cursor-default'
                 }`}
               >
                 <div className="flex min-w-0 items-center gap-1.5">
                   {hasDesc ? (
                     isOpen ? (
-                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--folio-ink-muted)]" />
                     ) : (
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--folio-ink-muted)]" />
                     )
                   ) : (
                     <span className="w-3.5 shrink-0" />
                   )}
-                  <span className="truncate text-xs font-medium text-zinc-100">{entry.title}</span>
+                  <span className="truncate text-xs font-semibold text-[var(--folio-ink)]">
+                    {entry.title}
+                  </span>
                 </div>
-                <span className="shrink-0 font-mono text-[10px] text-zinc-500">{entry.meta}</span>
+                <span className="font-folio-mono shrink-0 text-[10px] text-[var(--folio-ink-faint)]">
+                  {entry.meta}
+                </span>
               </button>
 
               {isOpen && hasDesc && (
                 <div className="pb-1.5 pl-5 pr-1 pt-1">
-                  <p className="whitespace-pre-line text-xs leading-relaxed text-zinc-400">
+                  <p className="whitespace-pre-line text-xs leading-relaxed text-[var(--folio-ink-muted)]">
                     {entry.description}
                   </p>
                 </div>

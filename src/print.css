@@ -159,11 +159,37 @@
     border: 1.25px solid #222222 !important;
   }
 
-  .sheet-print-root .print-pip-filled {
+  .sheet-print-root .print-pip-filled:not(.print-pip-svg):not(.print-pip-slash) {
     background-color: #111111 !important;
     border: 1.25px solid #111111 !important;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
+  }
+
+  .sheet-print-root .print-pip-svg {
+    background-color: transparent !important;
+    border: none !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .sheet-print-root .print-pip-slash {
+    background-color: #ffffff !important;
+    border: 1.25px solid #111111 !important;
+    color: #111111 !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .sheet-print-root .folio-pencil-box {
+    background-color: #ffffff !important;
+    border-color: #888888 !important;
+    box-shadow: none !important;
+  }
+
+  .sheet-print-root .folio-rule-double {
+    border-top-color: #222222 !important;
+    border-bottom-color: #888888 !important;
   }
 
   /* Unclip scrollable containers using exact class selectors */

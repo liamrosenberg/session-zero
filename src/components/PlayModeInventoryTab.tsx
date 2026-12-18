@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { CharacterSheet, ComputedInventoryItem, CurrencyPouch } from '../types/character';
 import { CURRENCY_KEYS } from '../engine/constants';
+import { FolioSectionRule } from './ui/FolioPrimitives';
 
 interface PlayModeInventoryTabProps {
   sheet: CharacterSheet;
@@ -64,7 +65,7 @@ function InventoryItemRow({
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}
-              className="mt-0.5 shrink-0 text-zinc-500 hover:text-zinc-200"
+              className="mt-0.5 shrink-0 text-[var(--folio-ink-faint)] hover:text-[var(--folio-ink)] print:hidden"
               aria-label={`Toggle details for ${item.name}`}
             >
               {expanded ? (
@@ -82,48 +83,48 @@ function InventoryItemRow({
               <button
                 type="button"
                 onClick={() => hasDesc && setExpanded((v) => !v)}
-                className={`truncate text-left font-medium text-zinc-100 ${
-                  hasDesc ? 'cursor-pointer hover:text-white' : 'cursor-default'
+                className={`truncate text-left font-medium text-[var(--folio-ink)] ${
+                  hasDesc ? 'cursor-pointer hover:underline' : 'cursor-default'
                 }`}
               >
                 {item.name}
               </button>
               {item.quantity > 1 && (
-                <span className="rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[10px] text-zinc-300 tabular-nums">
+                <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 text-[10px] text-[var(--folio-ink)] tabular-nums">
                   ×{item.quantity}
                 </span>
               )}
               {item.isQuestItem && (
-                <span className="rounded border border-zinc-500 bg-zinc-800 px-1 font-mono text-[9px] uppercase text-zinc-100">
+                <span className="font-folio-mono rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1 text-[9px] uppercase text-[var(--folio-accent)]">
                   Key Item
                 </span>
               )}
               {item.isMagic && (
-                <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] capitalize text-zinc-300">
+                <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 text-[9px] capitalize text-[var(--folio-ink-muted)]">
                   {item.rarity && item.rarity !== 'none' ? item.rarity : 'Magic'}
                 </span>
               )}
               {item.attuned && (
-                <span className="rounded border border-zinc-300 bg-zinc-100 px-1 font-mono text-[9px] font-semibold uppercase text-zinc-950">
+                <span className="font-folio-mono rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-1 text-[9px] font-semibold uppercase text-[var(--folio-paper)]">
                   Attuned
                 </span>
               )}
               {item.attunementWarning && (
                 <span
                   title={`${item.attunementWarning} (prerequisite not met)`}
-                  className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+                  className="font-folio-mono rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1 text-[9px] text-[var(--folio-accent)]"
                 >
                   Req
                 </span>
               )}
               {item.proficient === false && (
-                <span className="rounded border border-zinc-700 px-1 font-mono text-[9px] text-zinc-400">
+                <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] px-1 text-[9px] text-[var(--folio-ink-muted)]">
                   Non-Prof
                 </span>
               )}
             </div>
             {(item.summary || item.weight > 0) && (
-              <div className="mt-0.5 text-[10px] text-zinc-500">
+              <div className="mt-0.5 text-[10px] italic text-[var(--folio-ink-muted)]">
                 {[item.summary, item.weight > 0 ? `${item.weight} lb` : null]
                   .filter(Boolean)
                   .join(' · ')}
@@ -139,13 +140,13 @@ function InventoryItemRow({
               type="button"
               onClick={() => onToggleQuestItem(item.instanceId)}
               title={item.isQuestItem ? 'Remove Quest / Key Item tag' : 'Tag as Quest / Key Item'}
-              className={`inline-flex h-6 w-6 items-center justify-center rounded border transition ${
+              className={`inline-flex h-6 w-6 items-center justify-center rounded-[2px] border transition-colors ${
                 item.isQuestItem
-                  ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                  : 'border-zinc-800 bg-zinc-950 text-zinc-600 hover:border-zinc-600 hover:text-zinc-200'
+                  ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
+                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
               }`}
             >
-              <Star className={`h-3 w-3 ${item.isQuestItem ? 'fill-zinc-100' : ''}`} />
+              <Star className={`h-3 w-3 ${item.isQuestItem ? 'fill-current' : ''}`} />
             </button>
           )}
 
@@ -162,10 +163,10 @@ function InventoryItemRow({
                       ? 'Unattune item'
                       : 'Attune to item'
               }
-              className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+              className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
                 item.attuned
-                  ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                  : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                  ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
               }`}
             >
               {item.attuned ? 'Attuned' : 'Attune'}
@@ -182,10 +183,10 @@ function InventoryItemRow({
               <button
                 type="button"
                 onClick={() => onToggleEquip(item.instanceId)}
-                className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
                   item.equipped
-                    ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                    ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
+                    : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {item.equipped ? 'Equipped' : 'Equip'}
@@ -193,7 +194,7 @@ function InventoryItemRow({
             )}
 
           {!readOnly && onUpdateItemQuantity && (
-            <div className="flex items-center rounded border border-zinc-800 bg-zinc-950">
+            <div className="flex items-center overflow-hidden rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)]">
               <button
                 type="button"
                 onClick={() => {
@@ -209,19 +210,19 @@ function InventoryItemRow({
                   onUpdateItemQuantity(item.instanceId, -1);
                 }}
                 title={showUseButton ? 'Use 1 (decrease quantity)' : 'Decrease quantity'}
-                className="inline-flex h-6 items-center gap-0.5 px-1.5 text-[10px] text-zinc-400 transition hover:text-zinc-100"
+                className="inline-flex h-6 items-center gap-0.5 px-1.5 text-[10px] text-[var(--folio-ink-muted)] transition-colors hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
               >
                 <Minus className="h-2.5 w-2.5" />
                 {showUseButton && <span>Use</span>}
               </button>
-              <span className="border-x border-zinc-800 px-1.5 font-mono text-[10px] text-zinc-300 tabular-nums">
+              <span className="font-folio-mono border-x border-[var(--folio-rule)] px-1.5 text-[10px] text-[var(--folio-ink)] tabular-nums">
                 {item.quantity}
               </span>
               <button
                 type="button"
                 onClick={() => onUpdateItemQuantity(item.instanceId, 1)}
                 title="Increase quantity"
-                className="inline-flex h-6 items-center px-1.5 text-zinc-400 transition hover:text-zinc-100"
+                className="inline-flex h-6 items-center px-1.5 text-[var(--folio-ink-muted)] transition-colors hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
               >
                 <Plus className="h-2.5 w-2.5" />
               </button>
@@ -231,7 +232,7 @@ function InventoryItemRow({
       </div>
 
       {expanded && hasDesc && (
-        <p className="mt-1.5 whitespace-pre-line rounded-md border border-zinc-800/80 bg-zinc-950/70 p-2.5 text-[11px] leading-relaxed text-zinc-400">
+        <p className="mt-1.5 whitespace-pre-line border-l-2 border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2.5 py-2 text-[11px] leading-relaxed text-[var(--folio-ink-muted)]">
           {item.description}
         </p>
       )}
@@ -261,33 +262,38 @@ export function PlayModeInventoryTab({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Currency, Attunement & Weight Summary Bar */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 lg:col-span-7">
-          <div className="mb-2.5 flex items-center justify-between">
-            <h3 className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              <Coins className="h-3.5 w-3.5 text-zinc-400" />
-              Currency
-            </h3>
-            <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-              Total Weight: <strong className="text-zinc-200">{sheet.totalWeight} lb</strong>
-            </span>
-          </div>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <section className="space-y-2.5 lg:col-span-7">
+          <FolioSectionRule
+            as="h3"
+            title={
+              <span className="inline-flex items-center gap-1.5">
+                <Coins className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+                Currency
+              </span>
+            }
+            rightSlot={
+              <span className="font-folio-mono text-[11px] text-[var(--folio-ink-muted)] tabular-nums">
+                Total Weight:{' '}
+                <strong className="font-semibold text-[var(--folio-ink)]">
+                  {sheet.totalWeight} lb
+                </strong>
+              </span>
+            }
+          />
 
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
             {CURRENCY_KEYS.map(({ key, label }) => {
               const val = sheet.state.currency[key] ?? 0;
               return (
-                <div
-                  key={key}
-                  className="rounded-lg border border-zinc-800/80 bg-zinc-950/80 p-2 text-center"
-                >
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <div key={key} className="folio-pencil-box px-2 py-2 text-center">
+                  <div className="font-folio-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                     {label}
                   </div>
                   {readOnly || !onUpdateCurrency ? (
-                    <div className="mt-1 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
+                    <div className="font-folio-mono mt-1 text-sm font-semibold text-[var(--folio-ink)] tabular-nums">
                       {val}
                     </div>
                   ) : (
@@ -299,30 +305,37 @@ export function PlayModeInventoryTab({
                       onChange={(e) =>
                         onUpdateCurrency(key, Math.max(0, Math.floor(Number(e.target.value) || 0)))
                       }
-                      className="mt-1 w-full rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-center font-mono text-sm font-semibold text-zinc-100 tabular-nums outline-none focus:border-zinc-500"
+                      className="font-folio-mono mt-1 w-full border-b border-[var(--folio-rule)] bg-transparent px-1 py-0.5 text-center text-sm font-semibold text-[var(--folio-ink)] tabular-nums outline-none focus:border-[var(--folio-rule-strong)]"
                     />
                   )}
                 </div>
               );
             })}
           </div>
-        </div>
+        </section>
 
         {/* Attunement Tracker */}
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 lg:col-span-5">
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              Attunement
-            </h3>
-            <span
-              className={`font-mono text-xs font-semibold tabular-nums ${
-                sheet.attunement.exceeded ? 'text-zinc-100' : 'text-zinc-300'
-              }`}
-            >
-              {sheet.attunement.count} / {sheet.attunement.limit}
-            </span>
-          </div>
+        <section className="space-y-2.5 lg:col-span-5">
+          <FolioSectionRule
+            as="h3"
+            title={
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+                Attunement
+              </span>
+            }
+            rightSlot={
+              <span
+                className={`font-folio-mono text-xs font-semibold tabular-nums ${
+                  sheet.attunement.exceeded
+                    ? 'text-[var(--folio-accent)]'
+                    : 'text-[var(--folio-ink)]'
+                }`}
+              >
+                {sheet.attunement.count} / {sheet.attunement.limit}
+              </span>
+            }
+          />
 
           <div className="flex items-center gap-1.5">
             {Array.from({ length: Math.max(sheet.attunement.limit, sheet.attunement.count) }).map(
@@ -332,13 +345,13 @@ export function PlayModeInventoryTab({
                 return (
                   <div
                     key={i}
-                      className={`h-2 flex-1 rounded-full border transition ${
-                        over
-                          ? 'print-pip-filled border-zinc-200 bg-zinc-300'
-                          : filled
-                            ? 'print-pip-filled border-zinc-200 bg-zinc-100'
-                            : 'print-pip-empty border-zinc-800 bg-zinc-950'
-                      }`}
+                    className={`h-2 flex-1 rounded-[1px] border transition-colors ${
+                      over
+                        ? 'print-pip-filled border-[var(--folio-accent)] bg-[var(--folio-accent)]'
+                        : filled
+                          ? 'print-pip-filled border-[var(--folio-ink)] bg-[var(--folio-ink)]'
+                          : 'print-pip-empty border-[var(--folio-rule-strong)] bg-[var(--folio-paper)]'
+                    }`}
                   />
                 );
               }
@@ -346,55 +359,57 @@ export function PlayModeInventoryTab({
           </div>
 
           {sheet.attunement.exceeded && (
-            <p className="mt-2 flex items-center gap-1.5 text-[11px] text-zinc-300">
+            <p className="flex items-center gap-1.5 text-[11px] text-[var(--folio-accent)]">
               <AlertTriangle className="h-3 w-3 shrink-0" />
               Exceeds maximum attunement slots ({sheet.attunement.limit}).
             </p>
           )}
 
-          <div className="mt-2.5 flex flex-wrap gap-1">
+          <div className="flex flex-wrap gap-1.5">
             {sheet.inventory.filter((i) => i.attuned).length === 0 ? (
-              <span className="text-[11px] text-zinc-500">No attuned magic items.</span>
+              <span className="text-[11px] italic text-[var(--folio-ink-muted)]">
+                No attuned magic items.
+              </span>
             ) : (
               sheet.inventory
                 .filter((i) => i.attuned)
                 .map((item) => (
                   <span
                     key={`att-${item.instanceId}`}
-                    className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-200"
+                    className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)]"
                   >
                     {item.name}
                   </span>
                 ))
             )}
           </div>
-        </div>
+        </section>
       </div>
 
       {/* Quest / Key Items Section */}
-      <div
-        className={`rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 ${
-          questItems.length === 0 ? 'print:hidden' : ''
-        }`}
-      >
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
-            <KeyRound className="h-3.5 w-3.5 text-zinc-400" />
-            Quest &amp; Key Items
-            <span className="font-mono text-[10px] text-zinc-500">({questItems.length})</span>
-          </h3>
-
-          {!readOnly && onQuickAddQuestItem && (
-            <button
-              type="button"
-              onClick={() => setShowAddQuest((v) => !v)}
-              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 print:hidden"
-            >
-              <Plus className="h-3 w-3" />
-              Add Key Item
-            </button>
-          )}
-        </div>
+      <section className={`space-y-2.5 ${questItems.length === 0 ? 'print:hidden' : ''}`}>
+        <FolioSectionRule
+          as="h3"
+          title={
+            <span className="inline-flex items-center gap-1.5">
+              <KeyRound className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              Quest &amp; Key Items
+            </span>
+          }
+          subtitle={`(${questItems.length})`}
+          rightSlot={
+            !readOnly && onQuickAddQuestItem ? (
+              <button
+                type="button"
+                onClick={() => setShowAddQuest((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)] print:hidden"
+              >
+                <Plus className="h-3 w-3" />
+                Add Key Item
+              </button>
+            ) : undefined
+          }
+        />
 
         {!readOnly && showAddQuest && onQuickAddQuestItem && (
           <form
@@ -406,26 +421,26 @@ export function PlayModeInventoryTab({
               setQuestNote('');
               setShowAddQuest(false);
             }}
-            className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950/80 p-2.5 text-xs print:hidden"
+            className="flex flex-wrap items-center gap-2 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-2.5 text-xs print:hidden"
           >
             <input
               type="text"
               value={questName}
               onChange={(e) => setQuestName(e.target.value)}
               placeholder="Key item name (e.g. Obsidian Signet, Letter from Strahd)..."
-              className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500 sm:min-w-[180px]"
+              className="folio-pencil-box min-w-0 flex-1 px-2 py-1 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)] sm:min-w-[180px]"
             />
             <input
               type="text"
               value={questNote}
               onChange={(e) => setQuestNote(e.target.value)}
               placeholder="Optional note / clue..."
-              className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500 sm:min-w-[160px]"
+              className="folio-pencil-box min-w-0 flex-1 px-2 py-1 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)] sm:min-w-[160px]"
             />
             <button
               type="submit"
               disabled={!questName.trim()}
-              className="rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 hover:bg-white disabled:opacity-40"
+              className="rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-paper)] transition-opacity hover:opacity-90 disabled:opacity-40"
             >
               Add
             </button>
@@ -433,18 +448,21 @@ export function PlayModeInventoryTab({
         )}
 
         {questItems.length === 0 ? (
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs italic text-[var(--folio-ink-muted)]">
             {readOnly ? (
               'No quest or key items tagged.'
             ) : (
               <>
                 No quest or key items tagged yet. Click the star icon on any item below or use{' '}
-                <strong className="font-medium text-zinc-300">+ Add Key Item</strong>.
+                <strong className="font-medium not-italic text-[var(--folio-ink)]">
+                  + Add Key Item
+                </strong>
+                .
               </>
             )}
           </p>
         ) : (
-          <div className="divide-y divide-zinc-800/60">
+          <div className="divide-y divide-[var(--folio-rule)]">
             {questItems.map((item) => (
               <InventoryItemRow
                 key={`quest-${item.instanceId}`}
@@ -458,28 +476,35 @@ export function PlayModeInventoryTab({
             ))}
           </div>
         )}
-      </div>
+      </section>
 
       {/* Equipped Gear + Consumables Grid */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {/* Equipped Gear */}
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-          <div className="mb-2.5 flex items-center justify-between">
-            <h3 className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              <Shield className="h-3.5 w-3.5 text-zinc-400" />
-              Equipped Gear
-            </h3>
-            <span className="font-mono text-[10px] text-zinc-500">{equippedGear.length}</span>
-          </div>
+        <section className="space-y-2.5">
+          <FolioSectionRule
+            as="h3"
+            title={
+              <span className="inline-flex items-center gap-1.5">
+                <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+                Equipped Gear
+              </span>
+            }
+            rightSlot={
+              <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                {equippedGear.length}
+              </span>
+            }
+          />
 
           {equippedGear.length === 0 ? (
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs italic text-[var(--folio-ink-muted)]">
               {readOnly
                 ? 'No equipped gear.'
                 : 'No equipped gear. Switch to Edit Mode to add armor, weapons, or magic items.'}
             </p>
           ) : (
-            <div className="divide-y divide-zinc-800/60">
+            <div className="divide-y divide-[var(--folio-rule)]">
               {equippedGear.map((item) => (
                 <InventoryItemRow
                   key={`eq-${item.instanceId}`}
@@ -493,24 +518,31 @@ export function PlayModeInventoryTab({
               ))}
             </div>
           )}
-        </div>
+        </section>
 
         {/* Consumables */}
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-          <div className="mb-2.5 flex items-center justify-between">
-            <h3 className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              <FlaskConical className="h-3.5 w-3.5 text-zinc-400" />
-              Consumables &amp; Ammo
-            </h3>
-            <span className="font-mono text-[10px] text-zinc-500">{consumables.length}</span>
-          </div>
+        <section className="space-y-2.5">
+          <FolioSectionRule
+            as="h3"
+            title={
+              <span className="inline-flex items-center gap-1.5">
+                <FlaskConical className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+                Consumables &amp; Ammo
+              </span>
+            }
+            rightSlot={
+              <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                {consumables.length}
+              </span>
+            }
+          />
 
           {consumables.length === 0 ? (
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs italic text-[var(--folio-ink-muted)]">
               Potions, scrolls, ammunition, torches, and rations appear here for quick tracking.
             </p>
           ) : (
-            <div className="divide-y divide-zinc-800/60">
+            <div className="divide-y divide-[var(--folio-rule)]">
               {consumables.map((item) => (
                 <InventoryItemRow
                   key={`cons-${item.instanceId}`}
@@ -525,20 +557,27 @@ export function PlayModeInventoryTab({
               ))}
             </div>
           )}
-        </div>
+        </section>
       </div>
 
       {/* Other Carried Gear / Backpack */}
       {otherGear.length > 0 && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-          <div className="mb-2.5 flex items-center justify-between">
-            <h3 className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              <Backpack className="h-3.5 w-3.5 text-zinc-400" />
-              Backpack &amp; Other Gear
-            </h3>
-            <span className="font-mono text-[10px] text-zinc-500">{otherGear.length}</span>
-          </div>
-          <div className="divide-y divide-zinc-800/60">
+        <section className="space-y-2.5">
+          <FolioSectionRule
+            as="h3"
+            title={
+              <span className="inline-flex items-center gap-1.5">
+                <Backpack className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+                Backpack &amp; Other Gear
+              </span>
+            }
+            rightSlot={
+              <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                {otherGear.length}
+              </span>
+            }
+          />
+          <div className="divide-y divide-[var(--folio-rule)]">
             {otherGear.map((item) => (
               <InventoryItemRow
                 key={`pack-${item.instanceId}`}
@@ -551,7 +590,7 @@ export function PlayModeInventoryTab({
               />
             ))}
           </div>
-        </div>
+        </section>
       )}
     </div>
   );

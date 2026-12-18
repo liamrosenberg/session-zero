@@ -717,10 +717,10 @@ export function CompendiumSearchModal({
           {/* Detail Pane */}
           <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--folio-paper-elevated)] p-4 md:col-span-7">
             {activeEntry?.monsterId ? (
-              <div className="rounded-[2px] bg-zinc-950 p-3 text-zinc-100">
+              <div>
                 <Suspense
                   fallback={
-                    <div className="py-8 text-center text-xs text-zinc-400">
+                    <div className="py-8 text-center text-xs italic text-[var(--folio-ink-muted)]">
                       Loading stat block...
                     </div>
                   }

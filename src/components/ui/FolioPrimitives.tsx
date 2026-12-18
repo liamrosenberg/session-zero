@@ -52,7 +52,7 @@ export const FolioShieldFrame = memo(function FolioShieldFrame({
           />
         </svg>
         <div className="relative z-10 flex flex-col items-center pt-0.5 text-center leading-none">
-          <span className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--folio-ink-muted)]">
+          <span className="font-folio-mono text-[8px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
             {label}
           </span>
           <span className="font-folio-mono mt-1 text-2xl font-semibold tracking-tight text-[var(--folio-ink)]">
@@ -133,7 +133,7 @@ export const FolioProficiencyPip = memo(function FolioProficiencyPip({
       title={title}
       aria-hidden={!title}
       className={`inline-flex shrink-0 items-center justify-center ${
-        isFilled ? 'print-pip-filled' : 'print-pip-empty'
+        isFilled ? 'print-pip-filled print-pip-svg' : 'print-pip-empty'
       } ${className}`}
       style={{ width: size, height: size, backgroundColor: 'transparent', border: 'none' }}
     >
@@ -230,7 +230,7 @@ export const FolioPencilSlot = memo(function FolioPencilSlot({
         checked
           ? variant === 'fill'
             ? `print-pip-filled ${activeBorder} ${activeFill}`
-            : `print-pip-filled ${activeBorder} bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]`
+            : `print-pip-filled print-pip-slash ${activeBorder} bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]`
           : `print-pip-empty border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[var(--folio-ink)] ${
               disabled ? '' : 'hover:bg-[var(--folio-paper-inset)]'
             }`
@@ -282,15 +282,10 @@ export const FolioSectionRule = memo(function FolioSectionRule({
   className?: string;
 }) {
   const Heading = as;
+  const isSectionHeading = as === 'h2';
   return (
-    <div
-      className={`print-section-heading ${
-        variant === 'double'
-          ? 'border-b-[3px] border-double border-[var(--folio-rule-strong)] pb-1.5'
-          : 'border-b-[1.5px] border-[var(--folio-rule-strong)] pb-1'
-      } ${className}`}
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+    <div className={`${isSectionHeading ? 'print-section-heading ' : ''}${className}`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1">
         <div className="flex min-w-0 flex-wrap items-baseline gap-2">
           <Heading className="font-folio-display text-[13px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink)]">
             {title}
@@ -301,6 +296,13 @@ export const FolioSectionRule = memo(function FolioSectionRule({
         </div>
         {rightSlot && <div className="shrink-0">{rightSlot}</div>}
       </div>
+      <div
+        className={
+          variant === 'double'
+            ? 'print-section-rule folio-rule-double'
+            : 'print-section-rule h-0 border-t-[1.5px] border-[var(--folio-rule-strong)]'
+        }
+      />
     </div>
   );
 });
