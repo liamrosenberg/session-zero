@@ -21,6 +21,7 @@ import {
   isRadiantOrFireSpell,
 } from '../../engine/subclassMechanics';
 import type { CastSpellRequest } from '../../App';
+import { formatCompactCastingTime } from '../../utils/spellFormatting';
 
 export type SpellCastMode = 'standard' | 'cantrip' | 'innate' | 'ritual-only' | 'arcanum' | 'none';
 
@@ -121,8 +122,13 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
   const [selectedChoiceKey, setSelectedChoiceKey] = useState<string>('');
 
   const isCastBlocked = Boolean(castBlockedReason);
+  const compactCastingTime = formatCompactCastingTime(spell.castingTime ?? '');
   const hasDetails = Boolean(
-    spell.description || spell.range || spell.components || spell.duration
+    spell.description ||
+      spell.range ||
+      spell.components ||
+      spell.duration ||
+      compactCastingTime.hasTrigger
   );
   const isConcentratingHere =
     Boolean(spell.concentration) &&
@@ -337,11 +343,11 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
         <button
           type="button"
           onClick={() => hasDetails && setOpen((v) => !v)}
-          className={`flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 text-left transition-colors ${
+          className={`flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-left transition-colors sm:flex-nowrap ${
             hasDetails ? 'cursor-pointer hover:text-[var(--folio-ink)]' : 'cursor-default'
           }`}
         >
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
             {hasDetails ? (
               open ? (
                 <ChevronDown className="h-3 w-3 shrink-0 text-[var(--folio-ink-faint)]" />
@@ -500,8 +506,11 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
               </span>
             )}
           </div>
-          <span className="font-folio-mono shrink-0 text-[10px] text-[var(--folio-ink-muted)]">
-            {rightNote ?? spell.castingTime ?? ''}
+          <span
+            title={!rightNote && compactCastingTime.hasTrigger ? spell.castingTime : undefined}
+            className="font-folio-mono shrink-0 whitespace-nowrap text-[10px] text-[var(--folio-ink-muted)]"
+          >
+            {rightNote ?? compactCastingTime.short}
           </span>
         </button>
 
@@ -921,8 +930,13 @@ export const ExpandableSpellRow = memo(function ExpandableSpellRow({
               </span>
             )}
             {spell.castingTime && (
-              <span>
-                <span className="text-[var(--folio-ink-faint)]">Cast:</span> {spell.castingTime}
+              <span
+                className={
+                  compactCastingTime.hasTrigger ? 'w-full text-[var(--folio-ink)]' : undefined
+                }
+              >
+                <span className="text-[var(--folio-ink-faint)]">Casting Time:</span>{' '}
+                {spell.castingTime}
               </span>
             )}
             {spell.range && (

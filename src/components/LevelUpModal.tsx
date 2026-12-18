@@ -416,7 +416,7 @@ export function LevelUpModal({
         className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink)] shadow-2xl sm:max-w-2xl"
       >
         {/* Sticky Header */}
-        <div className="folio-rule-double shrink-0 px-4 py-3 sm:px-5">
+        <div className="shrink-0 px-4 py-3 sm:px-5">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -471,6 +471,7 @@ export function LevelUpModal({
             })}
           </div>
         </div>
+        <div className="folio-rule-double shrink-0" aria-hidden="true" />
 
         {/* Scrollable Step Body */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">

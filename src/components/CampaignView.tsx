@@ -675,26 +675,29 @@ export function CampaignView({
         {/* Collapsible Campaign Settings Panel (DM & Co-DM: Sourcebooks; Primary DM: Editors, Members, Join Code) */}
         {canManage && showSettings && (
           <div className="mt-3.5 space-y-4 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-4">
-            <div className="folio-rule-double flex flex-wrap items-start justify-between gap-2 pb-2.5">
-              <div>
-                <h3 className="font-folio-display text-sm font-semibold tracking-tight text-[var(--folio-ink)]">
-                  Campaign Settings
-                </h3>
-                <p className="mt-0.5 text-[11px] text-[var(--folio-ink-muted)]">
-                  {primaryDm
-                    ? 'Configure allowed sourcebooks, Co-DM editors, members, and invite join code.'
-                    : 'Configure allowed sourcebooks for characters in this campaign.'}
-                </p>
+            <div>
+              <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5">
+                <div>
+                  <h3 className="font-folio-display text-sm font-semibold tracking-tight text-[var(--folio-ink)]">
+                    Campaign Settings
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-[var(--folio-ink-muted)]">
+                    {primaryDm
+                      ? 'Configure allowed sourcebooks, Co-DM editors, members, and invite join code.'
+                      : 'Configure allowed sourcebooks for characters in this campaign.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSettings(false)}
+                  aria-label="Close campaign settings"
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[10px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
+                >
+                  Done
+                  <X className="h-3 w-3" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowSettings(false)}
-                aria-label="Close campaign settings"
-                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[10px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
-              >
-                Done
-                <X className="h-3 w-3" />
-              </button>
+              <div className="folio-rule-double" aria-hidden="true" />
             </div>
 
             {/* 1. Allowed Sourcebooks (Primary DM & Co-DM) */}

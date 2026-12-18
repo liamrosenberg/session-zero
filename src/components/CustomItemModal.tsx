@@ -186,7 +186,7 @@ export function CustomItemModal({
         className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink)] shadow-2xl sm:max-w-lg"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="folio-rule-double flex shrink-0 items-center justify-between px-4 py-3 sm:px-5">
+        <div className="flex shrink-0 items-center justify-between px-4 py-3 sm:px-5">
           <div>
             <h3
               id="custom-item-modal-title"
@@ -207,6 +207,7 @@ export function CustomItemModal({
             <X className="h-4 w-4" />
           </button>
         </div>
+        <div className="folio-rule-double shrink-0" aria-hidden="true" />
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col text-xs">
           <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-4 sm:p-5">

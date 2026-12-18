@@ -11,7 +11,8 @@ export type FolioDieKind = 'd4' | 'd6' | 'd8' | 'd10' | 'd12' | 'd20';
 /** Clean architectural shield outline wrapping an Armor Class value */
 export const FolioShieldFrame = memo(function FolioShieldFrame({
   value,
-  label = 'AC',
+  label = 'Armor Class',
+  ariaLabel,
   sublabel,
   title,
   badge,
@@ -19,6 +20,7 @@ export const FolioShieldFrame = memo(function FolioShieldFrame({
 }: {
   value: ReactNode;
   label?: string;
+  ariaLabel?: string;
   sublabel?: ReactNode;
   title?: string;
   badge?: ReactNode;
@@ -27,9 +29,13 @@ export const FolioShieldFrame = memo(function FolioShieldFrame({
   return (
     <div
       title={title}
-      className={`relative inline-flex flex-col items-center justify-center ${className}`}
+      aria-label={ariaLabel ?? label}
+      className={`relative flex w-full flex-col items-center justify-center ${className}`}
     >
-      <div className="relative flex h-[74px] w-[66px] items-center justify-center">
+      <span className="font-folio-mono mb-1 text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink-muted)]">
+        {label}
+      </span>
+      <div className="relative flex h-[64px] w-[58px] shrink-0 items-center justify-center">
         <svg
           viewBox="0 0 68 78"
           fill="none"
@@ -51,18 +57,13 @@ export const FolioShieldFrame = memo(function FolioShieldFrame({
             strokeLinejoin="miter"
           />
         </svg>
-        <div className="relative z-10 flex flex-col items-center pt-0.5 text-center leading-none">
-          <span className="font-folio-mono text-[8px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
-            {label}
-          </span>
-          <span className="font-folio-mono mt-1 text-2xl font-semibold tracking-tight text-[var(--folio-ink)]">
-            {value}
-          </span>
-        </div>
+        <span className="font-folio-mono relative z-10 -mt-1 text-2xl font-semibold leading-none tracking-tight text-[var(--folio-ink)]">
+          {value}
+        </span>
         {badge && <div className="absolute -right-1 -top-1 z-20">{badge}</div>}
       </div>
       {sublabel && (
-        <div className="mt-1 max-w-[110px] truncate text-center text-[10px] text-[var(--folio-ink-muted)]">
+        <div className="mt-1.5 w-full whitespace-normal break-words text-center text-[11px] leading-snug text-[var(--folio-ink-muted)]">
           {sublabel}
         </div>
       )}

@@ -115,7 +115,7 @@ export const AoEDamageModal = memo(function AoEDamageModal({
       }}
     >
       <div className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-3.5 text-[var(--folio-ink)] shadow-2xl sm:max-w-xl sm:p-4">
-        <div className="folio-rule-double flex shrink-0 items-start justify-between gap-2 pb-3">
+        <div className="flex shrink-0 items-start justify-between gap-2 pb-3">
           <div>
             <h3 className="font-folio-display text-base font-semibold tracking-tight text-[var(--folio-ink)]">
               AoE / Group Damage &amp; Healing
@@ -133,6 +133,7 @@ export const AoEDamageModal = memo(function AoEDamageModal({
             <X className="h-4 w-4" />
           </button>
         </div>
+        <div className="folio-rule-double shrink-0" aria-hidden="true" />
 
         {/* Mode + Amount Controls */}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3">

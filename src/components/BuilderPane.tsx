@@ -517,8 +517,8 @@ export function BuilderPane({
     <section className="folio-page space-y-6 px-4 py-4 sm:px-5 sm:py-5">
       {/* Identity, Ruleset, Species (+ Sub-Option/Lineage) & Background */}
       <div className="space-y-3.5">
-        <div className="folio-rule-double pb-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-folio-display text-sm font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink)]">
                 Character
@@ -708,6 +708,7 @@ export function BuilderPane({
               </div>
             </div>
           </div>
+          <div className="folio-rule-double" aria-hidden="true" />
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

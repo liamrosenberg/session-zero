@@ -543,6 +543,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
             <div className="flex items-center justify-center rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3 py-2.5 sm:col-span-3">
               <FolioShieldFrame
                 label="Armor Class"
+                ariaLabel="Armor Class"
                 value={sheet.armorClass}
                 sublabel={sheet.acFormula}
                 title={sheet.acFormula}

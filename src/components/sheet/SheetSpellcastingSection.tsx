@@ -542,7 +542,7 @@ export const SheetSpellcastingSection = memo(function SheetSpellcastingSection({
 
       {/* Expandable Cantrips & Prepared/Known Spells */}
       {(!ritualsOnly || displayedCantrips.length > 0 || displayedSpells.length > 0) && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="space-y-4">
           {sheet.spellcasting.cantripsLimit > 0 &&
             (!ritualsOnly || displayedCantrips.length > 0) && (
               <div className="space-y-1.5">

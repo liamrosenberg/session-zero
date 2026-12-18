@@ -3278,7 +3278,7 @@ export function InitiativeTracker({
             onClick={(e) => e.stopPropagation()}
             className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink)] shadow-2xl sm:max-w-md"
           >
-            <div className="folio-rule-double flex shrink-0 items-center justify-between gap-2 px-4 py-3">
+            <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-3">
               <div className="flex items-center gap-2">
                 <UserPlus className="h-4 w-4 text-[var(--folio-ink-muted)]" />
                 <h3 className="font-folio-display text-sm font-semibold tracking-tight text-[var(--folio-ink)]">
@@ -3294,6 +3294,7 @@ export function InitiativeTracker({
                 <X className="h-4 w-4" />
               </button>
             </div>
+            <div className="folio-rule-double shrink-0" aria-hidden="true" />
 
             <div className="flex items-center justify-between gap-2 border-b border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-4 py-2">
               <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
