@@ -847,9 +847,85 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     await expect(printBtn).toBeVisible();
     await expect(printHeader).toBeHidden();
 
-    // Switch to Candlelight Dark Mode and verify @media print STILL prints pure white ink-on-paper
+    // Switch to Obsidian Dark Mode, verify tokens/grain/button contrast, and verify @media print STILL prints pure white ink-on-paper
     await page.getByRole('button', { name: 'Switch to dark mode' }).click();
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
+
+    // Toggle Heroic Inspiration active so both solid-ink (Level Up) and solid-accent (Heroic Inspiration) buttons are checked
+    const inspirationBtn = page.getByRole('button', { name: 'Heroic Inspiration' });
+    await inspirationBtn.click();
+
+    const darkTokensCheck = await page.evaluate(() => {
+      const rootStyle = window.getComputedStyle(document.documentElement);
+      const grain = document.querySelector('.folio-grain');
+      const levelUpBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Level Up')
+      );
+      const heroBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Heroic Inspiration')
+      );
+      return {
+        desk: rootStyle.getPropertyValue('--folio-desk').trim().toLowerCase(),
+        paper: rootStyle.getPropertyValue('--folio-paper').trim().toLowerCase(),
+        ink: rootStyle.getPropertyValue('--folio-ink').trim().toLowerCase(),
+        accent: rootStyle.getPropertyValue('--folio-accent').trim().toLowerCase(),
+        brass: rootStyle.getPropertyValue('--folio-brass').trim().toLowerCase(),
+        bodyBg: window.getComputedStyle(document.body).backgroundColor,
+        grainOpacity: grain ? window.getComputedStyle(grain).opacity : null,
+        levelUpBg: levelUpBtn ? window.getComputedStyle(levelUpBtn).backgroundColor : null,
+        levelUpColor: levelUpBtn ? window.getComputedStyle(levelUpBtn).color : null,
+        heroBg: heroBtn ? window.getComputedStyle(heroBtn).backgroundColor : null,
+        heroColor: heroBtn ? window.getComputedStyle(heroBtn).color : null,
+      };
+    });
+
+    expect(darkTokensCheck.desk).toBe('#161616');
+    expect(darkTokensCheck.paper).toBe('#1c1c1c');
+    expect(darkTokensCheck.ink).toBe('#dadada');
+    expect(darkTokensCheck.accent).toBe('#fb464c');
+    expect(darkTokensCheck.brass).toBe('#e9973f');
+    expect(darkTokensCheck.bodyBg).toBe('rgb(22, 22, 22)');
+    expect(darkTokensCheck.grainOpacity).toBe('0');
+    expect(darkTokensCheck.levelUpBg).toBe('rgb(218, 218, 218)');
+    expect(darkTokensCheck.levelUpColor).toBe('rgb(28, 28, 28)');
+    expect(darkTokensCheck.heroBg).toBe('rgb(251, 70, 76)');
+    expect(darkTokensCheck.heroColor).toBe('rgb(28, 28, 28)');
+
+    // Open Level-Up modal in Dark Mode and verify elevated dark charcoal surface (#282828)
+    await page.getByRole('button', { name: 'Level Up' }).click();
+    await expect(page.getByRole('dialog', { name: /Level Up/i })).toBeVisible();
+    const modalDarkCheck = await page.evaluate(() => {
+      const dlg = document.querySelector('[role="dialog"]');
+      return dlg ? window.getComputedStyle(dlg).backgroundColor : null;
+    });
+    expect(modalDarkCheck).toBe('rgb(40, 40, 40)');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: /Level Up/i })).toBeHidden();
+
+    // Verify Edit Mode active ruleset segment ('2024') has dark #1C1C1C text on #DADADA fill in Dark Mode
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Edit$/i })
+      .click();
+    const editActiveBtnCheck = await page.evaluate(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === '2024'
+      );
+      return btn
+        ? {
+            bg: window.getComputedStyle(btn).backgroundColor,
+            color: window.getComputedStyle(btn).color,
+          }
+        : null;
+    });
+    expect(editActiveBtnCheck).toEqual({
+      bg: 'rgb(218, 218, 218)',
+      color: 'rgb(28, 28, 28)',
+    });
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Play$/i })
+      .click();
 
     await page.evaluate(() => {
       window.dispatchEvent(new Event('beforeprint'));

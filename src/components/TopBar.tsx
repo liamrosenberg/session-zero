@@ -262,7 +262,7 @@ export function TopBar({
               title={
                 theme === 'dark'
                   ? 'Switch to Light Paper mode'
-                  : 'Switch to Candlelight Dark mode'
+                  : 'Switch to Dark mode'
               }
               className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-transparent px-2 text-xs text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)] print:hidden"
             >

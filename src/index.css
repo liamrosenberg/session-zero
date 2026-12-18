@@ -24,22 +24,22 @@
   --font-folio-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-/* Candlelight Folio — Warm Archival Dark Mode */
+/* Obsidian Dark Mode — Neutral Charcoal Palette */
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --folio-desk: #12100E;
-  --folio-paper: #1B1815;
-  --folio-paper-inset: #24201C;
-  --folio-paper-elevated: #28231E;
-  --folio-ink: #EAE3D5;
-  --folio-ink-muted: #A99F8F;
-  --folio-ink-faint: #786F62;
-  --folio-rule: #38322A;
-  --folio-rule-strong: #B5AA96;
-  --folio-accent: #D65A54;
-  --folio-accent-soft: #331D1C;
-  --folio-brass: #C4A265;
+  --folio-desk: #161616;
+  --folio-paper: #1C1C1C;
+  --folio-paper-inset: #232323;
+  --folio-paper-elevated: #282828;
+  --folio-ink: #DADADA;
+  --folio-ink-muted: #B3B3B3;
+  --folio-ink-faint: #666666;
+  --folio-rule: #333333;
+  --folio-rule-strong: #555555;
+  --folio-accent: #FB464C;
+  --folio-accent-soft: #3A1F22;
+  --folio-brass: #E9973F;
   --folio-backdrop: rgba(0, 0, 0, 0.65);
 }
 
@@ -107,7 +107,7 @@
   }
 }
 
-/* Static inline-SVG archival paper grain overlay (~2.5% light / ~2% dark, zero runtime cost) */
+/* Static inline-SVG archival paper grain overlay (Light Mode only; hidden in Dark Mode) */
 .folio-grain {
   pointer-events: none;
   position: fixed;
@@ -120,7 +120,7 @@
 }
 
 :root[data-theme='dark'] .folio-grain {
-  opacity: 0.02;
+  opacity: 0;
 }
 
 /* Warm archival scrollbars */
