@@ -26,7 +26,7 @@ export const DmPartyOverviewStrip = memo(function DmPartyOverviewStrip({
   const [collapsed, setCollapsed] = useState(collapsible ? defaultCollapsed : false);
 
   return (
-    <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+    <div className="folio-page rounded-[2px] border border-[var(--folio-rule)] p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {collapsible ? (
@@ -34,33 +34,33 @@ export const DmPartyOverviewStrip = memo(function DmPartyOverviewStrip({
               type="button"
               onClick={() => setCollapsed((v) => !v)}
               aria-expanded={!collapsed}
-              className="inline-flex items-center gap-1.5 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300 transition hover:text-zinc-100"
+              className="inline-flex items-center gap-1.5 text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink)] transition hover:opacity-80"
             >
               {collapsed ? (
-                <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
+                <ChevronRight className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
               ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
+                <ChevronDown className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
               )}
-              <Users className="h-3.5 w-3.5 text-zinc-400" />
+              <Users className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
               <span>{title}</span>
             </button>
           ) : (
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
-              <Users className="h-3.5 w-3.5 text-zinc-400" />
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink)]">
+              <Users className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
               <span>{title}</span>
             </div>
           )}
-          <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+          <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-folio-mono text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
             {rosterEntries.length} PC{rosterEntries.length === 1 ? '' : 's'}
           </span>
           {companions.length > 0 && (
-            <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500">
+            <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-folio-mono text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
               {companions.length} NPC{companions.length === 1 ? '' : 's'}
             </span>
           )}
         </div>
 
-        <span className="font-mono text-[10px] text-zinc-500">
+        <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
           DM / Co-DM only · PP / PIn / PIv
         </span>
       </div>
@@ -68,14 +68,14 @@ export const DmPartyOverviewStrip = memo(function DmPartyOverviewStrip({
       {!collapsed && (
         <div className="mt-3">
           {rosterEntries.length === 0 && companions.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/60 px-4 py-5 text-center text-xs text-zinc-500">
+            <p className="rounded-[2px] border border-dashed border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-4 py-5 text-center text-xs text-[var(--folio-ink-muted)]">
               No characters or companions in this campaign roster yet.
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-zinc-800/80 bg-zinc-950/70">
+            <div className="overflow-x-auto rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)]">
               <table className="w-full min-w-[680px] border-collapse text-left text-xs">
                 <thead>
-                  <tr className="border-b border-zinc-800/90 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <tr className="border-b border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                     <th className="px-3 py-2">Character</th>
                     <th className="px-3 py-2">HP / Temp</th>
                     <th className="px-3 py-2">AC</th>
@@ -84,7 +84,7 @@ export const DmPartyOverviewStrip = memo(function DmPartyOverviewStrip({
                     <th className="px-3 py-2">Conditions &amp; Exh.</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-800/60">
+                <tbody className="divide-y divide-[var(--folio-rule)]">
                   {rosterEntries.map(({ record, sheet }) => {
                     const isDown = sheet.currentHp <= 0;
                     const isBloodied = !isDown && sheet.currentHp <= Math.floor(sheet.maxHp / 2);
@@ -94,7 +94,7 @@ export const DmPartyOverviewStrip = memo(function DmPartyOverviewStrip({
                     return (
                       <tr
                         key={record.id}
-                        className="transition hover:bg-zinc-900/50"
+                        className="transition hover:bg-[var(--folio-paper-inset)]/60"
                       >
                         <td className="px-3 py-2">
                           <div className="flex flex-col">
@@ -102,91 +102,93 @@ export const DmPartyOverviewStrip = memo(function DmPartyOverviewStrip({
                               <button
                                 type="button"
                                 onClick={() => onOpenCharacter(record.id)}
-                                className="group inline-flex w-fit items-center gap-1 font-medium text-zinc-100 transition hover:text-white hover:underline"
+                                className="group inline-flex w-fit items-center gap-1 font-medium text-[var(--folio-ink)] transition hover:underline"
                               >
                                 <span>{record.name}</span>
-                                <ExternalLink className="h-2.5 w-2.5 text-zinc-500 opacity-0 transition group-hover:opacity-100" />
+                                <ExternalLink className="h-2.5 w-2.5 text-[var(--folio-ink-muted)] opacity-0 transition group-hover:opacity-100" />
                               </button>
                             ) : (
-                              <span className="font-medium text-zinc-100">{record.name}</span>
+                              <span className="font-medium text-[var(--folio-ink)]">
+                                {record.name}
+                              </span>
                             )}
-                            <span className="text-[10px] text-zinc-500">
+                            <span className="text-[10px] text-[var(--folio-ink-muted)]">
                               {sheet.classSummaryLabel}
                             </span>
                           </div>
                         </td>
 
                         <td className="px-3 py-2">
-                          <div className="flex flex-wrap items-center gap-1.5 font-mono tabular-nums">
+                          <div className="flex flex-wrap items-center gap-1.5 font-folio-mono tabular-nums">
                             <span
-                              className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
+                              className={`rounded-[2px] border px-1.5 py-0.5 text-[11px] font-semibold ${
                                 isDown
-                                  ? 'border-red-900/80 bg-red-950/50 text-red-300'
+                                  ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
                                   : isBloodied
-                                    ? 'border-amber-800/70 bg-amber-950/35 text-amber-200'
-                                    : 'border-zinc-800 bg-zinc-900/80 text-zinc-100'
+                                    ? 'border-[var(--folio-brass)] bg-[var(--folio-paper-inset)] text-[var(--folio-brass)]'
+                                    : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
                               }`}
                             >
                               {sheet.currentHp} / {sheet.maxHp}
                             </span>
                             {sheet.tempHp > 0 && (
-                              <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300">
+                              <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink-muted)]">
                                 +{sheet.tempHp} temp
                               </span>
                             )}
                             {isDown && (
-                              <span className="rounded border border-red-900/70 bg-zinc-950 px-1 font-mono text-[9px] uppercase text-red-300">
+                              <span className="rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1 font-folio-mono text-[9px] uppercase text-[var(--folio-accent)]">
                                 0 HP
                               </span>
                             )}
                             {isBloodied && (
-                              <span className="rounded border border-amber-900/70 bg-zinc-950 px-1 font-mono text-[9px] uppercase text-amber-300">
+                              <span className="rounded-[2px] border border-[var(--folio-brass)] bg-[var(--folio-paper)] px-1 font-folio-mono text-[9px] uppercase text-[var(--folio-brass)]">
                                 Bloodied
                               </span>
                             )}
                           </div>
                         </td>
 
-                        <td className="px-3 py-2 font-mono font-semibold text-zinc-200 tabular-nums">
+                        <td className="px-3 py-2 font-folio-mono font-semibold text-[var(--folio-ink)] tabular-nums">
                           <span className="inline-flex items-center gap-1">
-                            <Shield className="h-3 w-3 text-zinc-500" />
+                            <Shield className="h-3 w-3 text-[var(--folio-ink-muted)]" />
                             {sheet.armorClass}
                           </span>
                         </td>
 
-                        <td className="px-3 py-2 font-mono text-[11px] text-zinc-300 tabular-nums">
+                        <td className="px-3 py-2 font-folio-mono text-[11px] text-[var(--folio-ink)] tabular-nums">
                           <span title="Passive Perception">PP {sheet.passivePerception}</span>
-                          <span className="mx-1 text-zinc-600">/</span>
+                          <span className="mx-1 text-[var(--folio-ink-faint)]">/</span>
                           <span title="Passive Insight">PIn {sheet.passiveInsight}</span>
-                          <span className="mx-1 text-zinc-600">/</span>
+                          <span className="mx-1 text-[var(--folio-ink-faint)]">/</span>
                           <span title="Passive Investigation">PIv {sheet.passiveInvestigation}</span>
                         </td>
 
                         <td className="px-3 py-2">
                           {sheet.state.concentratingSpell ? (
-                            <span className="inline-flex rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-100">
+                            <span className="inline-flex rounded-[2px] border border-[var(--folio-brass)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--folio-ink)]">
                               {sheet.state.concentratingSpell}
                             </span>
                           ) : (
-                            <span className="text-zinc-600">—</span>
+                            <span className="text-[var(--folio-ink-faint)]">—</span>
                           )}
                         </td>
 
                         <td className="px-3 py-2">
                           {conds.length === 0 && exh <= 0 ? (
-                            <span className="text-zinc-600">—</span>
+                            <span className="text-[var(--folio-ink-faint)]">—</span>
                           ) : (
                             <div className="flex flex-wrap items-center gap-1">
                               {conds.map((c) => (
                                 <span
                                   key={c}
-                                  className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-200"
+                                  className="rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 py-0.5 text-[10px] text-[var(--folio-accent)]"
                                 >
                                   {c}
                                 </span>
                               ))}
                               {exh > 0 && (
-                                <span className="rounded border border-zinc-600 bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-100">
+                                <span className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-folio-mono text-[10px] text-[var(--folio-ink)]">
                                   Exh {exh}
                                 </span>
                               )}
@@ -212,7 +214,7 @@ export const DmPartyOverviewStrip = memo(function DmPartyOverviewStrip({
                     return (
                       <tr
                         key={`companion-${comp.id}`}
-                        className="bg-zinc-950/40 transition hover:bg-zinc-900/50"
+                        className="bg-[var(--folio-paper-inset)]/35 transition hover:bg-[var(--folio-paper-inset)]/70"
                       >
                         <td className="px-3 py-2">
                           <div className="flex flex-col">
@@ -222,23 +224,25 @@ export const DmPartyOverviewStrip = memo(function DmPartyOverviewStrip({
                                   type="button"
                                   onClick={() => onOpenCompanionStatBlock!(comp)}
                                   title={`Open ${comp.name} stat block`}
-                                  className="group inline-flex w-fit items-center gap-1.5 font-medium text-zinc-100 transition hover:text-white hover:underline"
+                                  className="group inline-flex w-fit items-center gap-1.5 font-medium text-[var(--folio-ink)] transition hover:underline"
                                 >
                                   <span>{comp.name}</span>
-                                  <span className="inline-flex items-center gap-0.5 rounded border border-zinc-700 bg-zinc-900 px-1 py-0.2 font-mono text-[9px] text-zinc-300 no-underline transition group-hover:border-zinc-500">
+                                  <span className="inline-flex items-center gap-0.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 py-0.5 font-folio-mono text-[9px] text-[var(--folio-ink-muted)] no-underline transition group-hover:border-[var(--folio-rule-strong)] group-hover:text-[var(--folio-ink)]">
                                     <BookOpen className="h-2.5 w-2.5" />
                                     Stat
                                   </span>
                                 </button>
                               ) : (
-                                <span className="font-medium text-zinc-100">{comp.name}</span>
+                                <span className="font-medium text-[var(--folio-ink)]">
+                                  {comp.name}
+                                </span>
                               )}
-                              <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] uppercase text-zinc-400">
+                              <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 font-folio-mono text-[9px] uppercase text-[var(--folio-ink-muted)]">
                                 Companion
                               </span>
                             </div>
                             {(hasCustomName || comp.customNotes) && (
-                              <span className="truncate text-[10px] text-zinc-500">
+                              <span className="truncate text-[10px] text-[var(--folio-ink-muted)]">
                                 {hasCustomName ? baseMonsterName : comp.customNotes}
                               </span>
                             )}
@@ -246,54 +250,56 @@ export const DmPartyOverviewStrip = memo(function DmPartyOverviewStrip({
                         </td>
 
                         <td className="px-3 py-2">
-                          <div className="flex flex-wrap items-center gap-1.5 font-mono tabular-nums">
+                          <div className="flex flex-wrap items-center gap-1.5 font-folio-mono tabular-nums">
                             <span
-                              className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
+                              className={`rounded-[2px] border px-1.5 py-0.5 text-[11px] font-semibold ${
                                 isDown
-                                  ? 'border-red-900/80 bg-red-950/50 text-red-300'
+                                  ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
                                   : isBloodied
-                                    ? 'border-amber-800/70 bg-amber-950/35 text-amber-200'
-                                    : 'border-zinc-800 bg-zinc-900/80 text-zinc-100'
+                                    ? 'border-[var(--folio-brass)] bg-[var(--folio-paper-inset)] text-[var(--folio-brass)]'
+                                    : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
                               }`}
                             >
                               {comp.currentHp} / {comp.maxHp}
                             </span>
                             {comp.tempHp > 0 && (
-                              <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300">
+                              <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink-muted)]">
                                 +{comp.tempHp} temp
                               </span>
                             )}
                             {isDown && (
-                              <span className="rounded border border-red-900/70 bg-zinc-950 px-1 font-mono text-[9px] uppercase text-red-300">
+                              <span className="rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1 font-folio-mono text-[9px] uppercase text-[var(--folio-accent)]">
                                 0 HP
                               </span>
                             )}
                             {isBloodied && (
-                              <span className="rounded border border-amber-900/70 bg-zinc-950 px-1 font-mono text-[9px] uppercase text-amber-300">
+                              <span className="rounded-[2px] border border-[var(--folio-brass)] bg-[var(--folio-paper)] px-1 font-folio-mono text-[9px] uppercase text-[var(--folio-brass)]">
                                 Bloodied
                               </span>
                             )}
                           </div>
                         </td>
 
-                        <td className="px-3 py-2 font-mono font-semibold text-zinc-200 tabular-nums">
+                        <td className="px-3 py-2 font-folio-mono font-semibold text-[var(--folio-ink)] tabular-nums">
                           <span className="inline-flex items-center gap-1">
-                            <Shield className="h-3 w-3 text-zinc-500" />
+                            <Shield className="h-3 w-3 text-[var(--folio-ink-muted)]" />
                             {comp.ac}
                           </span>
                         </td>
 
-                        <td className="px-3 py-2 font-mono text-[11px] text-zinc-600">—</td>
+                        <td className="px-3 py-2 font-folio-mono text-[11px] text-[var(--folio-ink-faint)]">
+                          —
+                        </td>
 
-                        <td className="px-3 py-2 text-zinc-600">—</td>
+                        <td className="px-3 py-2 text-[var(--folio-ink-faint)]">—</td>
 
                         <td className="px-3 py-2">
                           {!comp.visibleToPlayers ? (
-                            <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[9px] uppercase text-zinc-500">
+                            <span className="rounded-[2px] border border-dashed border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1.5 py-0.5 font-folio-mono text-[9px] italic uppercase text-[var(--folio-ink-muted)]">
                               Hidden
                             </span>
                           ) : (
-                            <span className="text-zinc-600">—</span>
+                            <span className="text-[var(--folio-ink-faint)]">—</span>
                           )}
                         </td>
                       </tr>

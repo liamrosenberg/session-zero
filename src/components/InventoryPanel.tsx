@@ -180,21 +180,21 @@ export function InventoryPanel({
   ]);
 
   return (
-    <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-3 border-t border-[var(--folio-rule)] pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--folio-rule)] pb-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+          <h2 className="font-folio-display text-sm font-semibold tracking-tight text-[var(--folio-ink)]">
             Inventory &amp; Equipment
           </h2>
-          <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+          <span className="font-folio-mono text-[11px] text-[var(--folio-ink-muted)] tabular-nums">
             {sheet.inventory.length} · {sheet.totalWeight} lb
           </span>
           <span
             title={`Attuned magic items (limit ${sheet.attunement.limit})`}
-            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+            className={`rounded-[2px] border px-1.5 py-0.5 font-folio-mono text-[10px] tabular-nums ${
               sheet.attunement.exceeded
-                ? 'border-zinc-400 bg-zinc-800 font-semibold text-zinc-50'
-                : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+                ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] font-semibold text-[var(--folio-accent)]'
+                : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)]'
             }`}
           >
             Attuned: {sheet.attunement.count} / {sheet.attunement.limit}
@@ -206,10 +206,10 @@ export function InventoryPanel({
             <button
               type="button"
               onClick={() => setShowStartingGear((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+              className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-1 text-[11px] font-medium transition ${
                 showStartingGear
-                  ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                  : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600'
+                  ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)]'
               }`}
             >
               <Package className="h-3 w-3" />
@@ -219,7 +219,7 @@ export function InventoryPanel({
           <button
             type="button"
             onClick={() => setShowCustomModal(true)}
-            className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600"
+            className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
           >
             <Sparkles className="h-3 w-3" />
             Create Custom Item
@@ -228,25 +228,27 @@ export function InventoryPanel({
       </div>
 
       {showStartingGear && hasStartingPackages && (
-        <div className="mb-3 space-y-2.5 rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs">
+        <div className="space-y-2.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink-muted)]">
               Starting Equipment Packages
             </span>
-            <span className="text-[10px] text-zinc-500">Appends to inventory &amp; coins</span>
+            <span className="text-[10px] text-[var(--folio-ink-faint)]">
+              Appends to inventory &amp; coins
+            </span>
           </div>
 
           {classStartingPackages && classStartingPackages.length > 0 && activeClassPkg && (
-            <div className="space-y-1.5 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5">
+            <div className="space-y-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-zinc-200">
+                <span className="text-[11px] font-medium text-[var(--folio-ink)]">
                   Class: {startingClassName ?? 'Starting Class'}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <select
                     value={Math.min(selectedClassPkgIdx, classStartingPackages.length - 1)}
                     onChange={(e) => setSelectedClassPkgIdx(Number(e.target.value))}
-                    className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-100 outline-none"
+                    className="folio-pencil-box rounded-[2px] px-2 py-0.5 text-[11px] text-[var(--folio-ink)] outline-none"
                   >
                     {classStartingPackages.map((pkg, idx) => (
                       <option key={pkg.id} value={idx}>
@@ -263,29 +265,29 @@ export function InventoryPanel({
                         `${startingClassName ?? 'Class'} (${activeClassPkg.label})`
                       )
                     }
-                    className="rounded bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-950 transition hover:bg-white"
+                    className="rounded-[2px] bg-[var(--folio-ink)] px-2 py-0.5 text-[11px] font-medium text-[var(--folio-paper)] transition hover:opacity-90"
                   >
                     Import
                   </button>
                 </div>
               </div>
-              <p className="text-[11px] leading-relaxed text-zinc-400">
+              <p className="text-[11px] leading-relaxed text-[var(--folio-ink-muted)]">
                 {formatPackageSummary(activeClassPkg)}
               </p>
             </div>
           )}
 
           {backgroundStartingPackages && backgroundStartingPackages.length > 0 && activeBgPkg && (
-            <div className="space-y-1.5 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5">
+            <div className="space-y-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-zinc-200">
+                <span className="text-[11px] font-medium text-[var(--folio-ink)]">
                   Background: {backgroundName ?? 'Background'}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <select
                     value={Math.min(selectedBgPkgIdx, backgroundStartingPackages.length - 1)}
                     onChange={(e) => setSelectedBgPkgIdx(Number(e.target.value))}
-                    className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-100 outline-none"
+                    className="folio-pencil-box rounded-[2px] px-2 py-0.5 text-[11px] text-[var(--folio-ink)] outline-none"
                   >
                     {backgroundStartingPackages.map((pkg, idx) => (
                       <option key={pkg.id} value={idx}>
@@ -302,13 +304,13 @@ export function InventoryPanel({
                         `${backgroundName ?? 'Background'} (${activeBgPkg.label})`
                       )
                     }
-                    className="rounded bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-950 transition hover:bg-white"
+                    className="rounded-[2px] bg-[var(--folio-ink)] px-2 py-0.5 text-[11px] font-medium text-[var(--folio-paper)] transition hover:opacity-90"
                   >
                     Import
                   </button>
                 </div>
               </div>
-              <p className="text-[11px] leading-relaxed text-zinc-400">
+              <p className="text-[11px] leading-relaxed text-[var(--folio-ink-muted)]">
                 {formatPackageSummary(activeBgPkg)}
               </p>
             </div>
@@ -317,8 +319,8 @@ export function InventoryPanel({
       )}
 
       {sheet.attunement.exceeded && (
-        <div className="mb-3 flex items-start gap-2 rounded-md border border-zinc-500 bg-zinc-900 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-200" />
+        <div className="flex items-start gap-2 rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-3 py-2 text-[11px] leading-relaxed text-[var(--folio-ink)]">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--folio-accent)]" />
           <span>
             Attunement limit exceeded ({sheet.attunement.count} / {sheet.attunement.limit}). Standard
             5e rules allow at most {sheet.attunement.limit} attuned items at once (manual override
@@ -328,22 +330,22 @@ export function InventoryPanel({
       )}
 
       {sheet.armorProficiencyWarning && (
-        <div className="mb-3 flex items-start gap-2 rounded-md border border-zinc-600 bg-zinc-900 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-300" />
+        <div className="flex items-start gap-2 rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-3 py-2 text-[11px] leading-relaxed text-[var(--folio-ink)]">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--folio-accent)]" />
           <span>{sheet.armorProficiencyWarning}</span>
         </div>
       )}
 
       {/* Currency Pouch */}
-      <div className="mb-3 grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+      <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
         {CURRENCY_KEYS.map(({ key, label }) => (
           <div
             key={key}
-            className="flex flex-col items-center rounded-md border border-zinc-800/80 bg-zinc-950/70 px-1.5 py-1.5"
+            className="folio-pencil-box flex flex-col items-center rounded-[2px] px-1.5 py-1.5"
           >
             <label
               htmlFor={`currency-${key}`}
-              className="text-[9px] font-semibold uppercase tracking-wider text-zinc-500"
+              className="text-[9px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink-muted)]"
             >
               {label}
             </label>
@@ -355,7 +357,7 @@ export function InventoryPanel({
               onChange={(e) =>
                 onUpdateCurrency(key, Math.max(0, Math.floor(Number(e.target.value) || 0)))
               }
-              className="mt-0.5 w-full bg-transparent text-center font-mono text-xs text-zinc-100 outline-none"
+              className="mt-0.5 w-full bg-transparent text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none tabular-nums"
             />
           </div>
         ))}
@@ -363,7 +365,7 @@ export function InventoryPanel({
 
       {/* Owned Inventory Items */}
       {sheet.inventory.length > 0 && (
-        <div className="mb-3.5 divide-y divide-zinc-800/60 rounded-lg border border-zinc-800/80 bg-zinc-950/60">
+        <div className="divide-y divide-[var(--folio-rule)] rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)]">
           {sheet.inventory.map((entry) => {
             const canEquip =
               entry.category === 'armor' ||
@@ -385,47 +387,47 @@ export function InventoryPanel({
               <div
                 key={entry.instanceId}
                 title={entry.description}
-                className="flex items-center justify-between gap-2 px-2.5 py-2"
+                className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 sm:flex-nowrap"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="truncate text-xs font-medium text-zinc-100">
+                    <span className="truncate text-xs font-medium text-[var(--folio-ink)]">
                       {entry.name}
                     </span>
                     {entry.isMagic && entry.rarity && (
-                      <span className="rounded border border-zinc-700/80 bg-zinc-900/90 px-1 font-mono text-[9px] capitalize text-zinc-400">
+                      <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] capitalize text-[var(--folio-brass)]">
                         {entry.rarity}
                       </span>
                     )}
                     {entry.isPactWeapon && (
-                      <span className="rounded border border-zinc-500 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100">
+                      <span className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] font-medium text-[var(--folio-ink)]">
                         Pact
                       </span>
                     )}
                     {entry.isBondedWeapon && (
-                      <span className="rounded border border-zinc-500 bg-zinc-800 px-1 font-mono text-[9px] text-zinc-100">
+                      <span className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] font-medium text-[var(--folio-ink)]">
                         Bonded
                       </span>
                     )}
                     {entry.isCustom && (
-                      <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-300">
+                      <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] text-[var(--folio-ink-muted)]">
                         Custom
                       </span>
                     )}
                     {entry.proficient === true && (
-                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-400">
+                      <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] text-[var(--folio-ink-muted)]">
                         Prof
                       </span>
                     )}
                     {entry.proficient === false && (
-                      <span className="rounded border border-zinc-600 bg-zinc-800 px-1 font-mono text-[9px] font-medium text-zinc-100">
+                      <span className="rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1 font-folio-mono text-[9px] font-medium text-[var(--folio-accent)]">
                         Non-Prof
                       </span>
                     )}
                     {entry.attunementWarning && (
                       <span
                         title={`${entry.attunementWarning} (prerequisite not met)`}
-                        className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+                        className="rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1 font-folio-mono text-[9px] text-[var(--folio-accent)]"
                       >
                         Req
                       </span>
@@ -437,25 +439,27 @@ export function InventoryPanel({
                       sheet.abilities.str.total < itemMeta.strengthReq && (
                         <span
                           title={`Requires STR ${itemMeta.strengthReq} (−10 ft Speed)`}
-                          className="rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-200"
+                          className="rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1 font-folio-mono text-[9px] text-[var(--folio-accent)]"
                         >
                           STR &lt; {itemMeta.strengthReq}
                         </span>
                       )}
                   </div>
-                  <div className="truncate text-[10px] text-zinc-500">{entry.summary}</div>
+                  <div className="truncate text-[10px] text-[var(--folio-ink-muted)]">
+                    {entry.summary}
+                  </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                   {canBePactWeapon && (
                     <button
                       type="button"
                       onClick={() => onTogglePactWeapon(entry.instanceId)}
                       title="Designate as Pact of the Blade weapon (grants proficiency & uses CHA if higher)"
-                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                      className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium transition ${
                         entry.isPactWeapon
-                          ? 'border-zinc-300 bg-zinc-800 text-zinc-100'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200'
+                          ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                          : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                       }`}
                     >
                       Pact
@@ -466,10 +470,10 @@ export function InventoryPanel({
                       type="button"
                       onClick={() => onToggleWeaponBond(entry.instanceId)}
                       title="Eldritch Knight Weapon Bond (up to 2 bonded weapons; cannot be disarmed & summon as Bonus Action)"
-                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                      className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium transition ${
                         entry.isBondedWeapon
-                          ? 'border-zinc-300 bg-zinc-800 text-zinc-100'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-200'
+                          ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                          : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                       }`}
                     >
                       Bond
@@ -486,10 +490,10 @@ export function InventoryPanel({
                             ? `Requires attunement (${entry.attunementRequirement})`
                             : 'Toggle attunement'
                       }
-                      className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                      className={`rounded-[2px] border px-1.5 py-0.5 text-[10px] font-medium transition ${
                         isAttuned
-                          ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:text-zinc-300'
+                          ? 'border-[var(--folio-brass)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
+                          : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                       }`}
                     >
                       {isAttuned ? 'Attuned' : 'Attune'}
@@ -500,31 +504,31 @@ export function InventoryPanel({
                     <button
                       type="button"
                       onClick={() => onToggleEquip(entry.instanceId, itemMap.get(entry.itemId))}
-                      className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                      className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition ${
                         entry.equipped
-                          ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                          : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                          ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                          : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                       }`}
                     >
                       {entry.equipped ? 'Equipped' : 'Equip'}
                     </button>
                   )}
 
-                  <div className="flex items-center rounded border border-zinc-800 bg-zinc-900 text-[10px]">
+                  <div className="flex items-center rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[10px]">
                     <button
                       type="button"
                       onClick={() => onUpdateQuantity(entry.instanceId, -1)}
-                      className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100"
+                      className="px-1.5 py-0.5 text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]"
                     >
                       −
                     </button>
-                    <span className="min-w-[18px] text-center font-mono text-zinc-200">
+                    <span className="min-w-[18px] text-center font-folio-mono text-[var(--folio-ink)] tabular-nums">
                       {entry.quantity}
                     </span>
                     <button
                       type="button"
                       onClick={() => onUpdateQuantity(entry.instanceId, 1)}
-                      className="px-1.5 py-0.5 text-zinc-400 hover:text-zinc-100"
+                      className="px-1.5 py-0.5 text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]"
                     >
                       +
                     </button>
@@ -544,7 +548,7 @@ export function InventoryPanel({
                         }
                       }}
                       title="Edit custom item"
-                      className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
+                      className="rounded-[2px] p-0.5 text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
                     >
                       <Pencil className="h-3 w-3" />
                     </button>
@@ -554,7 +558,7 @@ export function InventoryPanel({
                     type="button"
                     onClick={() => onRemoveItem(entry.instanceId)}
                     title="Remove item"
-                    className="rounded p-0.5 text-zinc-600 hover:bg-zinc-800 hover:text-zinc-200"
+                    className="rounded-[2px] p-0.5 text-[var(--folio-ink-faint)] hover:bg-[var(--folio-accent-soft)] hover:text-[var(--folio-accent)]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -566,9 +570,9 @@ export function InventoryPanel({
       )}
 
       {/* Add Item Search Picker (Standard Gear + Magic Items Compendium) */}
-      <div className="space-y-2 rounded-lg border border-zinc-800/80 bg-zinc-950/50 p-2.5">
+      <div className="space-y-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5 text-[10px]">
+          <div className="inline-flex rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-0.5 text-[10px]">
             {(
               [
                 { id: 'standard', label: 'Standard Gear' },
@@ -583,10 +587,10 @@ export function InventoryPanel({
                   setItemSourceFilter(src.id);
                   if (src.id === 'standard') setRarityFilter('all');
                 }}
-                className={`rounded px-2 py-0.5 font-medium transition ${
+                className={`rounded-[2px] px-2 py-0.5 font-medium transition ${
                   itemSourceFilter === src.id
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {src.label}
@@ -597,12 +601,12 @@ export function InventoryPanel({
           {itemSourceFilter !== 'standard' && (
             <div className="flex flex-wrap items-center gap-2">
               {sheet.state.ruleset === '2024' && (
-                <label className="flex cursor-pointer items-center gap-1 text-[10px] text-zinc-400">
+                <label className="flex cursor-pointer items-center gap-1 text-[10px] text-[var(--folio-ink-muted)]">
                   <input
                     type="checkbox"
                     checked={includeLegacyMagic}
                     onChange={(e) => setIncludeLegacyMagic(e.target.checked)}
-                    className="h-3 w-3 accent-zinc-200"
+                    className="h-3 w-3 accent-[var(--folio-ink)]"
                   />
                   Include Legacy/2014
                 </label>
@@ -611,7 +615,7 @@ export function InventoryPanel({
                 aria-label="Filter by rarity"
                 value={rarityFilter}
                 onChange={(e) => setRarityFilter(e.target.value)}
-                className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-200 outline-none focus:border-zinc-600"
+                className="folio-pencil-box rounded-[2px] px-2 py-0.5 text-[10px] text-[var(--folio-ink)] outline-none"
               >
                 <option value="all">All Rarities</option>
                 <option value="common">Common</option>
@@ -632,10 +636,10 @@ export function InventoryPanel({
                 key={cat.id}
                 type="button"
                 onClick={() => setCategory(cat.id)}
-                className={`rounded px-2 py-0.5 text-[10px] font-medium transition ${
+                className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition ${
                   category === cat.id
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                    ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {cat.label}
@@ -643,19 +647,19 @@ export function InventoryPanel({
             ))}
           </div>
 
-          <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400">
+          <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--folio-ink-muted)]">
             <input
               type="checkbox"
               checked={proficientOnly}
               onChange={(e) => setProficientOnly(e.target.checked)}
-              className="h-3 w-3 accent-zinc-200"
+              className="h-3 w-3 accent-[var(--folio-ink)]"
             />
             Proficient only
           </label>
         </div>
 
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+          <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--folio-ink-faint)]" />
           <input
             type="text"
             value={search}
@@ -665,13 +669,15 @@ export function InventoryPanel({
                 ? 'Search magic items (Cloak of Protection, Sun Blade, Wand...)'
                 : 'Search armor, shields, weapons, gear...'
             }
-            className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+            className="folio-pencil-box w-full rounded-[2px] py-1.5 pl-8 pr-2.5 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
           />
         </div>
 
-        <div className="max-h-44 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
+        <div className="max-h-44 divide-y divide-[var(--folio-rule)] overflow-y-auto pr-1">
           {filteredCatalog.length === 0 ? (
-            <p className="py-2 text-center text-[11px] text-zinc-500">No matching items.</p>
+            <p className="py-2 text-center text-[11px] text-[var(--folio-ink-muted)]">
+              No matching items.
+            </p>
           ) : (
             filteredCatalog.map((item) => {
               const prof = isItemProficient(item);
@@ -703,20 +709,24 @@ export function InventoryPanel({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="truncate text-zinc-200">{item.name}</span>
-                      <span className="text-[10px] text-zinc-600">{item.source}</span>
+                      <span className="truncate text-[var(--folio-ink)]">{item.name}</span>
+                      <span className="font-folio-mono text-[10px] text-[var(--folio-ink-faint)]">
+                        {item.source}
+                      </span>
                       {prof === false && (
-                        <span className="font-mono text-[9px] text-zinc-500">(Non-Prof)</span>
+                        <span className="font-folio-mono text-[9px] text-[var(--folio-accent)]">
+                          (Non-Prof)
+                        </span>
                       )}
                     </div>
-                    <div className="truncate text-[10px] text-zinc-500">
+                    <div className="truncate text-[10px] text-[var(--folio-ink-muted)]">
                       {metaParts.join(' · ')}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => onAddItem(item)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)] hover:bg-[var(--folio-ink)] hover:text-[var(--folio-paper)]"
                   >
                     <Plus className="h-3 w-3" />
                     Add

@@ -251,18 +251,18 @@ export function SubclassCombatTrackers({
     <div className="space-y-3">
       {/* Artificer: Alchemist Experimental Elixir Tracker */}
       {meta.alchemist && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs">
+        <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <FlaskConical className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <FlaskConical className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Experimental Elixirs
               </span>
-              <span className="font-mono text-[10px] text-zinc-500">
+              <span className="font-mono text-[10px] text-[var(--folio-ink-muted)]">
                 {meta.alchemist.freeElixirCount} free/LR
               </span>
               {meta.alchemist.alchemicalSavantBonus && (
-                <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+                <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
                   Alchemical Savant +{meta.alchemist.alchemicalSavantBonus}
                 </span>
               )}
@@ -283,7 +283,7 @@ export function SubclassCombatTrackers({
                     );
                     patch({ alchemistElixirs: rolled });
                   }}
-                  className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-950 transition hover:bg-white"
+                  className="inline-flex items-center gap-1 rounded bg-[var(--folio-ink)] px-2 py-0.5 text-[10px] font-semibold text-[var(--folio-paper)] transition hover:opacity-90"
                 >
                   <Dices className="h-3 w-3" />
                   Roll {meta.alchemist.freeElixirCount} Free (d6)
@@ -300,7 +300,7 @@ export function SubclassCombatTrackers({
                     };
                     patch({ alchemistElixirs: [...meta.alchemist!.elixirs, next] });
                   }}
-                  className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-300 outline-none focus:border-zinc-500"
+                  className="rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink-muted)] outline-none focus:border-[var(--folio-rule-strong)]"
                 >
                   <option value="">+ Brew (1 Slot)</option>
                   {ALCHEMIST_ELIXIR_TABLE.map((el) => (
@@ -314,7 +314,7 @@ export function SubclassCombatTrackers({
           </div>
 
           {meta.alchemist.elixirs.length === 0 ? (
-            <p className="mt-2 text-[11px] text-zinc-500">
+            <p className="mt-2 text-[11px] text-[var(--folio-ink-muted)]">
               No elixirs brewed yet. Roll your free Long Rest elixirs or brew specific effects using
               a spell slot.
             </p>
@@ -329,14 +329,14 @@ export function SubclassCombatTrackers({
                     key={item.id}
                     className={`flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 ${
                       item.used
-                        ? 'border-zinc-800/70 bg-zinc-950/40 text-zinc-500 line-through opacity-60'
-                        : 'border-zinc-700/80 bg-zinc-950 text-zinc-200'
+                        ? 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)] line-through opacity-60'
+                        : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
                     }`}
                   >
                     <div className="min-w-0">
-                      <span className="font-mono text-[10px] text-zinc-500">#{def.roll} </span>
-                      <span className="font-medium text-zinc-100">{def.name}:</span>{' '}
-                      <span className="text-[11px] text-zinc-400">{def.effect}</span>
+                      <span className="font-mono text-[10px] text-[var(--folio-ink-muted)]">#{def.roll} </span>
+                      <span className="font-medium text-[var(--folio-ink)]">{def.name}:</span>{' '}
+                      <span className="text-[11px] text-[var(--folio-ink-muted)]">{def.effect}</span>
                     </div>
                     {!readOnly && (
                       <button
@@ -350,8 +350,8 @@ export function SubclassCombatTrackers({
                         }
                         className={`shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
                           item.used
-                            ? 'border-zinc-800 bg-zinc-900 text-zinc-400'
-                            : 'border-zinc-300 bg-zinc-100 text-zinc-950 hover:bg-white'
+                            ? 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)]'
+                            : 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)] hover:opacity-90'
                         }`}
                       >
                         {item.used ? 'Used' : 'Drink'}
@@ -367,13 +367,13 @@ export function SubclassCombatTrackers({
 
       {/* Artificer: Armorer Model Toggle (Guardian vs Infiltrator) */}
       {meta.armorer && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Shield className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Armor Model
             </span>
-            <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+            <div className="inline-flex rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
               {(
                 [
                   { id: 'guardian', label: 'Guardian' },
@@ -387,17 +387,17 @@ export function SubclassCombatTrackers({
                   onClick={() => patch({ armorerModel: m.id })}
                   className={`rounded px-2 py-0.5 font-medium transition ${
                     meta.armorer!.model === m.id
-                      ? 'bg-zinc-100 text-zinc-950'
+                      ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                       : readOnly
-                        ? 'cursor-default text-zinc-600'
-                        : 'text-zinc-400 hover:text-zinc-100'
+                        ? 'cursor-default text-[var(--folio-ink-faint)]'
+                        : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                   }`}
                 >
                   {m.label}
                 </button>
               ))}
             </div>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               {meta.armorer.model === 'guardian'
                 ? 'Thunder Gauntlets · Defensive Field'
                 : 'Lightning Launcher · +5 ft Speed · Dampening Field'}
@@ -415,7 +415,7 @@ export function SubclassCombatTrackers({
                   `Defensive Field: applied ${amt} Temp HP (Temp HP now ${nextTemp}).`
                 );
               }}
-              className="rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 transition hover:bg-white"
+              className="rounded bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] transition hover:opacity-90"
             >
               Defensive Field (+{meta.armorer.defensiveFieldTempHp} Temp HP)
             </button>
@@ -425,22 +425,22 @@ export function SubclassCombatTrackers({
 
       {/* Artificer: Cartographer (EFA) */}
       {meta.cartographer && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Compass className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Compass className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Adventurer&apos;s Atlas
             </span>
-            <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
               Up to {meta.cartographer.atlasHolders} Map Holders
             </span>
             {meta.cartographer.guidedPrecisionBonus && (
-              <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+              <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
                 Guided Precision +{meta.cartographer.guidedPrecisionBonus} dmg
               </span>
             )}
           </div>
-          <span className="text-[10px] text-zinc-500">
+          <span className="text-[10px] text-[var(--folio-ink-muted)]">
             Illuminated Cartography (free Faerie Fire) in Resources
           </span>
         </div>
@@ -448,13 +448,13 @@ export function SubclassCombatTrackers({
 
       {/* Barbarian: Wild Heart / Totem Warrior (Bear) */}
       {meta.hasWildHeartBear && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs">
+        <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 {meta.wildHeartIs2024 ? 'Wild Heart — Bear' : 'Totem Spirit — Bear'}
               </span>
-              <span className="font-mono text-[10px] text-zinc-500">
+              <span className="font-mono text-[10px] text-[var(--folio-ink-muted)]">
                 {isRaging && meta.bearAspectActive
                   ? meta.wildHeartIs2024
                     ? 'Active: Resistance to all damage except Force, Necrotic, Psychic, & Radiant'
@@ -469,8 +469,8 @@ export function SubclassCombatTrackers({
               <span
                 className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
                   meta.bearAspectActive
-                    ? 'border-zinc-400 bg-zinc-900 text-zinc-100'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-500'
+                    ? 'border-[var(--folio-ink)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
+                    : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)]'
                 }`}
               >
                 {meta.bearAspectActive ? 'Bear Selected' : 'Bear Off'}
@@ -481,8 +481,8 @@ export function SubclassCombatTrackers({
                 onClick={() => patch({ barbarianBearAspect: !meta.bearAspectActive })}
                 className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
                   meta.bearAspectActive
-                    ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                    ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {meta.bearAspectActive ? 'Bear Aspect Active' : 'Enable Bear Aspect'}
@@ -494,18 +494,18 @@ export function SubclassCombatTrackers({
 
       {/* Barbarian: Zealot Damage Type & Path of the Giant Stature/Element */}
       {(meta.zealot || meta.giant) && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           {meta.zealot && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Divine Fury
               </span>
-              <span className="font-mono text-[11px] text-zinc-200">
+              <span className="font-mono text-[11px] text-[var(--folio-ink)]">
                 +{meta.zealot.bonusDice} + {meta.zealot.flatBonus} {meta.zealot.damageType}
               </span>
-              <span className="text-[10px] text-zinc-500">(1st hit/turn while Raging)</span>
+              <span className="text-[10px] text-[var(--folio-ink-muted)]">(1st hit/turn while Raging)</span>
               {!readOnly && (
-                <div className="inline-flex rounded border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+                <div className="inline-flex rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
                   {(['Radiant', 'Necrotic'] as const).map((dt) => (
                     <button
                       key={dt}
@@ -513,8 +513,8 @@ export function SubclassCombatTrackers({
                       onClick={() => patch({ zealotDamageType: dt })}
                       className={`rounded px-1.5 py-0.5 transition ${
                         meta.zealot!.damageType === dt
-                          ? 'bg-zinc-100 font-medium text-zinc-950'
-                          : 'text-zinc-400 hover:text-zinc-200'
+                          ? 'bg-[var(--folio-ink)] font-medium text-[var(--folio-paper)]'
+                          : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                       }`}
                     >
                       {dt}
@@ -527,25 +527,25 @@ export function SubclassCombatTrackers({
 
           {meta.giant && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Giant&apos;s Havoc
               </span>
               <span
                 className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
                   isRaging
-                    ? 'border-zinc-300 bg-zinc-100 font-semibold text-zinc-950'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+                    ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] font-semibold text-[var(--folio-paper)]'
+                    : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)]'
                 }`}
               >
                 {meta.giant.rageSize} · +{meta.giant.rageReachBonus} ft Reach
               </span>
               {meta.giant.hasElementalCleaver && (
                 <div className="flex flex-wrap items-center gap-1">
-                  <span className="font-mono text-[10px] text-zinc-400">
+                  <span className="font-mono text-[10px] text-[var(--folio-ink-muted)]">
                     Cleaver (+{meta.giant.cleaverDice} · Thrown 20/60):
                   </span>
                   {readOnly ? (
-                    <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-200">
+                    <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink)]">
                       {meta.giant.elementType}
                     </span>
                   ) : (
@@ -557,7 +557,7 @@ export function SubclassCombatTrackers({
                           giantElementType: e.target.value as typeof meta.giant.elementType,
                         })
                       }
-                      className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-200 outline-none focus:border-zinc-500"
+                      className="rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)]"
                     >
                       {GIANT_ELEMENT_TYPES.map((el) => (
                         <option key={el} value={el}>
@@ -575,15 +575,15 @@ export function SubclassCombatTrackers({
 
       {/* Barbarian: Path of Wild Magic Surge d8 Roller */}
       {meta.barbarianWildMagic && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs">
+        <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Wild Magic Surge (d8)
               </span>
               {!isRaging && (
-                <span className="text-[10px] text-zinc-500">(Toggle Rage on to activate)</span>
+                <span className="text-[10px] text-[var(--folio-ink-muted)]">(Toggle Rage on to activate)</span>
               )}
             </div>
 
@@ -595,7 +595,7 @@ export function SubclassCombatTrackers({
                     const rolled = Math.floor(Math.random() * 8) + 1;
                     patch({ wildMagicSurgeRoll: rolled });
                   }}
-                  className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-950 transition hover:bg-white"
+                  className="inline-flex items-center gap-1 rounded bg-[var(--folio-ink)] px-2 py-0.5 text-[10px] font-semibold text-[var(--folio-paper)] transition hover:opacity-90"
                 >
                   <Dices className="h-3 w-3" />
                   Roll d8
@@ -608,7 +608,7 @@ export function SubclassCombatTrackers({
                       wildMagicSurgeRoll: e.target.value ? Number(e.target.value) : null,
                     })
                   }
-                  className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-200 outline-none focus:border-zinc-500"
+                  className="rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)]"
                 >
                   <option value="">None</option>
                   {BARBARIAN_WILD_MAGIC_TABLE.map((entry) => (
@@ -625,8 +625,8 @@ export function SubclassCombatTrackers({
             <div
               className={`mt-2 rounded-md border px-2.5 py-2 text-[11px] ${
                 isRaging
-                  ? 'border-zinc-500 bg-zinc-950 text-zinc-100'
-                  : 'border-zinc-800/80 bg-zinc-950/60 text-zinc-400'
+                  ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
+                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)]'
               }`}
             >
               {(() => {
@@ -636,7 +636,7 @@ export function SubclassCombatTrackers({
                 if (!entry) return null;
                 return (
                   <>
-                    <span className="font-mono font-semibold text-zinc-200">
+                    <span className="font-mono font-semibold text-[var(--folio-ink)]">
                       #{entry.roll} {entry.title}:
                     </span>{' '}
                     <span>{entry.summary}</span>
@@ -650,16 +650,16 @@ export function SubclassCombatTrackers({
 
       {/* Barbarian: Path of the World Tree (2024) Vitality of the Tree */}
       {meta.worldTree && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Vitality of the Tree
             </span>
-            <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
               Self: {meta.worldTree.selfTempHp} Temp HP
             </span>
-            <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+            <span className="rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink-muted)]">
               Ally (10 ft): {meta.worldTree.allyTempHpDice} Temp HP
             </span>
           </div>
@@ -675,7 +675,7 @@ export function SubclassCombatTrackers({
                   `Vitality of the Tree: applied ${amt} Temp HP (Temp HP now ${nextTemp}).`
                 );
               }}
-              className="rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 transition hover:bg-white"
+              className="rounded bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] transition hover:opacity-90"
             >
               Apply {meta.worldTree.selfTempHp} Self Temp HP
             </button>
@@ -685,18 +685,18 @@ export function SubclassCombatTrackers({
 
       {/* Barbarian: Ancestral Guardian Protectors & Spirit Shield */}
       {meta.ancestralGuardian && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Shield className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Ancestral Guardian
             </span>
-            <span className="text-[11px] text-zinc-300">
+            <span className="text-[11px] text-[var(--folio-ink-muted)]">
               1st hit while Raging imposes Disadv. vs allies &amp; grants resistance
             </span>
           </div>
           {meta.ancestralGuardian.spiritShieldDice && (
-            <span className="rounded border border-zinc-600 bg-zinc-950 px-2 py-0.5 font-mono text-[10px] font-semibold text-zinc-100">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--folio-ink)]">
               Spirit Shield (Reaction): −{meta.ancestralGuardian.spiritShieldDice} dmg
             </span>
           )}
@@ -705,17 +705,17 @@ export function SubclassCombatTrackers({
 
       {/* Barbarian: Path of the Beast Natural Weapon Selector */}
       {meta.beastBarbarian && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <PawPrint className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <PawPrint className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Form of the Beast
             </span>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               {isRaging ? 'Injected into Attacks & Actions' : 'Toggle Rage on to manifest weapon'}
             </span>
           </div>
-          <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+          <div className="inline-flex rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
             {(
               [
                 { id: 'bite', label: `Bite (1d8 · +${meta.beastBarbarian.pb} HP)` },
@@ -730,10 +730,10 @@ export function SubclassCombatTrackers({
                 onClick={() => patch({ beastFormWeapon: opt.id })}
                 className={`rounded px-2 py-0.5 font-medium transition ${
                   meta.beastBarbarian!.weapon === opt.id
-                    ? 'bg-zinc-100 text-zinc-950'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                     : readOnly
-                      ? 'cursor-default text-zinc-600'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'cursor-default text-[var(--folio-ink-faint)]'
+                      : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {opt.label}
@@ -745,14 +745,14 @@ export function SubclassCombatTrackers({
 
       {/* Barbarian: Path of the Storm Herald Aura Selector */}
       {meta.stormHerald && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs">
+        <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Zap className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Zap className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Storm Aura (10 ft)
               </span>
-              <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+              <div className="inline-flex rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
                 {(['desert', 'sea', 'tundra'] as const).map((env) => (
                   <button
                     key={env}
@@ -761,10 +761,10 @@ export function SubclassCombatTrackers({
                     onClick={() => patch({ stormHeraldAura: env })}
                     className={`rounded px-2 py-0.5 font-medium capitalize transition ${
                       meta.stormHerald!.aura === env
-                        ? 'bg-zinc-100 text-zinc-950'
+                        ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                         : readOnly
-                          ? 'cursor-default text-zinc-600'
-                          : 'text-zinc-400 hover:text-zinc-100'
+                          ? 'cursor-default text-[var(--folio-ink-faint)]'
+                          : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                     }`}
                   >
                     {env}
@@ -784,13 +784,13 @@ export function SubclassCombatTrackers({
                     `Storm Aura (Tundra): applied ${amt} Temp HP (Temp HP now ${nextTemp}).`
                   );
                 }}
-                className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-950 hover:bg-white"
+                className="rounded bg-[var(--folio-ink)] px-2 py-0.5 text-[10px] font-semibold text-[var(--folio-paper)] hover:opacity-90"
               >
                 Apply {meta.stormHerald.tundraTempHp} Temp HP
               </button>
             )}
           </div>
-          <p className="mt-1.5 text-[11px] text-zinc-400">
+          <p className="mt-1.5 text-[11px] text-[var(--folio-ink-muted)]">
             {meta.stormHerald.aura === 'desert' &&
               `Desert (BA while Raging): All other creatures within 10 ft take ${meta.stormHerald.desertDamage} Fire damage.`}
             {meta.stormHerald.aura === 'sea' &&
@@ -803,13 +803,13 @@ export function SubclassCombatTrackers({
 
       {/* Barbarian: Path of the Battlerager Reckless Abandon Temp HP */}
       {meta.battlerager?.recklessAbandonTempHp && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex items-center gap-2">
-            <Shield className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Reckless Abandon
             </span>
-            <span className="text-[11px] text-zinc-400">
+            <span className="text-[11px] text-[var(--folio-ink-muted)]">
               Gain {meta.battlerager.recklessAbandonTempHp} Temp HP (CON mod) when using Reckless
               Attack while Raging
             </span>
@@ -825,7 +825,7 @@ export function SubclassCombatTrackers({
                   `Reckless Abandon: applied ${amt} Temp HP (Temp HP now ${nextTemp}).`
                 );
               }}
-              className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-950 hover:bg-white"
+              className="rounded bg-[var(--folio-ink)] px-2 py-0.5 text-[10px] font-semibold text-[var(--folio-paper)] hover:opacity-90"
             >
               Apply +{meta.battlerager.recklessAbandonTempHp} Temp HP
             </button>
@@ -840,23 +840,23 @@ export function SubclassCombatTrackers({
         meta.swordsBard ||
         meta.creationBard ||
         meta.moonBard) && (
-        <div className="space-y-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="space-y-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           {meta.eloquenceBard && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                   Unsettling Words
                 </span>
-                <span className="text-[11px] text-zinc-300">
+                <span className="text-[11px] text-[var(--folio-ink-muted)]">
                   Bonus Action (1 BI): subtract{' '}
-                  <strong className="font-mono text-zinc-100">
+                  <strong className="font-mono text-[var(--folio-ink)]">
                     {meta.eloquenceBard.biDieLabel}
                   </strong>{' '}
                   from one creature&apos;s next saving throw (60 ft)
                 </span>
               </div>
-              <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+              <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink-muted)]">
                 Silver Tongue: Min 10 Pers./Decep.
               </span>
             </div>
@@ -865,14 +865,14 @@ export function SubclassCombatTrackers({
           {meta.glamourBard && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                   Mantle of Inspiration
                 </span>
-                <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+                <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
                   {meta.glamourBard.label}
                 </span>
-                <span className="text-[10px] text-zinc-500">
+                <span className="text-[10px] text-[var(--folio-ink-muted)]">
                   BA (1 BI): allies gain Temp HP &amp; Reaction move without OAs
                 </span>
               </div>
@@ -890,7 +890,7 @@ export function SubclassCombatTrackers({
                       `Mantle of Inspiration: applied ${amt} Temp HP (Temp HP now ${nextTemp}).`
                     );
                   }}
-                  className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 hover:bg-white"
+                  className="inline-flex items-center gap-1 rounded bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] hover:opacity-90"
                 >
                   <Dices className="h-3 w-3" />
                   Apply Temp HP
@@ -901,13 +901,13 @@ export function SubclassCombatTrackers({
 
           {meta.valorBard && (
             <div className="flex flex-wrap items-center gap-2">
-              <Shield className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Combat Inspiration
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 Inspired allies can add{' '}
-                <strong className="font-mono text-zinc-100">{meta.valorBard.biDieLabel}</strong> to
+                <strong className="font-mono text-[var(--folio-ink)]">{meta.valorBard.biDieLabel}</strong> to
                 weapon damage or as a Reaction to AC against one attack.
               </span>
             </div>
@@ -916,23 +916,23 @@ export function SubclassCombatTrackers({
           {meta.swordsBard && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <Swords className="h-3.5 w-3.5 text-zinc-400" />
-                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                <Swords className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                   Blade Flourishes
                 </span>
-                <span className="font-mono text-[10px] text-zinc-300">
+                <span className="font-mono text-[10px] text-[var(--folio-ink-muted)]">
                   ({meta.swordsBard.biDieLabel}
                   {meta.swordsBard.hasMastersFlourish ? ' or free d6' : ''})
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5 text-[10px]">
-                <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-zinc-200">
+                <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[var(--folio-ink)]">
                   Defensive (+AC)
                 </span>
-                <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-zinc-200">
+                <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[var(--folio-ink)]">
                   Slashing (5 ft cleave)
                 </span>
-                <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-zinc-200">
+                <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[var(--folio-ink)]">
                   Mobile (Push 5+roll ft)
                 </span>
               </div>
@@ -941,11 +941,11 @@ export function SubclassCombatTrackers({
 
           {meta.creationBard && (
             <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Mote of Potential
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 Check: roll BI ({meta.creationBard.biDieLabel}) twice · Attack: 5 ft Thunder burst ·
                 Save: BI + CHA Temp HP
               </span>
@@ -954,11 +954,11 @@ export function SubclassCombatTrackers({
 
           {meta.moonBard && (
             <div className="flex flex-wrap items-center gap-2">
-              <Moon className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Moon className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Moon&apos;s Inspiration
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 Inspired Eclipse (BA give BI: Invisible + 30 ft teleport) · Lunar Vitality (heal
                 with {meta.moonBard.biDieLabel})
                 {meta.moonBard.hasBlessingOfMoonlight ? ' · Moonbeam prepared' : ''}
@@ -970,11 +970,11 @@ export function SubclassCombatTrackers({
 
       {/* Bard: College of Spirits Tales from Beyond Roller */}
       {meta.spiritsBard && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs">
+        <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Tales from Beyond ({meta.spiritsBard.biDieLabel})
               </span>
             </div>
@@ -988,7 +988,7 @@ export function SubclassCombatTrackers({
                       Math.floor(Math.random() * meta.spiritsBard!.biDieFaces) + 1;
                     patch({ spiritsActiveTaleRoll: rolled });
                   }}
-                  className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-950 transition hover:bg-white"
+                  className="inline-flex items-center gap-1 rounded bg-[var(--folio-ink)] px-2 py-0.5 text-[10px] font-semibold text-[var(--folio-paper)] transition hover:opacity-90"
                 >
                   <Dices className="h-3 w-3" />
                   Roll d{meta.spiritsBard.biDieFaces}
@@ -1001,7 +1001,7 @@ export function SubclassCombatTrackers({
                       spiritsActiveTaleRoll: e.target.value ? Number(e.target.value) : null,
                     })
                   }
-                  className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-200 outline-none focus:border-zinc-500"
+                  className="rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)]"
                 >
                   <option value="">None</option>
                   {SPIRITS_BARD_TALES_TABLE.slice(0, meta.spiritsBard.biDieFaces).map((t) => (
@@ -1015,7 +1015,7 @@ export function SubclassCombatTrackers({
           </div>
 
           {meta.spiritsBard.activeTaleRoll && (
-            <div className="mt-2 rounded-md border border-zinc-600 bg-zinc-950 px-2.5 py-2 text-[11px] text-zinc-200">
+            <div className="mt-2 rounded-md border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2.5 py-2 text-[11px] text-[var(--folio-ink)]">
               {(() => {
                 const tale = SPIRITS_BARD_TALES_TABLE.find(
                   (t) => t.roll === meta.spiritsBard!.activeTaleRoll
@@ -1023,10 +1023,10 @@ export function SubclassCombatTrackers({
                 if (!tale) return null;
                 return (
                   <>
-                    <span className="font-mono font-semibold text-zinc-100">
+                    <span className="font-mono font-semibold text-[var(--folio-ink)]">
                       #{tale.roll} {tale.name}:
                     </span>{' '}
-                    <span className="text-zinc-300">{tale.effect}</span>
+                    <span className="text-[var(--folio-ink-muted)]">{tale.effect}</span>
                   </>
                 );
               })()}
@@ -1037,13 +1037,13 @@ export function SubclassCombatTrackers({
 
       {/* Cleric: Forge Domain Blessing of the Forge */}
       {meta.forgeDomain && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Shield className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Blessing of the Forge
             </span>
-            <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+            <div className="inline-flex rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
               {(
                 [
                   { id: 'none', label: 'Off' },
@@ -1058,10 +1058,10 @@ export function SubclassCombatTrackers({
                   onClick={() => patch({ forgeBlessingMode: m.id })}
                   className={`rounded px-2 py-0.5 font-medium transition ${
                     meta.forgeDomain!.blessingMode === m.id
-                      ? 'bg-zinc-100 text-zinc-950'
+                      ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                       : readOnly
-                        ? 'cursor-default text-zinc-600'
-                        : 'text-zinc-400 hover:text-zinc-100'
+                        ? 'cursor-default text-[var(--folio-ink-faint)]'
+                        : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                   }`}
                 >
                   {m.label}
@@ -1070,7 +1070,7 @@ export function SubclassCombatTrackers({
             </div>
           </div>
           {meta.forgeDomain.hasSoulOfTheForge && (
-            <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
               Soul of the Forge: +1 Heavy AC · Fire Res.
             </span>
           )}
@@ -1083,14 +1083,14 @@ export function SubclassCombatTrackers({
         meta.natureDomain?.hasDampenElements ||
         meta.orderDomain ||
         meta.deathDomain) && (
-        <div className="space-y-1.5 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="space-y-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           {meta.graveDomain && (
             <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Circle of Mortality
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 Healing spells restore max possible dice to creatures at 0 HP · Spare the Dying as
                 Bonus Action (30 ft)
               </span>
@@ -1098,33 +1098,33 @@ export function SubclassCombatTrackers({
           )}
           {meta.knowledgeDomain?.hasVisionsOfThePast && (
             <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Visions of the Past
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 1/Short Rest: Object Reading or Area Reading (meditate 1 min)
               </span>
             </div>
           )}
           {meta.natureDomain?.hasDampenElements && (
             <div className="flex flex-wrap items-center gap-2">
-              <Shield className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Dampen Elements
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 Reaction (30 ft): grant Resistance to Acid, Cold, Fire, Lightning, or Thunder damage
               </span>
             </div>
           )}
           {meta.orderDomain && (
             <div className="flex flex-wrap items-center gap-2">
-              <Swords className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Swords className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Voice of Authority
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 Casting a leveled spell targeting an ally lets 1 ally use their Reaction to make 1
                 weapon attack
               </span>
@@ -1132,11 +1132,11 @@ export function SubclassCombatTrackers({
           )}
           {meta.deathDomain && (
             <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Reaper &amp; Touch of Death
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 Necromancy cantrips target 2 creatures within 5 ft · Channel Divinity: +
                 {meta.deathDomain.touchOfDeathBonus} Necrotic on melee hit
               </span>
@@ -1147,16 +1147,16 @@ export function SubclassCombatTrackers({
 
       {/* Cleric: Twilight Sanctuary Temp HP Apply Bar */}
       {meta.twilightSanctuary && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Moon className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Moon className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Twilight Sanctuary
             </span>
-            <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
               {meta.twilightSanctuary.formula} Temp HP
             </span>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               End of turn (30 ft sphere) · or end Charmed/Frightened
             </span>
           </div>
@@ -1173,7 +1173,7 @@ export function SubclassCombatTrackers({
                   `Twilight Sanctuary: rolled ${roll} + ${meta.twilightSanctuary!.clericLevel} = ${total} Temp HP (Temp HP now ${nextTemp}).`
                 );
               }}
-              className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 transition hover:bg-white"
+              className="inline-flex items-center gap-1 rounded bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] transition hover:opacity-90"
             >
               <Dices className="h-3 w-3" />
               Roll &amp; Apply Temp HP
@@ -1184,14 +1184,14 @@ export function SubclassCombatTrackers({
 
       {/* Druid: Circle of the Land Terrain Switcher & Natural Recovery */}
       {meta.landDruid && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Compass className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Compass className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Circle of the Land
             </span>
             {readOnly ? (
-              <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-[10px] capitalize text-zinc-200">
+              <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 font-mono text-[10px] capitalize text-[var(--folio-ink)]">
                 {meta.landDruid.terrain}
               </span>
             ) : (
@@ -1199,7 +1199,7 @@ export function SubclassCombatTrackers({
                 aria-label="Circle of the Land Terrain"
                 value={meta.landDruid.terrain}
                 onChange={(e) => patch({ landDruidTerrain: e.target.value })}
-                className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] capitalize text-zinc-100 outline-none focus:border-zinc-500"
+                className="rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2 py-0.5 text-[11px] capitalize text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)]"
               >
                 {(meta.landDruid.ruleset === '2024'
                   ? LAND_TERRAINS_2024
@@ -1211,7 +1211,7 @@ export function SubclassCombatTrackers({
                 ))}
               </select>
             )}
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               {meta.landDruid.ruleset === '2024' ? 'Switchable on Long Rest' : 'Circle Spells'}
               {meta.landDruid.naturalRecoveryMaxLevels > 0
                 ? ` · Natural Recovery: up to ${meta.landDruid.naturalRecoveryMaxLevels} slot lv`
@@ -1223,16 +1223,16 @@ export function SubclassCombatTrackers({
 
       {/* Druid: Circle of Spores Symbiotic Entity & Halo of Spores */}
       {meta.sporesDruid && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Symbiotic Entity
             </span>
-            <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
               Halo of Spores: {meta.sporesDruid.haloDice} Necrotic (Reaction)
             </span>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               {meta.sporesDruid.symbioticActive
                 ? 'Active: +1d6 Necrotic on melee hits & Halo doubled'
                 : 'Toggle Symbiotic Entity buff for +1d6 melee & 2× Halo'}
@@ -1250,7 +1250,7 @@ export function SubclassCombatTrackers({
                   `Symbiotic Entity: applied ${amt} Temp HP (Temp HP now ${nextTemp}).`
                 );
               }}
-              className="rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 hover:bg-white"
+              className="rounded bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] hover:opacity-90"
             >
               Apply {meta.sporesDruid.symbioticTempHp} Temp HP (4 × Lv)
             </button>
@@ -1260,22 +1260,22 @@ export function SubclassCombatTrackers({
 
       {/* Druid: Circle of the Sea Wrath of the Sea */}
       {meta.seaDruid && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Zap className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Zap className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Wrath of the Sea
             </span>
             <span
               className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
                 meta.seaDruid.wrathActive
-                  ? 'border-zinc-300 bg-zinc-100 font-semibold text-zinc-950'
-                  : 'border-zinc-700 bg-zinc-950 text-zinc-200'
+                  ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] font-semibold text-[var(--folio-paper)]'
+                  : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
               }`}
             >
               {meta.seaDruid.wrathDice} Cold · Push 15 ft (CON DC {meta.seaDruid.saveDc})
             </span>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               {meta.seaDruid.emanationFeet} ft Emanation (Bonus Action)
               {meta.seaDruid.hasStormborn
                 ? ' · Stormborn: Fly speed & Cold/Lightning/Thunder Res. while active'
@@ -1287,14 +1287,14 @@ export function SubclassCombatTrackers({
 
       {/* Druid: Circle of the Shepherd Spirit Totem */}
       {meta.shepherdDruid && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs">
+        <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <PawPrint className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <PawPrint className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Spirit Totem (1/SR)
               </span>
-              <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+              <div className="inline-flex rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
                 {(['bear', 'hawk', 'unicorn'] as const).map((t) => (
                   <button
                     key={t}
@@ -1303,10 +1303,10 @@ export function SubclassCombatTrackers({
                     onClick={() => patch({ shepherdTotem: t })}
                     className={`rounded px-2 py-0.5 font-medium capitalize transition ${
                       meta.shepherdDruid!.totem === t
-                        ? 'bg-zinc-100 text-zinc-950'
+                        ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                         : readOnly
-                          ? 'cursor-default text-zinc-600'
-                          : 'text-zinc-400 hover:text-zinc-100'
+                          ? 'cursor-default text-[var(--folio-ink-faint)]'
+                          : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                     }`}
                   >
                     {t}
@@ -1326,13 +1326,13 @@ export function SubclassCombatTrackers({
                     `Bear Spirit Totem: applied ${amt} Temp HP (Temp HP now ${nextTemp}).`
                   );
                 }}
-                className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-950 hover:bg-white"
+                className="rounded bg-[var(--folio-ink)] px-2 py-0.5 text-[10px] font-semibold text-[var(--folio-paper)] hover:opacity-90"
               >
                 Apply {meta.shepherdDruid.bearTempHp} Temp HP
               </button>
             )}
           </div>
-          <p className="mt-1.5 text-[11px] text-zinc-400">
+          <p className="mt-1.5 text-[11px] text-[var(--folio-ink-muted)]">
             {meta.shepherdDruid.totem === 'bear' &&
               `Bear Spirit (30 ft): Allies gain ${meta.shepherdDruid.bearTempHp} Temp HP (5 + Druid Lv) and Advantage on STR checks & saves.`}
             {meta.shepherdDruid.totem === 'hawk' &&
@@ -1345,17 +1345,17 @@ export function SubclassCombatTrackers({
 
       {/* Fighter: Banneret / Purple Dragon Knight */}
       {meta.banneret && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Shield className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Banneret / Purple Dragon Knight
             </span>
-            <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
               Rallying Cry: +{meta.banneret.rallyingCryHeal} HP to 3 allies (Second Wind)
             </span>
             {meta.banneret.inspiringSurgeAllies > 0 && (
-              <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+              <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
                 Inspiring Surge: {meta.banneret.inspiringSurgeAllies} all
                 {meta.banneret.inspiringSurgeAllies === 1 ? 'y' : 'ies'} Reaction atk (Action Surge)
               </span>
@@ -1366,19 +1366,19 @@ export function SubclassCombatTrackers({
 
       {/* Paladin: Oath of the Noble Genies (FRHoF) Aura of Elemental Shielding & Elemental Rebuke */}
       {meta.nobleGenies && (meta.nobleGenies.hasAura || meta.nobleGenies.hasElementalRebuke) && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs">
+        <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5 text-xs">
           {meta.nobleGenies.hasAura && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <Shield className="h-3.5 w-3.5 text-zinc-400" />
-                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                   Aura of Elemental Shielding
                 </span>
-                <span className="text-[10px] text-zinc-500">
+                <span className="text-[10px] text-[var(--folio-ink-muted)]">
                   (Resistance for you &amp; allies; switch at start of turn)
                 </span>
               </div>
-              <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+              <div className="inline-flex flex-wrap rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
                 {NOBLE_GENIES_AURA_ELEMENTS.map((el) => (
                   <button
                     key={el}
@@ -1387,10 +1387,10 @@ export function SubclassCombatTrackers({
                     onClick={() => patch({ nobleGeniesAuraElement: el })}
                     className={`rounded px-2 py-0.5 font-medium transition ${
                       meta.nobleGenies!.auraElement === el
-                        ? 'bg-zinc-100 text-zinc-950'
+                        ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                         : readOnly
-                          ? 'cursor-default text-zinc-600'
-                          : 'text-zinc-400 hover:text-zinc-100'
+                          ? 'cursor-default text-[var(--folio-ink-faint)]'
+                          : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                     }`}
                   >
                     {el}
@@ -1401,8 +1401,8 @@ export function SubclassCombatTrackers({
           )}
 
           {meta.nobleGenies.hasElementalRebuke && (
-            <p className="mt-1.5 text-[11px] text-zinc-400">
-              <strong className="font-medium text-zinc-200">Elemental Rebuke (Reaction):</strong>{' '}
+            <p className="mt-1.5 text-[11px] text-[var(--folio-ink-muted)]">
+              <strong className="font-medium text-[var(--folio-ink)]">Elemental Rebuke (Reaction):</strong>{' '}
               Halve attack damage &amp; force DEX save or deal 2d10{' '}
               {formatSigned(meta.nobleGenies.rebukeChaMod)} elemental damage.
             </p>
@@ -1412,19 +1412,19 @@ export function SubclassCombatTrackers({
 
       {/* Monk Subclass Trackers (Elements 2024, Ascendant Dragon, Drunken Master, Long Death) */}
       {meta.elementsMonk2024 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Zap className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Zap className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Elemental Attunement
             </span>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               {meta.elementsMonk2024.attuned
                 ? '+10 ft Reach · Push/Pull 10 ft active on Unarmed Strikes'
                 : 'Toggle Elemental Attunement buff to activate'}
             </span>
           </div>
-          <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+          <div className="inline-flex flex-wrap rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
             {MONK_ELEMENT_TYPES.map((el) => (
               <button
                 key={el}
@@ -1433,10 +1433,10 @@ export function SubclassCombatTrackers({
                 onClick={() => patch({ monkElementType: el })}
                 className={`rounded px-2 py-0.5 font-medium transition ${
                   meta.elementsMonk2024!.element === el
-                    ? 'bg-zinc-100 text-zinc-950'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                     : readOnly
-                      ? 'cursor-default text-zinc-600'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'cursor-default text-[var(--folio-ink-faint)]'
+                      : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {el}
@@ -1447,17 +1447,17 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.ascendantDragonMonk && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Flame className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Flame className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Draconic Strike &amp; Breath
             </span>
-            <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
               Breath: {meta.ascendantDragonMonk.breathDice} (DEX DC {meta.ascendantDragonMonk.saveDc})
             </span>
           </div>
-          <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+          <div className="inline-flex flex-wrap rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
             {(['Bludgeoning', ...ASCENDANT_DRAGON_ELEMENTS] as const).map((el) => (
               <button
                 key={el}
@@ -1466,10 +1466,10 @@ export function SubclassCombatTrackers({
                 onClick={() => patch({ ascendantDragonElement: el })}
                 className={`rounded px-2 py-0.5 font-medium transition ${
                   meta.ascendantDragonMonk!.element === el
-                    ? 'bg-zinc-100 text-zinc-950'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                     : readOnly
-                      ? 'cursor-default text-zinc-600'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'cursor-default text-[var(--folio-ink-faint)]'
+                      : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {el === 'Bludgeoning' ? 'Base' : el}
@@ -1480,12 +1480,12 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.drunkenMaster && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
-          <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+        <div className="flex flex-wrap items-center gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
+          <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
             Drunken Technique
           </span>
-          <span className="text-[11px] text-zinc-300">
+          <span className="text-[11px] text-[var(--folio-ink-muted)]">
             Whenever you use Flurry of Blows, you gain the benefit of Disengage and +10 ft walking
             speed until end of turn.
           </span>
@@ -1493,15 +1493,15 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.longDeathMonk && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Shield className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Touch of Death
             </span>
-            <span className="text-[11px] text-zinc-300">
+            <span className="text-[11px] text-[var(--folio-ink-muted)]">
               When you reduce a creature within 5 ft to 0 HP, gain{' '}
-              <strong className="font-mono text-zinc-100">
+              <strong className="font-mono text-[var(--folio-ink)]">
                 {meta.longDeathMonk.touchOfDeathTempHp} Temp HP
               </strong>{' '}
               (WIS + Monk Lv).
@@ -1518,7 +1518,7 @@ export function SubclassCombatTrackers({
                   `Touch of Death: applied ${amt} Temp HP (Temp HP now ${nextTemp}).`
                 );
               }}
-              className="rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 hover:bg-white"
+              className="rounded bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] hover:opacity-90"
             >
               Apply {meta.longDeathMonk.touchOfDeathTempHp} Temp HP
             </button>
@@ -1528,17 +1528,17 @@ export function SubclassCombatTrackers({
 
       {/* Ranger Subclass Trackers (Swarmkeeper, Winter Walker, Hollow Warden) */}
       {meta.swarmkeeper && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Gathered Swarm
             </span>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               (STR DC {meta.swarmkeeper.saveDc} · once/turn on hit)
             </span>
           </div>
-          <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+          <div className="inline-flex rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
             {(
               [
                 { id: 'damage', label: `+${meta.swarmkeeper.damageDice ?? '1d6'} Piercing` },
@@ -1553,10 +1553,10 @@ export function SubclassCombatTrackers({
                 onClick={() => patch({ swarmkeeperMode: opt.id })}
                 className={`rounded px-2 py-0.5 font-medium transition ${
                   meta.swarmkeeper!.mode === opt.id
-                    ? 'bg-zinc-100 text-zinc-950'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                     : readOnly
-                      ? 'cursor-default text-zinc-600'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'cursor-default text-[var(--folio-ink-faint)]'
+                      : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {opt.label}
@@ -1567,16 +1567,16 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.winterWalker && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Winter Walker
             </span>
-            <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
               Polar Strikes +{meta.winterWalker.polarDice} Cold
             </span>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               Hunter&apos;s Rime: {meta.winterWalker.huntersRimeFormula} Temp HP on Hunter&apos;s
               Mark
             </span>
@@ -1593,7 +1593,7 @@ export function SubclassCombatTrackers({
                   `Hunter's Rime: rolled ${roll} + ${meta.winterWalker!.rangerLevel} = ${total} Temp HP (Temp HP now ${nextTemp}).`
                 );
               }}
-              className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 hover:bg-white"
+              className="inline-flex items-center gap-1 rounded bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] hover:opacity-90"
             >
               <Dices className="h-3 w-3" />
               Roll {meta.winterWalker.huntersRimeFormula} Temp HP
@@ -1603,17 +1603,17 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.hollowWarden && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Shield className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Hollow Warden
             </span>
-            <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
               Wrath of the Wild: +{meta.hollowWarden.acBonus} AC · 10 ft Frighten Aura
             </span>
             {meta.hollowWarden.hasHungeringMight && (
-              <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+              <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
                 Hungering Might: +{meta.hollowWarden.wisMod} CON Saves · Bloodied 1d10+
                 {meta.hollowWarden.wisMod} heal
               </span>
@@ -1624,14 +1624,14 @@ export function SubclassCombatTrackers({
 
       {/* Rogue Subclass Trackers (Thief, Scout, Phantom, Mastermind, Scion of the Three) */}
       {(meta.thiefRogue || meta.scoutRogue || meta.mastermindRogue) && (
-        <div className="space-y-1.5 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="space-y-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           {meta.thiefRogue && (
             <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Fast Hands &amp; Second-Story Work
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 Cunning Action: Sleight of Hand / Use an Object · Climb Speed = Walk · +
                 {meta.thiefRogue.jumpBonusFt} ft running jump
               </span>
@@ -1639,11 +1639,11 @@ export function SubclassCombatTrackers({
           )}
           {meta.scoutRogue && (
             <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Skirmisher
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 Reaction: move up to half your speed without provoking Opportunity Attacks when an
                 enemy ends its turn within 5 ft
               </span>
@@ -1651,11 +1651,11 @@ export function SubclassCombatTrackers({
           )}
           {meta.mastermindRogue && (
             <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Master of Tactics
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 Use the Help action as a Bonus Action to aid an ally attacking a target within 30 ft
               </span>
             </div>
@@ -1664,14 +1664,14 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.phantomRogue && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Whispers of the Dead
             </span>
             {readOnly ? (
-              <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-[10px] capitalize text-zinc-200">
+              <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 font-mono text-[10px] capitalize text-[var(--folio-ink)]">
                 {SKILLS.find((s) => s.key === meta.phantomRogue!.floatingProficiency)?.label ??
                   meta.phantomRogue.floatingProficiency}
               </span>
@@ -1680,7 +1680,7 @@ export function SubclassCombatTrackers({
                 aria-label="Whispers of the Dead floating proficiency"
                 value={meta.phantomRogue.floatingProficiency}
                 onChange={(e) => patch({ phantomWhisperProficiency: e.target.value })}
-                className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-100 outline-none focus:border-zinc-500"
+                className="rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2 py-0.5 text-[11px] text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)]"
               >
                 <optgroup label="Skills">
                   {SKILLS.map((sk) => (
@@ -1710,25 +1710,25 @@ export function SubclassCombatTrackers({
               </select>
             )}
           </div>
-          <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-[10px] text-zinc-200">
+          <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
             Wails from the Grave: {meta.phantomRogue.wailsDice} Necrotic
           </span>
         </div>
       )}
 
       {meta.scionRogue && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs">
+        <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Dread Allegiance (Dead Three)
               </span>
-              <span className="text-[10px] text-zinc-500">
+              <span className="text-[10px] text-[var(--folio-ink-muted)]">
                 {meta.scionRogue.resistance} Resistance · {meta.scionRogue.cantrip}
               </span>
             </div>
-            <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+            <div className="inline-flex rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
               {(Object.keys(SCION_DREAD_ALLEGIANCES) as ScionAllegianceKey[]).map((key) => (
                 <button
                   key={key}
@@ -1737,10 +1737,10 @@ export function SubclassCombatTrackers({
                   onClick={() => patch({ scionAllegiance: key })}
                   className={`rounded px-2 py-0.5 font-medium transition ${
                     meta.scionRogue!.allegiance === key
-                      ? 'bg-zinc-100 text-zinc-950'
+                      ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                       : readOnly
-                        ? 'cursor-default text-zinc-600'
-                        : 'text-zinc-400 hover:text-zinc-100'
+                        ? 'cursor-default text-[var(--folio-ink-faint)]'
+                        : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                   }`}
                 >
                   {SCION_DREAD_ALLEGIANCES[key].label}
@@ -1749,14 +1749,14 @@ export function SubclassCombatTrackers({
             </div>
           </div>
           {(meta.scionRogue.hasStrikeFear || meta.scionRogue.hasMurderousIntent) && (
-            <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] text-zinc-400">
+            <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] text-[var(--folio-ink-muted)]">
               {meta.scionRogue.hasStrikeFear && (
-                <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5">
+                <span className="rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5">
                   Strike Fear (1d6 Cunning Strike: Frightened)
                 </span>
               )}
               {meta.scionRogue.hasMurderousIntent && (
-                <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5">
+                <span className="rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5">
                   Murderous Intent (Sneak Attack 1s &amp; 2s count as 3)
                 </span>
               )}
@@ -1767,18 +1767,18 @@ export function SubclassCombatTrackers({
 
       {/* Druid: Circle of the Moon Wild Shape (Combat) Tracker */}
       {meta.moonDruid && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs">
+        <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <PawPrint className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <PawPrint className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Wild Shape (Combat)
               </span>
-              <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+              <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
                 Max CR {meta.moonDruid.maxCr}
               </span>
               {meta.moonDruid.is2024 && (
-                <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                <span className="rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink-muted)]">
                   Circle Forms AC {meta.moonDruid.circleFormsAc} (13 + WIS)
                 </span>
               )}
@@ -1795,7 +1795,7 @@ export function SubclassCombatTrackers({
                     `Circle of the Moon Wild Shape: applied ${granted} Moonlight Temp HP (Temp HP now ${nextTemp}).`
                   );
                 }}
-                className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 transition hover:bg-white"
+                className="inline-flex items-center gap-1 rounded bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] transition hover:opacity-90"
               >
                 Apply {meta.moonDruid.moonlightTempHp} Temp HP (3 × Lv)
               </button>
@@ -1803,25 +1803,25 @@ export function SubclassCombatTrackers({
           </div>
 
           {!meta.moonDruid.is2024 && (
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-2">
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--folio-rule)] pt-2">
               <div className="flex flex-wrap items-center gap-2">
                 {readOnly ? (
-                  <span className="font-medium text-zinc-200">{meta.moonDruid.beastFormName}</span>
+                  <span className="font-medium text-[var(--folio-ink)]">{meta.moonDruid.beastFormName}</span>
                 ) : (
                   <input
                     type="text"
                     value={meta.moonDruid.beastFormName}
                     onChange={(e) => patch({ moonBeastFormName: e.target.value })}
                     aria-label="Beast Form Name"
-                    className="w-32 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    className="w-32 rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2 py-0.5 text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)]"
                   />
                 )}
-                <span className="text-[11px] text-zinc-400">Beast HP:</span>
-                <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-xs font-semibold text-zinc-100 tabular-nums">
+                <span className="text-[11px] text-[var(--folio-ink-muted)]">Beast HP:</span>
+                <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 font-mono text-xs font-semibold text-[var(--folio-ink)] tabular-nums">
                   {meta.moonDruid.beastHpCurrent} / {meta.moonDruid.beastHpMax}
                 </span>
                 {!readOnly && (
-                  <label className="flex items-center gap-1 text-[10px] text-zinc-500">
+                  <label className="flex items-center gap-1 text-[10px] text-[var(--folio-ink-muted)]">
                     <span>Max</span>
                     <input
                       type="text"
@@ -1852,7 +1852,7 @@ export function SubclassCombatTrackers({
                           e.currentTarget.blur();
                         }
                       }}
-                      className="w-12 rounded border border-zinc-800 bg-zinc-950 px-1 py-0.5 text-center font-mono text-[11px] text-zinc-100 outline-none focus:border-zinc-500"
+                      className="w-12 rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 py-0.5 text-center font-mono text-[11px] text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)]"
                     />
                   </label>
                 )}
@@ -1868,7 +1868,7 @@ export function SubclassCombatTrackers({
                     value={beastDelta}
                     onChange={(e) => setBeastDelta(e.target.value)}
                     aria-label="Beast HP delta"
-                    className="w-12 rounded border border-zinc-800 bg-zinc-950 px-1 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none"
+                    className="w-12 rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 py-0.5 text-center font-mono text-xs text-[var(--folio-ink)] outline-none"
                   />
                   <button
                     type="button"
@@ -1882,7 +1882,7 @@ export function SubclassCombatTrackers({
                         ),
                       });
                     }}
-                    className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-200 hover:border-zinc-500 disabled:opacity-40"
+                    className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 text-[10px] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)] disabled:opacity-40"
                   >
                     Dmg
                   </button>
@@ -1901,7 +1901,7 @@ export function SubclassCombatTrackers({
                         ),
                       });
                     }}
-                    className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950 hover:bg-white disabled:opacity-40"
+                    className="rounded bg-[var(--folio-ink)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-paper)] hover:opacity-90 disabled:opacity-40"
                   >
                     Heal
                   </button>
@@ -1909,7 +1909,7 @@ export function SubclassCombatTrackers({
                     type="button"
                     disabled={meta.moonDruid.beastHpCurrent >= meta.moonDruid.beastHpMax}
                     onClick={() => patch({ moonBeastHpCurrent: meta.moonDruid!.beastHpMax })}
-                    className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:text-zinc-100 disabled:opacity-40"
+                    className="rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)] disabled:opacity-40"
                   >
                     Full
                   </button>
@@ -1923,19 +1923,19 @@ export function SubclassCombatTrackers({
 
       {/* Druid: Circle of Stars — Starry Form Toggle */}
       {meta.starsDruid && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs">
+        <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Star className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Star className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Starry Form
               </span>
-              <span className="font-mono text-[10px] text-zinc-500">
+              <span className="font-mono text-[10px] text-[var(--folio-ink-muted)]">
                 (1 Wild Shape · 10 min)
               </span>
             </div>
 
-            <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+            <div className="inline-flex rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
               {(
                 [
                   { id: null, label: 'Off' },
@@ -1953,10 +1953,10 @@ export function SubclassCombatTrackers({
                     onClick={() => patch({ starryForm: opt.id })}
                     className={`rounded px-2 py-0.5 font-medium transition ${
                       active
-                        ? 'bg-zinc-100 text-zinc-950'
+                        ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                         : readOnly
-                          ? 'cursor-default text-zinc-600'
-                          : 'text-zinc-400 hover:text-zinc-100'
+                          ? 'cursor-default text-[var(--folio-ink-faint)]'
+                          : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                     }`}
                   >
                     {opt.label}
@@ -1967,7 +1967,7 @@ export function SubclassCombatTrackers({
           </div>
 
           {meta.starsDruid.activeForm && (
-            <p className="mt-2 rounded border border-zinc-700/80 bg-zinc-950 px-2.5 py-1.5 text-[11px] text-zinc-300">
+            <p className="mt-2 rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2.5 py-1.5 text-[11px] text-[var(--folio-ink-muted)]">
               {meta.starsDruid.activeForm === 'archer' &&
                 `Archer: Bonus Action ranged spell attack (60 ft) dealing ${meta.starsDruid.dieLabel} ${formatSigned(meta.starsDruid.wisMod)} Radiant damage (added to Attacks & Actions).`}
               {meta.starsDruid.activeForm === 'chalice' &&
@@ -1994,7 +1994,7 @@ export function SubclassCombatTrackers({
         return (
           <div
             key={comp.id}
-            className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs"
+            className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5 text-xs"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
@@ -2005,29 +2005,29 @@ export function SubclassCombatTrackers({
                 className="flex items-center gap-1.5 text-left"
               >
                 {isOpen ? (
-                  <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
+                  <ChevronDown className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
                 ) : (
-                  <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
+                  <ChevronRight className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
                 )}
                 {comp.kind === 'wildfire-spirit' ? (
-                  <Flame className="h-3.5 w-3.5 text-zinc-300" />
+                  <Flame className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
                 ) : (
-                  <PawPrint className="h-3.5 w-3.5 text-zinc-300" />
+                  <PawPrint className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
                 )}
-                <span className="font-semibold text-zinc-100">{comp.name}</span>
-                <span className="text-[10px] text-zinc-500">· {comp.subtitle}</span>
+                <span className="font-semibold text-[var(--folio-ink)]">{comp.name}</span>
+                <span className="text-[10px] text-[var(--folio-ink-muted)]">· {comp.subtitle}</span>
               </button>
 
               <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
-                <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-zinc-300">
+                <span className="rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[var(--folio-ink-muted)]">
                   AC {comp.ac}
                 </span>
                 {comp.kind === 'manifest-mind' ? (
-                  <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-semibold text-zinc-200">
+                  <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 font-semibold text-[var(--folio-ink)]">
                     Intangible
                   </span>
                 ) : (
-                  <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-semibold text-zinc-100">
+                  <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 font-semibold text-[var(--folio-ink)]">
                     HP {comp.currentHp} / {comp.maxHp}
                   </span>
                 )}
@@ -2035,11 +2035,11 @@ export function SubclassCombatTrackers({
             </div>
 
             {isOpen && (
-              <div className="mt-2.5 space-y-2 border-t border-zinc-800/70 pt-2.5">
+              <div className="mt-2.5 space-y-2 border-t border-[var(--folio-rule)] pt-2.5">
                 {/* Variant Selector for Beast Master (Land/Sky/Sea) */}
                 {!readOnly && comp.variantKind === 'beast-master' && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10px] text-zinc-500">Primal Form:</span>
+                    <span className="text-[10px] text-[var(--folio-ink-muted)]">Primal Form:</span>
                     {(['land', 'sky', 'sea'] as const).map((form) => (
                       <button
                         key={form}
@@ -2056,8 +2056,8 @@ export function SubclassCombatTrackers({
                         }
                         className={`rounded border px-2 py-0.5 text-[10px] capitalize transition ${
                           comp.activeVariant === form
-                            ? 'border-zinc-200 bg-zinc-100 font-medium text-zinc-950'
-                            : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                            ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] font-medium text-[var(--folio-paper)]'
+                            : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                         }`}
                       >
                         {form}
@@ -2069,7 +2069,7 @@ export function SubclassCombatTrackers({
                 {!readOnly && comp.variantKind === 'artillerist-cannon' && (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10px] text-zinc-500">Cannon Mode:</span>
+                      <span className="text-[10px] text-[var(--folio-ink-muted)]">Cannon Mode:</span>
                       {(
                         [
                           { id: 'flamethrower', label: 'Flamethrower' },
@@ -2083,8 +2083,8 @@ export function SubclassCombatTrackers({
                           onClick={() => patch({ artilleristCannonMode: m.id })}
                           className={`rounded border px-2 py-0.5 text-[10px] transition ${
                             comp.activeVariant === m.id
-                              ? 'border-zinc-200 bg-zinc-100 font-medium text-zinc-950'
-                              : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                              ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] font-medium text-[var(--folio-paper)]'
+                              : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                           }`}
                         >
                           {m.label}
@@ -2111,7 +2111,7 @@ export function SubclassCombatTrackers({
                             `Protector Cannon: rolled ${rollExpr} + ${action.flatBonus} = ${total} Temp HP (Temp HP now ${nextTemp}).`
                           );
                         }}
-                        className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-950 hover:bg-white"
+                        className="inline-flex items-center gap-1 rounded bg-[var(--folio-ink)] px-2 py-0.5 text-[10px] font-semibold text-[var(--folio-paper)] hover:opacity-90"
                       >
                         <Dices className="h-3 w-3" />
                         Roll {comp.tempHpAction.label}
@@ -2122,7 +2122,7 @@ export function SubclassCombatTrackers({
 
                 {!readOnly && comp.variantKind === 'drakewarden' && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10px] text-zinc-500">Draconic Essence:</span>
+                    <span className="text-[10px] text-[var(--folio-ink-muted)]">Draconic Essence:</span>
                     {DRAKE_ESSENCE_TYPES.map((ess) => (
                       <button
                         key={ess}
@@ -2130,8 +2130,8 @@ export function SubclassCombatTrackers({
                         onClick={() => patch({ drakeEssence: ess })}
                         className={`rounded border px-2 py-0.5 text-[10px] transition ${
                           comp.activeVariant === ess
-                            ? 'border-zinc-200 bg-zinc-100 font-medium text-zinc-950'
-                            : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                            ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] font-medium text-[var(--folio-paper)]'
+                            : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                         }`}
                       >
                         {ess}
@@ -2142,7 +2142,7 @@ export function SubclassCombatTrackers({
 
                 {!readOnly && comp.variantKind === 'vestige-type' && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10px] text-zinc-500">Vestige Form:</span>
+                    <span className="text-[10px] text-[var(--folio-ink-muted)]">Vestige Form:</span>
                     {(Object.keys(VESTIGE_COMPANION_TYPES) as VestigeCompanionType[]).map((t) => (
                       <button
                         key={t}
@@ -2150,8 +2150,8 @@ export function SubclassCombatTrackers({
                         onClick={() => patch({ vestigeType: t })}
                         className={`rounded border px-2 py-0.5 text-[10px] transition ${
                           comp.activeVariant === t
-                            ? 'border-zinc-200 bg-zinc-100 font-medium text-zinc-950'
-                            : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                            ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] font-medium text-[var(--folio-paper)]'
+                            : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                         }`}
                       >
                         {VESTIGE_COMPANION_TYPES[t].label} ({VESTIGE_COMPANION_TYPES[t].damageType})
@@ -2161,22 +2161,22 @@ export function SubclassCombatTrackers({
                 )}
 
                 {/* Statblock Row */}
-                <div className="grid grid-cols-1 gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 p-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2 rounded-lg border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-2.5 sm:grid-cols-2">
                   <div>
-                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">Speed</div>
-                    <div className="font-mono text-[11px] text-zinc-200">{comp.speed}</div>
+                    <div className="text-[10px] uppercase tracking-wider text-[var(--folio-ink-muted)]">Speed</div>
+                    <div className="font-mono text-[11px] text-[var(--folio-ink)]">{comp.speed}</div>
                   </div>
                   <div>
-                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                    <div className="text-[10px] uppercase tracking-wider text-[var(--folio-ink-muted)]">
                       {comp.attackName}
                     </div>
-                    <div className="font-mono text-[11px] text-zinc-100">
+                    <div className="font-mono text-[11px] text-[var(--folio-ink)]">
                       {formatSigned(comp.attackBonus)} to hit · {comp.attackDamage}
                     </div>
                   </div>
                   {comp.specialTitle && (
-                    <div className="sm:col-span-2 border-t border-zinc-800/60 pt-1.5 text-[11px] text-zinc-400">
-                      <strong className="font-medium text-zinc-200">{comp.specialTitle}:</strong>{' '}
+                    <div className="sm:col-span-2 border-t border-[var(--folio-rule)] pt-1.5 text-[11px] text-[var(--folio-ink-muted)]">
+                      <strong className="font-medium text-[var(--folio-ink)]">{comp.specialTitle}:</strong>{' '}
                       {comp.specialSummary}
                     </div>
                   )}
@@ -2195,7 +2195,7 @@ export function SubclassCombatTrackers({
                         setCompanionDeltas((prev) => ({ ...prev, [comp.id]: e.target.value }))
                       }
                       aria-label={`${comp.name} HP amount`}
-                      className="w-12 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                      className="w-12 rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-center font-mono text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)]"
                     />
                     <button
                       type="button"
@@ -2204,7 +2204,7 @@ export function SubclassCombatTrackers({
                         if (parsedCompDelta <= 0) return;
                         setCompHp(Math.max(0, comp.currentHp - parsedCompDelta));
                       }}
-                      className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-500 disabled:opacity-40"
+                      className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)] disabled:opacity-40"
                     >
                       Damage
                     </button>
@@ -2215,7 +2215,7 @@ export function SubclassCombatTrackers({
                         if (parsedCompDelta <= 0) return;
                         setCompHp(Math.min(comp.maxHp, comp.currentHp + parsedCompDelta));
                       }}
-                      className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950 hover:bg-white disabled:opacity-40"
+                      className="rounded bg-[var(--folio-ink)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-paper)] hover:opacity-90 disabled:opacity-40"
                     >
                       Heal
                     </button>
@@ -2223,7 +2223,7 @@ export function SubclassCombatTrackers({
                       type="button"
                       disabled={comp.currentHp >= comp.maxHp}
                       onClick={() => setCompHp(comp.maxHp)}
-                      className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400 hover:text-zinc-100 disabled:opacity-40"
+                      className="inline-flex items-center gap-0.5 rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)] disabled:opacity-40"
                     >
                       <RotateCcw className="h-2.5 w-2.5" />
                       Full
@@ -2239,22 +2239,22 @@ export function SubclassCombatTrackers({
 
       {/* Sorcerer: Wild Magic Tides of Chaos Quick Surge Reset */}
       {meta.sorcererWildMagic && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Tides of Chaos
             </span>
             <span
               className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
                 meta.sorcererWildMagic.tidesOfChaosExpended
-                  ? 'border-zinc-800 bg-zinc-950 text-zinc-500'
-                  : 'border-zinc-300 bg-zinc-100 font-semibold text-zinc-950'
+                  ? 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)]'
+                  : 'border-[var(--folio-ink)] bg-[var(--folio-ink)] font-semibold text-[var(--folio-paper)]'
               }`}
             >
               {meta.sorcererWildMagic.tidesOfChaosExpended ? 'Expended' : 'Available'}
             </span>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               Gain Adv. on 1 d20 test · recharges on Wild Magic Surge or Long Rest
             </span>
           </div>
@@ -2270,7 +2270,7 @@ export function SubclassCombatTrackers({
                     'Wild Magic Surge triggered — Tides of Chaos recharged!'
                   )
                 }
-                className="inline-flex items-center gap-1 rounded border border-zinc-600 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-400 hover:text-zinc-50"
+                className="inline-flex items-center gap-1 rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)] hover:text-[var(--folio-ink)]"
               >
                 <RotateCcw className="h-2.5 w-2.5" />
                 Reset on Surge
@@ -2281,14 +2281,14 @@ export function SubclassCombatTrackers({
 
       {/* Wizard: School of Divination Portent Dice Tracker */}
       {meta.portent && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs">
+        <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Dices className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Dices className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Portent Dice ({meta.portent.slotCount})
               </span>
-              <span className="text-[10px] text-zinc-500">
+              <span className="text-[10px] text-[var(--folio-ink-muted)]">
                 Replace any visible d20 roll before the roll · Resets on Long Rest
               </span>
             </div>
@@ -2306,7 +2306,7 @@ export function SubclassCombatTrackers({
                   );
                   patch({ portentDice: rolled });
                 }}
-                className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 transition hover:bg-white"
+                className="inline-flex items-center gap-1 rounded bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] transition hover:opacity-90"
               >
                 <Dices className="h-3 w-3" />
                 Roll Portent
@@ -2320,15 +2320,15 @@ export function SubclassCombatTrackers({
                 key={`portent-${idx}`}
                 className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 ${
                   die.used
-                    ? 'border-zinc-800/80 bg-zinc-950/50 opacity-55'
-                    : 'border-zinc-700 bg-zinc-950'
+                    ? 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] opacity-55'
+                    : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)]'
                 }`}
               >
-                <span className="text-[10px] uppercase text-zinc-500">Die {idx + 1}</span>
+                <span className="text-[10px] uppercase text-[var(--folio-ink-muted)]">Die {idx + 1}</span>
                 {readOnly ? (
                   <span
                     className={`min-w-[24px] text-center font-mono text-sm font-semibold tabular-nums ${
-                      die.used ? 'text-zinc-500 line-through' : 'text-zinc-100'
+                      die.used ? 'text-[var(--folio-ink-muted)] line-through' : 'text-[var(--folio-ink)]'
                     }`}
                   >
                     {die.roll ?? '—'}
@@ -2350,15 +2350,15 @@ export function SubclassCombatTrackers({
                       );
                       patch({ portentDice: next });
                     }}
-                    className={`w-11 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-center font-mono text-sm font-semibold tabular-nums outline-none focus:border-zinc-500 ${
-                      die.used ? 'text-zinc-500 line-through' : 'text-zinc-100'
+                    className={`w-11 rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 py-0.5 text-center font-mono text-sm font-semibold tabular-nums outline-none focus:border-[var(--folio-rule-strong)] ${
+                      die.used ? 'text-[var(--folio-ink-muted)] line-through' : 'text-[var(--folio-ink)]'
                     }`}
                   />
                 )}
 
                 {readOnly ? (
                   die.used ? (
-                    <span className="font-mono text-[9px] uppercase text-zinc-500">Used</span>
+                    <span className="font-mono text-[9px] uppercase text-[var(--folio-ink-muted)]">Used</span>
                   ) : null
                 ) : (
                   <button
@@ -2372,8 +2372,8 @@ export function SubclassCombatTrackers({
                     }}
                     className={`rounded border px-2 py-0.5 text-[10px] font-medium transition disabled:opacity-35 ${
                       die.used
-                        ? 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600'
-                        : 'border-zinc-300 bg-zinc-100 text-zinc-950 hover:bg-white'
+                        ? 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)]'
+                        : 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)] hover:opacity-90'
                     }`}
                   >
                     {die.used ? 'Used' : 'Use'}
@@ -2387,16 +2387,16 @@ export function SubclassCombatTrackers({
 
       {/* Wizard: War Magic Arcane Deflection Reaction Badge */}
       {meta.arcaneDeflection && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Shield className="h-3.5 w-3.5 text-zinc-300" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
+            <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Arcane Deflection
             </span>
-            <span className="rounded border border-zinc-600 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-100">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--folio-ink)]">
               Reaction: +2 AC / +4 Save
             </span>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               Cantrips only until end of next turn
             </span>
           </div>
@@ -2405,17 +2405,17 @@ export function SubclassCombatTrackers({
 
       {/* Sorcerer Subclass Trackers (Divine Soul, Lunar Sorcery, Storm, Spellfire) */}
       {meta.divineSoul && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Divine Magic Affinity
             </span>
-            <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
               {meta.divineSoul.bonusSpellName}
             </span>
           </div>
-          <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+          <div className="inline-flex flex-wrap rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
             {(Object.keys(DIVINE_SOUL_AFFINITIES) as DivineSoulAffinityKey[]).map((key) => (
               <button
                 key={key}
@@ -2424,10 +2424,10 @@ export function SubclassCombatTrackers({
                 onClick={() => patch({ divineSoulAffinity: key })}
                 className={`rounded px-2 py-0.5 font-medium transition ${
                   meta.divineSoul!.affinity === key
-                    ? 'bg-zinc-100 text-zinc-950'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                     : readOnly
-                      ? 'cursor-default text-zinc-600'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'cursor-default text-[var(--folio-ink-faint)]'
+                      : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {DIVINE_SOUL_AFFINITIES[key].label}
@@ -2438,17 +2438,17 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.lunarSorcery && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Moon className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Moon className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Lunar Phase
             </span>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               {meta.lunarSorcery.schools} · Free 1st-lv phase cast
             </span>
           </div>
-          <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+          <div className="inline-flex flex-wrap rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
             {(Object.keys(LUNAR_PHASES) as LunarPhaseKey[]).map((key) => (
               <button
                 key={key}
@@ -2457,10 +2457,10 @@ export function SubclassCombatTrackers({
                 onClick={() => patch({ lunarPhase: key })}
                 className={`rounded px-2 py-0.5 font-medium transition ${
                   meta.lunarSorcery!.phase === key
-                    ? 'bg-zinc-100 text-zinc-950'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                     : readOnly
-                      ? 'cursor-default text-zinc-600'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'cursor-default text-[var(--folio-ink-faint)]'
+                      : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {LUNAR_PHASES[key].label}
@@ -2471,12 +2471,12 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.stormSorcery && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
-          <Zap className="h-3.5 w-3.5 text-zinc-400" />
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+        <div className="flex flex-wrap items-center gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
+          <Zap className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
             Tempestuous Magic
           </span>
-          <span className="text-[11px] text-zinc-300">
+          <span className="text-[11px] text-[var(--folio-ink-muted)]">
             BA before or after a leveled spell: fly 10 ft without provoking Opportunity Attacks.
             {meta.stormSorcery.hasHeartOfTheStorm
               ? ` Heart of the Storm: +${meta.stormSorcery.heartDamage} Lightning/Thunder AoE (10 ft) on Lightning/Thunder spell.`
@@ -2486,17 +2486,17 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.spellfireSorcery && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Flame className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Flame className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Spellfire Burst
             </span>
-            <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
               Radiant Fire: {meta.spellfireSorcery.radiantFireDice} Fire/Radiant
             </span>
             {meta.spellfireSorcery.hasAbsorbSpells && (
-              <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-400">
+              <span className="rounded border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink-muted)]">
                 Absorb Spells (Counterspell → +1d4 SP)
               </span>
             )}
@@ -2513,7 +2513,7 @@ export function SubclassCombatTrackers({
                   `Bolstering Flames: rolled ${roll} + ${meta.spellfireSorcery!.bolsteringFlatBonus} = ${total} Temp HP (Temp HP now ${nextTemp}).`
                 );
               }}
-              className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 hover:bg-white"
+              className="inline-flex items-center gap-1 rounded bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] hover:opacity-90"
             >
               <Dices className="h-3 w-3" />
               Bolstering {meta.spellfireSorcery.bolsteringFormula} Temp HP
@@ -2524,13 +2524,13 @@ export function SubclassCombatTrackers({
 
       {/* Warlock Subclass Trackers (Hexblade, Fiend, Celestial, Genie, GOO, Undead, Undying) */}
       {meta.hexblade && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Swords className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Swords className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Hexblade&apos;s Curse
             </span>
-            <span className="text-[11px] text-zinc-300">
+            <span className="text-[11px] text-[var(--folio-ink-muted)]">
               {meta.hexblade.curseActive
                 ? `Active: Crit 19–20, +PB damage · Regain ${meta.hexblade.curseHealOnKill} HP when cursed target dies.`
                 : `Toggle Hexblade's Curse buff to apply Crit 19–20 & +PB dmg · Heal ${meta.hexblade.curseHealOnKill} HP on kill.`}
@@ -2540,15 +2540,15 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.fiendWarlock && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Flame className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Flame className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Dark One&apos;s Blessing
             </span>
-            <span className="text-[11px] text-zinc-300">
+            <span className="text-[11px] text-[var(--folio-ink-muted)]">
               When a hostile creature drops to 0 HP, gain{' '}
-              <strong className="font-mono text-zinc-100">
+              <strong className="font-mono text-[var(--folio-ink)]">
                 {meta.fiendWarlock.darkOnesBlessingTempHp} Temp HP
               </strong>{' '}
               (CHA + Warlock Lv).
@@ -2565,7 +2565,7 @@ export function SubclassCombatTrackers({
                   `Dark One's Blessing: applied ${amt} Temp HP (Temp HP now ${nextTemp}).`
                 );
               }}
-              className="rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 hover:bg-white"
+              className="rounded bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] hover:opacity-90"
             >
               Apply {meta.fiendWarlock.darkOnesBlessingTempHp} Temp HP
             </button>
@@ -2574,32 +2574,32 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.celestialWarlock && meta.celestialWarlock.radiantSoulBonus && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
-          <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+        <div className="flex flex-wrap items-center gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
+          <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
             Radiant Soul
           </span>
-          <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+          <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
             +{meta.celestialWarlock.radiantSoulBonus} Radiant / Fire Spell Damage
           </span>
-          <span className="text-[11px] text-zinc-400">
+          <span className="text-[11px] text-[var(--folio-ink-muted)]">
             Applied automatically on Radiant &amp; Fire spells in Spellcasting.
           </span>
         </div>
       )}
 
       {meta.genieWarlock && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Genie Patron
             </span>
-            <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-200">
+            <span className="rounded border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--folio-ink)]">
               Wrath +{meta.genieWarlock.wrathBonus} {meta.genieWarlock.damageType}
             </span>
           </div>
-          <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+          <div className="inline-flex flex-wrap rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
             {(Object.keys(GENIE_KINDS) as GenieKindKey[]).map((key) => (
               <button
                 key={key}
@@ -2608,10 +2608,10 @@ export function SubclassCombatTrackers({
                 onClick={() => patch({ genieKind: key })}
                 className={`rounded px-2 py-0.5 font-medium transition ${
                   meta.genieWarlock!.kind === key
-                    ? 'bg-zinc-100 text-zinc-950'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                     : readOnly
-                      ? 'cursor-default text-zinc-600'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'cursor-default text-[var(--folio-ink-faint)]'
+                      : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {GENIE_KINDS[key].label}
@@ -2622,12 +2622,12 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.gooWarlock && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
-          <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+        <div className="flex flex-wrap items-center gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
+          <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
             Awakened Mind
           </span>
-          <span className="text-[11px] text-zinc-300">
+          <span className="text-[11px] text-[var(--folio-ink-muted)]">
             Telepathy 30 ft.
             {meta.gooWarlock.is2024
               ? ' Psychic Spells: convert Warlock spell damage to Psychic & cast Enchantment/Illusion without V/S components.'
@@ -2637,13 +2637,13 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.undeadWarlock && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Shield className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Form of Dread
             </span>
-            <span className="text-[11px] text-zinc-300">
+            <span className="text-[11px] text-[var(--folio-ink-muted)]">
               {meta.undeadWarlock.formActive
                 ? 'Active: Immune to Frightened · 1/turn Frighten on hit (WIS save).'
                 : 'Toggle Form of Dread buff when transforming · Frighten 1/turn + Frightened immunity.'}
@@ -2661,7 +2661,7 @@ export function SubclassCombatTrackers({
                   `Form of Dread: rolled ${roll} + ${meta.undeadWarlock!.warlockLevel} = ${total} Temp HP (Temp HP now ${nextTemp}).`
                 );
               }}
-              className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[10px] font-semibold text-zinc-950 hover:bg-white"
+              className="inline-flex items-center gap-1 rounded bg-[var(--folio-ink)] px-2.5 py-1 text-[10px] font-semibold text-[var(--folio-paper)] hover:opacity-90"
             >
               <Dices className="h-3 w-3" />
               Roll {meta.undeadWarlock.tempHpFormula} Temp HP
@@ -2671,12 +2671,12 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.undyingWarlock && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
-          <Shield className="h-3.5 w-3.5 text-zinc-400" />
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+        <div className="flex flex-wrap items-center gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
+          <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
             Among the Dead
           </span>
-          <span className="text-[11px] text-zinc-300">
+          <span className="text-[11px] text-[var(--folio-ink-muted)]">
             Advantage on saves vs Disease · Undead must succeed on a WIS save to target you with an
             attack or harmful spell.
           </span>
@@ -2684,12 +2684,12 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.pyromancerSorcery && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
-          <Flame className="h-3.5 w-3.5 text-zinc-400" />
-          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+        <div className="flex flex-wrap items-center gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
+          <Flame className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+          <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
             Pyromancer
           </span>
-          <span className="text-[11px] text-zinc-300">
+          <span className="text-[11px] text-[var(--folio-ink-muted)]">
             Heart of Fire: +{meta.pyromancerSorcery.heartOfFireDamage} Fire AoE (10 ft) on leveled
             Fire spell
             {meta.pyromancerSorcery.hasFireInTheVeins
@@ -2706,19 +2706,19 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.vestigeWarlock && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Vestige Domain
             </span>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               {meta.vestigeWarlock.hasVestigePower
                 ? `${meta.vestigeWarlock.damageType} Resistance within 30 ft of Vestige`
                 : 'Domain spells always prepared'}
             </span>
           </div>
-          <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+          <div className="inline-flex flex-wrap rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
             {(Object.keys(VESTIGE_DOMAINS) as VestigeDomainKey[]).map((key) => (
               <button
                 key={key}
@@ -2727,10 +2727,10 @@ export function SubclassCombatTrackers({
                 onClick={() => patch({ vestigeDomain: key })}
                 className={`rounded px-2 py-0.5 font-medium transition ${
                   meta.vestigeWarlock!.domain === key
-                    ? 'bg-zinc-100 text-zinc-950'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                     : readOnly
-                      ? 'cursor-default text-zinc-600'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'cursor-default text-[var(--folio-ink-faint)]'
+                      : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {VESTIGE_DOMAINS[key].label}
@@ -2746,14 +2746,14 @@ export function SubclassCombatTrackers({
         meta.necromancyWizard ||
         meta.illusionWizard ||
         meta.enchantmentWizard) && (
-        <div className="space-y-1.5 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="space-y-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           {meta.evocationWizard && (
             <div className="flex flex-wrap items-center gap-2">
-              <Flame className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Flame className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Evocation
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 {[
                   meta.evocationWizard.hasSculptSpells
                     ? 'Sculpt Spells (protect 1 + spell lv allies)'
@@ -2772,11 +2772,11 @@ export function SubclassCombatTrackers({
           )}
           {meta.scribesWizard && (
             <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Awakened Spellbook
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 Swap a leveled Wizard spell&apos;s damage type to any damage type in another
                 spellbook spell of the same level.
               </span>
@@ -2784,11 +2784,11 @@ export function SubclassCombatTrackers({
           )}
           {meta.necromancyWizard && (
             <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Necromancy
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 Grim Harvest (heal 2× spell lv on kill; 3× for Necromancy)
                 {meta.necromancyWizard.hasUndeadThralls
                   ? ` · Undead Thralls (+${meta.necromancyWizard.wizardLevel} HP & +${meta.necromancyWizard.pb} dmg)`
@@ -2798,11 +2798,11 @@ export function SubclassCombatTrackers({
           )}
           {meta.illusionWizard && (
             <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Illusion
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 {meta.illusionWizard.is2024
                   ? 'Improved Illusions (no Verbal components & +60 ft range · BA Minor Illusion)'
                   : 'Improved Minor Illusion (both sound & image)'}
@@ -2817,11 +2817,11 @@ export function SubclassCombatTrackers({
           )}
           {meta.enchantmentWizard && (
             <div className="flex flex-wrap items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Enchantment
               </span>
-              <span className="text-[11px] text-zinc-300">
+              <span className="text-[11px] text-[var(--folio-ink-muted)]">
                 {meta.enchantmentWizard.is2024
                   ? 'Hypnotic Presence (Action, 10 ft: WIS save or Charmed & Incapacitated)'
                   : 'Hypnotic Gaze (Action, 5 ft: WIS save or Charmed & Incapacitated)'}
@@ -2838,14 +2838,14 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.transmutationWizard?.hasStone && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5 text-xs">
+        <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Transmuter&apos;s Stone
               </span>
-              <span className="text-[10px] text-zinc-500">
+              <span className="text-[10px] text-[var(--folio-ink-muted)]">
                 Active effect wired into Speed, Saves, Senses &amp; Defenses
               </span>
             </div>
@@ -2859,10 +2859,10 @@ export function SubclassCombatTrackers({
                 onClick={() => patch({ transmutersStone: m.id })}
                 className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
                   meta.transmutationWizard!.stoneMode === m.id
-                    ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                    ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                     : readOnly
-                      ? 'cursor-default border-zinc-800 bg-zinc-950 text-zinc-600'
-                      : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-100'
+                      ? 'cursor-default border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-faint)]'
+                      : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {m.label}
@@ -2873,13 +2873,13 @@ export function SubclassCombatTrackers({
       )}
 
       {meta.graviturgyWizard && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3.5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
-            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+            <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+            <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
               Adjust Density
             </span>
-            <span className="text-[10px] text-zinc-500">
+            <span className="text-[10px] text-[var(--folio-ink-muted)]">
               {meta.graviturgyWizard.adjustActive
                 ? meta.graviturgyWizard.mode === 'halve'
                   ? 'Active: +10 ft Speed · Disadv. STR'
@@ -2888,7 +2888,7 @@ export function SubclassCombatTrackers({
               {meta.graviturgyWizard.hasGravityWell ? ' · Gravity Well (5 ft move on spell hit)' : ''}
             </span>
           </div>
-          <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+          <div className="inline-flex rounded-md border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
             {(
               [
                 { id: 'halve', label: 'Halve (+10 ft)' },
@@ -2902,10 +2902,10 @@ export function SubclassCombatTrackers({
                 onClick={() => patch({ adjustDensityMode: opt.id })}
                 className={`rounded px-2 py-0.5 font-medium transition ${
                   meta.graviturgyWizard!.mode === opt.id
-                    ? 'bg-zinc-100 text-zinc-950'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                     : readOnly
-                      ? 'cursor-default text-zinc-600'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'cursor-default text-[var(--folio-ink-faint)]'
+                      : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {opt.label}

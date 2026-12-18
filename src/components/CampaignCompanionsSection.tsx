@@ -339,13 +339,13 @@ export function CampaignCompanionsSection({
 
   return (
     <div className="space-y-3 pt-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-4 py-3">
+      <div className="folio-page flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] px-4 py-3">
         <div className="flex items-center gap-2">
-          <Shield className="h-3.5 w-3.5 text-zinc-400" />
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
+          <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+          <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink)]">
             Companions &amp; Allied NPCs
           </h3>
-          <span className="font-mono text-[10px] text-zinc-500">
+          <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
             ({visibleCompanions.length})
           </span>
         </div>
@@ -355,7 +355,7 @@ export function CampaignCompanionsSection({
             type="button"
             disabled={isBusy || saving}
             onClick={() => setAddOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2.5 py-1 text-xs font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)] hover:bg-[var(--folio-paper-inset)] disabled:opacity-40"
           >
             <UserPlus className="h-3.5 w-3.5" />
             {addOpen ? 'Close' : '+ Add Companion'}
@@ -365,16 +365,16 @@ export function CampaignCompanionsSection({
 
       {/* DM-Only Add Companion Drawer */}
       {canManage && addOpen && (
-        <div className="space-y-3 rounded-xl border border-zinc-700/90 bg-zinc-900/45 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2.5">
-            <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
+        <div className="folio-page space-y-3 rounded-[2px] border border-[var(--folio-rule-strong)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--folio-rule)] pb-2.5">
+            <div className="inline-flex rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => setAddTab('bestiary')}
-                className={`rounded px-2.5 py-1 font-medium transition ${
+                className={`rounded-[2px] px-2.5 py-1 font-medium transition ${
                   addTab === 'bestiary'
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-100'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 5etools Monster
@@ -385,10 +385,10 @@ export function CampaignCompanionsSection({
                   setAddTab('custom');
                   setDraftMonsterId(undefined);
                 }}
-                className={`rounded px-2.5 py-1 font-medium transition ${
+                className={`rounded-[2px] px-2.5 py-1 font-medium transition ${
                   addTab === 'custom'
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-100'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 Custom NPC
@@ -398,7 +398,7 @@ export function CampaignCompanionsSection({
               type="button"
               onClick={() => setAddOpen(false)}
               aria-label="Close add companion form"
-              className="rounded p-1 text-zinc-500 hover:text-zinc-200"
+              className="rounded-[2px] p-1 text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -419,15 +419,17 @@ export function CampaignCompanionsSection({
               onSelectMonster={handleSelectBestiaryMonster}
               loadingLabel="Loading 5etools bestiary..."
               listMaxHeightClass="max-h-44"
-              inputClassName="w-full rounded-md border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-              listContainerClassName="overflow-y-auto rounded-lg border border-zinc-800/80 bg-zinc-950/75"
+              inputClassName="folio-pencil-box w-full rounded-[2px] py-1.5 pl-8 pr-3 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
+              listContainerClassName="overflow-y-auto rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)]"
               renderRowPrimary={(m) => (
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate font-medium">{m.name}</span>
-                  <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-400">
+                  <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] text-[var(--folio-ink-muted)]">
                     {m.source}
                   </span>
-                  <span className="font-mono text-[10px] text-zinc-500">CR {m.cr}</span>
+                  <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                    CR {m.cr}
+                  </span>
                 </div>
               )}
             />
@@ -437,9 +439,11 @@ export function CampaignCompanionsSection({
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-12">
             <div className="col-span-2 sm:col-span-4">
               <div className="mb-1 flex items-center justify-between gap-2">
-                <label className="block text-[10px] text-zinc-500">Companion Name</label>
+                <label className="block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                  Companion Name
+                </label>
                 {draftMonsterId && (
-                  <span className="truncate font-mono text-[9px] text-zinc-500">
+                  <span className="truncate font-folio-mono text-[9px] text-[var(--folio-ink-muted)]">
                     Stat block: {draftMonsterId.split('|')[0]}
                     {draftMonsterId.split('|')[1] ? ` · ${draftMonsterId.split('|')[1]}` : ''}
                   </span>
@@ -457,48 +461,54 @@ export function CampaignCompanionsSection({
                   }
                 }}
                 placeholder="e.g. Sildar Hallwinter, Droop..."
-                className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                className="folio-pencil-box w-full rounded-[2px] px-2.5 py-1.5 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-[10px] text-zinc-500">AC</label>
+              <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                AC
+              </label>
               <input
                 type="number"
                 min={0}
                 value={draftAc}
                 onChange={(e) => setDraftAc(e.target.value)}
-                className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                className="folio-pencil-box w-full rounded-[2px] px-2 py-1.5 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none tabular-nums"
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-[10px] text-zinc-500">Max HP</label>
+              <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                Max HP
+              </label>
               <input
                 type="number"
                 min={1}
                 value={draftMaxHp}
                 onChange={(e) => setDraftMaxHp(e.target.value)}
-                className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                className="folio-pencil-box w-full rounded-[2px] px-2 py-1.5 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none tabular-nums"
               />
             </div>
             <div className="col-span-2 sm:col-span-4">
-              <label className="mb-1 block text-[10px] text-zinc-500">Notes (optional)</label>
+              <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                Notes (optional)
+              </label>
               <input
                 type="text"
                 value={draftNotes}
                 onChange={(e) => setDraftNotes(e.target.value)}
                 placeholder="Role, loyalty, equipment..."
-                className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                className="folio-pencil-box w-full rounded-[2px] px-2.5 py-1.5 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
               />
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--folio-ink)]">
               <input
                 type="checkbox"
                 checked={draftVisible}
                 onChange={(e) => setDraftVisible(e.target.checked)}
-                className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-950 accent-zinc-100"
+                className="h-3.5 w-3.5 accent-[var(--folio-ink)]"
               />
               <span>Visible to Players</span>
             </label>
@@ -506,7 +516,7 @@ export function CampaignCompanionsSection({
               type="button"
               disabled={!draftName.trim() || saving || isBusy}
               onClick={() => void handleAddCompanion()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-3 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90 disabled:opacity-40"
             >
               <Plus className="h-3.5 w-3.5" />
               Add to Roster
@@ -517,8 +527,10 @@ export function CampaignCompanionsSection({
 
       {/* Companion Cards Grid */}
       {visibleCompanions.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-900/20 px-6 py-7 text-center text-xs text-zinc-500">
-          No allied NPCs or party companions yet. Click <strong className="text-zinc-300">+ Add Companion</strong> above to add a sidekick, mount, or hireling.
+        <div className="rounded-[2px] border border-dashed border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-6 py-7 text-center text-xs text-[var(--folio-ink-muted)]">
+          No allied NPCs or party companions yet. Click{' '}
+          <strong className="text-[var(--folio-ink)]">+ Add Companion</strong> above to add a
+          sidekick, mount, or hireling.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -536,7 +548,7 @@ export function CampaignCompanionsSection({
             return (
               <div
                 key={comp.id}
-                className="flex flex-col justify-between gap-3 rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 transition hover:border-zinc-700"
+                className="folio-page flex flex-col justify-between gap-3 rounded-[2px] border border-[var(--folio-rule)] p-4 transition hover:border-[var(--folio-rule-strong)]"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
@@ -558,7 +570,7 @@ export function CampaignCompanionsSection({
                               }
                             }}
                             aria-label={`Edit name for ${comp.name}`}
-                            className="min-w-0 flex-1 rounded border border-zinc-600 bg-zinc-950 px-2 py-0.5 text-xs font-semibold text-zinc-50 outline-none focus:border-zinc-400"
+                            className="folio-pencil-box min-w-0 flex-1 rounded-[2px] px-2 py-0.5 text-xs font-semibold text-[var(--folio-ink)] outline-none"
                           />
                           <button
                             type="button"
@@ -566,7 +578,7 @@ export function CampaignCompanionsSection({
                             onClick={() => void handleCommitRename(comp)}
                             title="Save name"
                             aria-label="Save companion name"
-                            className="rounded border border-zinc-700 bg-zinc-100 p-1 text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                            className="rounded-[2px] bg-[var(--folio-ink)] p-1 text-[var(--folio-paper)] transition hover:opacity-90 disabled:opacity-40"
                           >
                             <Check className="h-3 w-3" />
                           </button>
@@ -575,14 +587,14 @@ export function CampaignCompanionsSection({
                             onClick={handleCancelRename}
                             title="Cancel rename"
                             aria-label="Cancel rename"
-                            className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+                            className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-1 text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                           >
                             <X className="h-3 w-3" />
                           </button>
                         </div>
                       ) : (
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <h4 className="truncate text-sm font-semibold text-zinc-50">
+                          <h4 className="font-folio-display truncate text-base font-semibold text-[var(--folio-ink)]">
                             {comp.name}
                           </h4>
                           {canManage && (
@@ -592,31 +604,33 @@ export function CampaignCompanionsSection({
                               onClick={() => handleStartRename(comp)}
                               title={`Rename ${comp.name}`}
                               aria-label={`Rename ${comp.name}`}
-                              className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
+                              className="rounded-[2px] p-0.5 text-[var(--folio-ink-muted)] transition hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)] disabled:opacity-40"
                             >
                               <Pencil className="h-3 w-3" />
                             </button>
                           )}
-                          <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] uppercase text-zinc-400">
+                          <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] uppercase text-[var(--folio-ink-muted)]">
                             NPC
                           </span>
                           {canManage && hasCustomMonsterName && (
                             <span
                               title={`Stat block: ${cleanBaseName}${monsterSource ? ` (${monsterSource})` : ''}`}
-                              className="rounded border border-zinc-800/90 bg-zinc-950/80 px-1.5 font-mono text-[9px] text-zinc-500"
+                              className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 font-folio-mono text-[9px] text-[var(--folio-ink-muted)]"
                             >
                               {cleanBaseName}
                             </span>
                           )}
                           {canManage && !hasCustomMonsterName && monsterSource && (
-                            <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-500">
+                            <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] text-[var(--folio-ink-muted)]">
                               {monsterSource}
                             </span>
                           )}
                         </div>
                       )}
                       {comp.customNotes && (
-                        <p className="mt-0.5 text-[11px] text-zinc-400">{comp.customNotes}</p>
+                        <p className="mt-0.5 text-[11px] text-[var(--folio-ink-muted)]">
+                          {comp.customNotes}
+                        </p>
                       )}
                     </div>
 
@@ -631,10 +645,10 @@ export function CampaignCompanionsSection({
                               ? 'Visible to players — click to hide'
                               : 'Hidden from players — click to share'
                           }
-                          className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9px] transition ${
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-folio-mono text-[9px] transition ${
                             comp.visibleToPlayers
-                              ? 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500'
-                              : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600'
+                              ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)] hover:border-[var(--folio-ink)]'
+                              : 'border-dashed border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink-muted)]'
                           }`}
                         >
                           {comp.visibleToPlayers ? (
@@ -661,10 +675,10 @@ export function CampaignCompanionsSection({
                                   ? 'Stat block shared with players — click to restrict to DM only'
                                   : 'Stat block DM only — click to share with players'
                             }
-                            className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[9px] transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                            className={`inline-flex shrink-0 items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-folio-mono text-[9px] transition disabled:cursor-not-allowed disabled:opacity-35 ${
                               comp.visibleToPlayers && comp.statBlockVisibleToPlayers
-                                ? 'border-zinc-300 bg-zinc-100 text-zinc-950 hover:bg-white'
-                                : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
+                                ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)] hover:opacity-90'
+                                : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                             }`}
                           >
                             <BookOpen className="h-2.5 w-2.5" />
@@ -678,15 +692,19 @@ export function CampaignCompanionsSection({
                   </div>
 
                   {/* HP, Temp HP & AC Strip */}
-                  <div className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-zinc-800/90 bg-zinc-800/80 text-center">
-                    <div className="bg-zinc-950 px-2 py-1.5">
-                      <div className="text-[9px] uppercase text-zinc-500">HP</div>
-                      <div className="font-mono text-xs font-semibold text-zinc-100 tabular-nums">
+                  <div className="mt-3 grid grid-cols-3 divide-x divide-[var(--folio-rule)] overflow-hidden rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-center">
+                    <div className="px-2 py-1.5">
+                      <div className="text-[9px] uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
+                        HP
+                      </div>
+                      <div className="font-folio-mono text-xs font-semibold text-[var(--folio-ink)] tabular-nums">
                         {comp.currentHp}/{comp.maxHp}
                       </div>
                     </div>
-                    <div className="bg-zinc-950 px-2 py-1.5">
-                      <div className="text-[9px] uppercase text-zinc-500">Temp HP</div>
+                    <div className="px-2 py-1.5">
+                      <div className="text-[9px] uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
+                        Temp HP
+                      </div>
                       {canManage ? (
                         isEditingTemp ? (
                           <input
@@ -711,7 +729,7 @@ export function CampaignCompanionsSection({
                                 e.currentTarget.blur();
                               }
                             }}
-                            className="w-12 rounded border border-zinc-600 bg-zinc-900 px-1 py-0 text-center font-mono text-xs text-zinc-100 outline-none"
+                            className="w-12 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1 py-0 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none tabular-nums"
                           />
                         ) : (
                           <button
@@ -720,20 +738,22 @@ export function CampaignCompanionsSection({
                               setTempDrafts((prev) => ({ ...prev, [comp.id]: String(comp.tempHp) }))
                             }
                             title="Click to edit Temp HP"
-                            className="font-mono text-xs font-semibold text-zinc-200 underline decoration-zinc-700 decoration-dotted underline-offset-2 hover:text-white"
+                            className="font-folio-mono text-xs font-semibold text-[var(--folio-ink)] underline decoration-[var(--folio-rule-strong)] decoration-dotted underline-offset-2 hover:opacity-80 tabular-nums"
                           >
                             {comp.tempHp > 0 ? `+${comp.tempHp}` : '0'}
                           </button>
                         )
                       ) : (
-                        <div className="font-mono text-xs font-semibold text-zinc-200 tabular-nums">
+                        <div className="font-folio-mono text-xs font-semibold text-[var(--folio-ink)] tabular-nums">
                           {comp.tempHp > 0 ? `+${comp.tempHp}` : '—'}
                         </div>
                       )}
                     </div>
-                    <div className="bg-zinc-950 px-2 py-1.5">
-                      <div className="text-[9px] uppercase text-zinc-500">AC</div>
-                      <div className="font-mono text-xs font-semibold text-zinc-100 tabular-nums">
+                    <div className="px-2 py-1.5">
+                      <div className="text-[9px] uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
+                        AC
+                      </div>
+                      <div className="font-folio-mono text-xs font-semibold text-[var(--folio-ink)] tabular-nums">
                         {comp.ac}
                       </div>
                     </div>
@@ -750,13 +770,13 @@ export function CampaignCompanionsSection({
                           setHpDeltas((prev) => ({ ...prev, [comp.id]: e.target.value }))
                         }
                         aria-label={`HP delta for ${comp.name}`}
-                        className="w-12 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-1 text-center font-mono text-[11px] text-zinc-100 outline-none focus:border-zinc-500"
+                        className="folio-pencil-box w-12 rounded-[2px] px-1.5 py-1 text-center font-folio-mono text-[11px] text-[var(--folio-ink)] outline-none tabular-nums"
                       />
                       <button
                         type="button"
                         disabled={saving || isBusy}
                         onClick={() => handleAdjustHp(comp, -1)}
-                        className="flex-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 disabled:opacity-40"
+                        className="flex-1 rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-2 py-1 text-[10px] font-medium text-[var(--folio-accent)] transition hover:opacity-90 disabled:opacity-40"
                       >
                         Dmg
                       </button>
@@ -764,7 +784,7 @@ export function CampaignCompanionsSection({
                         type="button"
                         disabled={saving || isBusy}
                         onClick={() => handleAdjustHp(comp, 1)}
-                        className="flex-1 rounded bg-zinc-100 px-2 py-1 text-[10px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                        className="flex-1 rounded-[2px] bg-[var(--folio-ink)] px-2 py-1 text-[10px] font-medium text-[var(--folio-paper)] transition hover:opacity-90 disabled:opacity-40"
                       >
                         Heal
                       </button>
@@ -774,7 +794,7 @@ export function CampaignCompanionsSection({
                           disabled={saving || isBusy}
                           onClick={() => handleResetHp(comp)}
                           title="Restore to full HP"
-                          className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-500 transition hover:border-zinc-600 hover:text-zinc-200"
+                          className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-1 text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                         >
                           <RotateCcw className="h-3 w-3" />
                         </button>
@@ -785,12 +805,12 @@ export function CampaignCompanionsSection({
 
                 {/* Footer Actions */}
                 {canManage ? (
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-zinc-800/70 pt-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--folio-rule)] pt-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => handleSendToInitiative(comp)}
-                        className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
+                        className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-1 text-[10px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)] hover:bg-[var(--folio-paper-inset)]"
                       >
                         <Swords className="h-3 w-3" />
                         {sentNoticeId === comp.id ? 'Added!' : 'Send to Initiative'}
@@ -799,10 +819,10 @@ export function CampaignCompanionsSection({
                         <button
                           type="button"
                           onClick={() => handleViewStatBlock(comp)}
-                          className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium transition ${
+                          className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-1 text-[10px] font-medium transition ${
                             statTarget?.key === comp.id
-                              ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
-                              : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                              ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                              : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                           }`}
                         >
                           <BookOpen className="h-3 w-3" />
@@ -815,20 +835,20 @@ export function CampaignCompanionsSection({
                       disabled={saving || isBusy}
                       onClick={() => handleDeleteCompanion(comp)}
                       title={`Remove ${comp.name}`}
-                      className="rounded p-1 text-zinc-600 transition hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-40"
+                      className="rounded-[2px] p-1 text-[var(--folio-ink-faint)] transition hover:bg-[var(--folio-accent-soft)] hover:text-[var(--folio-accent)] disabled:opacity-40"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 ) : comp.visibleToPlayers && comp.statBlockVisibleToPlayers && comp.monsterId ? (
-                  <div className="flex items-center justify-start border-t border-zinc-800/70 pt-2.5">
+                  <div className="flex items-center justify-start border-t border-[var(--folio-rule)] pt-2.5">
                     <button
                       type="button"
                       onClick={() => handleViewStatBlock(comp)}
-                      className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium transition ${
+                      className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-1 text-[10px] font-medium transition ${
                         statTarget?.key === comp.id
-                          ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                          ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                          : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                       }`}
                     >
                       <BookOpen className="h-3 w-3" />
@@ -846,7 +866,7 @@ export function CampaignCompanionsSection({
       {statTarget && (
         <Suspense
           fallback={
-            <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-6 text-center text-xs text-zinc-500">
+            <div className="folio-page rounded-[2px] border border-[var(--folio-rule)] p-6 text-center text-xs text-[var(--folio-ink-muted)]">
               Loading stat block...
             </div>
           }

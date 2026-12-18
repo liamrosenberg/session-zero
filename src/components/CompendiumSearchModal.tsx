@@ -352,15 +352,15 @@ function scoreMatch(
 function getCategoryIcon(category: SearchEntry['category']) {
   switch (category) {
     case 'spells':
-      return <Sparkles className="h-3.5 w-3.5 text-zinc-400" />;
+      return <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />;
     case 'conditions':
-      return <Shield className="h-3.5 w-3.5 text-zinc-400" />;
+      return <Shield className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />;
     case 'masteries':
-      return <Swords className="h-3.5 w-3.5 text-zinc-400" />;
+      return <Swords className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />;
     case 'monsters':
-      return <Skull className="h-3.5 w-3.5 text-zinc-400" />;
+      return <Skull className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />;
     default:
-      return <BookOpen className="h-3.5 w-3.5 text-zinc-400" />;
+      return <BookOpen className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />;
   }
 }
 

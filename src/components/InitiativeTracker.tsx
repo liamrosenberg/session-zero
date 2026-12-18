@@ -1639,7 +1639,7 @@ export function InitiativeTracker({
     return (
       <Suspense
         fallback={
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+          <div className="folio-page rounded-[2px] border border-[var(--folio-rule)] p-8 text-center text-xs text-[var(--folio-ink-muted)]">
             Loading player preview...
           </div>
         }
@@ -1659,10 +1659,10 @@ export function InitiativeTracker({
   if (!canEdit && !isVisibleToPlayers) {
     return (
       <div className="space-y-4">
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+        <div className="folio-page rounded-[2px] border border-[var(--folio-rule)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-400">
-              <EyeOff className="h-3.5 w-3.5 text-zinc-500" />
+            <span className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2.5 py-1 text-[11px] text-[var(--folio-ink-muted)]">
+              <EyeOff className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
               Hidden by DM
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1672,9 +1672,11 @@ export function InitiativeTracker({
                     ? 'Subscribed to live Supabase Realtime updates'
                     : 'Local mode (configure Supabase for multi-player live sync)'
                 }
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-400"
+                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2 py-1 text-[10px] font-medium text-[var(--folio-ink-muted)]"
               >
-                <Radio className={`h-3 w-3 ${isSupabaseMode ? 'text-zinc-100' : 'text-zinc-600'}`} />
+                <Radio
+                  className={`h-3 w-3 ${isSupabaseMode ? 'text-[var(--folio-ink)]' : 'text-[var(--folio-ink-faint)]'}`}
+                />
                 {isSupabaseMode ? 'Live' : 'Local'}
               </span>
               <button
@@ -1682,7 +1684,7 @@ export function InitiativeTracker({
                 onClick={onRefresh}
                 disabled={isSyncing}
                 title="Refresh initiative state from server"
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
               >
                 <RefreshCw className={`h-3 w-3 ${isSyncing ? 'animate-spin' : ''}`} />
                 Refresh
@@ -1690,12 +1692,12 @@ export function InitiativeTracker({
             </div>
           </div>
 
-          <div className="mt-4 rounded-lg border border-dashed border-zinc-800 bg-zinc-950/60 px-6 py-12 text-center">
-            <EyeOff className="mx-auto h-5 w-5 text-zinc-600" />
-            <p className="mt-2.5 text-xs font-medium text-zinc-300">
+          <div className="mt-4 rounded-[2px] border border-dashed border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-6 py-12 text-center">
+            <EyeOff className="mx-auto h-5 w-5 text-[var(--folio-ink-faint)]" />
+            <p className="mt-2.5 text-xs font-medium text-[var(--folio-ink)]">
               Initiative tracker is currently hidden by the DM
             </p>
-            <p className="mt-1 text-[11px] text-zinc-500">
+            <p className="mt-1 text-[11px] text-[var(--folio-ink-muted)]">
               Turn order will appear automatically once the DM makes it visible to players.
             </p>
           </div>
@@ -1720,32 +1722,32 @@ export function InitiativeTracker({
       )}
 
       {/* Turn Controls & Combat Toolbar */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+      <div className="folio-page rounded-[2px] border border-[var(--folio-rule)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-center">
-              <div className="text-[9px] font-semibold uppercase tracking-widest text-zinc-500">
+            <div className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-3 py-1.5 text-center">
+              <div className="text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--folio-ink-muted)]">
                 Round
               </div>
-              <div className="font-mono text-xl font-semibold text-zinc-50 tabular-nums">
+              <div className="font-folio-mono text-xl font-semibold text-[var(--folio-ink)] tabular-nums">
                 {round}
               </div>
             </div>
 
             {canEdit && !isVisibleToPlayers && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-zinc-600 bg-zinc-900 px-2 py-1 font-mono text-[10px] font-medium uppercase tracking-wider text-zinc-200">
-                <EyeOff className="h-3 w-3 text-zinc-300" />
+              <span className="inline-flex items-center gap-1 rounded-[2px] border border-dashed border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-1 font-folio-mono text-[10px] font-medium italic uppercase tracking-[0.08em] text-[var(--folio-ink)]">
+                <EyeOff className="h-3 w-3 text-[var(--folio-ink-muted)]" />
                 Hidden from Players
               </span>
             )}
 
             {canEdit ? (
-              <div className="flex items-center gap-1.5">
+              <div className="inline-flex items-stretch overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)]">
                 <button
                   type="button"
                   disabled={combatants.length === 0 || (round <= 1 && activeIndex === 0)}
                   onClick={handlePrevTurn}
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
+                  className="inline-flex items-center gap-1 border-r border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2.5 py-1.5 text-xs font-medium text-[var(--folio-ink)] transition hover:bg-[var(--folio-paper-inset)] disabled:opacity-40"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                   Prev Turn
@@ -1754,14 +1756,14 @@ export function InitiativeTracker({
                   type="button"
                   disabled={combatants.length === 0}
                   onClick={handleNextTurn}
-                  className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                  className="inline-flex items-center gap-1 bg-[var(--folio-ink)] px-3 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90 disabled:opacity-40"
                 >
                   Next Turn
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
             ) : (
-              <span className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-400">
+              <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2.5 py-1 text-[11px] text-[var(--folio-ink-muted)]">
                 View only · DM &amp; Editors control combat
               </span>
             )}
@@ -1773,16 +1775,16 @@ export function InitiativeTracker({
                 type="button"
                 onClick={() => setPresetsOpen((v) => !v)}
                 aria-expanded={presetsOpen}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2.5 py-1 text-[11px] font-medium transition ${
                   presetsOpen
-                    ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                    ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)]'
                 }`}
               >
-                <Bookmark className="h-3 w-3 text-zinc-400" />
+                <Bookmark className="h-3 w-3 opacity-80" />
                 Presets
                 {encounterPresets.length > 0 && (
-                  <span className="font-mono text-[10px] text-zinc-400">
+                  <span className="font-folio-mono text-[10px] opacity-75 tabular-nums">
                     ({encounterPresets.length})
                   </span>
                 )}
@@ -1794,9 +1796,9 @@ export function InitiativeTracker({
                   type="button"
                   onClick={() => setPlayerPreviewOpen(true)}
                   title="Preview exact Player Initiative View (redacted monster HP, AC, notes & hidden foes)"
-                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                  className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
                 >
-                  <Eye className="h-3 w-3 text-zinc-400" />
+                  <Eye className="h-3 w-3 text-[var(--folio-ink-muted)]" />
                   Player Preview
                 </button>
 
@@ -1808,13 +1810,13 @@ export function InitiativeTracker({
                       aria-label="Player view settings"
                       onClick={() => setPlayerSettingsOpen((v) => !v)}
                       title="Configure Player View fog-of-war settings"
-                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                      className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2.5 py-1 text-[11px] font-medium transition ${
                         playerSettingsOpen
-                          ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                          ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                          : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)]'
                       }`}
                     >
-                      <SlidersHorizontal className="h-3 w-3 text-zinc-400" />
+                      <SlidersHorizontal className="h-3 w-3 opacity-80" />
                       Player View
                     </button>
 
@@ -1822,38 +1824,42 @@ export function InitiativeTracker({
                       <div
                         role="dialog"
                         aria-label="Player View Settings"
-                        className="absolute right-0 top-full z-40 mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-zinc-700 bg-zinc-950 p-3 shadow-xl"
+                        className="absolute right-0 top-full z-40 mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-3 text-[var(--folio-ink)] shadow-xl"
                       >
-                        <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                        <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink-muted)]">
                           Player View Settings
                         </div>
                         <div className="space-y-2.5 text-xs">
-                          <label className="flex cursor-pointer items-start gap-2 text-zinc-200">
+                          <label className="flex cursor-pointer items-start gap-2 text-[var(--folio-ink)]">
                             <input
                               type="checkbox"
                               checked={resolvedPlayerSettings.showMonsterHealthStatus}
                               onChange={() =>
                                 void handleTogglePlayerSetting('showMonsterHealthStatus')
                               }
-                              className="mt-0.5 h-3.5 w-3.5 accent-zinc-100"
+                              className="mt-0.5 h-3.5 w-3.5 accent-[var(--folio-ink)]"
                             />
                             <div>
-                              <div className="font-medium text-zinc-100">Show Monster Health</div>
-                              <div className="text-[10px] text-zinc-500">
+                              <div className="font-medium text-[var(--folio-ink)]">
+                                Show Monster Health
+                              </div>
+                              <div className="text-[10px] text-[var(--folio-ink-muted)]">
                                 Healthy / Bloodied / Critical / Down bands
                               </div>
                             </div>
                           </label>
-                          <label className="flex cursor-pointer items-start gap-2 text-zinc-200">
+                          <label className="flex cursor-pointer items-start gap-2 text-[var(--folio-ink)]">
                             <input
                               type="checkbox"
                               checked={resolvedPlayerSettings.showPartyExactHp}
                               onChange={() => void handleTogglePlayerSetting('showPartyExactHp')}
-                              className="mt-0.5 h-3.5 w-3.5 accent-zinc-100"
+                              className="mt-0.5 h-3.5 w-3.5 accent-[var(--folio-ink)]"
                             />
                             <div>
-                              <div className="font-medium text-zinc-100">Show Party Exact HP</div>
-                              <div className="text-[10px] text-zinc-500">
+                              <div className="font-medium text-[var(--folio-ink)]">
+                                Show Party Exact HP
+                              </div>
+                              <div className="text-[10px] text-[var(--folio-ink-muted)]">
                                 Players always see exact HP on their own PC
                               </div>
                             </div>
@@ -1872,20 +1878,20 @@ export function InitiativeTracker({
                       ? 'Click to hide initiative tracker from regular players'
                       : 'Click to show initiative tracker to regular players'
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2.5 py-1 text-[11px] font-medium transition ${
                     isVisibleToPlayers
-                      ? 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
-                      : 'border-zinc-500 bg-zinc-800 text-zinc-100 hover:border-zinc-400'
+                      ? 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)]'
+                      : 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)] hover:opacity-90'
                   }`}
                 >
                   {isVisibleToPlayers ? (
                     <>
-                      <Eye className="h-3 w-3 text-zinc-400" />
+                      <Eye className="h-3 w-3 text-[var(--folio-ink-muted)]" />
                       Visible to Players
                     </>
                   ) : (
                     <>
-                      <EyeOff className="h-3 w-3 text-zinc-200" />
+                      <EyeOff className="h-3 w-3" />
                       Hidden from Players
                     </>
                   )}
@@ -1898,9 +1904,11 @@ export function InitiativeTracker({
                   ? 'Subscribed to live Supabase Realtime updates'
                   : 'Local mode (configure Supabase for multi-player live sync)'
               }
-              className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-400"
+              className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2 py-1 text-[10px] font-medium text-[var(--folio-ink-muted)]"
             >
-              <Radio className={`h-3 w-3 ${isSupabaseMode ? 'text-zinc-100' : 'text-zinc-600'}`} />
+              <Radio
+                className={`h-3 w-3 ${isSupabaseMode ? 'text-[var(--folio-ink)]' : 'text-[var(--folio-ink-faint)]'}`}
+              />
               {isSupabaseMode ? 'Live' : 'Local'}
             </span>
 
@@ -1909,7 +1917,7 @@ export function InitiativeTracker({
               onClick={onRefresh}
               disabled={isSyncing}
               title="Refresh initiative state from server"
-              className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+              className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
             >
               <RefreshCw className={`h-3 w-3 ${isSyncing ? 'animate-spin' : ''}`} />
               Refresh
@@ -1919,13 +1927,13 @@ export function InitiativeTracker({
 
         {/* Party & Combat Quick Actions (DM & Editors only) */}
         {canEdit && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-3">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--folio-rule)] pt-3">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 disabled={rosterEntries.length === 0}
                 onClick={handleAddParty}
-                className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)] disabled:opacity-40"
               >
                 <Users className="h-3 w-3" />
                 Add Party ({rosterEntries.length})
@@ -1934,7 +1942,7 @@ export function InitiativeTracker({
                 <button
                   type="button"
                   onClick={handleOpenAddCompanionsModal}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
+                  className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)]"
                 >
                   <UserPlus className="h-3 w-3" />
                   Add Companions ({campaignCompanions.length})
@@ -1944,7 +1952,7 @@ export function InitiativeTracker({
                 <button
                   type="button"
                   onClick={handleRollAllPcs}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                  className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
                 >
                   <Dices className="h-3 w-3" />
                   Roll All PCs
@@ -1954,7 +1962,7 @@ export function InitiativeTracker({
                 <button
                   type="button"
                   onClick={() => setAoeModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
+                  className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-accent)] transition hover:opacity-90"
                 >
                   <Flame className="h-3 w-3" />
                   AoE / Group Damage
@@ -1967,7 +1975,7 @@ export function InitiativeTracker({
                     setPresetsOpen(true);
                     setFocusSavePresetSeq((n) => n + 1);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                  className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
                 >
                   <Save className="h-3 w-3" />
                   Save Current as Preset
@@ -1980,7 +1988,7 @@ export function InitiativeTracker({
                 <button
                   type="button"
                   onClick={handleClearMonsters}
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-accent)] hover:text-[var(--folio-accent)]"
                 >
                   <Skull className="h-3 w-3" />
                   Clear Monsters
@@ -1990,7 +1998,7 @@ export function InitiativeTracker({
                 <button
                   type="button"
                   onClick={handleResetCombat}
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-accent)] hover:text-[var(--folio-accent)]"
                 >
                   <RotateCcw className="h-3 w-3" />
                   Reset Combat
@@ -2005,7 +2013,7 @@ export function InitiativeTracker({
       {canEdit && onSaveSharedData && presetsOpen && (
         <Suspense
           fallback={
-            <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 text-center text-xs text-zinc-500">
+            <div className="folio-page rounded-[2px] border border-[var(--folio-rule)] p-4 text-center text-xs text-[var(--folio-ink-muted)]">
               Loading encounter presets...
             </div>
           }
@@ -2028,23 +2036,23 @@ export function InitiativeTracker({
 
       {/* Add Monsters / NPCs Card (DM & Editors only) */}
       {canEdit && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+        <div className="folio-page rounded-[2px] border border-[var(--folio-rule)] p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+              <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink)]">
                 Add Monster / NPC
               </h3>
-              <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
+              <div className="inline-flex rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]">
                 <button
                   type="button"
                   onClick={() => {
                     setAddMonsterMode('bestiary');
                     setMonsterPickerOpen(true);
                   }}
-                  className={`rounded px-2 py-0.5 font-medium transition ${
+                  className={`rounded-[2px] px-2 py-0.5 font-medium transition ${
                     addMonsterMode === 'bestiary'
-                      ? 'bg-zinc-100 text-zinc-950'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                      : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                   }`}
                 >
                   5etools Bestiary
@@ -2052,17 +2060,17 @@ export function InitiativeTracker({
                 <button
                   type="button"
                   onClick={() => setAddMonsterMode('custom')}
-                  className={`rounded px-2 py-0.5 font-medium transition ${
+                  className={`rounded-[2px] px-2 py-0.5 font-medium transition ${
                     addMonsterMode === 'custom'
-                      ? 'bg-zinc-100 text-zinc-950'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                      : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                   }`}
                 >
                   Custom NPC
                 </button>
               </div>
             </div>
-            <span className="font-mono text-[10px] text-zinc-500">
+            <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
               {addMonsterMode === 'bestiary'
                 ? 'Auto-rolls 1d20 + DEX · Click added monster for stat block'
                 : 'Qty > 1 auto-numbers (e.g. Goblin 1, 2, 3)'}
@@ -2096,15 +2104,15 @@ export function InitiativeTracker({
               onSelectMonster={setSelectedMonster}
               loadingLabel="Loading 5etools bestiary index..."
               listMaxHeightClass="max-h-56"
-              inputClassName="w-full rounded-md border border-zinc-800 bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-              listContainerClassName="overflow-y-auto rounded-lg border border-zinc-800/90 bg-zinc-950/80"
+              inputClassName="folio-pencil-box w-full rounded-[2px] py-1.5 pl-8 pr-3 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
+              listContainerClassName="overflow-y-auto rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)]"
               emptyLabel={
                 <>
                   No matching monsters found.
                   {allowedSourceSet && !showAllMonsterSources && (
                     <>
                       {' '}
-                      Try toggling <strong className="text-zinc-300">All Sources</strong>.
+                      Try toggling <strong className="text-[var(--folio-ink)]">All Sources</strong>.
                     </>
                   )}
                 </>
@@ -2112,7 +2120,10 @@ export function InitiativeTracker({
               toolbarExtras={
                 <>
                   <div className="flex items-center gap-1">
-                    <label htmlFor="bestiary-qty" className="text-[10px] text-zinc-500">
+                    <label
+                      htmlFor="bestiary-qty"
+                      className="text-[10px] text-[var(--folio-ink-muted)]"
+                    >
                       Qty
                     </label>
                     <input
@@ -2122,20 +2133,20 @@ export function InitiativeTracker({
                       max={20}
                       value={monsterCount}
                       onChange={(e) => setMonsterCount(e.target.value)}
-                      className="w-14 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                      className="folio-pencil-box w-14 rounded-[2px] px-1.5 py-1.5 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none tabular-nums"
                     />
                   </div>
                   <div
-                    className="inline-flex items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]"
+                    className="inline-flex items-center rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-0.5 text-[10px]"
                     title="Choose Average HP or Roll HP formula for each monster"
                   >
                     <button
                       type="button"
                       onClick={() => setMonsterHpMode('avg')}
-                      className={`rounded px-2 py-1 font-medium transition ${
+                      className={`rounded-[2px] px-2 py-1 font-medium transition ${
                         monsterHpMode === 'avg'
-                          ? 'bg-zinc-100 text-zinc-950'
-                          : 'text-zinc-400 hover:text-zinc-100'
+                          ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                          : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                       }`}
                     >
                       Avg HP
@@ -2143,10 +2154,10 @@ export function InitiativeTracker({
                     <button
                       type="button"
                       onClick={() => setMonsterHpMode('roll')}
-                      className={`inline-flex items-center gap-1 rounded px-2 py-1 font-medium transition ${
+                      className={`inline-flex items-center gap-1 rounded-[2px] px-2 py-1 font-medium transition ${
                         monsterHpMode === 'roll'
-                          ? 'bg-zinc-100 text-zinc-950'
-                          : 'text-zinc-400 hover:text-zinc-100'
+                          ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                          : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                       }`}
                     >
                       <Dices className="h-3 w-3" />
@@ -2157,7 +2168,7 @@ export function InitiativeTracker({
                     <button
                       type="button"
                       onClick={() => setMonsterPickerOpen(false)}
-                      className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-[10px] text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
+                      className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1.5 text-[10px] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                     >
                       Hide List
                     </button>
@@ -2166,13 +2177,15 @@ export function InitiativeTracker({
               }
               betweenToolbarAndList={
                 selectedMonster && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-700 bg-zinc-950/90 px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-3 py-2 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-zinc-100">{selectedMonster.name}</span>
-                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] text-zinc-400">
+                      <span className="font-semibold text-[var(--folio-ink)]">
+                        {selectedMonster.name}
+                      </span>
+                      <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-0.5 font-folio-mono text-[9px] text-[var(--folio-ink-muted)]">
                         {selectedMonster.source}
                       </span>
-                      <span className="font-mono text-[11px] text-zinc-400">
+                      <span className="font-folio-mono text-[11px] text-[var(--folio-ink-muted)] tabular-nums">
                         CR {selectedMonster.cr} · AC {selectedMonster.ac} · HP {selectedMonster.hp}
                         {selectedMonster.hpFormula ? ` (${selectedMonster.hpFormula})` : ''} · Init{' '}
                         {formatSigned(selectedMonster.dexMod)}
@@ -2182,7 +2195,7 @@ export function InitiativeTracker({
                       <button
                         type="button"
                         onClick={() => handleAddBestiaryMonster(selectedMonster)}
-                        className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white"
+                        className="inline-flex items-center gap-1 rounded-[2px] bg-[var(--folio-ink)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-paper)] transition hover:opacity-90"
                       >
                         <Plus className="h-3 w-3" />
                         Add{' '}
@@ -2194,7 +2207,7 @@ export function InitiativeTracker({
                         type="button"
                         onClick={() => setSelectedMonster(null)}
                         aria-label="Clear selected monster"
-                        className="rounded p-1 text-zinc-500 hover:text-zinc-200"
+                        className="rounded-[2px] p-1 text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -2204,18 +2217,20 @@ export function InitiativeTracker({
               }
               renderRowPrimary={(m) => (
                 <>
-                  <span className="font-medium text-zinc-100">{m.name}</span>
-                  <span className="rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-400">
+                  <span className="font-medium text-[var(--folio-ink)]">{m.name}</span>
+                  <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] text-[var(--folio-ink-muted)]">
                     {m.source}
                   </span>
-                  <span className="font-mono text-[10px] text-zinc-400">CR {m.cr}</span>
-                  <span className="truncate text-[11px] text-zinc-500">
+                  <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                    CR {m.cr}
+                  </span>
+                  <span className="truncate text-[11px] text-[var(--folio-ink-muted)]">
                     {m.size} {m.type}
                   </span>
                 </>
               )}
               renderRowMetrics={(m) => (
-                <span className="hidden font-mono text-[10px] text-zinc-500 sm:inline">
+                <span className="hidden font-folio-mono text-[10px] text-[var(--folio-ink-muted)] sm:inline tabular-nums">
                   AC {m.ac} · HP {m.hp}
                 </span>
               )}
@@ -2227,7 +2242,7 @@ export function InitiativeTracker({
                     handleAddBestiaryMonster(m);
                   }}
                   title={`Add ${m.name} (${m.source}) to Initiative (${monsterHpMode === 'roll' ? 'Roll HP' : 'Avg HP'}, auto-roll Init)`}
-                  className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition hover:bg-[var(--folio-ink)] hover:text-[var(--folio-paper)]"
                 >
                   <Plus className="h-3 w-3" />
                   Add
@@ -2237,25 +2252,29 @@ export function InitiativeTracker({
           ) : (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-12">
               <div className="col-span-2 sm:col-span-4">
-                <label className="mb-1 block text-[10px] text-zinc-500">Name</label>
+                <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                  Name
+                </label>
                 <input
                   type="text"
                   value={npcName}
                   onChange={(e) => setNpcName(e.target.value)}
                   placeholder="e.g. Goblin, Owlbear..."
-                  className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="folio-pencil-box w-full rounded-[2px] px-2.5 py-1.5 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="mb-1 block text-[10px] text-zinc-500">Init / Mod</label>
+                <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                  Init / Mod
+                </label>
                 <div className="flex items-center gap-1">
                   <input
                     type="number"
                     value={npcInit}
                     onChange={(e) => setNpcInit(e.target.value)}
                     title="Fixed initiative score"
-                    className="w-1/2 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                    className="folio-pencil-box w-1/2 rounded-[2px] px-1.5 py-1.5 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none tabular-nums"
                   />
                   <input
                     type="number"
@@ -2263,13 +2282,15 @@ export function InitiativeTracker({
                     onChange={(e) => setNpcMod(e.target.value)}
                     title="Initiative modifier when rolling"
                     placeholder="+0"
-                    className="w-1/2 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-400 outline-none focus:border-zinc-500"
+                    className="folio-pencil-box w-1/2 rounded-[2px] px-1.5 py-1.5 text-center font-folio-mono text-xs text-[var(--folio-ink-muted)] outline-none tabular-nums"
                   />
                 </div>
               </div>
 
               <div className="sm:col-span-1">
-                <label className="mb-1 block text-[10px] text-zinc-500">HP</label>
+                <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                  HP
+                </label>
                 <input
                   type="number"
                   min={1}
@@ -2277,12 +2298,14 @@ export function InitiativeTracker({
                   value={npcHp}
                   onChange={(e) => setNpcHp(e.target.value)}
                   placeholder="opt"
-                  className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="folio-pencil-box w-full rounded-[2px] px-1.5 py-1.5 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none tabular-nums placeholder:text-[var(--folio-ink-faint)]"
                 />
               </div>
 
               <div className="sm:col-span-1">
-                <label className="mb-1 block text-[10px] text-zinc-500">AC</label>
+                <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                  AC
+                </label>
                 <input
                   type="number"
                   min={0}
@@ -2290,19 +2313,21 @@ export function InitiativeTracker({
                   value={npcAc}
                   onChange={(e) => setNpcAc(e.target.value)}
                   placeholder="opt"
-                  className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="folio-pencil-box w-full rounded-[2px] px-1.5 py-1.5 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none tabular-nums placeholder:text-[var(--folio-ink-faint)]"
                 />
               </div>
 
               <div className="sm:col-span-1">
-                <label className="mb-1 block text-[10px] text-zinc-500">Qty</label>
+                <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                  Qty
+                </label>
                 <input
                   type="number"
                   min={1}
                   max={20}
                   value={npcQty}
                   onChange={(e) => setNpcQty(e.target.value)}
-                  className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-1.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="folio-pencil-box w-full rounded-[2px] px-1.5 py-1.5 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none tabular-nums"
                 />
               </div>
 
@@ -2311,7 +2336,7 @@ export function InitiativeTracker({
                   type="button"
                   disabled={!npcName.trim()}
                   onClick={() => handleAddMonster(false)}
-                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-1.5 text-xs font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)] hover:bg-[var(--folio-paper-inset)] disabled:opacity-40"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Add
@@ -2321,7 +2346,7 @@ export function InitiativeTracker({
                   disabled={!npcName.trim()}
                   onClick={() => handleAddMonster(true)}
                   title="Roll 1d20 + Mod for each added NPC/monster"
-                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-md bg-zinc-100 px-2 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-[2px] bg-[var(--folio-ink)] px-2 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90 disabled:opacity-40"
                 >
                   <Dices className="h-3.5 w-3.5" />
                   Roll
@@ -2341,30 +2366,30 @@ export function InitiativeTracker({
         }
       >
       <div
-        className={`rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 ${
+        className={`folio-page rounded-[2px] border border-[var(--folio-rule)] p-4 ${
           activeStatBlockTarget ? 'xl:col-span-7' : ''
         }`}
       >
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+        <div className="mb-3 flex items-center justify-between border-b border-[var(--folio-rule)] pb-2">
+          <h3 className="font-folio-display text-sm font-semibold tracking-tight text-[var(--folio-ink)]">
             Turn Order
           </h3>
-          <span className="font-mono text-[11px] text-zinc-500">
+          <span className="font-folio-mono text-[11px] text-[var(--folio-ink-muted)] tabular-nums">
             {combatants.length} combatant{combatants.length === 1 ? '' : 's'}
           </span>
         </div>
 
         {expiredNotice && (
-          <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-zinc-700 bg-zinc-900/80 px-3 py-2 text-xs text-zinc-200">
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-brass)] bg-[var(--folio-paper-inset)] px-3 py-2 text-xs text-[var(--folio-ink)]">
             <span className="inline-flex items-center gap-1.5">
-              <Clock className="h-3.5 w-3.5 text-zinc-400" />
+              <Clock className="h-3.5 w-3.5 text-[var(--folio-brass)]" />
               <span>{expiredNotice}</span>
             </span>
             <button
               type="button"
               onClick={() => setExpiredNotice(null)}
               aria-label="Dismiss expired timer notice"
-              className="rounded p-0.5 text-zinc-500 hover:text-zinc-200"
+              className="rounded-[2px] p-0.5 text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -2372,10 +2397,10 @@ export function InitiativeTracker({
         )}
 
         {combatants.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/50 p-8 text-center text-xs text-zinc-500">
+          <div className="rounded-[2px] border border-dashed border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] p-8 text-center text-xs text-[var(--folio-ink-muted)]">
             {canEdit ? (
               <>
-                No combatants yet. Click <strong className="text-zinc-300">Add Party</strong> or add
+                No combatants yet. Click <strong className="text-[var(--folio-ink)]">Add Party</strong> or add
                 monsters above to start tracking initiative.
               </>
             ) : (
@@ -2383,7 +2408,11 @@ export function InitiativeTracker({
             )}
           </div>
         ) : (
-          <div className="space-y-2">
+          <div
+            role="list"
+            aria-label="Initiative turn order"
+            className="divide-y divide-[var(--folio-rule)] overflow-hidden rounded-[2px] border border-[var(--folio-rule)]"
+          >
             {combatants.map((c, idx) => {
               const isActive = idx === activeIndex;
               const linkedRoster = resolveLinkedRoster(c);
@@ -2441,13 +2470,14 @@ export function InitiativeTracker({
               return (
                 <div
                   key={c.id}
-                  className={`rounded-lg border p-3 transition ${
+                  role="listitem"
+                  className={`p-3 transition ${
                     isActive
-                      ? 'border-zinc-300 bg-zinc-900/90'
+                      ? 'border-l-[3px] border-l-[var(--folio-accent)] bg-[var(--folio-accent-soft)]'
                       : c.hiddenFromPlayers
-                        ? 'border-dashed border-zinc-700 bg-zinc-950/45'
-                        : 'border-zinc-800/90 bg-zinc-950/70'
-                  } ${(isDown && !linkedRoster) || c.hiddenFromPlayers ? 'opacity-65' : ''}`}
+                        ? 'border-l-[3px] border-l-[var(--folio-rule-strong)] border-dashed bg-[var(--folio-paper-inset)]/70'
+                        : 'bg-[var(--folio-paper)]'
+                  } ${(isDown && !linkedRoster) || c.hiddenFromPlayers ? 'opacity-75' : ''}`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     {/* Left: Initiative score + Name + Type + AC */}
@@ -2479,25 +2509,25 @@ export function InitiativeTracker({
                                 e.currentTarget.blur();
                               }
                             }}
-                            className={`w-12 rounded-md border py-1 text-center font-mono text-sm font-semibold outline-none ${
+                            className={`w-12 rounded-[2px] border py-1 text-center font-folio-mono text-sm font-semibold tabular-nums outline-none ${
                               isActive
-                                ? 'border-zinc-400 bg-zinc-950 text-zinc-50'
-                                : 'border-zinc-800 bg-zinc-900 text-zinc-200 focus:border-zinc-500'
+                                ? 'border-[var(--folio-accent)] bg-[var(--folio-paper)] text-[var(--folio-ink)]'
+                                : 'folio-pencil-box text-[var(--folio-ink)]'
                             }`}
                           />
                         ) : (
                           <div
-                            className={`w-12 rounded-md border py-1 text-center font-mono text-sm font-semibold tabular-nums ${
+                            className={`w-12 rounded-[2px] border py-1 text-center font-folio-mono text-sm font-semibold tabular-nums ${
                               isActive
-                                ? 'border-zinc-400 bg-zinc-950 text-zinc-50'
-                                : 'border-zinc-800 bg-zinc-900 text-zinc-200'
+                                ? 'border-[var(--folio-accent)] bg-[var(--folio-accent)] text-[var(--folio-paper)]'
+                                : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
                             }`}
                           >
                             {c.initiative}
                           </div>
                         )}
                         {c.initModifier !== undefined && (
-                          <span className="mt-0.5 font-mono text-[9px] text-zinc-500">
+                          <span className="mt-0.5 font-folio-mono text-[9px] text-[var(--folio-ink-muted)] tabular-nums">
                             mod {formatSigned(c.initModifier)}
                           </span>
                         )}
@@ -2506,7 +2536,7 @@ export function InitiativeTracker({
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {isActive && (
-                            <span className="rounded bg-zinc-100 px-1.5 py-0.2 font-mono text-[9px] font-semibold uppercase tracking-wider text-zinc-950">
+                            <span className="rounded-[2px] bg-[var(--folio-accent)] px-1.5 py-0.5 font-folio-mono text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-paper)]">
                               Active
                             </span>
                           )}
@@ -2519,16 +2549,18 @@ export function InitiativeTracker({
                                   ? 'View 5etools Monster Stat Block'
                                   : 'View Shared Companion Stat Block'
                               }
-                              className={`inline-flex items-center gap-1.5 truncate text-left text-sm font-semibold transition hover:text-white ${
-                                isDown ? 'text-zinc-500 line-through' : 'text-zinc-100'
+                              className={`inline-flex items-center gap-1.5 truncate text-left text-sm font-semibold transition hover:underline ${
+                                isDown
+                                  ? 'text-[var(--folio-ink-faint)] line-through'
+                                  : 'text-[var(--folio-ink)]'
                               }`}
                             >
                               <span className="truncate">{displayName}</span>
                               <span
-                                className={`inline-flex items-center gap-0.5 rounded border px-1 py-0.2 font-mono text-[9px] font-medium not-italic no-underline ${
+                                className={`inline-flex items-center gap-0.5 rounded-[2px] border px-1 py-0.5 font-folio-mono text-[9px] font-medium not-italic no-underline ${
                                   isStatBlockSelected
-                                    ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
-                                    : 'border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500'
+                                    ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                                    : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)] hover:border-[var(--folio-ink)]'
                                 }`}
                               >
                                 <BookOpen className="h-2.5 w-2.5" />
@@ -2538,19 +2570,21 @@ export function InitiativeTracker({
                           ) : (
                             <span
                               className={`truncate text-sm font-semibold ${
-                                isDown ? 'text-zinc-500 line-through' : 'text-zinc-100'
+                                isDown
+                                  ? 'text-[var(--folio-ink-faint)] line-through'
+                                  : 'text-[var(--folio-ink)]'
                               }`}
                             >
                               {displayName}
                             </span>
                           )}
                           <span
-                            className={`rounded border px-1 font-mono text-[9px] uppercase ${
+                            className={`rounded-[2px] border px-1 font-folio-mono text-[9px] uppercase ${
                               combatantRole === 'companion'
-                                ? 'border-zinc-700 bg-zinc-900 text-zinc-300'
+                                ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
                                 : combatantRole === 'pc'
-                                  ? 'border-zinc-600 bg-zinc-800 text-zinc-200'
-                                  : 'border-zinc-800 bg-zinc-950 text-zinc-500'
+                                  ? 'border-[var(--folio-ink)] bg-[var(--folio-paper-inset)] font-medium text-[var(--folio-ink)]'
+                                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)]'
                             }`}
                           >
                             {combatantRole === 'companion'
@@ -2560,20 +2594,20 @@ export function InitiativeTracker({
                                 : 'NPC'}
                           </span>
                           {canEdit && c.hiddenFromPlayers && (
-                            <span className="inline-flex items-center gap-0.5 rounded border border-zinc-600 bg-zinc-900 px-1 font-mono text-[9px] uppercase text-zinc-300">
+                            <span className="inline-flex items-center gap-0.5 rounded-[2px] border border-dashed border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1 font-folio-mono text-[9px] italic uppercase text-[var(--folio-ink-muted)]">
                               <EyeOff className="h-2.5 w-2.5" />
                               Hidden
                             </span>
                           )}
                           {displayAc !== undefined && (
-                            <span className="rounded border border-zinc-800 bg-zinc-950 px-1.5 font-mono text-[10px] text-zinc-400">
+                            <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 font-folio-mono text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
                               AC {displayAc}
                             </span>
                           )}
                           {displayConc && (
                             <span
                               title={`Concentrating on ${displayConc} (synced from character sheet)`}
-                              className="rounded border border-zinc-600 bg-zinc-900 px-1.5 font-mono text-[10px] text-zinc-200"
+                              className="rounded-[2px] border border-[var(--folio-brass)] bg-[var(--folio-paper-inset)] px-1.5 font-folio-mono text-[10px] text-[var(--folio-ink)]"
                             >
                               Conc: {displayConc}
                             </span>
@@ -2584,7 +2618,7 @@ export function InitiativeTracker({
                           {conds.map((cond) => (
                             <span
                               key={cond}
-                              className="inline-flex h-6 items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 text-[11px] leading-none text-zinc-200"
+                              className="inline-flex h-6 items-center gap-1 rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-2 text-[11px] leading-none text-[var(--folio-accent)]"
                             >
                               {cond}
                               {canEdit && (
@@ -2595,7 +2629,7 @@ export function InitiativeTracker({
                                       conditions: conds.filter((x) => x !== cond),
                                     })
                                   }
-                                  className="inline-flex items-center text-zinc-500 hover:text-zinc-100"
+                                  className="inline-flex items-center text-[var(--folio-accent)] hover:opacity-75"
                                 >
                                   <X className="h-2.5 w-2.5" />
                                 </button>
@@ -2622,17 +2656,17 @@ export function InitiativeTracker({
                                   ? 'Concentrating (click to drop)'
                                   : 'Mark as concentrating'
                               }
-                              className={`inline-flex h-6 items-center rounded border px-2 font-mono text-[11px] font-medium leading-none transition ${
+                              className={`inline-flex h-6 items-center rounded-[2px] border px-2 font-folio-mono text-[11px] font-medium leading-none transition ${
                                 isRowConcentrating
-                                  ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
-                                  : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
+                                  ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                               }`}
                             >
                               Conc
                             </button>
                           ) : (
                             c.concentrating && !displayConc && (
-                              <span className="inline-flex h-6 items-center rounded border border-zinc-600 bg-zinc-900 px-2 font-mono text-[11px] leading-none text-zinc-200">
+                              <span className="inline-flex h-6 items-center rounded-[2px] border border-[var(--folio-brass)] bg-[var(--folio-paper-inset)] px-2 font-folio-mono text-[11px] leading-none text-[var(--folio-ink)]">
                                 Conc
                               </span>
                             )
@@ -2641,16 +2675,16 @@ export function InitiativeTracker({
                           {(c.tags ?? []).map((tag) => (
                             <span
                               key={tag.id}
-                              className={`inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] leading-none ${
+                              className={`inline-flex h-6 items-center gap-1 rounded-[2px] border px-2 text-[11px] leading-none ${
                                 tag.roundsRemaining === 0
-                                  ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                                  : 'border-zinc-700/90 bg-zinc-950 text-zinc-200'
+                                  ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
+                                  : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
                               }`}
                             >
-                              <Clock className="h-2.5 w-2.5 shrink-0 text-zinc-400" />
+                              <Clock className="h-2.5 w-2.5 shrink-0 opacity-75" />
                               <span>{tag.label}</span>
                               {tag.roundsRemaining !== null && (
-                                <span className="font-mono text-[10px] leading-none text-zinc-400">
+                                <span className="font-folio-mono text-[10px] leading-none opacity-75 tabular-nums">
                                   {tag.roundsRemaining}r
                                 </span>
                               )}
@@ -2659,7 +2693,7 @@ export function InitiativeTracker({
                                   type="button"
                                   aria-label={`Remove tag ${tag.label}`}
                                   onClick={() => handleRemoveCombatantTag(c.id, tag.id)}
-                                  className="inline-flex items-center text-zinc-500 hover:text-zinc-100"
+                                  className="inline-flex items-center opacity-70 hover:opacity-100"
                                 >
                                   <X className="h-2.5 w-2.5" />
                                 </button>
@@ -2679,10 +2713,10 @@ export function InitiativeTracker({
                                   setNewTagRounds('');
                                 }
                               }}
-                              className={`inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] leading-none transition ${
+                              className={`inline-flex h-6 items-center gap-1 rounded-[2px] border px-2 text-[11px] leading-none transition ${
                                 tagEditorForId === c.id
-                                  ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                                  : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
+                                  ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                               }`}
                             >
                               <Tag className="h-2.5 w-2.5 shrink-0" />
@@ -2705,10 +2739,10 @@ export function InitiativeTracker({
                                   ? 'Hidden from players (click to reveal)'
                                   : 'Hide this combatant from Player View'
                               }
-                              className={`inline-flex h-6 items-center gap-1 rounded border px-2 font-mono text-[11px] font-medium leading-none transition ${
+                              className={`inline-flex h-6 items-center gap-1 rounded-[2px] border px-2 font-folio-mono text-[11px] font-medium leading-none transition ${
                                 c.hiddenFromPlayers
-                                  ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                                  : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
+                                  ? 'border-dashed border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] italic text-[var(--folio-ink)]'
+                                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                               }`}
                             >
                               <EyeOff className="h-2.5 w-2.5 shrink-0" />
@@ -2740,10 +2774,10 @@ export function InitiativeTracker({
                                 }
                               }}
                               placeholder="Notes..."
-                              className="h-6 w-36 rounded border border-transparent bg-transparent px-1.5 text-xs leading-none text-zinc-400 outline-none hover:border-zinc-800 focus:border-zinc-700 focus:bg-zinc-950 focus:text-zinc-200"
+                              className="h-6 w-36 rounded-[2px] border border-transparent bg-transparent px-1.5 text-xs leading-none text-[var(--folio-ink-muted)] outline-none placeholder:text-[var(--folio-ink-faint)] hover:border-[var(--folio-rule)] focus:border-[var(--folio-rule-strong)] focus:bg-[var(--folio-paper)] focus:text-[var(--folio-ink)]"
                             />
                           ) : c.notes ? (
-                            <span className="inline-flex h-6 items-center text-xs leading-none text-zinc-400">
+                            <span className="inline-flex h-6 items-center text-xs leading-none text-[var(--folio-ink-muted)]">
                               {c.notes}
                             </span>
                           ) : null}
@@ -2754,9 +2788,9 @@ export function InitiativeTracker({
                     {/* Right: HP Controls & Remove */}
                     <div className="flex flex-wrap items-center gap-2">
                       {hasHp && (
-                        <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs">
-                          <span className="inline-flex items-center gap-0.5 font-mono text-xs text-zinc-200 tabular-nums">
-                            <span className="mr-0.5 text-zinc-400">HP</span>
+                        <div className="folio-pencil-box flex flex-wrap items-center gap-1.5 rounded-[2px] px-2 py-1 text-xs">
+                          <span className="inline-flex items-center gap-0.5 font-folio-mono text-xs text-[var(--folio-ink)] tabular-nums">
+                            <span className="mr-0.5 text-[var(--folio-ink-muted)]">HP</span>
                             {canEditRowHp ? (
                               isEditingDirectHp ? (
                                 <input
@@ -2786,7 +2820,7 @@ export function InitiativeTracker({
                                       e.currentTarget.blur();
                                     }
                                   }}
-                                  className="w-11 rounded border border-zinc-600 bg-zinc-900 px-1 py-0 text-center font-mono text-xs font-semibold text-zinc-50 outline-none"
+                                  className="w-11 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1 py-0 text-center font-folio-mono text-xs font-semibold text-[var(--folio-ink)] outline-none tabular-nums"
                                 />
                               ) : (
                                 <button
@@ -2798,15 +2832,15 @@ export function InitiativeTracker({
                                     }))
                                   }
                                   title="Click to directly edit current HP"
-                                  className="rounded px-0.5 font-semibold text-zinc-50 underline decoration-zinc-700 decoration-dotted underline-offset-2 transition hover:bg-zinc-900 hover:decoration-zinc-400"
+                                  className="rounded-[2px] px-0.5 font-semibold text-[var(--folio-ink)] underline decoration-[var(--folio-rule-strong)] decoration-dotted underline-offset-2 transition hover:bg-[var(--folio-paper)]"
                                 >
                                   {displayCurrentHp}
                                 </button>
                               )
                             ) : (
-                              <strong className="text-zinc-50">{displayCurrentHp}</strong>
+                              <strong className="text-[var(--folio-ink)]">{displayCurrentHp}</strong>
                             )}
-                            <span className="text-zinc-500">/{displayMaxHp}</span>
+                            <span className="text-[var(--folio-ink-muted)]">/{displayMaxHp}</span>
                           </span>
 
                           {/* Linked PC or Companion Temp HP Display / Inline Editor */}
@@ -2839,7 +2873,7 @@ export function InitiativeTracker({
                                   }
                                 }}
                                 placeholder="THP"
-                                className="w-11 rounded border border-zinc-600 bg-zinc-900 px-1 py-0 text-center font-mono text-[11px] text-zinc-100 outline-none"
+                                className="w-11 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1 py-0 text-center font-folio-mono text-[11px] text-[var(--folio-ink)] outline-none tabular-nums"
                               />
                             ) : displayTempHp > 0 ? (
                               canEditRowHp ? (
@@ -2852,12 +2886,12 @@ export function InitiativeTracker({
                                     }))
                                   }
                                   title="Click to edit Temporary HP"
-                                  className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] font-medium text-zinc-200 tabular-nums transition hover:border-zinc-500"
+                                  className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1.5 py-0.5 font-folio-mono text-[10px] font-medium text-[var(--folio-ink)] tabular-nums transition hover:border-[var(--folio-ink)]"
                                 >
                                   +{displayTempHp} THP
                                 </button>
                               ) : (
-                                <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-300 tabular-nums">
+                                <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-0.5 font-folio-mono text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
                                   +{displayTempHp} THP
                                 </span>
                               )
@@ -2871,7 +2905,7 @@ export function InitiativeTracker({
                                   }))
                                 }
                                 title="Set Temporary HP"
-                                className="rounded border border-zinc-800/80 bg-zinc-950 px-1 py-0.2 font-mono text-[9px] text-zinc-500 transition hover:border-zinc-600 hover:text-zinc-300"
+                                className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 py-0.5 font-folio-mono text-[9px] text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                               >
                                 +THP
                               </button>
@@ -2888,7 +2922,7 @@ export function InitiativeTracker({
                                   setHpDeltas((prev) => ({ ...prev, [c.id]: e.target.value }))
                                 }
                                 aria-label={`HP delta for ${linkedRoster ? linkedRoster.record.name : c.name}`}
-                                className="w-10 rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-center font-mono text-[11px] text-zinc-100 outline-none"
+                                className="w-10 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 py-0.5 text-center font-folio-mono text-[11px] text-[var(--folio-ink)] outline-none tabular-nums focus:border-[var(--folio-rule-strong)]"
                               />
                               <button
                                 type="button"
@@ -2898,7 +2932,7 @@ export function InitiativeTracker({
                                     ? 'Apply damage (absorbs Temp HP first; syncs live to character sheet)'
                                     : 'Apply damage'
                                 }
-                                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200 hover:border-zinc-500"
+                                className="rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--folio-accent)] hover:opacity-90"
                               >
                                 Dmg
                               </button>
@@ -2910,7 +2944,7 @@ export function InitiativeTracker({
                                     ? 'Apply healing (caps at Max HP, resets Death Saves from 0 HP; syncs live)'
                                     : 'Apply healing'
                                 }
-                                className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-950 hover:bg-white"
+                                className="rounded-[2px] bg-[var(--folio-ink)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--folio-paper)] hover:opacity-90"
                               >
                                 Heal
                               </button>
@@ -2927,7 +2961,7 @@ export function InitiativeTracker({
                               onClick={() => handleFullHealMonster(c)}
                               title={`Full heal ${displayName} (${displayMaxHp}/${displayMaxHp} HP)`}
                               aria-label={`Full heal ${displayName}`}
-                              className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-1 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+                              className="inline-flex items-center gap-0.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-1 text-[10px] font-medium text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                             >
                               <Heart className="h-2.5 w-2.5" />
                               Full
@@ -2939,7 +2973,7 @@ export function InitiativeTracker({
                               onClick={() => handleKoMonster(c)}
                               title={`KO ${displayName} (set to 0 HP)`}
                               aria-label={`KO ${displayName}`}
-                              className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-1 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+                              className="inline-flex items-center gap-0.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-1 text-[10px] font-medium text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-accent)] hover:text-[var(--folio-accent)]"
                             >
                               <Skull className="h-2.5 w-2.5" />
                               KO
@@ -2950,7 +2984,7 @@ export function InitiativeTracker({
                             onClick={() => handleDuplicateMonster(c)}
                             title={`Duplicate ${displayName} (fresh HP, same initiative)`}
                             aria-label={`Duplicate ${displayName}`}
-                            className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-500 transition hover:border-zinc-600 hover:text-zinc-100"
+                            className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-1 text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                           >
                             <Copy className="h-3.5 w-3.5" />
                           </button>
@@ -2962,7 +2996,7 @@ export function InitiativeTracker({
                           type="button"
                           onClick={() => handleRemoveCombatant(c.id)}
                           title={`Remove ${c.name} from initiative`}
-                          className="rounded p-1 text-zinc-600 transition hover:bg-zinc-800 hover:text-zinc-200"
+                          className="rounded-[2px] p-1 text-[var(--folio-ink-faint)] transition hover:bg-[var(--folio-accent-soft)] hover:text-[var(--folio-accent)]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -2975,13 +3009,13 @@ export function InitiativeTracker({
                     <div
                       role="status"
                       aria-label={`Concentration save reminder for ${displayName}`}
-                      className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-600 bg-zinc-900/90 px-2.5 py-1.5 text-xs"
+                      className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-2.5 py-1.5 text-xs"
                     >
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-semibold text-zinc-100">
+                        <span className="font-folio-mono font-semibold text-[var(--folio-accent)] tabular-nums">
                           Conc Save DC {concPrompt.dc}
                         </span>
-                        <span className="text-[11px] text-zinc-400">
+                        <span className="text-[11px] text-[var(--folio-ink-muted)]">
                           ({displayName} took {concPrompt.damage} dmg)
                         </span>
                       </div>
@@ -2989,14 +3023,14 @@ export function InitiativeTracker({
                         <button
                           type="button"
                           onClick={() => dismissConcPrompt(c.id)}
-                          className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+                          className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)]"
                         >
                           Pass
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDropConcentration(c)}
-                          className="rounded bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-950 transition hover:bg-white"
+                          className="rounded-[2px] bg-[var(--folio-accent)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-paper)] transition hover:opacity-90"
                         >
                           Drop Conc
                         </button>
@@ -3006,20 +3040,20 @@ export function InitiativeTracker({
 
                   {/* Real-Time Linked PC Death Saves Control (visible at 0 HP) */}
                   {linkedRoster && displayDeathSaves && displayCurrentHp <= 0 && (
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-2">
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--folio-rule)] pt-2">
                       <div className="flex flex-wrap items-center gap-3">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                          <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                             Death Saves
                           </span>
                           {linkedRoster.sheet.deathSaveMeta.badges.map((badge) => (
                             <span
                               key={badge.label}
                               title={badge.title}
-                              className={`rounded border bg-zinc-900 px-1 font-mono text-[9px] ${
+                              className={`rounded-[2px] border bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] ${
                                 badge.emphasis
-                                  ? 'border-zinc-500 text-zinc-100'
-                                  : 'border-zinc-600 text-zinc-200'
+                                  ? 'border-[var(--folio-ink)] text-[var(--folio-ink)]'
+                                  : 'border-[var(--folio-rule)] text-[var(--folio-ink-muted)]'
                               }`}
                             >
                               {badge.label}
@@ -3028,7 +3062,9 @@ export function InitiativeTracker({
                         </div>
 
                         <div className="flex items-center gap-1" title="Death Save Successes">
-                          <span className="font-mono text-[10px] text-zinc-500">S</span>
+                          <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                            S
+                          </span>
                           {[0, 1, 2].map((pipIdx) => {
                             const filled = pipIdx < displayDeathSaves.successes;
                             return (
@@ -3050,10 +3086,10 @@ export function InitiativeTracker({
                                   !canEditRowHp ? 'cursor-default' : 'cursor-pointer'
                                 } ${
                                   filled
-                                    ? 'border-zinc-100 bg-zinc-100'
+                                    ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)]'
                                     : canEditRowHp
-                                      ? 'border-zinc-600 bg-transparent hover:border-zinc-400'
-                                      : 'border-zinc-600 bg-transparent'
+                                      ? 'border-[var(--folio-rule-strong)] bg-transparent hover:border-[var(--folio-ink)]'
+                                      : 'border-[var(--folio-rule-strong)] bg-transparent'
                                 }`}
                               />
                             );
@@ -3061,7 +3097,9 @@ export function InitiativeTracker({
                         </div>
 
                         <div className="flex items-center gap-1" title="Death Save Failures">
-                          <span className="font-mono text-[10px] text-zinc-500">F</span>
+                          <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                            F
+                          </span>
                           {[0, 1, 2].map((pipIdx) => {
                             const filled = pipIdx < displayDeathSaves.failures;
                             return (
@@ -3083,10 +3121,10 @@ export function InitiativeTracker({
                                   !canEditRowHp ? 'cursor-default' : 'cursor-pointer'
                                 } ${
                                   filled
-                                    ? 'border-zinc-300 bg-zinc-500'
+                                    ? 'border-[var(--folio-accent)] bg-[var(--folio-accent)]'
                                     : canEditRowHp
-                                      ? 'border-zinc-700 bg-transparent hover:border-zinc-500'
-                                      : 'border-zinc-700 bg-transparent'
+                                      ? 'border-[var(--folio-rule-strong)] bg-transparent hover:border-[var(--folio-accent)]'
+                                      : 'border-[var(--folio-rule-strong)] bg-transparent'
                                 }`}
                               />
                             );
@@ -3094,12 +3132,12 @@ export function InitiativeTracker({
                         </div>
 
                         {displayDeathSaves.failures >= 3 ? (
-                          <span className="inline-flex items-center gap-1 rounded border border-zinc-400 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] font-semibold uppercase tracking-wider text-zinc-100">
+                          <span className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 py-0.5 font-folio-mono text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-accent)]">
                             <Skull className="h-2.5 w-2.5" />
                             Dead
                           </span>
                         ) : displayDeathSaves.successes >= 3 ? (
-                          <span className="rounded bg-zinc-100 px-1.5 py-0.2 font-mono text-[9px] font-semibold uppercase tracking-wider text-zinc-950">
+                          <span className="rounded-[2px] bg-[var(--folio-ink)] px-1.5 py-0.5 font-folio-mono text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-paper)]">
                             Stabilized
                           </span>
                         ) : null}
@@ -3117,7 +3155,7 @@ export function InitiativeTracker({
                               });
                             }}
                             title="Reset death saves"
-                            className="inline-flex items-center gap-1 text-[10px] text-zinc-500 transition hover:text-zinc-200"
+                            className="inline-flex items-center gap-1 text-[10px] text-[var(--folio-ink-muted)] transition hover:text-[var(--folio-ink)]"
                           >
                             <RotateCcw className="h-2.5 w-2.5" />
                             Reset
@@ -3128,9 +3166,9 @@ export function InitiativeTracker({
 
                   {/* Inline Condition / Buff Duration Tag Editor (DM & Co-DM only) */}
                   {canEdit && tagEditorForId === c.id && (
-                    <div className="mt-2.5 space-y-2 border-t border-zinc-800/80 pt-2.5">
+                    <div className="mt-2.5 space-y-2 border-t border-[var(--folio-rule)] pt-2.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[10px] uppercase tracking-wider text-zinc-500">
+                        <span className="text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                           Quick:
                         </span>
                         {QUICK_TAG_PRESETS.map((qp) => (
@@ -3141,7 +3179,7 @@ export function InitiativeTracker({
                               handleAddCombatantTag(c.id, qp.label, qp.roundsRemaining);
                               setTagEditorForId(null);
                             }}
-                            className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                            className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
                           >
                             {qp.label}
                             {qp.roundsRemaining !== null ? ` (${qp.roundsRemaining}r)` : ''}
@@ -3169,7 +3207,7 @@ export function InitiativeTracker({
                           value={newTagLabel}
                           onChange={(e) => setNewTagLabel(e.target.value)}
                           placeholder="Custom tag (e.g. Faerie Fire, Dodge...)"
-                          className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500 sm:min-w-[160px]"
+                          className="folio-pencil-box min-w-0 flex-1 rounded-[2px] px-2 py-1 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)] sm:min-w-[160px]"
                         />
                         <input
                           type="number"
@@ -3179,19 +3217,19 @@ export function InitiativeTracker({
                           onChange={(e) => setNewTagRounds(e.target.value)}
                           placeholder="Rounds (opt)"
                           aria-label="Duration in rounds"
-                          className="w-24 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                          className="folio-pencil-box w-24 rounded-[2px] px-2 py-1 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none tabular-nums placeholder:text-[var(--folio-ink-faint)]"
                         />
                         <button
                           type="submit"
                           disabled={!newTagLabel.trim()}
-                          className="rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                          className="rounded-[2px] bg-[var(--folio-ink)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-paper)] transition hover:opacity-90 disabled:opacity-40"
                         >
                           Add
                         </button>
                         <button
                           type="button"
                           onClick={() => setTagEditorForId(null)}
-                          className="rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-400 hover:text-zinc-200"
+                          className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[11px] text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]"
                         >
                           Cancel
                         </button>
@@ -3209,7 +3247,7 @@ export function InitiativeTracker({
         <div className="xl:col-span-5 xl:sticky xl:top-24">
           <Suspense
             fallback={
-              <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-6 text-center text-xs text-zinc-500">
+              <div className="folio-page rounded-[2px] border border-[var(--folio-rule)] p-6 text-center text-xs text-[var(--folio-ink-muted)]">
                 Loading stat block...
               </div>
             }
@@ -3234,16 +3272,16 @@ export function InitiativeTracker({
           aria-modal="true"
           aria-label="Add Companions to Initiative"
           onClick={() => setCompanionsModalOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-[2px] sm:p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--folio-backdrop)] p-2 backdrop-blur-[2px] sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-zinc-700/90 bg-zinc-950 shadow-2xl sm:max-w-md"
+            className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink)] shadow-2xl sm:max-w-md"
           >
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-800 px-4 py-3">
+            <div className="folio-rule-double flex shrink-0 items-center justify-between gap-2 px-4 py-3">
               <div className="flex items-center gap-2">
-                <UserPlus className="h-4 w-4 text-zinc-300" />
-                <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-zinc-100">
+                <UserPlus className="h-4 w-4 text-[var(--folio-ink-muted)]" />
+                <h3 className="font-folio-display text-sm font-semibold tracking-tight text-[var(--folio-ink)]">
                   Add Companions to Initiative
                 </h3>
               </div>
@@ -3251,14 +3289,14 @@ export function InitiativeTracker({
                 type="button"
                 onClick={() => setCompanionsModalOpen(false)}
                 aria-label="Close Add Companions modal"
-                className="rounded p-1 text-zinc-500 transition hover:bg-zinc-900 hover:text-zinc-200"
+                className="rounded-[2px] p-1 text-[var(--folio-ink-muted)] transition hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 bg-zinc-900/40 px-4 py-2">
-              <span className="font-mono text-[10px] text-zinc-400">
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-4 py-2">
+              <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
                 {selectedCompanionIds.size} of {campaignCompanions.length} selected · auto-rolls 1d20 + DEX
               </span>
               <div className="flex items-center gap-1.5">
@@ -3267,21 +3305,21 @@ export function InitiativeTracker({
                   onClick={() =>
                     setSelectedCompanionIds(new Set(campaignCompanions.map((c) => c.id)))
                   }
-                  className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                  className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
                 >
                   All
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedCompanionIds(new Set())}
-                  className="rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+                  className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                 >
                   None
                 </button>
               </div>
             </div>
 
-            <div className="max-h-72 divide-y divide-zinc-800/60 overflow-y-auto">
+            <div className="max-h-72 min-h-0 flex-1 divide-y divide-[var(--folio-rule)] overflow-y-auto">
               {campaignCompanions.map((comp) => {
                 const checked = selectedCompanionIds.has(comp.id);
                 const inInit = companionInInitiativeSet.has(comp.id);
@@ -3289,7 +3327,9 @@ export function InitiativeTracker({
                   <label
                     key={comp.id}
                     className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-xs transition ${
-                      checked ? 'bg-zinc-900/70 text-zinc-50' : 'text-zinc-400 hover:bg-zinc-900/35'
+                      checked
+                        ? 'bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
+                        : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)]/50'
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -3297,23 +3337,25 @@ export function InitiativeTracker({
                         type="checkbox"
                         checked={checked}
                         onChange={() => handleToggleCompanionSelection(comp.id)}
-                        className="h-3.5 w-3.5 shrink-0 rounded border-zinc-700 bg-zinc-950 accent-zinc-100"
+                        className="h-3.5 w-3.5 shrink-0 accent-[var(--folio-ink)]"
                       />
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        <span className="truncate font-medium text-zinc-100">{comp.name}</span>
+                        <span className="truncate font-medium text-[var(--folio-ink)]">
+                          {comp.name}
+                        </span>
                         {inInit && (
-                          <span className="rounded border border-zinc-800 bg-zinc-950 px-1 py-0.2 font-mono text-[9px] text-zinc-500">
+                          <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 py-0.5 font-folio-mono text-[9px] text-[var(--folio-ink-muted)]">
                             In Initiative
                           </span>
                         )}
                         {!comp.visibleToPlayers && (
-                          <span className="rounded border border-zinc-800 bg-zinc-950 px-1 py-0.2 font-mono text-[9px] uppercase text-zinc-500">
+                          <span className="rounded-[2px] border border-dashed border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1 py-0.5 font-folio-mono text-[9px] italic uppercase text-[var(--folio-ink-muted)]">
                             Hidden
                           </span>
                         )}
                       </div>
                     </div>
-                    <span className="shrink-0 font-mono text-[10px] text-zinc-400 tabular-nums">
+                    <span className="shrink-0 font-folio-mono text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
                       AC {comp.ac} · HP {comp.currentHp}/{comp.maxHp}
                       {comp.tempHp > 0 ? ` (+${comp.tempHp})` : ''}
                     </span>
@@ -3322,11 +3364,11 @@ export function InitiativeTracker({
               })}
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-zinc-800 bg-zinc-900/30 px-4 py-3">
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-4 py-3">
               <button
                 type="button"
                 onClick={() => setCompanionsModalOpen(false)}
-                className="rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3 py-1.5 text-xs font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
               >
                 Cancel
               </button>
@@ -3334,7 +3376,7 @@ export function InitiativeTracker({
                 type="button"
                 disabled={selectedCompanionIds.size === 0}
                 onClick={handleAddSelectedCompanions}
-                className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-3 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Plus className="h-3.5 w-3.5" />
                 Add Selected ({selectedCompanionIds.size})

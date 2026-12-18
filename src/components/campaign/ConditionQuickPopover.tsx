@@ -43,10 +43,10 @@ export const ConditionQuickPopover = memo(function ConditionQuickPopover({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={`Toggle conditions for ${combatantName}`}
-        className={`inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] leading-none transition ${
+        className={`inline-flex h-6 items-center gap-1 rounded-[2px] border px-2 text-[11px] leading-none transition ${
           open
-            ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-            : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
+            ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+            : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
         }`}
       >
         <Plus className="h-2.5 w-2.5 shrink-0" />
@@ -57,14 +57,14 @@ export const ConditionQuickPopover = memo(function ConditionQuickPopover({
         <div
           role="dialog"
           aria-label={`Conditions for ${combatantName}`}
-          className="absolute left-0 top-full z-40 mt-1.5 w-[min(15rem,calc(100vw-2rem))] rounded-lg border border-zinc-700 bg-zinc-950 p-2 shadow-2xl"
+          className="absolute left-0 top-full z-40 mt-1.5 w-[min(15rem,calc(100vw-2rem))] rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-2 text-[var(--folio-ink)] shadow-2xl"
         >
-          <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+          <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
             <span>Core Conditions</span>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="text-[10px] font-normal normal-case text-zinc-500 hover:text-zinc-200"
+              className="text-[10px] font-normal normal-case text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]"
             >
               Done
             </button>
@@ -78,10 +78,10 @@ export const ConditionQuickPopover = memo(function ConditionQuickPopover({
                   type="button"
                   aria-pressed={isActive}
                   onClick={() => onToggleCondition(cond)}
-                  className={`flex items-center justify-between rounded border px-2 py-1 text-left text-[11px] transition ${
+                  className={`flex items-center justify-between rounded-[2px] border px-2 py-1 text-left text-[11px] transition ${
                     isActive
-                      ? 'border-zinc-300 bg-zinc-100 font-medium text-zinc-950'
-                      : 'border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                      ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] font-medium text-[var(--folio-paper)]'
+                      : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)] hover:bg-[var(--folio-paper-inset)]'
                   }`}
                 >
                   <span className="truncate">{cond}</span>

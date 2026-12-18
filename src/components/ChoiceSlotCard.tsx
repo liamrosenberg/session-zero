@@ -118,13 +118,13 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
     };
 
     return (
-      <div className="rounded-lg border border-zinc-800/90 bg-zinc-950/60 p-3.5">
+      <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3.5">
         <div className="mb-3 flex items-center justify-between gap-2">
           <div>
-            <h4 className="text-xs font-semibold text-zinc-100">{slot.title}</h4>
-            <p className="text-[11px] text-zinc-500">{slot.sourceLabel}</p>
+            <h4 className="text-xs font-semibold text-[var(--folio-ink)]">{slot.title}</h4>
+            <p className="text-[11px] italic text-[var(--folio-ink-muted)]">{slot.sourceLabel}</p>
           </div>
-          <div className="flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5 text-[11px]">
+          <div className="inline-flex overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[11px]">
             <button
               type="button"
               onClick={() =>
@@ -134,10 +134,10 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                   plusOne: current.plusOne ?? allowed[1],
                 })
               }
-              className={`rounded px-2 py-0.5 font-medium transition ${
+              className={`px-2 py-0.5 font-medium transition-colors ${
                 current.mode === '+2/+1'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                  : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
               }`}
             >
               +2 / +1
@@ -153,10 +153,10 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                       : allowed.slice(0, 3),
                 })
               }
-              className={`rounded px-2 py-0.5 font-medium transition ${
+              className={`border-l border-[var(--folio-rule)] px-2 py-0.5 font-medium transition-colors ${
                 current.mode === '+1/+1/+1'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                  : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
               }`}
             >
               +1 × 3
@@ -167,7 +167,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
         {current.mode === '+2/+1' ? (
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+              <label className="font-folio-mono mb-1 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 +2 Bonus
               </label>
               <select
@@ -184,7 +184,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                     plusOne: nextOne,
                   });
                 }}
-                className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                className="folio-pencil-box w-full bg-[var(--folio-paper)] px-2.5 py-1.5 text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
               >
                 {allowed.map((ab) => (
                   <option key={ab} value={ab}>
@@ -194,7 +194,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+              <label className="font-folio-mono mb-1 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 +1 Bonus
               </label>
               <select
@@ -206,7 +206,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                     plusOne: e.target.value as AbilityKey,
                   })
                 }
-                className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                className="folio-pencil-box w-full bg-[var(--folio-paper)] px-2.5 py-1.5 text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
               >
                 {allowed
                   .filter((ab) => ab !== current.plusTwo)
@@ -227,10 +227,10 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                   key={ab}
                   type="button"
                   onClick={() => toggleThreeOne(ab)}
-                  className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                  className={`rounded-[2px] border px-2.5 py-1 text-xs font-medium transition-colors ${
                     active
-                      ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                      : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600'
+                      ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                      : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                   }`}
                 >
                   {ABILITY_SHORT[ab]} +1
@@ -300,13 +300,13 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
     );
 
     return (
-      <div className="rounded-lg border border-zinc-800/90 bg-zinc-950/60 p-3.5">
+      <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3.5">
         <div className="mb-3 flex items-center justify-between gap-2">
           <div>
-            <h4 className="text-xs font-semibold text-zinc-100">{slot.title}</h4>
-            <p className="text-[11px] text-zinc-500">{slot.sourceLabel}</p>
+            <h4 className="text-xs font-semibold text-[var(--folio-ink)]">{slot.title}</h4>
+            <p className="text-[11px] italic text-[var(--folio-ink-muted)]">{slot.sourceLabel}</p>
           </div>
-          <div className="flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5 text-[11px]">
+          <div className="inline-flex overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[11px]">
             <button
               type="button"
               onClick={() =>
@@ -315,10 +315,10 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                   asiIncreases: asiVal.asiIncreases ?? {},
                 })
               }
-              className={`rounded px-2 py-0.5 font-medium transition ${
+              className={`px-2 py-0.5 font-medium transition-colors ${
                 asiVal.mode === 'asi'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                  : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
               }`}
             >
               +2 Ability
@@ -332,10 +332,10 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                   featAbilityBonus: asiVal.featAbilityBonus,
                 })
               }
-              className={`rounded px-2 py-0.5 font-medium transition ${
+              className={`border-l border-[var(--folio-rule)] px-2 py-0.5 font-medium transition-colors ${
                 asiVal.mode === 'feat'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-200'
+                  ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                  : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
               }`}
             >
               Feat
@@ -345,9 +345,11 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
 
         {asiVal.mode === 'asi' ? (
           <div>
-            <div className="mb-2 flex items-center justify-between text-[11px] text-zinc-500">
+            <div className="mb-2 flex items-center justify-between text-[11px] text-[var(--folio-ink-muted)]">
               <span>Distribute 2 points</span>
-              <span className="font-mono text-zinc-200">{spentPoints} / 2</span>
+              <span className="font-folio-mono font-semibold text-[var(--folio-ink)]">
+                {spentPoints} / 2
+              </span>
             </div>
             <div className="grid grid-cols-3 gap-1.5">
               {ABILITY_ORDER.map((ab) => {
@@ -371,25 +373,23 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                         ? `${ABILITY_LABELS[ab]} is maxed at ${natural} (cap ${cap})`
                         : `${ABILITY_LABELS[ab]}: ${natural} / ${cap}`
                     }
-                    className={`flex items-center justify-between rounded-md border px-2 py-1 text-xs ${
+                    className={`flex items-center justify-between rounded-[2px] border px-2 py-1 text-xs ${
                       val > 0
-                        ? 'border-zinc-500 bg-zinc-900 text-zinc-100'
+                        ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink)]'
                         : cappedWithNoAlloc
-                          ? 'border-zinc-900 bg-zinc-950/60 text-zinc-600'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+                          ? 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] opacity-60'
+                          : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)]'
                     }`}
                   >
                     <div className="flex items-center gap-1">
-                      <span className="font-medium">{ABILITY_SHORT[ab]}</span>
-                      <span
-                        className={`font-mono text-[10px] ${
-                          atCap ? 'text-zinc-500' : 'text-zinc-500/80'
-                        }`}
-                      >
+                      <span className="font-medium text-[var(--folio-ink)]">
+                        {ABILITY_SHORT[ab]}
+                      </span>
+                      <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                         {natural}
                       </span>
                       {atCap && (
-                        <span className="rounded border border-zinc-800 bg-zinc-900 px-1 font-mono text-[8px] uppercase text-zinc-500">
+                        <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] px-1 text-[8px] uppercase text-[var(--folio-ink-faint)]">
                           Max
                         </span>
                       )}
@@ -400,18 +400,20 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                         disabled={val <= 0}
                         aria-label={`Decrease ${ABILITY_LABELS[ab]}`}
                         onClick={() => adjustAsi(ab, -1)}
-                        className="h-4 w-4 rounded bg-zinc-800 text-[11px] leading-none text-zinc-200 hover:bg-zinc-700 disabled:opacity-30"
+                        className="h-4 w-4 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[11px] leading-none text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)] disabled:opacity-30"
                       >
                         −
                       </button>
-                      <span className="w-4 text-center font-mono text-[11px]">+{val}</span>
+                      <span className="font-folio-mono w-4 text-center text-[11px] font-semibold text-[var(--folio-ink)]">
+                        +{val}
+                      </span>
                       <button
                         type="button"
                         disabled={plusDisabled}
                         title={plusTitle}
                         aria-label={`Increase ${ABILITY_LABELS[ab]}`}
                         onClick={() => adjustAsi(ab, 1)}
-                        className="h-4 w-4 rounded bg-zinc-800 text-[11px] leading-none text-zinc-200 hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-30"
+                        className="h-4 w-4 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[11px] leading-none text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)] disabled:cursor-not-allowed disabled:opacity-30"
                       >
                         +
                       </button>
@@ -425,13 +427,13 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
           <div className="space-y-2">
             {slot.options.length > 10 && (
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--folio-ink-faint)]" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Filter feats..."
-                  className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="folio-pencil-box w-full bg-[var(--folio-paper)] py-1.5 pl-8 pr-2.5 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none focus:border-[var(--folio-ink)]"
                 />
               </div>
             )}
@@ -447,7 +449,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                   featAbilityBonus: firstChoose,
                 });
               }}
-              className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+              className="folio-pencil-box w-full bg-[var(--folio-paper)] px-2.5 py-1.5 text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
             >
               <option value="">Select a feat...</option>
               {filteredFeats.map((opt) => {
@@ -462,8 +464,8 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
             </select>
 
             {selectedFeatOutsideFilter && selectedFeat && (
-              <div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
-                <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] uppercase text-zinc-300">
+              <div className="flex items-center gap-1.5 text-[10px] text-[var(--folio-ink-muted)]">
+                <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 text-[9px] uppercase text-[var(--folio-ink)]">
                   Outside Filter
                 </span>
                 <span>
@@ -473,8 +475,8 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
             )}
 
             {chooseBonusSpec && (
-              <div className="flex items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5">
-                <span className="text-[11px] text-zinc-400">
+              <div className="flex items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1.5">
+                <span className="text-[11px] text-[var(--folio-ink-muted)]">
                   +{chooseBonusSpec.amount} Ability Bonus
                 </span>
                 <select
@@ -486,7 +488,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                       featAbilityBonus: e.target.value as AbilityKey,
                     })
                   }
-                  className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-xs text-zinc-100"
+                  className="folio-pencil-box px-2 py-0.5 text-xs text-[var(--folio-ink)] outline-none"
                 >
                   {chooseBonusSpec.from.map((ab) => {
                     const isSelected = (asiVal.featAbilityBonus ?? chooseBonusSpec.from[0]) === ab;
@@ -505,7 +507,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
             )}
 
             {selectedFeat && (
-              <p className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5 text-[11px] leading-relaxed text-zinc-400">
+              <p className="border-l-2 border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2.5 py-2 text-[11px] leading-relaxed text-[var(--folio-ink-muted)]">
                 {selectedFeat.description}
               </p>
             )}
@@ -529,7 +531,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
     const visibleOptions = pickerVisibleOptions;
 
     return (
-      <div className="rounded-lg border border-zinc-800/90 bg-zinc-950/60 p-3">
+      <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3">
         <button
           type="button"
           onClick={() => setPickerOpen((v) => !v)}
@@ -537,20 +539,20 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
         >
           <div className="flex items-center gap-1.5">
             {pickerOpen ? (
-              <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
+              <ChevronDown className="h-3.5 w-3.5 text-[var(--folio-ink-faint)]" />
             ) : (
-              <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
+              <ChevronRight className="h-3.5 w-3.5 text-[var(--folio-ink-faint)]" />
             )}
             <div>
-              <h4 className="text-xs font-semibold text-zinc-100">{slot.title}</h4>
-              <p className="text-[11px] text-zinc-500">{slot.sourceLabel}</p>
+              <h4 className="text-xs font-semibold text-[var(--folio-ink)]">{slot.title}</h4>
+              <p className="text-[11px] italic text-[var(--folio-ink-muted)]">{slot.sourceLabel}</p>
             </div>
           </div>
           <span
-            className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${
+            className={`font-folio-mono rounded-[2px] border px-1.5 py-0.5 text-[11px] ${
               isComplete
-                ? 'border-zinc-800 bg-zinc-900 text-zinc-400'
-                : 'border-zinc-700 bg-zinc-950 text-zinc-100'
+                ? 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)]'
+                : 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] font-semibold text-[var(--folio-accent)]'
             }`}
           >
             {validSelectedCount}/{slot.maxSelections}
@@ -559,7 +561,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
 
         {/* Optional reminder note (e.g. Arcane Trickster schools, 2024 Magical Secrets) */}
         {slot.meta?.reminderNote && (
-          <p className="mt-2 rounded border border-zinc-800/80 bg-zinc-900/50 px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-400">
+          <p className="mt-2 border-l-2 border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2.5 py-1.5 text-[11px] italic leading-relaxed text-[var(--folio-ink-muted)]">
             {slot.meta.reminderNote}
           </p>
         )}
@@ -574,22 +576,22 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                 <span
                   key={opt.id}
                   title={unmetPrereq ? `Prerequisite not met: ${opt.disabledReason}` : opt.description}
-                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
+                  className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[11px] ${
                     unmetPrereq
-                      ? 'border-zinc-500 bg-zinc-900/90 text-zinc-200'
-                      : 'border-zinc-700 bg-zinc-900 text-zinc-200'
+                      ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
+                      : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] font-medium text-[var(--folio-ink)]'
                   }`}
                 >
                   <span>{opt.label}</span>
                   {unmetPrereq && (
-                    <span className="rounded border border-zinc-500 bg-zinc-950 px-1 font-mono text-[8px] text-zinc-200">
+                    <span className="font-folio-mono rounded-[2px] border border-[var(--folio-accent)] px-1 text-[8px]">
                       Unmet: {opt.disabledReason}
                     </span>
                   )}
                   {offFilter && (
                     <span
                       title="Outside active sourcebook filter"
-                      className="rounded border border-zinc-600 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400"
+                      className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] px-1 text-[8px] uppercase text-[var(--folio-ink-muted)]"
                     >
                       Off-Filter
                     </span>
@@ -597,7 +599,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                   <button
                     type="button"
                     onClick={() => onToggleSelection(slot.id, opt.id, slot.maxSelections)}
-                    className="text-zinc-500 hover:text-zinc-100"
+                    className="text-[var(--folio-ink-faint)] hover:text-[var(--folio-accent)]"
                     aria-label={`Remove ${opt.label}`}
                   >
                     <X className="h-3 w-3" />
@@ -621,15 +623,15 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                 ? state.choices.bonusFeatAbility
                 : chooseSpec.from[0];
             return (
-              <div className="mt-2 flex items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5">
-                <span className="text-[11px] text-zinc-400">
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1.5">
+                <span className="text-[11px] text-[var(--folio-ink-muted)]">
                   +{chooseSpec.amount} Ability Bonus ({selectedBonusFeat?.name})
                 </span>
                 <select
                   aria-label="Bonus feat ability increase"
                   value={currentAb}
                   onChange={(e) => onUpdateBonusFeatAbility(e.target.value as AbilityKey)}
-                  className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-xs text-zinc-100"
+                  className="folio-pencil-box px-2 py-0.5 text-xs text-[var(--folio-ink)] outline-none"
                 >
                   {chooseSpec.from.map((ab) => (
                     <option key={ab} value={ab}>
@@ -643,21 +645,21 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
 
         {/* Collapsible searchable picker */}
         {pickerOpen && (
-          <div className="mt-2.5 space-y-2 border-t border-zinc-800/70 pt-2.5">
+          <div className="mt-2.5 space-y-2 border-t border-[var(--folio-rule)] pt-2.5">
             {slot.options.length > 8 && (
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--folio-ink-faint)]" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={`Search ${slot.title.toLowerCase()}...`}
-                  className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="folio-pencil-box w-full bg-[var(--folio-paper)] py-1.5 pl-8 pr-2.5 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none focus:border-[var(--folio-ink)]"
                 />
               </div>
             )}
 
-            <div className="max-h-60 divide-y divide-zinc-800/50 overflow-y-auto pr-1">
+            <div className="max-h-60 divide-y divide-[var(--folio-rule)] overflow-y-auto pr-1">
               {visibleOptions.map((opt) => {
                 const selected = selectedIds.includes(opt.id);
                 const offFilter = !isOptionInFilter(opt.id, opt.source);
@@ -673,8 +675,8 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                 return (
                   <div
                     key={opt.id}
-                    className={`py-2 transition ${
-                      isOptionDisabled ? '' : 'hover:bg-zinc-900/50'
+                    className={`py-2 transition-colors ${
+                      isOptionDisabled ? '' : 'hover:bg-[var(--folio-paper)]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -684,39 +686,39 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                         title={opt.disabledReason}
                         onClick={() => onToggleSelection(slot.id, opt.id, slot.maxSelections)}
                         className={`min-w-0 flex-1 text-left ${
-                          isOptionDisabled ? 'cursor-not-allowed opacity-40' : ''
+                          isOptionDisabled ? 'cursor-not-allowed opacity-45' : ''
                         }`}
                       >
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
                             className={`text-xs ${
                               selected
-                                ? 'font-semibold text-zinc-100'
+                                ? 'font-semibold text-[var(--folio-ink)]'
                                 : opt.disabled
-                                  ? 'text-zinc-500 line-through'
-                                  : 'text-zinc-300'
+                                  ? 'text-[var(--folio-ink-faint)] line-through'
+                                  : 'text-[var(--folio-ink)]'
                             }`}
                           >
                             {opt.label}
                           </span>
                           {opt.subtitle && (
-                            <span className="truncate text-[10px] text-zinc-500">
+                            <span className="truncate text-[10px] italic text-[var(--folio-ink-muted)]">
                               {opt.subtitle}
                             </span>
                           )}
                           {opt.disabled && opt.disabledReason && (
                             <span
-                              className={`rounded border px-1 font-mono text-[8px] ${
+                              className={`font-folio-mono rounded-[2px] border px-1 text-[8px] ${
                                 selected
-                                  ? 'border-zinc-500 bg-zinc-900 text-zinc-200'
-                                  : 'border-zinc-800 bg-zinc-950 text-zinc-500'
+                                  ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
+                                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)]'
                               }`}
                             >
                               {selected ? `Unmet: ${opt.disabledReason}` : opt.disabledReason}
                             </span>
                           )}
                           {offFilter && (
-                            <span className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400">
+                            <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] px-1 text-[8px] uppercase text-[var(--folio-ink-muted)]">
                               Off-Filter
                             </span>
                           )}
@@ -737,7 +739,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                                 ? `Collapse description for ${opt.label}`
                                 : `Expand description for ${opt.label}`
                             }
-                            className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                            className="inline-flex items-center gap-0.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                           >
                             <span>{isExpanded ? 'Less' : 'More'}</span>
                             {isExpanded ? (
@@ -753,10 +755,10 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                           title={opt.disabledReason}
                           aria-label={`${selected ? 'Deselect' : 'Select'} ${opt.label}`}
                           onClick={() => onToggleSelection(slot.id, opt.id, slot.maxSelections)}
-                          className={`flex h-4 w-4 items-center justify-center rounded border transition ${
+                          className={`flex h-4 w-4 items-center justify-center rounded-[2px] border transition-colors ${
                             selected
-                              ? 'border-zinc-100 bg-zinc-100 text-zinc-950'
-                              : 'border-zinc-700 bg-zinc-950 hover:border-zinc-500'
+                              ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                              : 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] hover:bg-[var(--folio-paper-inset)]'
                           } ${isOptionDisabled ? 'cursor-not-allowed opacity-40' : ''}`}
                         >
                           {selected && <Check className="h-3 w-3" />}
@@ -773,8 +775,8 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                         }}
                         className={`mt-1 text-[11px] ${
                           isExpanded
-                            ? 'whitespace-pre-line rounded-md border border-zinc-800/80 bg-zinc-900/50 p-2 leading-relaxed text-zinc-300'
-                            : `line-clamp-1 text-zinc-500 ${isOptionDisabled ? 'opacity-40' : 'cursor-pointer'}`
+                            ? 'whitespace-pre-line border-l-2 border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] p-2 leading-relaxed text-[var(--folio-ink)]'
+                            : `line-clamp-1 text-[var(--folio-ink-muted)] ${isOptionDisabled ? 'opacity-40' : 'cursor-pointer'}`
                         }`}
                       >
                         {opt.description}
@@ -814,14 +816,14 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
           disabled={disabled}
           title={opt.disabledReason}
           onClick={() => onToggleSelection(slot.id, opt.id, slot.maxSelections)}
-          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition ${
+          className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-1 text-xs font-medium transition-colors ${
             selected
-              ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+              ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
               : opt.disabled
-                ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-600 line-through'
+                ? 'cursor-not-allowed border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] line-through opacity-50'
                 : maxedOut
-                  ? 'cursor-not-allowed border-zinc-800/70 bg-zinc-950 text-zinc-600'
-                  : 'border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                  ? 'cursor-not-allowed border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] opacity-55'
+                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)]'
           }`}
         >
           {selected && <Check className="h-3 w-3" />}
@@ -831,17 +833,17 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
     };
 
     return (
-      <div className="rounded-lg border border-zinc-800/90 bg-zinc-950/60 p-3.5">
+      <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3.5">
         <div className="mb-2.5 flex items-center justify-between gap-2">
           <div>
-            <h4 className="text-xs font-semibold text-zinc-100">{slot.title}</h4>
-            <p className="text-[11px] text-zinc-500">{slot.sourceLabel}</p>
+            <h4 className="text-xs font-semibold text-[var(--folio-ink)]">{slot.title}</h4>
+            <p className="text-[11px] italic text-[var(--folio-ink-muted)]">{slot.sourceLabel}</p>
           </div>
           <span
-            className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${
+            className={`font-folio-mono rounded-[2px] border px-1.5 py-0.5 text-[11px] ${
               isComplete
-                ? 'border-zinc-800 bg-zinc-900 text-zinc-400'
-                : 'border-zinc-700 bg-zinc-950 text-zinc-100'
+                ? 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)]'
+                : 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] font-semibold text-[var(--folio-accent)]'
             }`}
           >
             {validSelectedCount}/{slot.maxSelections}
@@ -849,7 +851,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
         </div>
 
         {slot.meta?.reminderNote && (
-          <p className="mb-2.5 rounded border border-zinc-800/80 bg-zinc-900/50 px-2.5 py-1.5 text-[11px] leading-relaxed text-zinc-400">
+          <p className="mb-2.5 border-l-2 border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2.5 py-1.5 text-[11px] italic leading-relaxed text-[var(--folio-ink-muted)]">
             {slot.meta.reminderNote}
           </p>
         )}
@@ -857,7 +859,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
         <div className="space-y-2.5">
           {standardOptions.length > 0 && (
             <div>
-              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+              <div className="font-folio-mono mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Standard
               </div>
               <div className="flex flex-wrap gap-1.5">{standardOptions.map(renderChip)}</div>
@@ -865,12 +867,12 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
           )}
 
           {secondaryOptions.length > 0 && (
-            <div className={standardOptions.length > 0 ? 'border-t border-zinc-800/70 pt-2' : ''}>
+            <div className={standardOptions.length > 0 ? 'border-t border-[var(--folio-rule)] pt-2' : ''}>
               {slot.meta?.secondaryGroupCollapsible && !hasSelectedSecondary ? (
                 <button
                   type="button"
                   onClick={() => setShowSecondaryLanguages((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500 transition hover:text-zinc-300"
+                  className="font-folio-mono inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)] transition-colors hover:text-[var(--folio-ink)]"
                 >
                   {secondaryVisible ? (
                     <ChevronDown className="h-3 w-3" />
@@ -882,7 +884,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                   </span>
                 </button>
               ) : (
-                <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                <div className="font-folio-mono mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                   {secondaryLabel}
                 </div>
               )}
@@ -901,17 +903,17 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
 
   // 4. Compact Chip Picker for Skills, Expertise, Species Ability Bonuses
   return (
-    <div className="rounded-lg border border-zinc-800/90 bg-zinc-950/60 p-3.5">
+    <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3.5">
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <div>
-          <h4 className="text-xs font-semibold text-zinc-100">{slot.title}</h4>
-          <p className="text-[11px] text-zinc-500">{slot.sourceLabel}</p>
+          <h4 className="text-xs font-semibold text-[var(--folio-ink)]">{slot.title}</h4>
+          <p className="text-[11px] italic text-[var(--folio-ink-muted)]">{slot.sourceLabel}</p>
         </div>
         <span
-          className={`rounded border px-1.5 py-0.5 font-mono text-[11px] ${
+          className={`font-folio-mono rounded-[2px] border px-1.5 py-0.5 text-[11px] ${
             isComplete
-              ? 'border-zinc-800 bg-zinc-900 text-zinc-400'
-              : 'border-zinc-700 bg-zinc-950 text-zinc-100'
+              ? 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)]'
+              : 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] font-semibold text-[var(--folio-accent)]'
           }`}
         >
           {validSelectedCount}/{slot.maxSelections}
@@ -919,7 +921,7 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
       </div>
 
       {slot.options.length === 0 ? (
-        <p className="text-[11px] text-zinc-500">
+        <p className="text-[11px] italic text-[var(--folio-ink-muted)]">
           {slot.meta?.reminderNote ??
             (slot.kind === 'expertise'
               ? 'Select skill proficiencies first to unlock Expertise.'
@@ -939,22 +941,22 @@ export const ChoiceSlotCard = memo(function ChoiceSlotCard({
                 disabled={disabled}
                 title={opt.disabledReason}
                 onClick={() => onToggleSelection(slot.id, opt.id, slot.maxSelections)}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-1 text-xs font-medium transition-colors ${
                   selected
-                    ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                    ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                     : opt.disabled
-                      ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-600 line-through'
+                      ? 'cursor-not-allowed border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] line-through opacity-50'
                       : maxedOut
-                        ? 'cursor-not-allowed border-zinc-800/70 bg-zinc-950 text-zinc-600'
-                        : 'border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                        ? 'cursor-not-allowed border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-faint)] opacity-55'
+                        : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)]'
                 }`}
               >
                 {selected && <Check className="h-3 w-3" />}
                 <span>{opt.label}</span>
                 {opt.subtitle && (
                   <span
-                    className={`font-mono text-[10px] ${
-                      selected ? 'text-zinc-700' : 'text-zinc-500'
+                    className={`font-folio-mono text-[10px] ${
+                      selected ? 'opacity-75' : 'text-[var(--folio-ink-muted)]'
                     }`}
                   >
                     {opt.subtitle}

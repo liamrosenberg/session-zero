@@ -405,7 +405,7 @@ export function LevelUpModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-[2px] sm:p-4 print:hidden"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--folio-backdrop)] p-2 backdrop-blur-[2px] sm:p-4 print:hidden"
       onClick={onClose}
     >
       <div
@@ -413,25 +413,25 @@ export function LevelUpModal({
         aria-modal="true"
         aria-labelledby="level-up-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-zinc-700 bg-zinc-950 shadow-2xl sm:max-w-2xl"
+        className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink)] shadow-2xl sm:max-w-2xl"
       >
         {/* Sticky Header */}
-        <div className="shrink-0 border-b border-zinc-800/90 px-4 py-3 sm:px-5">
+        <div className="folio-rule-double shrink-0 px-4 py-3 sm:px-5">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <ArrowUpCircle className="h-4 w-4 shrink-0 text-zinc-200" />
+                <ArrowUpCircle className="h-4 w-4 shrink-0 text-[var(--folio-ink)]" />
                 <h2
                   id="level-up-modal-title"
-                  className="truncate text-sm font-semibold text-zinc-100"
+                  className="font-folio-display truncate text-base font-semibold tracking-tight text-[var(--folio-ink)]"
                 >
                   Level Up — {character.name.trim() || 'Character'}
                 </h2>
-                <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-300 tabular-nums">
+                <span className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-folio-mono text-[10px] font-semibold text-[var(--folio-ink)] tabular-nums">
                   Lv {diff.previousTotalLevel} → {diff.nextTotalLevel}
                 </span>
               </div>
-              <p className="mt-0.5 text-[11px] text-zinc-500">
+              <p className="mt-0.5 text-[11px] text-[var(--folio-ink-muted)]">
                 {diff.targetClassName} Lv {diff.previousClassLevel} → {diff.nextClassLevel} ·{' '}
                 {character.ruleset} Rules
               </p>
@@ -440,7 +440,7 @@ export function LevelUpModal({
               type="button"
               onClick={onClose}
               aria-label="Close level up modal"
-              className="rounded p-1 text-zinc-500 transition hover:bg-zinc-900 hover:text-zinc-200"
+              className="rounded-[2px] p-1 text-[var(--folio-ink-muted)] transition hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -456,15 +456,15 @@ export function LevelUpModal({
                   key={s.id}
                   type="button"
                   onClick={() => setStepIndex(idx)}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
+                  className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[11px] font-medium transition ${
                     isCurrent
-                      ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                      ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
                       : isCompleted
-                        ? 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500'
-                        : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300'
+                        ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)] hover:border-[var(--folio-ink)]'
+                        : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                   }`}
                 >
-                  <span className="font-mono text-[10px] opacity-80">{idx + 1}.</span>
+                  <span className="font-folio-mono text-[10px] opacity-80">{idx + 1}.</span>
                   <span>{s.label}</span>
                 </button>
               );
@@ -478,16 +478,16 @@ export function LevelUpModal({
           {currentStep === 'class-hp' && (
             <div className="space-y-4">
               {/* Class Selector */}
-              <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5">
+              <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5">
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink-muted)]">
                     Choose Class to Advance
                   </h3>
                   {multiclassCandidates.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setMulticlassExpanded((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                      className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
                     >
                       <Plus className="h-3 w-3" />
                       {multiclassExpanded ? 'Hide Multiclass' : 'Add Multiclass'}
@@ -505,22 +505,22 @@ export function LevelUpModal({
                         key={`${entry.classId}-${idx}`}
                         type="button"
                         onClick={() => handleSelectTarget({ kind: 'existing', classIndex: idx })}
-                        className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left text-xs transition ${
+                        className={`flex items-center justify-between gap-2 rounded-[2px] border px-3 py-2.5 text-left text-xs transition ${
                           isSelected
-                            ? 'border-zinc-200 bg-zinc-900 text-zinc-50'
-                            : 'border-zinc-800 bg-zinc-950/70 text-zinc-300 hover:border-zinc-600'
+                            ? 'border-[var(--folio-ink)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
+                            : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                         }`}
                       >
                         <div className="min-w-0">
-                          <div className="truncate font-semibold">
+                          <div className="truncate font-semibold text-[var(--folio-ink)]">
                             {cls?.name ?? entry.classId}
                           </div>
-                          <div className="mt-0.5 font-mono text-[10px] text-zinc-500">
+                          <div className="mt-0.5 font-folio-mono text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
                             Lv {entry.level} → {entry.level + 1} · d{cls?.hitDie ?? 8}
                           </div>
                         </div>
                         {isSelected && (
-                          <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-950">
+                          <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--folio-ink)] text-[var(--folio-paper)]">
                             <Check className="h-2.5 w-2.5" />
                           </span>
                         )}
@@ -530,8 +530,8 @@ export function LevelUpModal({
                 </div>
 
                 {multiclassExpanded && multiclassCandidates.length > 0 && (
-                  <div className="mt-3 border-t border-zinc-800/80 pt-3">
-                    <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                  <div className="mt-3 border-t border-[var(--folio-rule)] pt-3">
+                    <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                       Multiclass into Level 1
                     </div>
                     <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
@@ -549,14 +549,14 @@ export function LevelUpModal({
                                 source: cls.source,
                               })
                             }
-                            className={`flex items-center justify-between gap-1 rounded-md border px-2.5 py-1.5 text-left text-[11px] transition ${
+                            className={`flex items-center justify-between gap-1 rounded-[2px] border px-2.5 py-1.5 text-left text-[11px] transition ${
                               isSelected
-                                ? 'border-zinc-200 bg-zinc-100 font-medium text-zinc-950'
-                                : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                                ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] font-medium text-[var(--folio-paper)]'
+                                : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)]'
                             }`}
                           >
                             <span className="truncate">{cls.name}</span>
-                            <span className="shrink-0 font-mono text-[9px] opacity-70">
+                            <span className="shrink-0 font-folio-mono text-[9px] opacity-70">
                               d{cls.hitDie}
                             </span>
                           </button>
@@ -569,13 +569,13 @@ export function LevelUpModal({
                 {diff.multiclassWarnings.length > 0 && (
                   <div
                     role="status"
-                    className="mt-3 rounded-lg border border-zinc-600 bg-zinc-950/90 px-3 py-2 text-[11px] text-zinc-300"
+                    className="mt-3 rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-3 py-2 text-[11px] text-[var(--folio-ink)]"
                   >
-                    <div className="flex items-center gap-1.5 font-medium text-zinc-100">
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-zinc-300" />
+                    <div className="flex items-center gap-1.5 font-medium text-[var(--folio-accent)]">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                       <span>Multiclass Prerequisite Notice (Non-Blocking)</span>
                     </div>
-                    <ul className="mt-1 space-y-0.5 text-zinc-400">
+                    <ul className="mt-1 space-y-0.5 text-[var(--folio-ink)]">
                       {diff.multiclassWarnings.map((w) => (
                         <li key={w}>• {w}</li>
                       ))}
@@ -585,17 +585,19 @@ export function LevelUpModal({
               </div>
 
               {/* Hit Points Card (Take Average or Enter Physical Roll — No RNG button) */}
-              <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5">
+              <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5">
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink-muted)]">
                     Hit Points (d{targetHitDie})
                   </h3>
-                  <div className="inline-flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-0.5 font-mono text-xs tabular-nums">
-                    <span className="text-zinc-400">Max HP</span>
-                    <span className="text-zinc-300">{diff.previousMaxHp}</span>
-                    <span className="text-zinc-500">→</span>
-                    <strong className="text-zinc-50">{diff.nextMaxHp}</strong>
-                    <span className="text-[10px] text-zinc-400">(+{diff.hpGain})</span>
+                  <div className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2.5 py-0.5 font-folio-mono text-xs tabular-nums">
+                    <span className="text-[var(--folio-ink-muted)]">Max HP</span>
+                    <span className="text-[var(--folio-ink-muted)]">{diff.previousMaxHp}</span>
+                    <span className="text-[var(--folio-ink-faint)]">→</span>
+                    <strong className="text-[var(--folio-ink)]">{diff.nextMaxHp}</strong>
+                    <span className="text-[10px] text-[var(--folio-ink-muted)]">
+                      (+{diff.hpGain})
+                    </span>
                   </div>
                 </div>
 
@@ -604,30 +606,32 @@ export function LevelUpModal({
                     type="button"
                     onClick={() => setHpMode('average')}
                     aria-pressed={hpMode === 'average'}
-                    className={`rounded-lg border px-3 py-2.5 text-left text-xs transition ${
+                    className={`rounded-[2px] border px-3 py-2.5 text-left text-xs transition ${
                       hpMode === 'average'
-                        ? 'border-zinc-200 bg-zinc-900 text-zinc-50'
-                        : 'border-zinc-800 bg-zinc-950/70 text-zinc-300 hover:border-zinc-600'
+                        ? 'border-[var(--folio-ink)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
+                        : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                     }`}
                   >
-                    <div className="font-semibold">Take Average</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-zinc-400">
+                    <div className="font-semibold text-[var(--folio-ink)]">Take Average</div>
+                    <div className="mt-0.5 font-folio-mono text-[11px] text-[var(--folio-ink-muted)] tabular-nums">
                       +{targetFixedAvg} base {formatSigned(conMod)} CON
                     </div>
                   </button>
 
                   <div
                     onClick={() => setHpMode('manual')}
-                    className={`cursor-pointer rounded-lg border px-3 py-2.5 text-left text-xs transition ${
+                    className={`cursor-pointer rounded-[2px] border px-3 py-2.5 text-left text-xs transition ${
                       hpMode === 'manual'
-                        ? 'border-zinc-200 bg-zinc-900 text-zinc-50'
-                        : 'border-zinc-800 bg-zinc-950/70 text-zinc-300 hover:border-zinc-600'
+                        ? 'border-[var(--folio-ink)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
+                        : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <div className="font-semibold">Enter Physical Roll</div>
-                        <div className="mt-0.5 font-mono text-[11px] text-zinc-400">
+                        <div className="font-semibold text-[var(--folio-ink)]">
+                          Enter Physical Roll
+                        </div>
+                        <div className="mt-0.5 font-folio-mono text-[11px] text-[var(--folio-ink-muted)] tabular-nums">
                           1–{targetHitDie} {formatSigned(conMod)} CON
                         </div>
                       </div>
@@ -644,22 +648,24 @@ export function LevelUpModal({
                           setHpMode('manual');
                           setManualRollInput(e.target.value);
                         }}
-                        className="h-8 w-16 rounded border border-zinc-700 bg-zinc-950 px-2 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-400"
+                        className="folio-pencil-box h-8 w-16 rounded-[2px] px-2 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none tabular-nums"
                       />
                     </div>
                   </div>
                 </div>
 
-                <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+                <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-[var(--folio-ink)]">
                   <input
                     type="checkbox"
                     checked={addGainToCurrentHp}
                     onChange={(e) => setAddGainToCurrentHp(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-zinc-100"
+                    className="h-3.5 w-3.5 accent-[var(--folio-ink)]"
                   />
                   <span>
                     Also increase Current HP by{' '}
-                    <strong className="font-mono text-zinc-100">+{diff.hpGain}</strong>
+                    <strong className="font-folio-mono text-[var(--folio-ink)] tabular-nums">
+                      +{diff.hpGain}
+                    </strong>
                   </span>
                 </label>
               </div>
@@ -671,17 +677,17 @@ export function LevelUpModal({
             <div className="space-y-4">
               {/* Subclass Unlock Selector (when newly unlocked or unchosen) */}
               {diff.subclassPrompt && (
-                <div className="rounded-xl border border-zinc-600 bg-zinc-900/50 p-3.5">
+                <div className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] p-3.5">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5 text-zinc-200" />
-                      <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-200">
+                      <Sparkles className="h-3.5 w-3.5 text-[var(--folio-ink)]" />
+                      <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink)]">
                         Choose {diff.subclassPrompt.className} Subclass (Lv{' '}
                         {diff.subclassPrompt.unlockLevel})
                       </h3>
                     </div>
                     {!diff.subclassPrompt.selectedSubclassId && (
-                      <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.2 font-mono text-[9px] text-zinc-400">
+                      <span className="rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 py-0.5 font-folio-mono text-[9px] text-[var(--folio-accent)]">
                         1 remaining
                       </span>
                     )}
@@ -695,7 +701,7 @@ export function LevelUpModal({
                         subclassId: e.target.value || null,
                       }))
                     }
-                    className="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-zinc-400"
+                    className="folio-pencil-box w-full rounded-[2px] px-3 py-2 text-xs text-[var(--folio-ink)] outline-none"
                   >
                     <option value="">Select subclass…</option>
                     {diff.subclassPrompt.options.map((sc) => (
@@ -709,11 +715,11 @@ export function LevelUpModal({
 
               {/* Newly Unlocked Features */}
               {diff.newFeatures.length > 0 && (
-                <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5">
-                  <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5">
+                  <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink-muted)]">
                     New Features Unlocked ({diff.newFeatures.length})
                   </h3>
-                  <div className="divide-y divide-zinc-800/70">
+                  <div className="divide-y divide-[var(--folio-rule)]">
                     {diff.newFeatures.map((feat) => {
                       const key = `${feat.name}|${feat.source}`;
                       const isOpen = Boolean(expandedFeatures[key]);
@@ -728,20 +734,20 @@ export function LevelUpModal({
                           >
                             <div className="flex min-w-0 items-center gap-1.5">
                               {isOpen ? (
-                                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--folio-ink-muted)]" />
                               ) : (
-                                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--folio-ink-muted)]" />
                               )}
-                              <span className="truncate font-medium text-zinc-100">
+                              <span className="truncate font-medium text-[var(--folio-ink)]">
                                 {feat.name}
                               </span>
                             </div>
-                            <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+                            <span className="shrink-0 font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                               {feat.source}
                             </span>
                           </button>
                           {isOpen && feat.description && (
-                            <p className="mt-1.5 whitespace-pre-line pl-5 text-[11px] leading-relaxed text-zinc-400">
+                            <p className="mt-1.5 whitespace-pre-line pl-5 text-[11px] leading-relaxed text-[var(--folio-ink-muted)]">
                               {feat.description}
                             </p>
                           )}
@@ -755,7 +761,7 @@ export function LevelUpModal({
               {/* Newly Unlocked or Expanded Choice Slots */}
               {diff.newOrExpandedChoiceSlots.length > 0 && (
                 <div className="space-y-2.5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink-muted)]">
                     New Choices ({diff.newOrExpandedChoiceSlots.length})
                   </h3>
                   {diff.newOrExpandedChoiceSlots.map((slot) => (
@@ -777,7 +783,7 @@ export function LevelUpModal({
               )}
 
               {remainingFeatureChoicesCount > 0 && (
-                <p className="rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-[11px] text-zinc-400">
+                <p className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-3 py-2 text-[11px] text-[var(--folio-ink-muted)]">
                   {remainingFeatureChoicesCount} choice
                   {remainingFeatureChoicesCount === 1 ? '' : 's'} remaining — you can finish them
                   anytime in Edit Mode.
@@ -790,10 +796,10 @@ export function LevelUpModal({
           {currentStep === 'spells' && (
             <div className="space-y-4">
               {/* Before -> After Spellcasting Summary */}
-              <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5">
+              <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5">
                 <div className="mb-2.5 flex items-center gap-1.5">
-                  <BookOpen className="h-3.5 w-3.5 text-zinc-400" />
-                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                  <BookOpen className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink-muted)]">
                     Spellcasting Progression
                   </h3>
                 </div>
@@ -802,20 +808,20 @@ export function LevelUpModal({
                   {diff.spellcastingChanges.slotDeltas.map((d) => (
                     <div
                       key={`slot-lv-${d.level}`}
-                      className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] tabular-nums"
+                      className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2.5 py-1.5 font-folio-mono text-[11px] tabular-nums"
                     >
-                      <span className="text-zinc-500">Lv {d.level} Slots: </span>
-                      <span className="text-zinc-400">{d.before}</span>
-                      <span className="mx-1 text-zinc-600">→</span>
-                      <strong className="text-zinc-100">{d.after}</strong>
+                      <span className="text-[var(--folio-ink-muted)]">Lv {d.level} Slots: </span>
+                      <span className="text-[var(--folio-ink-muted)]">{d.before}</span>
+                      <span className="mx-1 text-[var(--folio-ink-faint)]">→</span>
+                      <strong className="text-[var(--folio-ink)]">{d.after}</strong>
                     </div>
                   ))}
 
                   {diff.spellcastingChanges.pactSlotsChanged &&
                     diff.spellcastingChanges.pactSlotsAfter && (
-                      <div className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] tabular-nums">
-                        <span className="text-zinc-400">Pact Magic: </span>
-                        <strong className="text-zinc-100">
+                      <div className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2.5 py-1.5 font-folio-mono text-[11px] tabular-nums">
+                        <span className="text-[var(--folio-ink-muted)]">Pact Magic: </span>
+                        <strong className="text-[var(--folio-ink)]">
                           {diff.spellcastingChanges.pactSlotsAfter.count} × Lv{' '}
                           {diff.spellcastingChanges.pactSlotsAfter.slotLevel}
                         </strong>
@@ -824,13 +830,13 @@ export function LevelUpModal({
 
                   {diff.spellcastingChanges.cantripsAfter >
                     diff.spellcastingChanges.cantripsBefore && (
-                    <div className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] tabular-nums">
-                      <span className="text-zinc-500">Cantrips: </span>
-                      <span className="text-zinc-400">
+                    <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2.5 py-1.5 font-folio-mono text-[11px] tabular-nums">
+                      <span className="text-[var(--folio-ink-muted)]">Cantrips: </span>
+                      <span className="text-[var(--folio-ink-muted)]">
                         {diff.spellcastingChanges.cantripsBefore}
                       </span>
-                      <span className="mx-1 text-zinc-600">→</span>
-                      <strong className="text-zinc-100">
+                      <span className="mx-1 text-[var(--folio-ink-faint)]">→</span>
+                      <strong className="text-[var(--folio-ink)]">
                         {diff.spellcastingChanges.cantripsAfter}
                       </strong>
                     </div>
@@ -838,13 +844,13 @@ export function LevelUpModal({
 
                   {diff.spellcastingChanges.spellsLimitAfter >
                     diff.spellcastingChanges.spellsLimitBefore && (
-                    <div className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] tabular-nums">
-                      <span className="text-zinc-500">Prepared / Known: </span>
-                      <span className="text-zinc-400">
+                    <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2.5 py-1.5 font-folio-mono text-[11px] tabular-nums">
+                      <span className="text-[var(--folio-ink-muted)]">Prepared / Known: </span>
+                      <span className="text-[var(--folio-ink-muted)]">
                         {diff.spellcastingChanges.spellsLimitBefore}
                       </span>
-                      <span className="mx-1 text-zinc-600">→</span>
-                      <strong className="text-zinc-100">
+                      <span className="mx-1 text-[var(--folio-ink-faint)]">→</span>
+                      <strong className="text-[var(--folio-ink)]">
                         {diff.spellcastingChanges.spellsLimitAfter}
                       </strong>
                     </div>
@@ -852,26 +858,26 @@ export function LevelUpModal({
 
                   {diff.spellcastingChanges.wizardPreparedAfter >
                     diff.spellcastingChanges.wizardPreparedBefore && (
-                    <div className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] tabular-nums">
-                      <span className="text-zinc-500">Wizard Prepared: </span>
-                      <span className="text-zinc-400">
+                    <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2.5 py-1.5 font-folio-mono text-[11px] tabular-nums">
+                      <span className="text-[var(--folio-ink-muted)]">Wizard Prepared: </span>
+                      <span className="text-[var(--folio-ink-muted)]">
                         {diff.spellcastingChanges.wizardPreparedBefore}
                       </span>
-                      <span className="mx-1 text-zinc-600">→</span>
-                      <strong className="text-zinc-100">
+                      <span className="mx-1 text-[var(--folio-ink-faint)]">→</span>
+                      <strong className="text-[var(--folio-ink)]">
                         {diff.spellcastingChanges.wizardPreparedAfter}
                       </strong>
                     </div>
                   )}
 
                   {diff.spellcastingChanges.wizardLevelUpDelta > 0 && (
-                    <div className="rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] tabular-nums">
-                      <span className="text-zinc-500">Spellbook Cap: </span>
-                      <span className="text-zinc-400">
+                    <div className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2.5 py-1.5 font-folio-mono text-[11px] tabular-nums">
+                      <span className="text-[var(--folio-ink-muted)]">Spellbook Cap: </span>
+                      <span className="text-[var(--folio-ink-muted)]">
                         {diff.spellcastingChanges.wizardLevelUpCapBefore}
                       </span>
-                      <span className="mx-1 text-zinc-600">→</span>
-                      <strong className="text-zinc-100">
+                      <span className="mx-1 text-[var(--folio-ink-faint)]">→</span>
+                      <strong className="text-[var(--folio-ink)]">
                         {diff.spellcastingChanges.wizardLevelUpCapAfter}
                       </strong>
                     </div>
@@ -881,12 +887,12 @@ export function LevelUpModal({
 
               {/* Wizard Level-Up Spellbook Picker (reuses shared WizardSpellPicker) */}
               {diff.spellcastingChanges.hasWizardSpellbookStep && wizardLevelUpBudget && (
-                <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5">
+                <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
+                    <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink)]">
                       Add New Wizard Level-Up Spells
                     </h3>
-                    <span className="font-mono text-[10px] text-zinc-400 tabular-nums">
+                    <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
                       Added {stepEdits.addedWizardSpellIds.length} /{' '}
                       {diff.spellcastingChanges.wizardLevelUpDelta} new (
                       {wizardLevelUpBudget.totalUsed}/{wizardLevelUpBudget.totalCap} total)
@@ -900,11 +906,11 @@ export function LevelUpModal({
                         return (
                           <span
                             key={spId}
-                            className="inline-flex items-center gap-1 rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-100"
+                            className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 text-[11px] text-[var(--folio-ink)]"
                           >
                             <span>{sp?.name ?? spId}</span>
                             {sp && (
-                              <span className="font-mono text-[9px] text-zinc-400">
+                              <span className="font-folio-mono text-[9px] text-[var(--folio-ink-muted)]">
                                 L{sp.level}
                               </span>
                             )}
@@ -919,7 +925,7 @@ export function LevelUpModal({
                                   ),
                                 }))
                               }
-                              className="text-zinc-400 hover:text-white"
+                              className="text-[var(--folio-ink-muted)] hover:text-[var(--folio-accent)]"
                             >
                               <X className="h-3 w-3" />
                             </button>
@@ -948,7 +954,7 @@ export function LevelUpModal({
                       </span>
                     )}
                     headerRight={
-                      <span className="font-mono text-[10px] text-zinc-500">
+                      <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
                         {Math.max(
                           0,
                           wizardLevelUpBudget.totalCap - wizardLevelUpBudget.totalUsed
@@ -1002,7 +1008,7 @@ export function LevelUpModal({
               )}
 
               {remainingSpellChoicesCount > 0 && (
-                <p className="rounded-lg border border-zinc-800 bg-zinc-950/80 px-3 py-2 text-[11px] text-zinc-400">
+                <p className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-3 py-2 text-[11px] text-[var(--folio-ink-muted)]">
                   {remainingSpellChoicesCount} spell pick
                   {remainingSpellChoicesCount === 1 ? '' : 's'} remaining — you can finish them
                   anytime in Edit Mode.
@@ -1015,41 +1021,41 @@ export function LevelUpModal({
           {currentStep === 'review' && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                     Total Level
                   </div>
-                  <div className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums">
+                  <div className="mt-1 font-folio-mono text-base font-semibold text-[var(--folio-ink)] tabular-nums">
                     {diff.previousTotalLevel} → {diff.nextTotalLevel}
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                     {diff.targetClassName}
                   </div>
-                  <div className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums">
+                  <div className="mt-1 font-folio-mono text-base font-semibold text-[var(--folio-ink)] tabular-nums">
                     Lv {diff.previousClassLevel} → {diff.nextClassLevel}
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                     Max HP
                   </div>
-                  <div className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums">
+                  <div className="mt-1 font-folio-mono text-base font-semibold text-[var(--folio-ink)] tabular-nums">
                     {diff.previousMaxHp} → {diff.nextMaxHp}
-                    <span className="ml-1 text-[11px] font-normal text-zinc-400">
+                    <span className="ml-1 text-[11px] font-normal text-[var(--folio-ink-muted)]">
                       (+{diff.hpGain})
                     </span>
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                     Prof. Bonus
                   </div>
-                  <div className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums">
+                  <div className="mt-1 font-folio-mono text-base font-semibold text-[var(--folio-ink)] tabular-nums">
                     {diff.nextProficiencyBonus !== diff.previousProficiencyBonus
                       ? `+${diff.previousProficiencyBonus} → +${diff.nextProficiencyBonus}`
                       : `+${diff.nextProficiencyBonus}`}
@@ -1058,15 +1064,15 @@ export function LevelUpModal({
               </div>
 
               {diff.newFeatures.length > 0 && (
-                <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5">
-                  <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5">
+                  <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                     Unlocked Features ({diff.newFeatures.length})
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {diff.newFeatures.map((f) => (
                       <span
                         key={`${f.name}|${f.source}`}
-                        className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-200"
+                        className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 text-[11px] text-[var(--folio-ink)]"
                       >
                         {f.name}
                       </span>
@@ -1076,15 +1082,15 @@ export function LevelUpModal({
               )}
 
               {stepEdits.addedWizardSpellIds.length > 0 && (
-                <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-3.5">
-                  <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3.5">
+                  <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                     Added to Wizard Spellbook ({stepEdits.addedWizardSpellIds.length})
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {stepEdits.addedWizardSpellIds.map((spId) => (
                       <span
                         key={spId}
-                        className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-200"
+                        className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 text-[11px] text-[var(--folio-ink)]"
                       >
                         {spellById.get(spId)?.name ?? spId}
                       </span>
@@ -1094,7 +1100,7 @@ export function LevelUpModal({
               )}
 
               {totalDeferredChoices > 0 && (
-                <p className="rounded-lg border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-[11px] text-zinc-300">
+                <p className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-3 py-2 text-[11px] text-[var(--folio-ink)]">
                   {totalDeferredChoices} optional choice
                   {totalDeferredChoices === 1 ? '' : 's'} not yet picked — you can complete them
                   anytime in Edit Mode after applying.
@@ -1105,11 +1111,11 @@ export function LevelUpModal({
         </div>
 
         {/* Sticky Footer */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-zinc-800/90 bg-zinc-950 px-4 py-3 sm:px-5">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-4 py-3 sm:px-5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+            className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3 py-1.5 text-xs font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
           >
             Cancel
           </button>
@@ -1119,7 +1125,7 @@ export function LevelUpModal({
               <button
                 type="button"
                 onClick={() => setStepIndex((i) => Math.max(0, i - 1))}
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-3 py-1.5 text-xs font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)]"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 Back
@@ -1130,7 +1136,7 @@ export function LevelUpModal({
               <button
                 type="button"
                 onClick={() => setStepIndex((i) => Math.min(steps.length - 1, i + 1))}
-                className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white"
+                className="inline-flex items-center gap-1 rounded-[2px] bg-[var(--folio-ink)] px-3.5 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90"
               >
                 Next
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -1139,7 +1145,7 @@ export function LevelUpModal({
               <button
                 type="button"
                 onClick={handleConfirmApply}
-                className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3.5 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white"
+                className="inline-flex items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-3.5 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90"
               >
                 <Check className="h-3.5 w-3.5" />
                 Apply Level Up

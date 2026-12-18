@@ -123,21 +123,21 @@ export function SplitFlapLoader() {
       role="status"
       aria-live="polite"
       aria-label="Loading compendium"
-      className="flex min-h-screen flex-col items-center justify-center bg-zinc-950 px-4 text-zinc-100"
+      className="flex min-h-screen flex-col items-center justify-center bg-[var(--folio-desk)] px-4 text-[var(--folio-ink)]"
     >
       <div className="flex flex-col items-center gap-4">
         {/* Minimalist Wordmark */}
         <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 font-mono text-xs font-semibold tracking-tight text-zinc-100">
+          <div className="flex h-7 w-7 items-center justify-center rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] font-folio-mono text-xs font-semibold tracking-tight text-[var(--folio-ink)]">
             S0
           </div>
-          <span className="text-xs font-semibold uppercase tracking-[0.18em] text-zinc-400">
+          <span className="font-folio-display text-sm font-semibold tracking-tight text-[var(--folio-ink)]">
             Session Zero
           </span>
         </div>
 
         {/* Mechanical Split-Flap Board */}
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/45 p-2.5 shadow-2xl sm:p-3.5">
+        <div className="folio-page rounded-[2px] border border-[var(--folio-rule-strong)] p-2.5 shadow-2xl sm:p-3.5">
           <div
             aria-hidden="true"
             className="flex flex-wrap items-center justify-center gap-1 sm:flex-nowrap sm:gap-1.5"
@@ -145,7 +145,7 @@ export function SplitFlapLoader() {
             {tiles.map((tile, idx) => (
               <div
                 key={`flap-${idx}`}
-                className="split-flap-tile h-8 w-5 rounded-[0.3rem] border border-zinc-800/95 bg-zinc-950 font-mono text-xs font-semibold text-zinc-100 shadow-inner sm:h-10 sm:w-7 sm:text-sm"
+                className="split-flap-tile h-8 w-5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] font-folio-mono text-xs font-semibold text-[var(--folio-ink)] shadow-inner sm:h-10 sm:w-7 sm:text-sm"
               >
                 {/* Static Top Half (Target / Current Char) */}
                 <div className="split-flap-half split-flap-top">
@@ -174,15 +174,15 @@ export function SplitFlapLoader() {
                 )}
 
                 {/* Horizontal Center Split Seam + Hinge Notches */}
-                <div className="pointer-events-none absolute inset-x-0 top-1/2 z-10 h-px -translate-y-1/2 bg-zinc-950 shadow-[0_1px_0_rgba(255,255,255,0.04)]" />
-                <div className="pointer-events-none absolute left-0 top-1/2 z-10 h-1 w-0.5 -translate-y-1/2 bg-zinc-950" />
-                <div className="pointer-events-none absolute right-0 top-1/2 z-10 h-1 w-0.5 -translate-y-1/2 bg-zinc-950" />
+                <div className="pointer-events-none absolute inset-x-0 top-1/2 z-10 h-px -translate-y-1/2 bg-[var(--folio-rule)]" />
+                <div className="pointer-events-none absolute left-0 top-1/2 z-10 h-1 w-0.5 -translate-y-1/2 bg-[var(--folio-rule-strong)]" />
+                <div className="pointer-events-none absolute right-0 top-1/2 z-10 h-1 w-0.5 -translate-y-1/2 bg-[var(--folio-rule-strong)]" />
               </div>
             ))}
           </div>
         </div>
 
-        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-600">
+        <span className="font-folio-mono text-[10px] uppercase tracking-[0.2em] text-[var(--folio-ink-muted)]">
           5e Rules Engine · Compendium
         </span>
       </div>

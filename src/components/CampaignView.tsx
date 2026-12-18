@@ -498,7 +498,7 @@ export function CampaignView({
     <div className="print-campaign-shell mx-auto max-w-[1640px] space-y-4 px-3 py-4 sm:px-5 sm:py-5 print:p-0">
       {/* Campaign Header */}
       <div
-        className={`rounded-xl border border-zinc-800/90 bg-zinc-900/35 px-3 py-3 sm:px-4 sm:py-3.5 ${
+        className={`folio-page rounded-[2px] border border-[var(--folio-rule)] px-3 py-3 sm:px-5 sm:py-4 ${
           subTab === 'sheet' ? 'print:hidden' : ''
         }`}
       >
@@ -507,7 +507,7 @@ export function CampaignView({
             <button
               type="button"
               onClick={onBackToHub}
-              className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+              className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-xs font-medium text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Campaigns
@@ -535,11 +535,11 @@ export function CampaignView({
                       setEditingName(false);
                     }
                   }}
-                  className="rounded border border-zinc-600 bg-zinc-950 px-2.5 py-1 text-sm font-semibold text-zinc-100 outline-none"
+                  className="folio-pencil-box rounded-[2px] px-2.5 py-1 text-sm font-semibold text-[var(--folio-ink)] outline-none"
                 />
                 <button
                   type="submit"
-                  className="rounded bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-950"
+                  className="rounded-[2px] bg-[var(--folio-ink)] px-2.5 py-1 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90"
                 >
                   Save
                 </button>
@@ -549,19 +549,19 @@ export function CampaignView({
                     setDraftName(campaign.name);
                     setEditingName(false);
                   }}
-                  className="rounded p-1 text-zinc-400 hover:text-zinc-100"
+                  className="rounded-[2px] p-1 text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </form>
             ) : (
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h2 className="min-w-0 truncate text-lg font-semibold tracking-tight text-zinc-50">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+                <h2 className="font-folio-display min-w-0 truncate text-xl font-semibold tracking-tight text-[var(--folio-ink)]">
                   {campaign.name}
                 </h2>
                 {primaryDm ? (
                   <>
-                    <span className="rounded border border-zinc-600 bg-zinc-800 px-1.5 py-0.2 font-mono text-[9px] font-semibold uppercase text-zinc-100">
+                    <span className="rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-1.5 py-0.5 font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-paper)]">
                       DM
                     </span>
                     <button
@@ -571,18 +571,21 @@ export function CampaignView({
                         setEditingName(true);
                       }}
                       title="Rename campaign"
-                      className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
+                      className="rounded-[2px] p-1 text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
                     >
                       <Pencil className="h-3 w-3" />
                     </button>
                   </>
                 ) : editorRole ? (
-                  <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] font-semibold uppercase text-zinc-300">
+                  <span className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-folio-mono text-[9px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink)]">
                     Editor
                   </span>
                 ) : null}
-                <span className="text-xs text-zinc-500">
-                  DM: <span className="font-mono text-zinc-400">@{campaign.dm_username}</span>
+                <span className="text-xs text-[var(--folio-ink-muted)]">
+                  · DM:{' '}
+                  <span className="font-folio-mono text-[var(--folio-ink)]">
+                    @{campaign.dm_username}
+                  </span>
                 </span>
               </div>
             )}
@@ -593,14 +596,16 @@ export function CampaignView({
               type="button"
               onClick={handleCopyCode}
               title="Copy Join Code to share with players"
-              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 font-mono text-xs tracking-wider text-zinc-200 transition hover:border-zinc-500"
+              className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2.5 py-1 font-folio-mono text-xs tracking-wider text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)]"
             >
-              <span className="text-[10px] uppercase tracking-normal text-zinc-500">Code</span>
-              <span className="font-semibold text-zinc-100">{campaign.join_code}</span>
+              <span className="text-[10px] uppercase tracking-normal text-[var(--folio-ink-muted)]">
+                Code
+              </span>
+              <span className="font-semibold text-[var(--folio-ink)]">{campaign.join_code}</span>
               {copied ? (
-                <Check className="h-3.5 w-3.5 text-zinc-100" />
+                <Check className="h-3.5 w-3.5 text-[var(--folio-ink)]" />
               ) : (
-                <Copy className="h-3 w-3 text-zinc-500" />
+                <Copy className="h-3 w-3 text-[var(--folio-ink-muted)]" />
               )}
             </button>
 
@@ -613,10 +618,10 @@ export function CampaignView({
                 }}
                 aria-expanded={showSettings}
                 title="Campaign Settings (Sourcebooks, Editors, Members, Join Code)"
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2.5 py-1 text-xs font-medium transition ${
                   showSettings
-                    ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                    ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)]'
                 }`}
               >
                 <Settings className="h-3.5 w-3.5" />
@@ -624,15 +629,19 @@ export function CampaignView({
                 {campaign.allowed_sources !== null && (
                   <span
                     title={`Restricted to ${campaign.allowed_sources.length} sourcebooks`}
-                    className="rounded bg-zinc-800 px-1 font-mono text-[10px] text-zinc-200"
+                    className={`rounded-[2px] px-1 font-folio-mono text-[10px] ${
+                      showSettings
+                        ? 'bg-[var(--folio-paper)]/20 text-[var(--folio-paper)]'
+                        : 'border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-muted)]'
+                    }`}
                   >
                     {campaign.allowed_sources.length} src
                   </span>
                 )}
                 {showSettings ? (
-                  <ChevronUp className="h-3 w-3 text-zinc-400" />
+                  <ChevronUp className="h-3 w-3 opacity-80" />
                 ) : (
-                  <ChevronDown className="h-3 w-3 text-zinc-400" />
+                  <ChevronDown className="h-3 w-3 text-[var(--folio-ink-muted)]" />
                 )}
               </button>
             )}
@@ -643,7 +652,7 @@ export function CampaignView({
                 disabled={isBusy}
                 onClick={onDeleteCampaign}
                 title="Delete campaign (characters will become Standalone, not deleted)"
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-xs font-medium text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-accent)] hover:text-[var(--folio-accent)] disabled:opacity-40"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Delete
@@ -654,7 +663,7 @@ export function CampaignView({
                 disabled={isBusy}
                 onClick={onLeaveCampaign}
                 title="Leave campaign"
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-xs font-medium text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-accent)] hover:text-[var(--folio-accent)] disabled:opacity-40"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 Leave
@@ -665,13 +674,13 @@ export function CampaignView({
 
         {/* Collapsible Campaign Settings Panel (DM & Co-DM: Sourcebooks; Primary DM: Editors, Members, Join Code) */}
         {canManage && showSettings && (
-          <div className="mt-3 space-y-4 rounded-lg border border-zinc-800 bg-zinc-950/75 p-4">
-            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-zinc-800/80 pb-2.5">
+          <div className="mt-3.5 space-y-4 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-4">
+            <div className="folio-rule-double flex flex-wrap items-start justify-between gap-2 pb-2.5">
               <div>
-                <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-200">
+                <h3 className="font-folio-display text-sm font-semibold tracking-tight text-[var(--folio-ink)]">
                   Campaign Settings
                 </h3>
-                <p className="mt-0.5 text-[11px] text-zinc-500">
+                <p className="mt-0.5 text-[11px] text-[var(--folio-ink-muted)]">
                   {primaryDm
                     ? 'Configure allowed sourcebooks, Co-DM editors, members, and invite join code.'
                     : 'Configure allowed sourcebooks for characters in this campaign.'}
@@ -681,7 +690,7 @@ export function CampaignView({
                 type="button"
                 onClick={() => setShowSettings(false)}
                 aria-label="Close campaign settings"
-                className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[10px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
               >
                 Done
                 <X className="h-3 w-3" />
@@ -692,26 +701,30 @@ export function CampaignView({
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Filter className="h-3.5 w-3.5 text-zinc-400" />
-                  <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
+                  <Filter className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+                  <h4 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink)]">
                     Allowed Sourcebooks
                   </h4>
-                  <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-400">
+                  <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-0.5 font-folio-mono text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
                     {allowedSources === null
                       ? 'All Allowed'
                       : `${allowedSources.length} of ${availableSources.length} allowed`}
                   </span>
                   {sourcesSaveStatus === 'saving' && (
-                    <span className="font-mono text-[10px] text-zinc-400">Saving…</span>
+                    <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                      Saving…
+                    </span>
                   )}
                   {sourcesSaveStatus === 'saved' && (
-                    <span className="inline-flex items-center gap-0.5 font-mono text-[10px] text-zinc-400">
-                      <Check className="h-2.5 w-2.5 text-zinc-300" />
+                    <span className="inline-flex items-center gap-0.5 font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                      <Check className="h-2.5 w-2.5 text-[var(--folio-ink)]" />
                       Saved
                     </span>
                   )}
                   {sourcesSaveStatus === 'error' && (
-                    <span className="font-mono text-[10px] text-red-400">Save failed</span>
+                    <span className="font-folio-mono text-[10px] text-[var(--folio-accent)]">
+                      Save failed
+                    </span>
                   )}
                 </div>
 
@@ -719,10 +732,10 @@ export function CampaignView({
                   <button
                     type="button"
                     onClick={() => void commitAllowedSources(null)}
-                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                    className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition ${
                       allowedSources === null
-                        ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
-                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                        ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                        : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                     }`}
                   >
                     Allow All
@@ -730,10 +743,10 @@ export function CampaignView({
                   <button
                     type="button"
                     onClick={() => void commitAllowedSources(getCoreSourcesForRuleset('2024'))}
-                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                    className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition ${
                       is2024CoreActive
-                        ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
-                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                        ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                        : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                     }`}
                   >
                     2024 Core
@@ -741,10 +754,10 @@ export function CampaignView({
                   <button
                     type="button"
                     onClick={() => void commitAllowedSources(getCoreSourcesForRuleset('2014'))}
-                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                    className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition ${
                       is2014CoreActive
-                        ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
-                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                        ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                        : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                     }`}
                   >
                     2014 Core
@@ -752,10 +765,10 @@ export function CampaignView({
                   <button
                     type="button"
                     onClick={() => void commitAllowedSources(all2024Sources)}
-                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                    className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition ${
                       isAll2024Active
-                        ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
-                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                        ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                        : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                     }`}
                   >
                     All 2024
@@ -763,10 +776,10 @@ export function CampaignView({
                   <button
                     type="button"
                     onClick={() => void commitAllowedSources(all2014Sources)}
-                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                    className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition ${
                       isAll2014Active
-                        ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
-                        : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                        ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                        : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                     }`}
                   >
                     All 2014
@@ -774,9 +787,11 @@ export function CampaignView({
                 </div>
               </div>
 
-              {sourcesHint && <p className="text-[10px] text-zinc-400">{sourcesHint}</p>}
+              {sourcesHint && (
+                <p className="text-[10px] text-[var(--folio-ink-muted)]">{sourcesHint}</p>
+              )}
 
-              <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5">
+              <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-2.5">
                 {availableSources.map((code) => {
                   const active =
                     allowedSources === null ||
@@ -787,10 +802,10 @@ export function CampaignView({
                       type="button"
                       onClick={() => toggleAllowedSource(code)}
                       title={getSourceLabel(code)}
-                      className={`rounded border px-2 py-0.5 font-mono text-[10px] font-medium transition ${
+                      className={`rounded-[2px] border px-2 py-0.5 font-folio-mono text-[10px] font-medium transition ${
                         active
-                          ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
+                          ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                          : 'border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-faint)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                       }`}
                     >
                       {code}
@@ -804,12 +819,12 @@ export function CampaignView({
             {primaryDm && (
               <>
                 {/* 2. Editors (Co-DMs) */}
-                <div className="border-t border-zinc-800/80 pt-3.5">
+                <div className="border-t border-[var(--folio-rule)] pt-3.5">
                   <div className="mb-2">
-                    <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
+                    <h4 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink)]">
                       Editors (Co-DMs)
                     </h4>
-                    <p className="text-[11px] text-zinc-500">
+                    <p className="text-[11px] text-[var(--folio-ink-muted)]">
                       Co-DMs can edit all campaign sheets, run Initiative, manage handouts/DM Screen,
                       and configure sourcebooks, but cannot delete the campaign or kick members.
                     </p>
@@ -834,23 +849,25 @@ export function CampaignView({
                           }}
                           placeholder="Grant edit access to username..."
                           aria-label="Add editor username"
-                          className="flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                          className="folio-pencil-box flex-1 rounded-[2px] px-2.5 py-1.5 font-folio-mono text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
                         />
                         <button
                           type="submit"
                           disabled={!newEditorInput.trim() || isBusy}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                          className="inline-flex shrink-0 items-center gap-1 rounded-[2px] bg-[var(--folio-ink)] px-3 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90 disabled:opacity-40"
                         >
                           <Plus className="h-3.5 w-3.5" />
                           Add
                         </button>
                       </form>
 
-                      {editorHint && <p className="text-[11px] text-zinc-400">{editorHint}</p>}
+                      {editorHint && (
+                        <p className="text-[11px] text-[var(--folio-ink-muted)]">{editorHint}</p>
+                      )}
 
                       {promotableRosterPlayers.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[10px] uppercase tracking-wider text-zinc-500">
+                          <span className="text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                             Promote player:
                           </span>
                           {promotableRosterPlayers.map((playerName) => (
@@ -860,33 +877,36 @@ export function CampaignView({
                               disabled={isBusy}
                               onClick={() => handleAddEditor(playerName)}
                               title={`Grant Editor permissions to @${playerName}`}
-                              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
+                              className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-0.5 font-folio-mono text-[11px] text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)] disabled:opacity-40"
                             >
-                              <Plus className="h-2.5 w-2.5 text-zinc-500" />@{playerName}
+                              <Plus className="h-2.5 w-2.5 text-[var(--folio-ink-muted)]" />@
+                              {playerName}
                             </button>
                           ))}
                         </div>
                       )}
                     </div>
 
-                    <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-2.5">
+                    <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-2.5">
                       <div className="mb-2 flex items-center justify-between">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                           Current Editors ({editors.length})
                         </span>
                       </div>
                       {editors.length === 0 ? (
-                        <p className="text-[11px] text-zinc-500">
+                        <p className="text-[11px] text-[var(--folio-ink-muted)]">
                           No editors assigned. Only you (
-                          <span className="font-mono text-zinc-400">@{campaign.dm_username}</span>)
-                          have campaign-wide edit access.
+                          <span className="font-folio-mono text-[var(--folio-ink)]">
+                            @{campaign.dm_username}
+                          </span>
+                          ) have campaign-wide edit access.
                         </p>
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
                           {editors.map((editorName) => (
                             <span
                               key={editorName}
-                              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-[11px] text-zinc-200"
+                              className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-1 font-folio-mono text-[11px] text-[var(--folio-ink)]"
                             >
                               <span>@{editorName}</span>
                               <button
@@ -895,7 +915,7 @@ export function CampaignView({
                                 onClick={() => handleRemoveEditor(editorName)}
                                 title={`Remove Editor permissions from @${editorName}`}
                                 aria-label={`Remove editor ${editorName}`}
-                                className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-40"
+                                className="rounded-[2px] p-0.5 text-[var(--folio-ink-muted)] transition hover:bg-[var(--folio-paper)] hover:text-[var(--folio-ink)] disabled:opacity-40"
                               >
                                 <X className="h-3 w-3" />
                               </button>
@@ -908,44 +928,46 @@ export function CampaignView({
                 </div>
 
                 {/* 3. Members List & Regenerate Join Code */}
-                <div className="grid grid-cols-1 gap-3 border-t border-zinc-800/80 pt-3.5 lg:grid-cols-12">
+                <div className="grid grid-cols-1 gap-3 border-t border-[var(--folio-rule)] pt-3.5 lg:grid-cols-12">
                   {/* Members List */}
-                  <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3 lg:col-span-8">
+                  <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3 lg:col-span-8">
                     <div className="mb-2 flex items-center justify-between">
-                      <h4 className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      <h4 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                         Members ({campaignMembersList.length})
                       </h4>
-                      <span className="font-mono text-[10px] text-zinc-500">
+                      <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                         DM: @{campaign.dm_username}
                       </span>
                     </div>
 
                     {campaignMembersList.length === 0 ? (
-                      <p className="text-[11px] text-zinc-500">
+                      <p className="text-[11px] text-[var(--folio-ink-muted)]">
                         No players have joined yet. Share your Join Code to invite players.
                       </p>
                     ) : (
-                      <div className="divide-y divide-zinc-800/60">
+                      <div className="divide-y divide-[var(--folio-rule)]">
                         {campaignMembersList.map((member) => (
                           <div
                             key={member.username}
                             className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-xs first:pt-0 last:pb-0"
                           >
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-mono text-zinc-200">@{member.username}</span>
+                              <span className="font-folio-mono text-[var(--folio-ink)]">
+                                @{member.username}
+                              </span>
                               {member.isEditor && (
-                                <span className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[9px] uppercase text-zinc-300">
+                                <span className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] uppercase text-[var(--folio-ink)]">
                                   Editor
                                 </span>
                               )}
                               {member.characterCount > 0 && (
-                                <span className="font-mono text-[10px] text-zinc-500">
+                                <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                                   · {member.characterCount} character
                                   {member.characterCount === 1 ? '' : 's'}
                                 </span>
                               )}
                               {member.sharedCharacterCount > 0 && (
-                                <span className="font-mono text-[10px] text-zinc-500">
+                                <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                                   · {member.sharedCharacterCount} shared
                                 </span>
                               )}
@@ -954,7 +976,7 @@ export function CampaignView({
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleKickMember(member)}
-                              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-red-400 transition hover:border-red-900/80 hover:bg-red-950/40 hover:text-red-300 disabled:opacity-40"
+                              className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-accent)] transition hover:border-[var(--folio-accent)] hover:bg-[var(--folio-accent-soft)] disabled:opacity-40"
                             >
                               <UserMinus className="h-3 w-3" />
                               Remove
@@ -966,17 +988,17 @@ export function CampaignView({
                   </div>
 
                   {/* Regenerate Join Code */}
-                  <div className="flex flex-col justify-between rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3 lg:col-span-4">
+                  <div className="flex flex-col justify-between rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3 lg:col-span-4">
                     <div>
-                      <h4 className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      <h4 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                         Invite Join Code
                       </h4>
-                      <p className="mt-1 text-[11px] text-zinc-500">
+                      <p className="mt-1 text-[11px] text-[var(--folio-ink-muted)]">
                         Regenerate the invite code to immediately invalidate the old code.
                       </p>
                     </div>
                     <div className="mt-3 flex items-center justify-between gap-2">
-                      <span className="rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 font-mono text-xs font-semibold tracking-widest text-zinc-100">
+                      <span className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2.5 py-1 font-folio-mono text-xs font-semibold tracking-widest text-[var(--folio-ink)]">
                         {campaign.join_code}
                       </span>
                       <button
@@ -992,7 +1014,7 @@ export function CampaignView({
                           }
                           await onRegenerateJoinCode();
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
+                        className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2.5 py-1 text-xs font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)] disabled:opacity-40"
                       >
                         <RefreshCw className="h-3 w-3" />
                         Regenerate
@@ -1002,31 +1024,31 @@ export function CampaignView({
                 </div>
 
                 {/* 4. Campaign Backup & Restore (DM Only) */}
-                <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3 print:hidden">
+                <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-3 print:hidden">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <h4 className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      <h4 className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                         Backup &amp; Restore
                       </h4>
-                      <p className="mt-0.5 text-[11px] text-zinc-500">
+                      <p className="mt-0.5 text-[11px] text-[var(--folio-ink-muted)]">
                         Export a portable JSON backup of encounter presets, shared notes, loot,
                         companions, initiative, and optional party character snapshots.
                       </p>
                     </div>
                     {backupNotice && (
-                      <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-[10px] text-zinc-200">
+                      <span className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2 py-0.5 font-folio-mono text-[10px] text-[var(--folio-ink)]">
                         {backupNotice}
                       </span>
                     )}
                   </div>
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] text-zinc-300">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] text-[var(--folio-ink)]">
                       <input
                         type="checkbox"
                         checked={exportIncludeCharacters}
                         onChange={(e) => setExportIncludeCharacters(e.target.checked)}
-                        className="h-3.5 w-3.5 accent-zinc-100"
+                        className="h-3.5 w-3.5 accent-[var(--folio-ink)]"
                       />
                       <span>
                         Include party character snapshots ({campaignCharacters.length})
@@ -1045,7 +1067,7 @@ export function CampaignView({
                           );
                           setBackupNotice(`Exported ${filename}`);
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                        className="inline-flex items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-2.5 py-1 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90 disabled:opacity-40"
                       >
                         <Download className="h-3 w-3" />
                         Export Campaign JSON
@@ -1085,7 +1107,7 @@ export function CampaignView({
                             type="button"
                             disabled={isBusy}
                             onClick={() => restoreBackupInputRef.current?.click()}
-                            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
+                            className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2.5 py-1 text-xs font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)] disabled:opacity-40"
                           >
                             <Upload className="h-3 w-3" />
                             Restore Shared Data
@@ -1096,33 +1118,33 @@ export function CampaignView({
                   </div>
 
                   {pendingRestoreBackup && onRestoreCampaignBackup && (
-                    <div className="mt-3 rounded-lg border border-zinc-600 bg-zinc-950/90 p-3 text-xs">
-                      <div className="font-medium text-zinc-100">
+                    <div className="mt-3 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] p-3 text-xs">
+                      <div className="font-medium text-[var(--folio-ink)]">
                         Confirm Restore from &ldquo;{pendingRestoreBackup.campaignName}&rdquo;
                       </div>
-                      <p className="mt-1 text-[11px] text-zinc-400">
+                      <p className="mt-1 text-[11px] text-[var(--folio-ink-muted)]">
                         Replaces this campaign&apos;s shared data and initiative state with{' '}
-                        <strong className="text-zinc-200">
+                        <strong className="text-[var(--folio-ink)]">
                           {pendingRestoreBackup.summary.encounterPresetCount} preset
                           {pendingRestoreBackup.summary.encounterPresetCount === 1 ? '' : 's'}
                         </strong>
                         ,{' '}
-                        <strong className="text-zinc-200">
+                        <strong className="text-[var(--folio-ink)]">
                           {pendingRestoreBackup.summary.sharedNoteCount} note
                           {pendingRestoreBackup.summary.sharedNoteCount === 1 ? '' : 's'}
                         </strong>
                         ,{' '}
-                        <strong className="text-zinc-200">
+                        <strong className="text-[var(--folio-ink)]">
                           {pendingRestoreBackup.summary.lootCount} loot item
                           {pendingRestoreBackup.summary.lootCount === 1 ? '' : 's'}
                         </strong>
                         ,{' '}
-                        <strong className="text-zinc-200">
+                        <strong className="text-[var(--folio-ink)]">
                           {pendingRestoreBackup.summary.companionCount} companion
                           {pendingRestoreBackup.summary.companionCount === 1 ? '' : 's'}
                         </strong>
                         , and{' '}
-                        <strong className="text-zinc-200">
+                        <strong className="text-[var(--folio-ink)]">
                           {pendingRestoreBackup.summary.initiativeCombatantCount} initiative row
                           {pendingRestoreBackup.summary.initiativeCombatantCount === 1 ? '' : 's'}
                         </strong>
@@ -1133,7 +1155,7 @@ export function CampaignView({
                           type="button"
                           disabled={isBusy}
                           onClick={() => setPendingRestoreBackup(null)}
-                          className="rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
+                          className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)] disabled:opacity-40"
                         >
                           Cancel
                         </button>
@@ -1147,7 +1169,7 @@ export function CampaignView({
                               setBackupNotice('Shared data restored');
                             }
                           }}
-                          className="rounded-md bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                          className="rounded-[2px] bg-[var(--folio-ink)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-paper)] transition hover:opacity-90 disabled:opacity-40"
                         >
                           Confirm Restore
                         </button>
@@ -1161,38 +1183,40 @@ export function CampaignView({
         )}
 
         {/* Sub-Navigation Tabs */}
-        <div className="no-scrollbar mt-3 flex items-center gap-1.5 overflow-x-auto border-t border-zinc-800/70 pt-3 sm:flex-wrap sm:overflow-visible">
+        <div className="no-scrollbar mt-3 flex items-center gap-1.5 overflow-x-auto border-t border-[var(--folio-rule)] pt-3 sm:flex-wrap sm:overflow-visible">
           <button
             type="button"
             onClick={() => onChangeSubTab('roster')}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-[2px] border px-3 py-1.5 text-xs font-medium transition ${
               subTab === 'roster'
-                ? 'bg-zinc-100 text-zinc-950'
-                : 'border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-100'
+                ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
             }`}
           >
             <Users className="h-3.5 w-3.5" />
             Party Roster
-            <span className="font-mono text-[10px] opacity-75">({rosterEntries.length})</span>
+            <span className="font-folio-mono text-[10px] opacity-75 tabular-nums">
+              ({rosterEntries.length})
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => onChangeSubTab('initiative')}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-[2px] border px-3 py-1.5 text-xs font-medium transition ${
               subTab === 'initiative'
-                ? 'bg-zinc-100 text-zinc-950'
-                : 'border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-100'
+                ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
             }`}
           >
             <Swords className="h-3.5 w-3.5" />
             Initiative Tracker
             {!canManage && campaign.initiative_state.visibleToPlayers === false ? (
-              <span className="font-mono text-[10px] opacity-60">(Hidden)</span>
+              <span className="font-folio-mono text-[10px] opacity-60">(Hidden)</span>
             ) : (!canManage
                 ? (playerProjectedInitiative?.combatants.length ?? 0) > 0
                 : campaign.initiative_state.combatants.length > 0) ? (
-              <span className="font-mono text-[10px] opacity-75">
+              <span className="font-folio-mono text-[10px] opacity-75 tabular-nums">
                 (Rd {campaign.initiative_state.round})
               </span>
             ) : null}
@@ -1201,10 +1225,10 @@ export function CampaignView({
           <button
             type="button"
             onClick={() => onChangeSubTab('shared')}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-[2px] border px-3 py-1.5 text-xs font-medium transition ${
               subTab === 'shared'
-                ? 'bg-zinc-100 text-zinc-950'
-                : 'border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-100'
+                ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
             }`}
           >
             <BookOpen className="h-3.5 w-3.5" />
@@ -1215,10 +1239,10 @@ export function CampaignView({
             <button
               type="button"
               onClick={() => onChangeSubTab('sheet')}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-[2px] border px-3 py-1.5 text-xs font-medium transition ${
                 subTab === 'sheet'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-100'
+                  ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
               }`}
             >
               <span className="max-w-[160px] truncate">Sheet: {activeSheetName || 'Character'}</span>
@@ -1230,12 +1254,12 @@ export function CampaignView({
       {/* Tab 1: Party Roster */}
       {subTab === 'roster' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+          <div className="folio-page flex flex-wrap items-center justify-between gap-3 rounded-[2px] border border-[var(--folio-rule)] p-3.5 sm:p-4">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={onCreateCharacterInCampaign}
-                className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white"
+                className="inline-flex items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-3 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90"
               >
                 <Plus className="h-3.5 w-3.5" />
                 New Character in Campaign
@@ -1257,7 +1281,7 @@ export function CampaignView({
                 disabled={isBusy}
                 onClick={() => importInputRef.current?.click()}
                 title="Import a character JSON file directly into this campaign"
-                className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3 py-1.5 text-xs font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)] disabled:opacity-40"
               >
                 <Upload className="h-3.5 w-3.5" />
                 Import JSON
@@ -1270,7 +1294,7 @@ export function CampaignView({
                   aria-label="Assign standalone character to campaign"
                   value={assignCharId}
                   onChange={(e) => setAssignCharId(e.target.value)}
-                  className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-zinc-500"
+                  className="folio-pencil-box rounded-[2px] px-2.5 py-1.5 text-xs text-[var(--folio-ink)] outline-none"
                 >
                   <option value="">Assign standalone character...</option>
                   {standaloneCharacters.map((c) => (
@@ -1287,7 +1311,7 @@ export function CampaignView({
                     await onAssignStandaloneToCampaign(assignCharId);
                     setAssignCharId('');
                   }}
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2.5 py-1.5 text-xs font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)] disabled:opacity-40"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
                   Move In
@@ -1297,10 +1321,12 @@ export function CampaignView({
           </div>
 
           {rosterEntries.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-900/20 p-10 text-center">
-              <Users className="mx-auto h-5 w-5 text-zinc-600" />
-              <p className="mt-2 text-xs text-zinc-400">No characters in this campaign yet.</p>
-              <p className="mt-1 text-[11px] text-zinc-500">
+            <div className="rounded-[2px] border border-dashed border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] p-10 text-center">
+              <Users className="mx-auto h-5 w-5 text-[var(--folio-ink-faint)]" />
+              <p className="mt-2 text-xs text-[var(--folio-ink)]">
+                No characters in this campaign yet.
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--folio-ink-muted)]">
                 Create a new character directly in this campaign or assign an existing standalone
                 character above.
               </p>
@@ -1317,66 +1343,76 @@ export function CampaignView({
                 return (
                   <div
                     key={record.id}
-                    className="flex flex-col justify-between gap-3 rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 transition hover:border-zinc-700"
+                    className="folio-page flex flex-col justify-between gap-3 rounded-[2px] border border-[var(--folio-rule)] p-4 transition hover:border-[var(--folio-rule-strong)]"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <h4 className="truncate text-sm font-semibold text-zinc-50">
+                            <h4 className="font-folio-display truncate text-base font-semibold text-[var(--folio-ink)]">
                               {record.name}
                             </h4>
-                            <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-500">
+                            <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] text-[var(--folio-ink-muted)]">
                               {sheet.state.ruleset}
                             </span>
                             {sharedWithMe && (
                               <span
                                 title="Shared with you — you can edit this character sheet"
-                                className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] font-medium uppercase text-zinc-300"
+                                className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 font-folio-mono text-[9px] font-medium uppercase text-[var(--folio-ink)]"
                               >
                                 Shared
                               </span>
                             )}
                           </div>
-                          <p className="mt-0.5 text-[11px] text-zinc-400">
+                          <p className="mt-0.5 text-[11px] text-[var(--folio-ink-muted)]">
                             {sheet.species?.name ? `${sheet.species.name} · ` : ''}
-                            <span className="text-zinc-200">{sheet.classSummaryLabel}</span>
+                            <span className="text-[var(--folio-ink)]">{sheet.classSummaryLabel}</span>
                           </p>
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
                           {ownerIsEditor && (
-                            <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] uppercase text-zinc-400">
+                            <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] uppercase text-[var(--folio-ink-muted)]">
                               Editor
                             </span>
                           )}
-                          <span className="font-mono text-[10px] text-zinc-500">@{owner}</span>
+                          <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                            @{owner}
+                          </span>
                         </div>
                       </div>
 
                       {/* At-a-glance combat stats */}
-                      <div className="mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-zinc-800/90 bg-zinc-800/80 text-center sm:grid-cols-4">
-                        <div className="bg-zinc-950 px-2 py-1.5">
-                          <div className="text-[9px] uppercase text-zinc-500">HP</div>
-                          <div className="font-mono text-xs font-semibold text-zinc-100 tabular-nums">
+                      <div className="mt-3 grid grid-cols-2 divide-x divide-y divide-[var(--folio-rule)] overflow-hidden rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-center sm:grid-cols-4 sm:divide-y-0">
+                        <div className="px-2 py-1.5">
+                          <div className="text-[9px] uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
+                            HP
+                          </div>
+                          <div className="font-folio-mono text-xs font-semibold text-[var(--folio-ink)] tabular-nums">
                             {sheet.currentHp}/{sheet.maxHp}
                             {sheet.tempHp > 0 ? `+${sheet.tempHp}` : ''}
                           </div>
                         </div>
-                        <div className="bg-zinc-950 px-2 py-1.5">
-                          <div className="text-[9px] uppercase text-zinc-500">AC</div>
-                          <div className="font-mono text-xs font-semibold text-zinc-100 tabular-nums">
+                        <div className="px-2 py-1.5">
+                          <div className="text-[9px] uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
+                            AC
+                          </div>
+                          <div className="font-folio-mono text-xs font-semibold text-[var(--folio-ink)] tabular-nums">
                             {sheet.armorClass}
                           </div>
                         </div>
-                        <div className="bg-zinc-950 px-2 py-1.5">
-                          <div className="text-[9px] uppercase text-zinc-500">Init</div>
-                          <div className="font-mono text-xs font-semibold text-zinc-100 tabular-nums">
+                        <div className="px-2 py-1.5">
+                          <div className="text-[9px] uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
+                            Init
+                          </div>
+                          <div className="font-folio-mono text-xs font-semibold text-[var(--folio-ink)] tabular-nums">
                             {formatSigned(sheet.initiative)}
                           </div>
                         </div>
-                        <div className="bg-zinc-950 px-2 py-1.5">
-                          <div className="text-[9px] uppercase text-zinc-500">PP</div>
-                          <div className="font-mono text-xs font-semibold text-zinc-100 tabular-nums">
+                        <div className="px-2 py-1.5">
+                          <div className="text-[9px] uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
+                            PP
+                          </div>
+                          <div className="font-folio-mono text-xs font-semibold text-[var(--folio-ink)] tabular-nums">
                             {sheet.passivePerception}
                           </div>
                         </div>
@@ -1386,14 +1422,14 @@ export function CampaignView({
                       {(sheet.state.conditions.length > 0 || sheet.state.concentratingSpell) && (
                         <div className="mt-2.5 flex flex-wrap gap-1">
                           {sheet.state.concentratingSpell && (
-                            <span className="rounded border border-zinc-500 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-zinc-100">
+                            <span className="rounded-[2px] border border-[var(--folio-brass)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--folio-ink)]">
                               Conc: {sheet.state.concentratingSpell}
                             </span>
                           )}
                           {sheet.state.conditions.map((cond) => (
                             <span
                               key={cond}
-                              className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300"
+                              className="rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 py-0.5 text-[10px] text-[var(--folio-accent)]"
                             >
                               {cond}
                             </span>
@@ -1402,11 +1438,11 @@ export function CampaignView({
                       )}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 border-t border-zinc-800/70 pt-2.5">
+                    <div className="flex items-center justify-between gap-2 border-t border-[var(--folio-rule)] pt-2.5">
                       <button
                         type="button"
                         onClick={() => onOpenCharacter(record.id)}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-950 transition hover:bg-white"
+                        className="inline-flex items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-2.5 py-1 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90"
                       >
                         {canEdit ? (
                           'Open'
@@ -1423,7 +1459,7 @@ export function CampaignView({
                           type="button"
                           onClick={() => onExportCharacter(record)}
                           title={`Export ${record.name} as JSON`}
-                          className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+                          className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[10px] font-medium text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                         >
                           <Download className="h-3 w-3" />
                           Export
@@ -1460,7 +1496,7 @@ export function CampaignView({
                               disabled={isBusy}
                               onClick={() => onDetachCharacterToStandalone(record.id)}
                               title="Move character back to Standalone Characters"
-                              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-[10px] font-medium text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
+                              className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[10px] font-medium text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                             >
                               <UserMinus className="h-3 w-3" />
                               Standalone
@@ -1490,7 +1526,7 @@ export function CampaignView({
       {subTab === 'initiative' && (
         <Suspense
           fallback={
-            <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+            <div className="folio-page rounded-[2px] border border-[var(--folio-rule)] p-8 text-center text-xs text-[var(--folio-ink-muted)]">
               Loading initiative tracker...
             </div>
           }
@@ -1527,7 +1563,7 @@ export function CampaignView({
       {subTab === 'shared' && (
         <Suspense
           fallback={
-            <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+            <div className="folio-page rounded-[2px] border border-[var(--folio-rule)] p-8 text-center text-xs text-[var(--folio-ink-muted)]">
               Loading shared campaign hub...
             </div>
           }

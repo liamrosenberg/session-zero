@@ -331,56 +331,58 @@ export const HomebrewSection = memo(function HomebrewSection({
   };
 
   return (
-    <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
+    <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)]">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-2 text-left"
+        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--folio-paper-inset)]"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <Wrench className="h-3.5 w-3.5 text-zinc-400" />
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+          <Wrench className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+          <h2 className="font-folio-display text-xs font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink)]">
             Custom &amp; Homebrew
           </h2>
           {totalActiveCount > 0 && (
-            <span className="rounded border border-zinc-600 bg-zinc-800 px-1.5 py-0.2 font-mono text-[9px] font-medium text-zinc-100 tabular-nums">
+            <span className="font-folio-mono rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-1.5 text-[9px] font-medium text-[var(--folio-paper)] tabular-nums">
               {totalActiveCount} active
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 text-[10px] text-zinc-500">
+        <div className="flex items-center gap-1.5 text-[10px] italic text-[var(--folio-ink-muted)]">
           <span className="hidden sm:inline">Overrides, Features &amp; Spells</span>
           {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
         </div>
       </button>
 
       {open && (
-        <div className="mt-3 space-y-3 border-t border-zinc-800/80 pt-3">
+        <div className="space-y-3 border-t border-[var(--folio-rule)] p-3.5">
           {/* Sub-Tab Selector */}
-          <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
+          <div className="inline-flex flex-wrap overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[11px]">
             {(
               [
                 { id: 'overrides', label: 'Overrides', count: activeOverrideCount },
                 { id: 'features', label: 'Features & Actions', count: customFeatures.length },
                 { id: 'spells', label: 'Custom Spells', count: customSpells.length },
               ] as const
-            ).map((tab) => (
+            ).map((tab, idx) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 font-medium transition-colors ${
+                  idx > 0 ? 'border-l border-[var(--folio-rule)]' : ''
+                } ${
                   activeTab === tab.id
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-100'
+                    ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 <span>{tab.label}</span>
                 {tab.count > 0 && (
                   <span
-                    className={`font-mono text-[9px] tabular-nums ${
-                      activeTab === tab.id ? 'text-zinc-700' : 'text-zinc-500'
+                    className={`font-folio-mono text-[9px] tabular-nums ${
+                      activeTab === tab.id ? 'opacity-75' : 'text-[var(--folio-ink-faint)]'
                     }`}
                   >
                     {tab.count}
@@ -400,13 +402,13 @@ export const HomebrewSection = memo(function HomebrewSection({
                   return (
                     <div
                       key={field.key}
-                      className="rounded-lg border border-zinc-800/80 bg-zinc-950/70 p-2"
+                      className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-2"
                     >
                       <div className="mb-1 flex items-center justify-between gap-1">
                         <label
                           htmlFor={`hb-${field.key}`}
                           title={field.hint}
-                          className="truncate text-[10px] font-medium text-zinc-400"
+                          className="font-folio-mono truncate text-[10px] font-medium text-[var(--folio-ink-muted)]"
                         >
                           {field.label}
                         </label>
@@ -416,7 +418,7 @@ export const HomebrewSection = memo(function HomebrewSection({
                             onClick={() => updateOverrides({ [field.key]: undefined })}
                             aria-label={`Clear ${field.label}`}
                             title={`Clear ${field.label}`}
-                            className="text-zinc-500 hover:text-zinc-100"
+                            className="text-[var(--folio-ink-faint)] hover:text-[var(--folio-accent)]"
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -444,7 +446,7 @@ export const HomebrewSection = memo(function HomebrewSection({
                           );
                           updateOverrides({ [field.key]: clamped });
                         }}
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        className="folio-pencil-box font-folio-mono w-full bg-[var(--folio-paper)] px-2 py-1 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none focus:border-[var(--folio-ink)]"
                       />
                     </div>
                   );
@@ -457,11 +459,11 @@ export const HomebrewSection = memo(function HomebrewSection({
                   return (
                     <div
                       key={field.key}
-                      className="rounded-lg border border-zinc-800/80 bg-zinc-950/70 p-2.5"
+                      className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-2.5"
                     >
                       <label
                         htmlFor={`hb-tag-${field.key}`}
-                        className="mb-1.5 block text-[10px] font-medium text-zinc-400"
+                        className="font-folio-mono mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]"
                       >
                         {field.label}
                       </label>
@@ -481,13 +483,13 @@ export const HomebrewSection = memo(function HomebrewSection({
                             }
                           }}
                           placeholder={field.placeholder}
-                          className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                          className="folio-pencil-box min-w-0 flex-1 bg-[var(--folio-paper)] px-2 py-1 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none focus:border-[var(--folio-ink)]"
                         />
                         <button
                           type="button"
                           onClick={() => handleAddTag(field.key)}
                           aria-label={`Add ${field.label}`}
-                          className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[10px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+                          className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-1 text-[10px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-ink)] hover:text-[var(--folio-paper)]"
                         >
                           <Plus className="h-3 w-3" />
                         </button>
@@ -497,14 +499,14 @@ export const HomebrewSection = memo(function HomebrewSection({
                           {tags.map((tag) => (
                             <span
                               key={`${field.key}-${tag}`}
-                              className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-200"
+                              className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink)]"
                             >
                               <span>{tag}</span>
                               <button
                                 type="button"
                                 onClick={() => handleRemoveTag(field.key, tag)}
                                 aria-label={`Remove ${tag}`}
-                                className="text-zinc-500 hover:text-zinc-100"
+                                className="text-[var(--folio-ink-faint)] hover:text-[var(--folio-accent)]"
                               >
                                 <X className="h-2.5 w-2.5" />
                               </button>
@@ -523,7 +525,7 @@ export const HomebrewSection = memo(function HomebrewSection({
           {activeTab === 'features' && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] text-zinc-500">
+                <p className="text-[11px] italic text-[var(--folio-ink-muted)]">
                   Active actions appear in Attacks &amp; Actions; limited uses create Short/Long Rest
                   resource pips.
                 </p>
@@ -533,7 +535,7 @@ export const HomebrewSection = memo(function HomebrewSection({
                     if (featureFormOpen) resetFeatureForm();
                     else setFeatureFormOpen(true);
                   }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)]"
                 >
                   <Plus className="h-3 w-3" />
                   {featureFormOpen ? 'Cancel' : 'Add Feature'}
@@ -543,11 +545,13 @@ export const HomebrewSection = memo(function HomebrewSection({
               {featureFormOpen && (
                 <form
                   onSubmit={handleSaveFeature}
-                  className="space-y-2 rounded-lg border border-zinc-700/80 bg-zinc-950/90 p-3 text-xs"
+                  className="space-y-2 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-3 text-xs"
                 >
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-[10px] text-zinc-500">Feature Name</label>
+                      <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                        Feature Name
+                      </label>
                       <input
                         type="text"
                         required
@@ -555,11 +559,11 @@ export const HomebrewSection = memo(function HomebrewSection({
                         value={featName}
                         onChange={(e) => setFeatName(e.target.value)}
                         placeholder="e.g. Fey Step Boon, Arcane Surge"
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none focus:border-[var(--folio-ink)]"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] text-zinc-500">
+                      <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
                         Source Tag (optional)
                       </label>
                       <input
@@ -568,19 +572,21 @@ export const HomebrewSection = memo(function HomebrewSection({
                         value={featSource}
                         onChange={(e) => setFeatSource(e.target.value)}
                         placeholder="Custom"
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none focus:border-[var(--folio-ink)]"
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <div>
-                      <label className="mb-1 block text-[10px] text-zinc-500">Action Economy</label>
+                      <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                        Action Economy
+                      </label>
                       <select
                         aria-label="Action Economy"
                         value={featActionType}
                         onChange={(e) => setFeatActionType(e.target.value as HomebrewActionType)}
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
                       >
                         <option value="passive">Passive</option>
                         <option value="action">Action</option>
@@ -589,7 +595,7 @@ export const HomebrewSection = memo(function HomebrewSection({
                       </select>
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] text-zinc-500">
+                      <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
                         Max Uses (optional)
                       </label>
                       <input
@@ -600,17 +606,19 @@ export const HomebrewSection = memo(function HomebrewSection({
                         value={featMaxUses}
                         onChange={(e) => setFeatMaxUses(e.target.value)}
                         placeholder="Unlimited"
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        className="folio-pencil-box font-folio-mono w-full px-2 py-1 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none focus:border-[var(--folio-ink)]"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] text-zinc-500">Recharge</label>
+                      <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                        Recharge
+                      </label>
                       <select
                         aria-label="Feature Recharge"
                         disabled={!featMaxUses.trim()}
                         value={featRecharge}
                         onChange={(e) => setFeatRecharge(e.target.value as 'short' | 'long')}
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500 disabled:opacity-45"
+                        className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)] disabled:opacity-45"
                       >
                         <option value="short">Short Rest</option>
                         <option value="long">Long Rest</option>
@@ -619,14 +627,16 @@ export const HomebrewSection = memo(function HomebrewSection({
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[10px] text-zinc-500">Description</label>
+                    <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                      Description
+                    </label>
                     <textarea
                       rows={2}
                       aria-label="Feature Description"
                       value={featDesc}
                       onChange={(e) => setFeatDesc(e.target.value)}
                       placeholder="Describe the effect, trigger, or mechanics..."
-                      className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                      className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none focus:border-[var(--folio-ink)]"
                     />
                   </div>
 
@@ -634,13 +644,13 @@ export const HomebrewSection = memo(function HomebrewSection({
                     <button
                       type="button"
                       onClick={resetFeatureForm}
-                      className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-400 hover:text-zinc-200"
+                      className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-[11px] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="rounded bg-zinc-100 px-3 py-1 text-[11px] font-medium text-zinc-950 hover:bg-white"
+                      className="rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-3 py-1 text-[11px] font-medium text-[var(--folio-paper)] transition-opacity hover:opacity-90"
                     >
                       {editingFeatureId ? 'Save Feature' : 'Create Feature'}
                     </button>
@@ -649,31 +659,33 @@ export const HomebrewSection = memo(function HomebrewSection({
               )}
 
               {customFeatures.length === 0 ? (
-                <p className="text-xs text-zinc-500">No custom features or actions added yet.</p>
+                <p className="text-xs italic text-[var(--folio-ink-muted)]">
+                  No custom features or actions added yet.
+                </p>
               ) : (
-                <div className="space-y-1.5">
+                <div className="divide-y divide-[var(--folio-rule)]">
                   {customFeatures.map((f) => (
                     <div
                       key={f.id}
-                      className="flex items-start justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2 text-xs"
+                      className="flex items-start justify-between gap-2 py-2 first:pt-0 last:pb-0 text-xs"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-medium text-zinc-100">{f.name}</span>
-                          <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-300">
+                          <span className="font-semibold text-[var(--folio-ink)]">{f.name}</span>
+                          <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 text-[9px] text-[var(--folio-ink-muted)]">
                             {f.sourceLabel || 'Custom'}
                           </span>
-                          <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-400">
+                          <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 text-[9px] text-[var(--folio-ink-muted)]">
                             {ACTION_TYPE_LABELS[f.actionType ?? 'passive']}
                           </span>
                           {f.maxUses && f.maxUses > 0 && (
-                            <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-400">
+                            <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 text-[9px] text-[var(--folio-ink-muted)]">
                               {f.maxUses}/{f.recharge === 'short' ? 'SR' : 'LR'}
                             </span>
                           )}
                         </div>
                         {f.description && (
-                          <p className="mt-0.5 line-clamp-2 text-[11px] text-zinc-400">
+                          <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--folio-ink-muted)]">
                             {f.description}
                           </p>
                         )}
@@ -683,7 +695,7 @@ export const HomebrewSection = memo(function HomebrewSection({
                           type="button"
                           onClick={() => startEditFeature(f)}
                           aria-label={`Edit ${f.name}`}
-                          className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
+                          className="rounded-[2px] p-1 text-[var(--folio-ink-faint)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
                         >
                           <Pencil className="h-3 w-3" />
                         </button>
@@ -691,7 +703,7 @@ export const HomebrewSection = memo(function HomebrewSection({
                           type="button"
                           onClick={() => handleDeleteFeature(f.id)}
                           aria-label={`Delete ${f.name}`}
-                          className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
+                          className="rounded-[2px] p-1 text-[var(--folio-ink-faint)] hover:bg-[var(--folio-accent-soft)] hover:text-[var(--folio-accent)]"
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
@@ -707,7 +719,7 @@ export const HomebrewSection = memo(function HomebrewSection({
           {activeTab === 'spells' && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] text-zinc-500">
+                <p className="text-[11px] italic text-[var(--folio-ink-muted)]">
                   Custom spells appear in Spellcasting even on non-caster classes.
                 </p>
                 <button
@@ -716,7 +728,7 @@ export const HomebrewSection = memo(function HomebrewSection({
                     if (spellFormOpen) resetSpellForm();
                     else setSpellFormOpen(true);
                   }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)]"
                 >
                   <Sparkles className="h-3 w-3" />
                   {spellFormOpen ? 'Cancel' : 'Add Custom Spell'}
@@ -726,11 +738,13 @@ export const HomebrewSection = memo(function HomebrewSection({
               {spellFormOpen && (
                 <form
                   onSubmit={handleSaveSpell}
-                  className="space-y-2 rounded-lg border border-zinc-700/80 bg-zinc-950/90 p-3 text-xs"
+                  className="space-y-2 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-3 text-xs"
                 >
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
                     <div className="sm:col-span-5">
-                      <label className="mb-1 block text-[10px] text-zinc-500">Spell Name</label>
+                      <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                        Spell Name
+                      </label>
                       <input
                         type="text"
                         required
@@ -738,16 +752,18 @@ export const HomebrewSection = memo(function HomebrewSection({
                         value={spellName}
                         onChange={(e) => setSpellName(e.target.value)}
                         placeholder="e.g. Astral Lance"
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none focus:border-[var(--folio-ink)]"
                       />
                     </div>
                     <div className="sm:col-span-3">
-                      <label className="mb-1 block text-[10px] text-zinc-500">Level</label>
+                      <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                        Level
+                      </label>
                       <select
                         aria-label="Spell Level"
                         value={spellLevel}
                         onChange={(e) => setSpellLevel(e.target.value)}
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
                       >
                         <option value="0">Cantrip (0)</option>
                         {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lv) => (
@@ -758,7 +774,7 @@ export const HomebrewSection = memo(function HomebrewSection({
                       </select>
                     </div>
                     <div className="sm:col-span-4">
-                      <label className="mb-1 block text-[10px] text-zinc-500">
+                      <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
                         School (optional)
                       </label>
                       <input
@@ -767,61 +783,69 @@ export const HomebrewSection = memo(function HomebrewSection({
                         value={spellSchool}
                         onChange={(e) => setSpellSchool(e.target.value)}
                         placeholder="e.g. Evocation"
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none focus:border-[var(--folio-ink)]"
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <div>
-                      <label className="mb-1 block text-[10px] text-zinc-500">Casting Time</label>
+                      <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                        Casting Time
+                      </label>
                       <input
                         type="text"
                         aria-label="Casting Time"
                         value={spellCastTime}
                         onChange={(e) => setSpellCastTime(e.target.value)}
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] text-zinc-500">Range</label>
+                      <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                        Range
+                      </label>
                       <input
                         type="text"
                         aria-label="Spell Range"
                         value={spellRange}
                         onChange={(e) => setSpellRange(e.target.value)}
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] text-zinc-500">Components</label>
+                      <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                        Components
+                      </label>
                       <input
                         type="text"
                         aria-label="Spell Components"
                         value={spellComponents}
                         onChange={(e) => setSpellComponents(e.target.value)}
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] text-zinc-500">Duration</label>
+                      <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                        Duration
+                      </label>
                       <input
                         type="text"
                         aria-label="Spell Duration"
                         value={spellDuration}
                         onChange={(e) => setSpellDuration(e.target.value)}
-                        className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                        className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
                       />
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-300">
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--folio-ink)]">
                     <label className="inline-flex cursor-pointer items-center gap-1.5">
                       <input
                         type="checkbox"
                         checked={spellConc}
                         onChange={(e) => setSpellConc(e.target.checked)}
-                        className="h-3 w-3 accent-zinc-200"
+                        className="h-3 w-3 accent-[var(--folio-ink)]"
                       />
                       <span>Concentration</span>
                     </label>
@@ -830,7 +854,7 @@ export const HomebrewSection = memo(function HomebrewSection({
                         type="checkbox"
                         checked={spellRitual}
                         onChange={(e) => setSpellRitual(e.target.checked)}
-                        className="h-3 w-3 accent-zinc-200"
+                        className="h-3 w-3 accent-[var(--folio-ink)]"
                       />
                       <span>Ritual</span>
                     </label>
@@ -839,14 +863,14 @@ export const HomebrewSection = memo(function HomebrewSection({
                         type="checkbox"
                         checked={spellAlwaysPrep}
                         onChange={(e) => setSpellAlwaysPrep(e.target.checked)}
-                        className="h-3 w-3 accent-zinc-200"
+                        className="h-3 w-3 accent-[var(--folio-ink)]"
                       />
                       <span>Always Prepared</span>
                     </label>
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[10px] text-zinc-500">
+                    <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
                       Damage / Effect Summary (optional)
                     </label>
                     <input
@@ -855,19 +879,21 @@ export const HomebrewSection = memo(function HomebrewSection({
                       value={spellDamage}
                       onChange={(e) => setSpellDamage(e.target.value)}
                       placeholder="e.g. 3d8 Radiant · DEX Save"
-                      className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                      className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none focus:border-[var(--folio-ink)]"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-[10px] text-zinc-500">Description</label>
+                    <label className="font-folio-mono mb-1 block text-[10px] uppercase tracking-[0.06em] text-[var(--folio-ink-muted)]">
+                      Description
+                    </label>
                     <textarea
                       rows={2}
                       aria-label="Spell Description"
                       value={spellDesc}
                       onChange={(e) => setSpellDesc(e.target.value)}
                       placeholder="Describe the spell's rules and scaling..."
-                      className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                      className="folio-pencil-box w-full px-2 py-1 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none focus:border-[var(--folio-ink)]"
                     />
                   </div>
 
@@ -875,13 +901,13 @@ export const HomebrewSection = memo(function HomebrewSection({
                     <button
                       type="button"
                       onClick={resetSpellForm}
-                      className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-400 hover:text-zinc-200"
+                      className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-[11px] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="rounded bg-zinc-100 px-3 py-1 text-[11px] font-medium text-zinc-950 hover:bg-white"
+                      className="rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-3 py-1 text-[11px] font-medium text-[var(--folio-paper)] transition-opacity hover:opacity-90"
                     >
                       {editingSpellId ? 'Save Spell' : 'Create Spell'}
                     </button>
@@ -890,40 +916,44 @@ export const HomebrewSection = memo(function HomebrewSection({
               )}
 
               {customSpells.length === 0 ? (
-                <p className="text-xs text-zinc-500">No custom spells added yet.</p>
+                <p className="text-xs italic text-[var(--folio-ink-muted)]">
+                  No custom spells added yet.
+                </p>
               ) : (
-                <div className="space-y-1.5">
+                <div className="divide-y divide-[var(--folio-rule)]">
                   {customSpells.map((sp) => (
                     <div
                       key={sp.id}
-                      className="flex items-start justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2 text-xs"
+                      className="flex items-start justify-between gap-2 py-2 first:pt-0 last:pb-0 text-xs"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-[10px] text-zinc-500">
+                          <span className="font-folio-mono text-[10px] text-[var(--folio-ink-faint)]">
                             {sp.level === 0 ? 'Cantrip' : `L${sp.level}`}
                           </span>
-                          <span className="font-medium text-zinc-100">{sp.name}</span>
+                          <span className="font-semibold text-[var(--folio-ink)]">{sp.name}</span>
                           {sp.school && (
-                            <span className="text-[10px] text-zinc-500">{sp.school}</span>
+                            <span className="text-[10px] italic text-[var(--folio-ink-muted)]">
+                              {sp.school}
+                            </span>
                           )}
                           {sp.concentration && (
-                            <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[9px] text-zinc-300">
+                            <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 text-[9px] text-[var(--folio-ink)]">
                               C
                             </span>
                           )}
                           {sp.ritual && (
-                            <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-400">
+                            <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 text-[9px] text-[var(--folio-ink-muted)]">
                               R
                             </span>
                           )}
                           {sp.alwaysPrepared && (
-                            <span className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-[9px] text-zinc-400">
+                            <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 text-[9px] text-[var(--folio-ink-muted)]">
                               Always Prep
                             </span>
                           )}
                         </div>
-                        <div className="mt-0.5 text-[10px] text-zinc-500">
+                        <div className="mt-0.5 text-[10px] italic text-[var(--folio-ink-muted)]">
                           {sp.castingTime} · {sp.range} · {sp.duration}
                           {sp.damageOrEffect ? ` · ${sp.damageOrEffect}` : ''}
                         </div>
@@ -933,7 +963,7 @@ export const HomebrewSection = memo(function HomebrewSection({
                           type="button"
                           onClick={() => startEditSpell(sp)}
                           aria-label={`Edit ${sp.name}`}
-                          className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
+                          className="rounded-[2px] p-1 text-[var(--folio-ink-faint)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
                         >
                           <Pencil className="h-3 w-3" />
                         </button>
@@ -941,7 +971,7 @@ export const HomebrewSection = memo(function HomebrewSection({
                           type="button"
                           onClick={() => handleDeleteSpell(sp.id)}
                           aria-label={`Delete ${sp.name}`}
-                          className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100"
+                          className="rounded-[2px] p-1 text-[var(--folio-ink-faint)] hover:bg-[var(--folio-accent-soft)] hover:text-[var(--folio-accent)]"
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>

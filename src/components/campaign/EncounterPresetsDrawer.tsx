@@ -133,14 +133,14 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
   };
 
   return (
-    <div className="space-y-3 rounded-xl border border-zinc-700/90 bg-zinc-900/45 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2.5">
+    <div className="folio-page space-y-3 rounded-[2px] border border-[var(--folio-rule-strong)] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--folio-rule)] pb-2.5">
         <div>
-          <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-200">
-            <Bookmark className="h-3.5 w-3.5 text-zinc-400" />
+          <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink)]">
+            <Bookmark className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
             Encounter Presets (DM Only)
           </h3>
-          <p className="mt-0.5 text-[11px] text-zinc-500">
+          <p className="mt-0.5 text-[11px] text-[var(--folio-ink-muted)]">
             Save reusable monster groups and load them via Append or Replace Monsters (keeps party PCs intact).
           </p>
         </div>
@@ -148,7 +148,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
           <button
             type="button"
             onClick={() => setShowCreatePresetForm((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-zinc-50"
+            className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)]"
           >
             <Plus className="h-3 w-3" />
             {showCreatePresetForm ? 'Cancel New' : 'New Preset'}
@@ -157,7 +157,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close encounter presets"
-            className="rounded p-1 text-zinc-500 hover:text-zinc-200"
+            className="rounded-[2px] p-1 text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -171,9 +171,9 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
             e.preventDefault();
             void handleSaveCurrent();
           }}
-          className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-2"
+          className="flex flex-wrap items-center gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-3 py-2"
         >
-          <span className="text-[11px] text-zinc-400">Save current monsters:</span>
+          <span className="text-[11px] text-[var(--folio-ink-muted)]">Save current monsters:</span>
           <input
             ref={saveCurrentInputRef}
             type="text"
@@ -181,12 +181,12 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
             value={saveCurrentPresetName}
             onChange={(e) => setSaveCurrentPresetName(e.target.value)}
             placeholder='e.g. "Road Ambush"'
-            className="min-w-0 flex-1 rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500 sm:min-w-[160px]"
+            className="min-w-0 flex-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)] focus:border-[var(--folio-rule-strong)] sm:min-w-[160px]"
           />
           <button
             type="submit"
             disabled={!saveCurrentPresetName.trim() || presetBusy}
-            className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded-[2px] bg-[var(--folio-ink)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-paper)] transition hover:opacity-90 disabled:opacity-40"
           >
             <Save className="h-3 w-3" />
             Save Preset
@@ -196,21 +196,21 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
 
       {/* Create Custom Preset Form */}
       {showCreatePresetForm && (
-        <div className="space-y-2.5 rounded-lg border border-zinc-800 bg-zinc-950/80 p-3">
+        <div className="space-y-2.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input
               type="text"
               value={createPresetName}
               onChange={(e) => setCreatePresetName(e.target.value)}
               placeholder="Preset name (e.g. Bandit Camp)"
-              className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+              className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1.5 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)] focus:border-[var(--folio-rule-strong)]"
             />
             <input
               type="text"
               value={createPresetNotes}
               onChange={(e) => setCreatePresetNotes(e.target.value)}
               placeholder="Optional DM notes..."
-              className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+              className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1.5 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)] focus:border-[var(--folio-rule-strong)]"
             />
           </div>
 
@@ -226,7 +226,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                     )
                   }
                   placeholder="Monster name"
-                  className="col-span-4 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="col-span-4 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-xs text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)] focus:border-[var(--folio-rule-strong)]"
                 />
                 <input
                   type="number"
@@ -240,7 +240,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                   }
                   title="Count"
                   placeholder="Qty"
-                  className="col-span-2 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="col-span-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-1 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)] tabular-nums"
                 />
                 <input
                   type="number"
@@ -252,7 +252,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                   }
                   title="Initiative Bonus"
                   placeholder="Init"
-                  className="col-span-2 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="col-span-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-1 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)] tabular-nums"
                 />
                 <input
                   type="number"
@@ -265,7 +265,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                   }
                   title="Max HP"
                   placeholder="HP"
-                  className="col-span-2 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="col-span-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 py-1 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)] tabular-nums"
                 />
                 <input
                   type="number"
@@ -278,7 +278,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                   }
                   title="AC"
                   placeholder="AC"
-                  className="col-span-1 rounded border border-zinc-800 bg-zinc-900 px-1 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                  className="col-span-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1 py-1 text-center font-folio-mono text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)] tabular-nums"
                 />
                 <button
                   type="button"
@@ -287,7 +287,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                     setCreatePresetRows((prev) => prev.filter((_, i) => i !== idx))
                   }
                   aria-label="Remove monster row"
-                  className="col-span-1 flex justify-center rounded p-1 text-zinc-600 hover:text-zinc-200 disabled:opacity-30"
+                  className="col-span-1 flex justify-center rounded-[2px] p-1 text-[var(--folio-ink-faint)] hover:text-[var(--folio-accent)] disabled:opacity-30"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -301,7 +301,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
               onClick={() =>
                 setCreatePresetRows((prev) => [...prev, createBlankPresetRow()])
               }
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-100"
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]"
             >
               <Plus className="h-3 w-3" />
               Add monster group
@@ -314,7 +314,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                 presetBusy
               }
               onClick={() => void handleCreateCustom()}
-              className="inline-flex items-center gap-1 rounded bg-zinc-100 px-3 py-1 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-[2px] bg-[var(--folio-ink)] px-3 py-1 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90 disabled:opacity-40"
             >
               <Save className="h-3 w-3" />
               Save Preset
@@ -325,12 +325,12 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
 
       {/* Saved Presets List */}
       {encounterPresets.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/50 py-5 text-center text-xs text-zinc-500">
+        <p className="rounded-[2px] border border-dashed border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] py-5 text-center text-xs text-[var(--folio-ink-muted)]">
           No encounter presets saved yet. Add monsters to Initiative and save them, or create a
           preset above.
         </p>
       ) : (
-        <div className="divide-y divide-zinc-800/70 rounded-lg border border-zinc-800/80 bg-zinc-950/60">
+        <div className="divide-y divide-[var(--folio-rule)] rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)]">
           {encounterPresets.map((preset) => {
             const isRenaming = renamingPresetId === preset.id;
             return (
@@ -356,13 +356,13 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                         onKeyDown={(e) => {
                           if (e.key === 'Escape') setRenamingPresetId(null);
                         }}
-                        className="w-48 rounded border border-zinc-600 bg-zinc-900 px-2 py-0.5 text-xs text-zinc-100 outline-none focus:border-zinc-400"
+                        className="folio-pencil-box w-48 rounded-[2px] px-2 py-0.5 text-xs text-[var(--folio-ink)] outline-none"
                       />
                       <button
                         type="submit"
                         disabled={!renameDraft.trim() || presetBusy}
                         aria-label="Save preset name"
-                        className="rounded bg-zinc-100 p-1 text-zinc-950 hover:bg-white disabled:opacity-40"
+                        className="rounded-[2px] bg-[var(--folio-ink)] p-1 text-[var(--folio-paper)] hover:opacity-90 disabled:opacity-40"
                       >
                         <Check className="h-3 w-3" />
                       </button>
@@ -370,15 +370,17 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                         type="button"
                         onClick={() => setRenamingPresetId(null)}
                         aria-label="Cancel preset rename"
-                        className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-400 hover:text-zinc-100"
+                        className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-1 text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]"
                       >
                         <X className="h-3 w-3" />
                       </button>
                     </form>
                   ) : (
-                    <div className="text-xs font-semibold text-zinc-100">{preset.name}</div>
+                    <div className="text-xs font-semibold text-[var(--folio-ink)]">
+                      {preset.name}
+                    </div>
                   )}
-                  <div className="mt-0.5 text-[11px] text-zinc-400">
+                  <div className="mt-0.5 text-[11px] text-[var(--folio-ink-muted)]">
                     {preset.combatants
                       .map(
                         (m) =>
@@ -397,7 +399,9 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                       .join(' · ')}
                   </div>
                   {preset.notes && (
-                    <div className="mt-0.5 text-[10px] text-zinc-500">{preset.notes}</div>
+                    <div className="mt-0.5 text-[10px] text-[var(--folio-ink-faint)]">
+                      {preset.notes}
+                    </div>
                   )}
                 </div>
 
@@ -406,7 +410,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                     type="button"
                     onClick={() => onLoadPreset(preset, 'append')}
                     title="Append preset monsters to active Initiative (keeps all existing combatants)"
-                    className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800"
+                    className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)] hover:bg-[var(--folio-paper-inset)]"
                   >
                     <Play className="h-3 w-3" />
                     Append
@@ -415,7 +419,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                     type="button"
                     onClick={() => onLoadPreset(preset, 'replace-monsters')}
                     title="Clear existing monsters/NPCs while keeping party PCs and companions intact, then load this preset"
-                    className="inline-flex items-center gap-1 rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white"
+                    className="inline-flex items-center gap-1 rounded-[2px] bg-[var(--folio-ink)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-paper)] transition hover:opacity-90"
                   >
                     <Replace className="h-3 w-3" />
                     Replace Monsters
@@ -426,7 +430,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                     onClick={() => startRename(preset)}
                     title={`Rename preset "${preset.name}"`}
                     aria-label={`Rename preset ${preset.name}`}
-                    className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-500 transition hover:border-zinc-600 hover:text-zinc-200 disabled:opacity-40"
+                    className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-1 text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)] disabled:opacity-40"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
@@ -436,7 +440,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                     onClick={() => void onDuplicatePreset(preset)}
                     title={`Duplicate preset "${preset.name}"`}
                     aria-label={`Duplicate preset ${preset.name}`}
-                    className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-500 transition hover:border-zinc-600 hover:text-zinc-200 disabled:opacity-40"
+                    className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-1 text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)] disabled:opacity-40"
                   >
                     <Copy className="h-3.5 w-3.5" />
                   </button>
@@ -446,7 +450,7 @@ export const EncounterPresetsDrawer = memo(function EncounterPresetsDrawer({
                     onClick={() => void onDeletePreset(preset.id)}
                     title={`Delete preset "${preset.name}"`}
                     aria-label={`Delete preset ${preset.name}`}
-                    className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-500 transition hover:border-zinc-600 hover:text-zinc-200 disabled:opacity-40"
+                    className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] p-1 text-[var(--folio-ink-faint)] transition hover:border-[var(--folio-accent)] hover:text-[var(--folio-accent)] disabled:opacity-40"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>

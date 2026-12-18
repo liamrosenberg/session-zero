@@ -1023,7 +1023,7 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
 
     // Add DM Notes to Owlbear and mark Shadow Assassin as Hidden
     const owlbearRow = page
-      .locator('div.rounded-lg')
+      .getByRole('listitem')
       .filter({ hasText: 'Owlbear' })
       .filter({ has: page.getByPlaceholder('Notes...') })
       .first();

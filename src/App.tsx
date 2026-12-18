@@ -5492,10 +5492,10 @@ export default function App() {
 
     return (
       <div className="print-workspace-root grid grid-cols-1 items-start gap-5 lg:grid-cols-12 print:block print:p-0">
-        <div className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-zinc-950 p-3 text-zinc-100 sm:p-4 lg:col-span-5 print:hidden">
+        <div className="lg:col-span-5 print:hidden">
           <Suspense
             fallback={
-              <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-6 text-center text-xs text-zinc-500">
+              <div className="folio-page p-6 text-center text-xs italic text-[var(--folio-ink-muted)]">
                 Loading character builder...
               </div>
             }
@@ -5763,8 +5763,7 @@ export default function App() {
             </div>
           }
         >
-          <div className="print-workspace-root mx-auto max-w-[1640px] sm:px-5 sm:py-4 print:max-w-none print:p-0">
-            <div className="print-workspace-root rounded-[2px] border border-[var(--folio-rule-strong)] bg-zinc-950 text-zinc-100 print:border-0 print:bg-white print:text-black">
+          <div className="print-workspace-root print:p-0">
           <CampaignView
             key={activeCampaign.id}
             campaign={activeCampaign}
@@ -5831,7 +5830,6 @@ export default function App() {
             onRefreshCampaign={handleRefreshActiveCampaign}
             sheetSlot={campaignSubTab === 'sheet' ? renderCharacterWorkspace(isReadOnlySheet) : null}
           />
-            </div>
           </div>
         </Suspense>
         )

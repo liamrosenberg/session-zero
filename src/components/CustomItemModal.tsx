@@ -176,22 +176,25 @@ export function CustomItemModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-xs sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--folio-backdrop)] p-2 backdrop-blur-xs sm:p-4"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="custom-item-modal-title"
-        className="max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 shadow-2xl sm:max-w-lg sm:p-5"
+        className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink)] shadow-2xl sm:max-w-lg"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-4 flex items-center justify-between border-b border-zinc-800 pb-3">
+        <div className="folio-rule-double flex shrink-0 items-center justify-between px-4 py-3 sm:px-5">
           <div>
-            <h3 id="custom-item-modal-title" className="text-sm font-semibold text-zinc-100">
+            <h3
+              id="custom-item-modal-title"
+              className="font-folio-display text-base font-semibold tracking-tight text-[var(--folio-ink)]"
+            >
               {isEditing ? 'Edit Custom Item' : 'Create Custom Item'}
             </h3>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[11px] text-[var(--folio-ink-muted)]">
               Magical gear, homebrew weapons, or protective items
             </p>
           </div>
@@ -199,169 +202,94 @@ export function CustomItemModal({
             type="button"
             onClick={onClose}
             aria-label="Close custom item dialog"
-            className="rounded p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
+            className="rounded-[2px] p-1 text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-            <div className="sm:col-span-7">
-              <label className="mb-1 block text-[11px] text-zinc-400">Item Name</label>
-              <input
-                type="text"
-                required
-                autoFocus
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., +1 Longsword, Ring of Protection"
-                className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-100 outline-none focus:border-zinc-500"
-              />
-            </div>
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col text-xs">
+          <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-4 sm:p-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+              <div className="sm:col-span-7">
+                <label className="mb-1 block text-[11px] font-medium text-[var(--folio-ink-muted)]">
+                  Item Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g., +1 Longsword, Ring of Protection"
+                  className="folio-pencil-box w-full rounded-[2px] px-2.5 py-1.5 text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
+                />
+              </div>
 
-            <div className="sm:col-span-5">
-              <label className="mb-1 block text-[11px] text-zinc-400">Category</label>
-              <select
-                value={category}
-                onChange={(e) => {
-                  const next = e.target.value as ItemCategory;
-                  setCategory(next);
-                  if (next === 'shield') setBaseAcInput('2');
-                  else if (next === 'armor') setBaseAcInput('14');
-                }}
-                className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-100 outline-none focus:border-zinc-500"
-              >
-                <option value="weapon">Weapon</option>
-                <option value="armor">Armor</option>
-                <option value="shield">Shield</option>
-                <option value="gear">Wondrous / Gear</option>
-              </select>
-            </div>
-          </div>
-
-          {category === 'armor' && (
-            <div className="grid grid-cols-2 gap-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3 sm:grid-cols-4">
-              <div>
-                <label className="mb-1 block text-[10px] uppercase text-zinc-500">Armor Type</label>
+              <div className="sm:col-span-5">
+                <label className="mb-1 block text-[11px] font-medium text-[var(--folio-ink-muted)]">
+                  Category
+                </label>
                 <select
-                  value={armorCategory}
+                  value={category}
                   onChange={(e) => {
-                    const next = e.target.value as ArmorCategory;
-                    setArmorCategory(next);
-                    if (next === 'light') setBaseAcInput('12');
-                    else if (next === 'medium') setBaseAcInput('14');
-                    else if (next === 'heavy') setBaseAcInput('18');
+                    const next = e.target.value as ItemCategory;
+                    setCategory(next);
+                    if (next === 'shield') setBaseAcInput('2');
+                    else if (next === 'armor') setBaseAcInput('14');
                   }}
-                  className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-zinc-100"
+                  className="folio-pencil-box w-full rounded-[2px] px-2.5 py-1.5 text-[var(--folio-ink)] outline-none"
                 >
-                  <option value="light">Light</option>
-                  <option value="medium">Medium</option>
-                  <option value="heavy">Heavy</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-[10px] uppercase text-zinc-500">Base AC</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={baseAcInput}
-                  onChange={(e) => setBaseAcInput(e.target.value)}
-                  className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[10px] uppercase text-zinc-500">Magic Bonus</label>
-                <select
-                  value={magicBonus}
-                  onChange={(e) => setMagicBonus(Number(e.target.value))}
-                  className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
-                >
-                  <option value={0}>+0</option>
-                  <option value={1}>+1</option>
-                  <option value={2}>+2</option>
-                  <option value={3}>+3</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-[10px] uppercase text-zinc-500">DEX Cap</label>
-                <select
-                  value={dexCapMode}
-                  onChange={(e) =>
-                    setDexCapMode(e.target.value as 'auto' | 'uncapped' | '2' | '0')
-                  }
-                  className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-zinc-100"
-                >
-                  <option value="auto">Default</option>
-                  <option value="uncapped">Full DEX</option>
-                  <option value="2">Max +2</option>
-                  <option value="0">No DEX</option>
+                  <option value="weapon">Weapon</option>
+                  <option value="armor">Armor</option>
+                  <option value="shield">Shield</option>
+                  <option value="gear">Wondrous / Gear</option>
                 </select>
               </div>
             </div>
-          )}
 
-          {category === 'shield' && (
-            <div className="grid grid-cols-2 gap-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3">
-              <div>
-                <label className="mb-1 block text-[10px] uppercase text-zinc-500">Base Shield AC</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={baseAcInput}
-                  onChange={(e) => setBaseAcInput(e.target.value)}
-                  className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[10px] uppercase text-zinc-500">Magic Bonus</label>
-                <select
-                  value={magicBonus}
-                  onChange={(e) => setMagicBonus(Number(e.target.value))}
-                  className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
-                >
-                  <option value={0}>+0</option>
-                  <option value={1}>+1</option>
-                  <option value={2}>+2</option>
-                  <option value={3}>+3</option>
-                </select>
-              </div>
-            </div>
-          )}
-
-          {category === 'weapon' && (
-            <div className="space-y-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3">
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {category === 'armor' && (
+              <div className="grid grid-cols-2 gap-2.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3 sm:grid-cols-4">
                 <div>
-                  <label className="mb-1 block text-[10px] uppercase text-zinc-500">Damage</label>
-                  <input
-                    type="text"
-                    value={damage}
-                    onChange={(e) => setDamage(e.target.value)}
-                    placeholder="1d8"
-                    className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[10px] uppercase text-zinc-500">Type</label>
+                  <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                    Armor Type
+                  </label>
                   <select
-                    value={damageType}
-                    onChange={(e) => setDamageType(e.target.value)}
-                    className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-zinc-100"
+                    value={armorCategory}
+                    onChange={(e) => {
+                      const next = e.target.value as ArmorCategory;
+                      setArmorCategory(next);
+                      if (next === 'light') setBaseAcInput('12');
+                      else if (next === 'medium') setBaseAcInput('14');
+                      else if (next === 'heavy') setBaseAcInput('18');
+                    }}
+                    className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[var(--folio-ink)] outline-none"
                   >
-                    {DAMAGE_TYPES.map((dt) => (
-                      <option key={dt} value={dt}>
-                        {dt}
-                      </option>
-                    ))}
+                    <option value="light">Light</option>
+                    <option value="medium">Medium</option>
+                    <option value="heavy">Heavy</option>
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[10px] uppercase text-zinc-500">Magic Bonus</label>
+                  <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                    Base AC
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={baseAcInput}
+                    onChange={(e) => setBaseAcInput(e.target.value)}
+                    className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 font-folio-mono text-[var(--folio-ink)] outline-none tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                    Magic Bonus
+                  </label>
                   <select
                     value={magicBonus}
                     onChange={(e) => setMagicBonus(Number(e.target.value))}
-                    className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
+                    className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 font-folio-mono text-[var(--folio-ink)] outline-none tabular-nums"
                   >
                     <option value={0}>+0</option>
                     <option value={1}>+1</option>
@@ -370,162 +298,277 @@ export function CustomItemModal({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[10px] uppercase text-zinc-500">Range (ft)</label>
-                  <input
-                    type="text"
-                    value={range}
-                    onChange={(e) => setRange(e.target.value)}
-                    placeholder="e.g. 20/60"
-                    className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label className="mb-1 block text-[10px] uppercase text-zinc-500">Proficiency</label>
-                  <select
-                    value={weaponCategory}
-                    onChange={(e) => setWeaponCategory(e.target.value as 'simple' | 'martial')}
-                    className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-zinc-100"
-                  >
-                    <option value="simple">Simple</option>
-                    <option value="martial">Martial</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-[10px] uppercase text-zinc-500">Attack Type</label>
-                  <select
-                    value={weaponRangeType}
-                    onChange={(e) => setWeaponRangeType(e.target.value as 'melee' | 'ranged')}
-                    className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-zinc-100"
-                  >
-                    <option value="melee">Melee</option>
-                    <option value="ranged">Ranged</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-[10px] uppercase text-zinc-500">
-                    Mastery (2024)
+                  <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                    DEX Cap
                   </label>
                   <select
-                    value={mastery}
-                    onChange={(e) => setMastery(e.target.value)}
-                    className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-zinc-100"
+                    value={dexCapMode}
+                    onChange={(e) =>
+                      setDexCapMode(e.target.value as 'auto' | 'uncapped' | '2' | '0')
+                    }
+                    className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[var(--folio-ink)] outline-none"
                   >
-                    <option value="">None</option>
-                    {MASTERIES.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
+                    <option value="auto">Default</option>
+                    <option value="uncapped">Full DEX</option>
+                    <option value="2">Max +2</option>
+                    <option value="0">No DEX</option>
                   </select>
                 </div>
               </div>
+            )}
 
-              <div>
-                <span className="mb-1.5 block text-[10px] uppercase text-zinc-500">Properties</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {WEAPON_PROPERTIES.map((prop) => {
-                    const active = properties.includes(prop);
-                    return (
-                      <button
-                        key={prop}
-                        type="button"
-                        onClick={() => toggleProperty(prop)}
-                        className={`rounded border px-2 py-0.5 text-[11px] transition ${
-                          active
-                            ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                            : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600'
-                        }`}
-                      >
-                        {prop}
-                      </button>
-                    );
-                  })}
+            {category === 'shield' && (
+              <div className="grid grid-cols-2 gap-2.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3">
+                <div>
+                  <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                    Base Shield AC
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={baseAcInput}
+                    onChange={(e) => setBaseAcInput(e.target.value)}
+                    className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 font-folio-mono text-[var(--folio-ink)] outline-none tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                    Magic Bonus
+                  </label>
+                  <select
+                    value={magicBonus}
+                    onChange={(e) => setMagicBonus(Number(e.target.value))}
+                    className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 font-folio-mono text-[var(--folio-ink)] outline-none tabular-nums"
+                  >
+                    <option value={0}>+0</option>
+                    <option value={1}>+1</option>
+                    <option value={2}>+2</option>
+                    <option value={3}>+3</option>
+                  </select>
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
-          <div className="grid grid-cols-3 gap-2.5 rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-3">
-            <div>
-              <label className="mb-1 block text-[10px] uppercase text-zinc-500">Flat AC Bonus</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={acBonusInput}
-                onChange={(e) => setAcBonusInput(e.target.value)}
-                className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] uppercase text-zinc-500">All Saves Bonus</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={savingThrowBonusInput}
-                onChange={(e) => setSavingThrowBonusInput(e.target.value)}
-                className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] uppercase text-zinc-500">Quantity</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={quantityInput}
-                onChange={(e) => setQuantityInput(e.target.value)}
-                className="w-full rounded border border-zinc-800 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
-              />
-            </div>
-          </div>
+            {category === 'weapon' && (
+              <div className="space-y-2.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                      Damage
+                    </label>
+                    <input
+                      type="text"
+                      value={damage}
+                      onChange={(e) => setDamage(e.target.value)}
+                      placeholder="1d8"
+                      className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 font-folio-mono text-[var(--folio-ink)] outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                      Type
+                    </label>
+                    <select
+                      value={damageType}
+                      onChange={(e) => setDamageType(e.target.value)}
+                      className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[var(--folio-ink)] outline-none"
+                    >
+                      {DAMAGE_TYPES.map((dt) => (
+                        <option key={dt} value={dt}>
+                          {dt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                      Magic Bonus
+                    </label>
+                    <select
+                      value={magicBonus}
+                      onChange={(e) => setMagicBonus(Number(e.target.value))}
+                      className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 font-folio-mono text-[var(--folio-ink)] outline-none tabular-nums"
+                    >
+                      <option value={0}>+0</option>
+                      <option value={1}>+1</option>
+                      <option value={2}>+2</option>
+                      <option value={3}>+3</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                      Range (ft)
+                    </label>
+                    <input
+                      type="text"
+                      value={range}
+                      onChange={(e) => setRange(e.target.value)}
+                      placeholder="e.g. 20/60"
+                      className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 font-folio-mono text-[var(--folio-ink)] outline-none"
+                    />
+                  </div>
+                </div>
 
-          <div className="flex flex-wrap items-center gap-4">
-            <label className="flex cursor-pointer items-center gap-1.5 text-zinc-300">
-              <input
-                type="checkbox"
-                checked={requiresAttunement}
-                onChange={(e) => setRequiresAttunement(e.target.checked)}
-                className="h-3.5 w-3.5 accent-zinc-200"
-              />
-              Requires Attunement
-            </label>
-            {!isEditing && (
-              <label className="flex cursor-pointer items-center gap-1.5 text-zinc-300">
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                      Proficiency
+                    </label>
+                    <select
+                      value={weaponCategory}
+                      onChange={(e) => setWeaponCategory(e.target.value as 'simple' | 'martial')}
+                      className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[var(--folio-ink)] outline-none"
+                    >
+                      <option value="simple">Simple</option>
+                      <option value="martial">Martial</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                      Attack Type
+                    </label>
+                    <select
+                      value={weaponRangeType}
+                      onChange={(e) => setWeaponRangeType(e.target.value as 'melee' | 'ranged')}
+                      className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[var(--folio-ink)] outline-none"
+                    >
+                      <option value="melee">Melee</option>
+                      <option value="ranged">Ranged</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                      Mastery (2024)
+                    </label>
+                    <select
+                      value={mastery}
+                      onChange={(e) => setMastery(e.target.value)}
+                      className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-[var(--folio-ink)] outline-none"
+                    >
+                      <option value="">None</option>
+                      {MASTERIES.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="mb-1.5 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                    Properties
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {WEAPON_PROPERTIES.map((prop) => {
+                      const active = properties.includes(prop);
+                      return (
+                        <button
+                          key={prop}
+                          type="button"
+                          onClick={() => toggleProperty(prop)}
+                          className={`rounded-[2px] border px-2 py-0.5 text-[11px] transition ${
+                            active
+                              ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                              : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
+                          }`}
+                        >
+                          {prop}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-2.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3">
+              <div>
+                <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                  Flat AC Bonus
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={acBonusInput}
+                  onChange={(e) => setAcBonusInput(e.target.value)}
+                  className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 font-folio-mono text-[var(--folio-ink)] outline-none tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                  All Saves Bonus
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={savingThrowBonusInput}
+                  onChange={(e) => setSavingThrowBonusInput(e.target.value)}
+                  className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 font-folio-mono text-[var(--folio-ink)] outline-none tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                  Quantity
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={quantityInput}
+                  onChange={(e) => setQuantityInput(e.target.value)}
+                  className="w-full rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 font-folio-mono text-[var(--folio-ink)] outline-none tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="flex cursor-pointer items-center gap-1.5 text-[var(--folio-ink)]">
                 <input
                   type="checkbox"
-                  checked={equipNow}
-                  onChange={(e) => setEquipNow(e.target.checked)}
-                  className="h-3.5 w-3.5 accent-zinc-200"
+                  checked={requiresAttunement}
+                  onChange={(e) => setRequiresAttunement(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-[var(--folio-ink)]"
                 />
-                Equip immediately
+                Requires Attunement
               </label>
-            )}
+              {!isEditing && (
+                <label className="flex cursor-pointer items-center gap-1.5 text-[var(--folio-ink)]">
+                  <input
+                    type="checkbox"
+                    checked={equipNow}
+                    onChange={(e) => setEquipNow(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[var(--folio-ink)]"
+                  />
+                  Equip immediately
+                </label>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-[var(--folio-ink-muted)]">
+                Description / Notes
+              </label>
+              <textarea
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Optional rules text or flavor notes..."
+                className="folio-pencil-box w-full rounded-[2px] px-2.5 py-1.5 text-[var(--folio-ink)] outline-none placeholder:text-[var(--folio-ink-faint)]"
+              />
+            </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-[11px] text-zinc-400">Description / Notes</label>
-            <textarea
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Optional rules text or flavor notes..."
-              className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-zinc-100 outline-none focus:border-zinc-500"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 border-t border-zinc-800 pt-3">
+          <div className="flex shrink-0 justify-end gap-2 border-t border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-4 py-3 sm:px-5">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1.5 font-medium text-zinc-300 hover:border-zinc-700"
+              className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3 py-1.5 font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="rounded-md bg-zinc-100 px-3.5 py-1.5 font-medium text-zinc-950 hover:bg-white"
+              className="rounded-[2px] bg-[var(--folio-ink)] px-3.5 py-1.5 font-medium text-[var(--folio-paper)] transition hover:opacity-90"
             >
               {isEditing ? 'Save Changes' : 'Add Item'}
             </button>

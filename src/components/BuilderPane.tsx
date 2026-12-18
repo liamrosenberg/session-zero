@@ -39,6 +39,7 @@ import { InventoryPanel } from './InventoryPanel';
 import { PlayModeNotesTab } from './PlayModeNotesTab';
 import { WildShapeKnownFormsSection } from './WildShapeKnownFormsSection';
 import { WizardSpellPicker } from './shared/WizardSpellPicker';
+import { FolioSectionRule } from './ui/FolioPrimitives';
 import {
   DIVINE_SOUL_AFFINITIES,
   GENIE_KINDS,
@@ -513,219 +514,225 @@ export function BuilderPane({
   };
 
   return (
-    <section className="space-y-4">
+    <section className="folio-page space-y-6 px-4 py-4 sm:px-5 sm:py-5">
       {/* Identity, Ruleset, Species (+ Sub-Option/Lineage) & Background */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              Character
-            </h2>
-            {sheet.multiclassWarnings.length > 0 && (
-              <span
-                title={sheet.multiclassWarnings.join(' · ')}
-                className="inline-flex items-center gap-1 rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200"
-              >
-                <AlertTriangle className="h-2.5 w-2.5 text-zinc-300" />
-                <span>
-                  {sheet.multiclassWarnings.length} Multiclass{' '}
-                  {sheet.multiclassWarnings.length === 1 ? 'Warning' : 'Warnings'}
+      <div className="space-y-3.5">
+        <div className="folio-rule-double pb-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-folio-display text-sm font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink)]">
+                Character
+              </h2>
+              {sheet.multiclassWarnings.length > 0 && (
+                <span
+                  title={sheet.multiclassWarnings.join(' · ')}
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--folio-accent)]"
+                >
+                  <AlertTriangle className="h-2.5 w-2.5" />
+                  <span>
+                    {sheet.multiclassWarnings.length} Multiclass{' '}
+                    {sheet.multiclassWarnings.length === 1 ? 'Warning' : 'Warnings'}
+                  </span>
                 </span>
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {/* Compact Sourcebook Filter Popover */}
-            <div ref={sourcesPopoverRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setSourcesPopoverOpen((v) => !v)}
-                aria-expanded={sourcesPopoverOpen}
-                title={
-                  isCampaignRestricted
-                    ? `Campaign restricted to ${permittedSources.length} sourcebooks`
-                    : 'Filter editor pickers by sourcebook'
-                }
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
-                  sourcesPopoverOpen || isCampaignRestricted || isPersonallyFiltered
-                    ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                }`}
-              >
-                {isCampaignRestricted ? (
-                  <Lock className="h-3 w-3 text-zinc-200" />
-                ) : (
-                  <Filter className="h-3 w-3" />
-                )}
-                <span>Sources</span>
-                <span className="font-mono text-[10px] text-zinc-300">
-                  {!isCampaignRestricted && !isPersonallyFiltered
-                    ? 'All'
-                    : `${effectiveSourceSet.size}/${availableSources.length}`}
-                </span>
-              </button>
-
-              {sourcesPopoverOpen && (
-                <div className="absolute right-0 top-full z-40 mt-1.5 w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-zinc-700 bg-zinc-950 p-3.5 shadow-2xl">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="text-xs font-semibold text-zinc-100">Sourcebooks</h3>
-                        {isCampaignRestricted && (
-                          <span className="inline-flex items-center gap-1 rounded border border-zinc-600 bg-zinc-800 px-1.5 py-0.2 font-mono text-[9px] font-medium uppercase text-zinc-100">
-                            <Lock className="h-2.5 w-2.5" />
-                            Campaign Restricted
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-[10px] text-zinc-500">
-                        {isCampaignRestricted
-                          ? `DM restricted ${campaignName ?? 'this campaign'} to ${permittedSources.length} sourcebook${permittedSources.length === 1 ? '' : 's'}. You can narrow further below.`
-                          : 'Filter Species, Classes, Subclasses, Backgrounds, Feats, Spells & Magic Items.'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setSourcesPopoverOpen(false)}
-                      aria-label="Close sources filter"
-                      className="rounded p-0.5 text-zinc-500 hover:text-zinc-200"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Quick Presets */}
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-b border-zinc-800/80 pb-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setPersonalSources(null)}
-                      className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
-                        !isPersonallyFiltered
-                          ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                          : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600'
-                      }`}
-                    >
-                      {isCampaignRestricted ? 'All Permitted' : 'All'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={applyCoreSourcesPreset}
-                      className="rounded border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
-                    >
-                      Core Only ({state.ruleset})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyEditionSourcesPreset('2024')}
-                      className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
-                        isEditionPresetActive('2024')
-                          ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                          : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
-                      }`}
-                    >
-                      All 2024
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyEditionSourcesPreset('2014')}
-                      className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
-                        isEditionPresetActive('2014')
-                          ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                          : 'border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
-                      }`}
-                    >
-                      All 2014
-                    </button>
-                    <span className="ml-auto font-mono text-[10px] text-zinc-500">
-                      {effectiveSourceSet.size} active
-                    </span>
-                  </div>
-
-                  {/* Sourcebook Pills Grid */}
-                  <div className="mt-2.5 flex max-h-52 flex-wrap gap-1.5 overflow-y-auto pr-1">
-                    {availableSources.map((code) => {
-                      const upper = code.toUpperCase();
-                      const disallowedByCampaign =
-                        isCampaignRestricted && !permittedUpperSet.has(upper);
-                      const checked = !disallowedByCampaign && effectiveSourceSet.has(upper);
-                      return (
-                        <button
-                          key={code}
-                          type="button"
-                          disabled={disallowedByCampaign}
-                          onClick={() => togglePersonalSource(code)}
-                          title={
-                            disallowedByCampaign
-                              ? `${getSourceLabel(code)} — Disallowed by campaign DM`
-                              : getSourceLabel(code)
-                          }
-                          className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[10px] font-medium transition ${
-                            disallowedByCampaign
-                              ? 'cursor-not-allowed border-zinc-900 bg-zinc-950 text-zinc-700 line-through'
-                              : checked
-                                ? 'border-zinc-300 bg-zinc-100 text-zinc-950'
-                                : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                          }`}
-                        >
-                          {disallowedByCampaign && <Lock className="h-2.5 w-2.5" />}
-                          <span>{code}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
               )}
             </div>
 
-            <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => onChangeRuleset('2014')}
-                className={`rounded px-2.5 py-0.5 font-medium transition ${
-                  state.ruleset === '2014'
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                2014
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeRuleset('2024')}
-                className={`rounded px-2.5 py-0.5 font-medium transition ${
-                  state.ruleset === '2024'
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                2024
-              </button>
+            <div className="flex items-center gap-2">
+              {/* Compact Sourcebook Filter Popover */}
+              <div ref={sourcesPopoverRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setSourcesPopoverOpen((v) => !v)}
+                  aria-expanded={sourcesPopoverOpen}
+                  title={
+                    isCampaignRestricted
+                      ? `Campaign restricted to ${permittedSources.length} sourcebooks`
+                      : 'Filter editor pickers by sourcebook'
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    sourcesPopoverOpen || isCampaignRestricted || isPersonallyFiltered
+                      ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
+                      : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
+                  }`}
+                >
+                  {isCampaignRestricted ? (
+                    <Lock className="h-3 w-3 text-[var(--folio-ink)]" />
+                  ) : (
+                    <Filter className="h-3 w-3" />
+                  )}
+                  <span>Sources</span>
+                  <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                    {!isCampaignRestricted && !isPersonallyFiltered
+                      ? 'All'
+                      : `${effectiveSourceSet.size}/${availableSources.length}`}
+                  </span>
+                </button>
+
+                {sourcesPopoverOpen && (
+                  <div className="absolute right-0 top-full z-40 mt-1.5 w-[min(20rem,calc(100vw-2rem))] rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-3.5 text-[var(--folio-ink)] shadow-xl">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h3 className="font-folio-display text-xs font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink)]">
+                            Sourcebooks
+                          </h3>
+                          {isCampaignRestricted && (
+                            <span className="font-folio-mono inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 text-[9px] font-medium uppercase text-[var(--folio-accent)]">
+                              <Lock className="h-2.5 w-2.5" />
+                              Campaign Restricted
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-[10px] italic text-[var(--folio-ink-muted)]">
+                          {isCampaignRestricted
+                            ? `DM restricted ${campaignName ?? 'this campaign'} to ${permittedSources.length} sourcebook${permittedSources.length === 1 ? '' : 's'}. You can narrow further below.`
+                            : 'Filter Species, Classes, Subclasses, Backgrounds, Feats, Spells & Magic Items.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSourcesPopoverOpen(false)}
+                        aria-label="Close sources filter"
+                        className="rounded-[2px] p-0.5 text-[var(--folio-ink-faint)] hover:text-[var(--folio-ink)]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Quick Presets */}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-b border-[var(--folio-rule)] pb-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setPersonalSources(null)}
+                        className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                          !isPersonallyFiltered
+                            ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                            : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
+                        }`}
+                      >
+                        {isCampaignRestricted ? 'All Permitted' : 'All'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={applyCoreSourcesPreset}
+                        className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-0.5 text-[10px] font-medium text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
+                      >
+                        Core Only ({state.ruleset})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyEditionSourcesPreset('2024')}
+                        className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                          isEditionPresetActive('2024')
+                            ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                            : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
+                        }`}
+                      >
+                        All 2024
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyEditionSourcesPreset('2014')}
+                        className={`rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                          isEditionPresetActive('2014')
+                            ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                            : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
+                        }`}
+                      >
+                        All 2014
+                      </button>
+                      <span className="font-folio-mono ml-auto text-[10px] text-[var(--folio-ink-muted)]">
+                        {effectiveSourceSet.size} active
+                      </span>
+                    </div>
+
+                    {/* Sourcebook Pills Grid */}
+                    <div className="mt-2.5 flex max-h-52 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                      {availableSources.map((code) => {
+                        const upper = code.toUpperCase();
+                        const disallowedByCampaign =
+                          isCampaignRestricted && !permittedUpperSet.has(upper);
+                        const checked = !disallowedByCampaign && effectiveSourceSet.has(upper);
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            disabled={disallowedByCampaign}
+                            onClick={() => togglePersonalSource(code)}
+                            title={
+                              disallowedByCampaign
+                                ? `${getSourceLabel(code)} — Disallowed by campaign DM`
+                                : getSourceLabel(code)
+                            }
+                            className={`font-folio-mono inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                              disallowedByCampaign
+                                ? 'cursor-not-allowed border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink-faint)] line-through opacity-50'
+                                : checked
+                                  ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
+                            }`}
+                          >
+                            {disallowedByCampaign && <Lock className="h-2.5 w-2.5" />}
+                            <span>{code}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="inline-flex overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => onChangeRuleset('2014')}
+                  className={`px-2.5 py-0.5 font-medium transition-colors ${
+                    state.ruleset === '2014'
+                      ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                      : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
+                  }`}
+                >
+                  2014
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeRuleset('2024')}
+                  className={`border-l border-[var(--folio-rule)] px-2.5 py-0.5 font-medium transition-colors ${
+                    state.ruleset === '2024'
+                      ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                      : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
+                  }`}
+                >
+                  2024
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className="mb-1 block text-[11px] font-medium text-zinc-400">Name</label>
+            <label className="font-folio-mono mb-1 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+              Name
+            </label>
             <input
               type="text"
               value={nameDraft}
               onChange={(e) => handleNameInputChange(e.target.value)}
               onBlur={flushNameDraft}
               placeholder="Character name"
-              className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-100 outline-none transition focus:border-zinc-500"
+              className="folio-pencil-box w-full px-3 py-1.5 text-sm font-medium text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none transition-colors focus:border-[var(--folio-ink)]"
             />
           </div>
 
           {/* Species Selector */}
           <div>
             <div className="mb-1 flex items-center justify-between gap-1">
-              <label className="block text-[11px] font-medium text-zinc-400">
+              <label className="font-folio-mono block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 Species / Race
               </label>
               {activeSpecies && !isSourceAllowed(activeSpecies.source, effectiveSourceSet) && (
-                <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[8px] uppercase text-zinc-400">
+                <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 text-[8px] uppercase text-[var(--folio-ink-muted)]">
                   Off-Filter
                 </span>
               )}
@@ -734,7 +741,7 @@ export function BuilderPane({
               aria-label="Species / Race"
               value={sheet.state.speciesId ?? ''}
               onChange={(e) => onChangeSpecies(e.target.value || null)}
-              className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
+              className="folio-pencil-box w-full px-2.5 py-1.5 text-xs text-[var(--folio-ink)] outline-none transition-colors focus:border-[var(--folio-ink)]"
             >
               <option value="">Select Species...</option>
               {visibleRaces.map((race) => {
@@ -751,9 +758,11 @@ export function BuilderPane({
           {/* Background Selector */}
           <div>
             <div className="mb-1 flex items-center justify-between gap-1">
-              <label className="block text-[11px] font-medium text-zinc-400">Background</label>
+              <label className="font-folio-mono block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
+                Background
+              </label>
               {activeBackground && !isSourceAllowed(activeBackground.source, effectiveSourceSet) && (
-                <span className="rounded border border-zinc-700 bg-zinc-900 px-1 font-mono text-[8px] uppercase text-zinc-400">
+                <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 text-[8px] uppercase text-[var(--folio-ink-muted)]">
                   Off-Filter
                 </span>
               )}
@@ -762,7 +771,7 @@ export function BuilderPane({
               aria-label="Background"
               value={sheet.state.backgroundId ?? ''}
               onChange={(e) => onChangeBackground(e.target.value || null)}
-              className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
+              className="folio-pencil-box w-full px-2.5 py-1.5 text-xs text-[var(--folio-ink)] outline-none transition-colors focus:border-[var(--folio-ink)]"
             >
               <option value="">Select Background...</option>
               {visibleBackgrounds.map((bg) => {
@@ -779,13 +788,13 @@ export function BuilderPane({
           {/* Species Sub-Option / Subrace / Lineage / Ancestry Selector */}
           {activeSpecies && activeSpecies.subOptions && activeSpecies.subOptions.length > 0 && (
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+              <label className="font-folio-mono mb-1 block text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                 {activeSpecies.subOptionLabel ?? 'Subrace / Lineage'}
               </label>
               <select
                 value={sheet.state.speciesSubOptionId ?? ''}
                 onChange={(e) => onChangeSpeciesSubOption(e.target.value || null)}
-                className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500"
+                className="folio-pencil-box w-full px-2.5 py-1.5 text-xs text-[var(--folio-ink)] outline-none transition-colors focus:border-[var(--folio-ink)]"
               >
                 <option value="">
                   Select {(activeSpecies.subOptionLabel ?? 'sub-option').toLowerCase()}...
@@ -812,10 +821,10 @@ export function BuilderPane({
         </div>
 
         {(sheet.species || activeBackground) && (
-          <div className="mt-3 space-y-1 border-t border-zinc-800/70 pt-2.5 text-[11px] text-zinc-400">
+          <div className="space-y-1 border-t border-[var(--folio-rule)] pt-2.5 text-[11px] text-[var(--folio-ink-muted)]">
             {sheet.species && (
               <p>
-                <span className="font-medium text-zinc-200">
+                <span className="font-semibold text-[var(--folio-ink)]">
                   {sheet.species.name}
                   {sheet.species.subOptionName ? ` (${sheet.species.subOptionName})` : ''}:
                 </span>{' '}
@@ -824,7 +833,9 @@ export function BuilderPane({
             )}
             {activeBackground && (
               <p>
-                <span className="font-medium text-zinc-200">{activeBackground.name}:</span>{' '}
+                <span className="font-semibold text-[var(--folio-ink)]">
+                  {activeBackground.name}:
+                </span>{' '}
                 {activeBackground.skillProficiencies
                   .map((s) => s.replace(/_/g, ' '))
                   .join(', ') || 'No fixed skills'}
@@ -837,42 +848,38 @@ export function BuilderPane({
         )}
       </div>
 
-      {/* Multiclassing Classes Card */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-              Classes
-            </h2>
-            <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-              Total Lv {sheet.totalLevel} / 20
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {!readOnly && onOpenLevelUp && sheet.totalLevel < 20 && (
+      {/* Multiclassing Classes Section */}
+      <div className="space-y-3">
+        <FolioSectionRule
+          as="h3"
+          title="Classes"
+          subtitle={`Total Lv ${sheet.totalLevel} / 20`}
+          rightSlot={
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!readOnly && onOpenLevelUp && sheet.totalLevel < 20 && (
+                <button
+                  type="button"
+                  onClick={onOpenLevelUp}
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-ink)] bg-[var(--folio-ink)] px-2 py-0.5 text-[11px] font-medium text-[var(--folio-paper)] transition-opacity hover:opacity-90 print:hidden"
+                >
+                  <ArrowUpCircle className="h-3 w-3" />
+                  Level Up
+                </button>
+              )}
               <button
                 type="button"
-                onClick={onOpenLevelUp}
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-600 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-100 transition hover:border-zinc-400 hover:bg-zinc-800 print:hidden"
+                disabled={sheet.totalLevel >= 20}
+                onClick={onAddClass}
+                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[11px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)] disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <ArrowUpCircle className="h-3 w-3" />
-                Level Up
+                <Plus className="h-3 w-3" />
+                Add Class
               </button>
-            )}
-            <button
-              type="button"
-              disabled={sheet.totalLevel >= 20}
-              onClick={onAddClass}
-              className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Plus className="h-3 w-3" />
-              Add Class
-            </button>
-          </div>
-        </div>
+            </div>
+          }
+        />
 
-        <div className="space-y-2.5">
+        <div className="divide-y divide-[var(--folio-rule)]">
           {sheet.state.classes.map((entry, idx) => {
             const cls =
               editionClasses.find((c) => c.id === entry.classId) ?? editionClasses[0];
@@ -884,21 +891,18 @@ export function BuilderPane({
             const prereqWarning = sheet.classes[idx]?.prerequisiteWarning ?? null;
 
             return (
-              <div
-                key={`${entry.classId}-${idx}`}
-                className="rounded-lg border border-zinc-800/90 bg-zinc-950/70 p-3"
-              >
-                <div className="mb-2 flex items-center justify-between gap-2">
+              <div key={`${entry.classId}-${idx}`} className="py-2.5 first:pt-0 last:pb-0">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                    <span className="font-folio-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--folio-ink-muted)]">
                       {idx === 0 ? 'Starting Class' : `Multiclass ${idx}`}
                     </span>
                     {prereqWarning && (
                       <span
                         title={prereqWarning}
-                        className="inline-flex items-center gap-1 rounded border border-zinc-600 bg-zinc-900 px-1.5 py-0.2 text-[10px] font-medium text-zinc-200"
+                        className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-1.5 text-[10px] font-medium text-[var(--folio-accent)]"
                       >
-                        <AlertTriangle className="h-2.5 w-2.5 text-zinc-300" />
+                        <AlertTriangle className="h-2.5 w-2.5" />
                         Prereq
                       </span>
                     )}
@@ -908,7 +912,7 @@ export function BuilderPane({
                       type="button"
                       onClick={() => onRemoveClass(idx)}
                       title="Remove class"
-                      className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
+                      className="rounded-[2px] p-0.5 text-[var(--folio-ink-faint)] transition-colors hover:bg-[var(--folio-accent-soft)] hover:text-[var(--folio-accent)]"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -926,7 +930,7 @@ export function BuilderPane({
                           subclassId: null,
                         })
                       }
-                      className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-100 outline-none focus:border-zinc-500"
+                      className="folio-pencil-box w-full px-2.5 py-1.5 text-xs font-medium text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
                     >
                       {editionClasses
                         .filter(
@@ -958,7 +962,7 @@ export function BuilderPane({
                       onChange={(e) =>
                         onUpdateClassEntry(idx, { subclassId: e.target.value || null })
                       }
-                      className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-zinc-500 disabled:cursor-not-allowed disabled:opacity-45"
+                      className="folio-pencil-box w-full px-2.5 py-1.5 text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)] disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <option value="">
                         {subclassUnlocked
@@ -987,7 +991,7 @@ export function BuilderPane({
                     </select>
                   </div>
 
-                  <div className="flex items-center justify-between rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-1 sm:col-span-3">
+                  <div className="folio-pencil-box flex items-center justify-between px-1.5 py-1 sm:col-span-3">
                     <button
                       type="button"
                       aria-label={`Decrease Class ${idx + 1} level`}
@@ -995,11 +999,11 @@ export function BuilderPane({
                       onClick={() =>
                         onUpdateClassEntry(idx, { level: Math.max(1, entry.level - 1) })
                       }
-                      className="flex h-5 w-5 items-center justify-center rounded text-xs text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-30"
+                      className="flex h-5 w-5 items-center justify-center rounded-[2px] text-xs text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper)] disabled:opacity-30"
                     >
                       −
                     </button>
-                    <span className="font-mono text-xs font-semibold text-zinc-100 tabular-nums">
+                    <span className="font-folio-mono text-xs font-semibold text-[var(--folio-ink)] tabular-nums">
                       Lv {entry.level}
                     </span>
                     <button
@@ -1011,14 +1015,14 @@ export function BuilderPane({
                           level: Math.min(maxForThisRow, entry.level + 1),
                         })
                       }
-                      className="flex h-5 w-5 items-center justify-center rounded text-xs text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-30"
+                      className="flex h-5 w-5 items-center justify-center rounded-[2px] text-xs text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper)] disabled:opacity-30"
                     >
                       +
                     </button>
                   </div>
                 </div>
                 {prereqWarning && (
-                  <p className="mt-1.5 text-[10px] text-zinc-400">
+                  <p className="mt-1.5 text-[10px] text-[var(--folio-accent)]">
                     Multiclass prerequisite: {prereqWarning}
                   </p>
                 )}
@@ -1031,18 +1035,18 @@ export function BuilderPane({
           <div
             role="alert"
             aria-label="Multiclass prerequisite warnings"
-            className="mt-3 rounded-lg border border-zinc-600/90 bg-zinc-950/90 px-3 py-2.5 text-xs text-zinc-200"
+            className="border-l-2 border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-3 py-2.5 text-xs text-[var(--folio-ink)]"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 font-medium text-zinc-100">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-zinc-300" />
+              <div className="flex items-center gap-1.5 font-semibold text-[var(--folio-accent)]">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 <span>Multiclass Prerequisites Unmet</span>
               </div>
-              <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-500">
+              <span className="font-folio-mono text-[9px] uppercase tracking-wider text-[var(--folio-ink-muted)]">
                 Informational · DM Waiver OK
               </span>
             </div>
-            <ul className="mt-1.5 space-y-0.5 pl-5 text-[11px] text-zinc-300 list-disc">
+            <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-[11px] text-[var(--folio-ink)]">
               {sheet.multiclassWarnings.map((warning) => (
                 <li key={warning}>{warning}</li>
               ))}
@@ -1052,19 +1056,20 @@ export function BuilderPane({
       </div>
 
       {/* Base Ability Scores */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Base Ability Scores
-          </h2>
-          <button
-            type="button"
-            onClick={onApplyStandardArray}
-            className="rounded-md border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
-          >
-            Standard Array
-          </button>
-        </div>
+      <div className="space-y-3">
+        <FolioSectionRule
+          as="h3"
+          title="Base Ability Scores"
+          rightSlot={
+            <button
+              type="button"
+              onClick={onApplyStandardArray}
+              className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[11px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)]"
+            >
+              Standard Array
+            </button>
+          }
+        />
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6">
           {ABILITY_ORDER.map((ab) => {
@@ -1072,9 +1077,9 @@ export function BuilderPane({
             return (
               <div
                 key={ab}
-                className="flex flex-col items-center rounded-lg border border-zinc-800/80 bg-zinc-950/80 p-2"
+                className="flex flex-col items-center rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] p-2"
               >
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                <span className="font-folio-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-ink-muted)]">
                   {ABILITY_SHORT[ab]}
                 </span>
                 <input
@@ -1105,14 +1110,14 @@ export function BuilderPane({
                       e.currentTarget.blur();
                     }
                   }}
-                  className="mt-1 w-12 rounded border border-zinc-800 bg-zinc-900 py-0.5 text-center font-mono text-sm font-semibold text-zinc-100 outline-none focus:border-zinc-500"
+                  className="folio-pencil-box font-folio-mono mt-1 w-12 py-0.5 text-center text-sm font-semibold text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
                 />
-                <div className="mt-1 font-mono text-[10px] text-zinc-500 tabular-nums">
+                <div className="font-folio-mono mt-1 text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
                   {computed.bonus !== 0
                     ? `${formatSigned(computed.bonus)} → ${computed.total}`
                     : `${computed.total}`}
                 </div>
-                <span className="font-mono text-xs font-medium text-zinc-200 tabular-nums">
+                <span className="font-folio-mono text-xs font-semibold text-[var(--folio-ink)] tabular-nums">
                   {formatSigned(computed.modifier)}
                 </span>
               </div>
@@ -1122,7 +1127,7 @@ export function BuilderPane({
 
         {/* 2024 Background Ability Score Bonuses (+2/+1 or +1/+1/+1) right beneath Base Ability Scores */}
         {backgroundAbilitySlot && (
-          <div className="mt-3 border-t border-zinc-800/70 pt-3">
+          <div className="border-t border-[var(--folio-rule)] pt-3">
             <ChoiceSlotCard
               slot={backgroundAbilitySlot}
               state={state}
@@ -1140,38 +1145,40 @@ export function BuilderPane({
       </div>
 
       {/* Hit Points Mode (Fixed Average / Rolled per Level / Custom Base) */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Hit Points
-          </h2>
-
-          <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
-            {(
-              [
-                { id: 'average', label: 'Fixed (Avg)' },
-                { id: 'rolled', label: 'Rolled' },
-                { id: 'custom', label: 'Custom' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onUpdateHpMethod(opt.id)}
-                className={`rounded px-2 py-0.5 font-medium transition ${
-                  state.hpMethod === opt.id
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
+      <div className="space-y-3">
+        <FolioSectionRule
+          as="h3"
+          title="Hit Points"
+          rightSlot={
+            <div className="inline-flex overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[11px]">
+              {(
+                [
+                  { id: 'average', label: 'Fixed (Avg)' },
+                  { id: 'rolled', label: 'Rolled' },
+                  { id: 'custom', label: 'Custom' },
+                ] as const
+              ).map((opt, idx) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onUpdateHpMethod(opt.id)}
+                  className={`px-2 py-0.5 font-medium transition-colors ${
+                    idx > 0 ? 'border-l border-[var(--folio-rule)]' : ''
+                  } ${
+                    state.hpMethod === opt.id
+                      ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                      : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          }
+        />
 
         {state.hpMethod === 'average' && (
-          <p className="text-xs text-zinc-400">
+          <p className="text-xs italic text-[var(--folio-ink-muted)]">
             Level 1 uses max Hit Die, subsequent levels use fixed average, plus CON mod × total
             level and HP bonuses.
           </p>
@@ -1179,12 +1186,12 @@ export function BuilderPane({
 
         {state.hpMethod === 'rolled' && (
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between text-[11px] text-zinc-500">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--folio-ink-muted)]">
               <span>Enter die roll per level (CON mod &amp; bonuses added automatically)</span>
               <button
                 type="button"
                 onClick={onRollAllHp}
-                className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-300 hover:border-zinc-600 hover:text-zinc-100"
+                className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[11px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)]"
               >
                 <Dices className="h-3 w-3" />
                 Roll Lv 2+
@@ -1196,9 +1203,9 @@ export function BuilderPane({
                 return (
                   <div
                     key={slot.level}
-                    className="flex flex-col items-center rounded-md border border-zinc-800/80 bg-zinc-950/70 p-1.5"
+                    className="folio-pencil-box flex flex-col items-center p-1.5"
                   >
-                    <span className="text-[9px] font-medium text-zinc-500">
+                    <span className="font-folio-mono text-[9px] font-semibold text-[var(--folio-ink-muted)]">
                       L{slot.level} · d{slot.hitDie}
                     </span>
                     <input
@@ -1226,7 +1233,7 @@ export function BuilderPane({
                           e.currentTarget.blur();
                         }
                       }}
-                      className="mt-0.5 w-11 rounded border border-zinc-800 bg-zinc-900 py-0.5 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+                      className="font-folio-mono mt-0.5 w-11 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] py-0.5 text-center text-xs font-semibold text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
                     />
                   </div>
                 );
@@ -1237,7 +1244,7 @@ export function BuilderPane({
 
         {state.hpMethod === 'custom' && (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-zinc-400">
+            <div className="text-xs text-[var(--folio-ink-muted)]">
               Custom Base HP (before CON {formatSigned(sheet.abilities.con.modifier)} × Lv{' '}
               {sheet.totalLevel} &amp; bonuses)
             </div>
@@ -1272,7 +1279,7 @@ export function BuilderPane({
                   e.currentTarget.blur();
                 }
               }}
-              className="w-20 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-center font-mono text-xs text-zinc-100 outline-none focus:border-zinc-500"
+              className="folio-pencil-box font-folio-mono w-20 px-2.5 py-1 text-center text-xs font-semibold text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
             />
           </div>
         )}
@@ -1304,63 +1311,51 @@ export function BuilderPane({
 
       {/* Druid Circle of the Land Terrain Selector */}
       {sheet.subclassMeta.landDruid && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                Circle of the Land — Terrain
-              </h2>
-              <p className="mt-0.5 text-[10px] text-zinc-500">
-                Select your Land type to automatically prepare its Circle Spells
-                {sheet.subclassMeta.landDruid.ruleset === '2024'
-                  ? ' (switchable on Long Rest)'
-                  : ''}
-                .
-              </p>
-            </div>
-            <select
-              aria-label="Circle of the Land Terrain"
-              value={sheet.subclassMeta.landDruid.terrain}
-              onChange={(e) =>
-                onPatchState({
-                  subclassTrackers: {
-                    ...(state.subclassTrackers ?? {}),
-                    landDruidTerrain: e.target.value,
-                  },
-                })
-              }
-              className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs capitalize text-zinc-100 outline-none focus:border-zinc-500"
-            >
-              {(sheet.subclassMeta.landDruid.ruleset === '2024'
-                ? LAND_TERRAINS_2024
-                : LAND_TERRAINS_2014
-              ).map((t) => (
-                <option key={t} value={t}>
-                  {t.charAt(0).toUpperCase() + t.slice(1)}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="space-y-2">
+          <FolioSectionRule
+            as="h3"
+            title="Circle of the Land — Terrain"
+            subtitle={`Select Land type for Circle Spells${
+              sheet.subclassMeta.landDruid.ruleset === '2024' ? ' (switchable on Long Rest)' : ''
+            }`}
+            rightSlot={
+              <select
+                aria-label="Circle of the Land Terrain"
+                value={sheet.subclassMeta.landDruid.terrain}
+                onChange={(e) =>
+                  onPatchState({
+                    subclassTrackers: {
+                      ...(state.subclassTrackers ?? {}),
+                      landDruidTerrain: e.target.value,
+                    },
+                  })
+                }
+                className="folio-pencil-box px-2.5 py-1 text-xs capitalize text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)]"
+              >
+                {(sheet.subclassMeta.landDruid.ruleset === '2024'
+                  ? LAND_TERRAINS_2024
+                  : LAND_TERRAINS_2014
+                ).map((t) => (
+                  <option key={t} value={t}>
+                    {t.charAt(0).toUpperCase() + t.slice(1)}
+                  </option>
+                ))}
+              </select>
+            }
+          />
         </div>
       )}
 
       {/* Sorcerer Bonus Spell Swap (Clockwork Soul & Aberrant Mind) */}
       {sorcererBonusSwapMeta && sorcererBonusSwapMeta.unlockedGrants.length > 0 && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                Bonus Spell Swaps — {sorcererBonusSwapMeta.subclassName}
-              </h2>
-              <p className="mt-0.5 text-[10px] text-zinc-500">
-                Swap any origin spell for a same-level{' '}
-                {sorcererBonusSwapMeta.rules.schools.join(' or ')} spell from the Sorcerer, Warlock,
-                or Wizard list.
-              </p>
-            </div>
-          </div>
+        <div className="space-y-2.5">
+          <FolioSectionRule
+            as="h3"
+            title={`Bonus Spell Swaps — ${sorcererBonusSwapMeta.subclassName}`}
+            subtitle={`Swap for same-level ${sorcererBonusSwapMeta.rules.schools.join(' or ')} spell`}
+          />
 
-          <div className="space-y-1.5">
+          <div className="divide-y divide-[var(--folio-rule)]">
             {sorcererBonusSwapMeta.unlockedGrants.map((grant) => {
               const swapKey = grant.spellName.toLowerCase();
               const currentSwapId =
@@ -1376,13 +1371,15 @@ export function BuilderPane({
               return (
                 <div
                   key={swapKey}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-2.5 py-1.5 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 text-xs"
                 >
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-[10px] text-zinc-500">
+                    <span className="font-folio-mono text-[10px] text-[var(--folio-ink-faint)]">
                       L{grant.level}
                     </span>
-                    <span className="text-[11px] text-zinc-300">{grant.spellName}</span>
+                    <span className="text-[11px] font-medium text-[var(--folio-ink)]">
+                      {grant.spellName}
+                    </span>
                   </div>
 
                   <select
@@ -1402,7 +1399,7 @@ export function BuilderPane({
                         },
                       });
                     }}
-                    className="w-full rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-100 outline-none focus:border-zinc-500 sm:w-auto sm:max-w-[230px]"
+                    className="folio-pencil-box w-full px-2 py-1 text-[11px] text-[var(--folio-ink)] outline-none focus:border-[var(--folio-ink)] sm:w-auto sm:max-w-[230px]"
                   >
                     <option value="">Default: {grant.spellName}</option>
                     {options.map((sp) => (
@@ -1421,113 +1418,95 @@ export function BuilderPane({
 
       {/* Divine Soul Affinity Picker (Edit Mode) */}
       {sheet.subclassMeta.divineSoul && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                Divine Magic Affinity
-              </h2>
-              <p className="mt-0.5 text-[11px] text-zinc-400">
-                Bonus spell:{' '}
-                <strong className="font-medium text-zinc-200">
-                  {sheet.subclassMeta.divineSoul.bonusSpellName}
-                </strong>{' '}
-                (Cleric list unlocked in Sorcerer spell pickers)
-              </p>
-            </div>
-            <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
-              {(Object.keys(DIVINE_SOUL_AFFINITIES) as DivineSoulAffinityKey[]).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() =>
-                    onPatchState({
-                      subclassTrackers: {
-                        ...(state.subclassTrackers ?? {}),
-                        divineSoulAffinity: key,
-                      },
-                    })
-                  }
-                  className={`rounded px-2 py-0.5 font-medium transition ${
-                    sheet.subclassMeta.divineSoul!.affinity === key
-                      ? 'bg-zinc-100 text-zinc-950'
-                      : 'text-zinc-400 hover:text-zinc-100'
-                  }`}
-                >
-                  {DIVINE_SOUL_AFFINITIES[key].label}
-                </button>
-              ))}
-            </div>
-          </div>
+        <div className="space-y-2">
+          <FolioSectionRule
+            as="h3"
+            title="Divine Magic Affinity"
+            subtitle={`Bonus spell: ${sheet.subclassMeta.divineSoul.bonusSpellName}`}
+            rightSlot={
+              <div className="inline-flex flex-wrap overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[10px]">
+                {(Object.keys(DIVINE_SOUL_AFFINITIES) as DivineSoulAffinityKey[]).map(
+                  (key, idx) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() =>
+                        onPatchState({
+                          subclassTrackers: {
+                            ...(state.subclassTrackers ?? {}),
+                            divineSoulAffinity: key,
+                          },
+                        })
+                      }
+                      className={`px-2 py-0.5 font-medium transition-colors ${
+                        idx > 0 ? 'border-l border-[var(--folio-rule)]' : ''
+                      } ${
+                        sheet.subclassMeta.divineSoul!.affinity === key
+                          ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                          : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
+                      }`}
+                    >
+                      {DIVINE_SOUL_AFFINITIES[key].label}
+                    </button>
+                  )
+                )}
+              </div>
+            }
+          />
         </div>
       )}
 
       {/* Genie Warlock Patron Kind Picker (Edit Mode) */}
       {sheet.subclassMeta.genieWarlock && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                Genie Patron Kind
-              </h2>
-              <p className="mt-0.5 text-[11px] text-zinc-400">
-                Genie&apos;s Wrath &amp; Lv 6 Resistance:{' '}
-                <strong className="font-medium text-zinc-200">
-                  {sheet.subclassMeta.genieWarlock.damageType}
-                </strong>
-              </p>
-            </div>
-            <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
-              {(Object.keys(GENIE_KINDS) as GenieKindKey[]).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() =>
-                    onPatchState({
-                      subclassTrackers: {
-                        ...(state.subclassTrackers ?? {}),
-                        genieKind: key,
-                      },
-                    })
-                  }
-                  className={`rounded px-2 py-0.5 font-medium transition ${
-                    sheet.subclassMeta.genieWarlock!.kind === key
-                      ? 'bg-zinc-100 text-zinc-950'
-                      : 'text-zinc-400 hover:text-zinc-100'
-                  }`}
-                >
-                  {GENIE_KINDS[key].label}
-                </button>
-              ))}
-            </div>
-          </div>
+        <div className="space-y-2">
+          <FolioSectionRule
+            as="h3"
+            title="Genie Patron Kind"
+            subtitle={`Genie's Wrath & Lv 6 Resistance: ${sheet.subclassMeta.genieWarlock.damageType}`}
+            rightSlot={
+              <div className="inline-flex flex-wrap overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[10px]">
+                {(Object.keys(GENIE_KINDS) as GenieKindKey[]).map((key, idx) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() =>
+                      onPatchState({
+                        subclassTrackers: {
+                          ...(state.subclassTrackers ?? {}),
+                          genieKind: key,
+                        },
+                      })
+                    }
+                    className={`px-2 py-0.5 font-medium transition-colors ${
+                      idx > 0 ? 'border-l border-[var(--folio-rule)]' : ''
+                    } ${
+                      sheet.subclassMeta.genieWarlock!.kind === key
+                        ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                        : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
+                    }`}
+                  >
+                    {GENIE_KINDS[key].label}
+                  </button>
+                ))}
+              </div>
+            }
+          />
         </div>
       )}
 
       {/* Vestige Patron Domain & Form Picker (Edit Mode) */}
       {sheet.subclassMeta.vestigeWarlock && (
-        <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 space-y-2.5">
+        <div className="space-y-2.5">
+          <FolioSectionRule
+            as="h3"
+            title="Vestige Patron Domain & Form"
+            subtitle={`${VESTIGE_DOMAINS[sheet.subclassMeta.vestigeWarlock.domain].label} · ${
+              VESTIGE_COMPANION_TYPES[sheet.subclassMeta.vestigeWarlock.type].label
+            } (${sheet.subclassMeta.vestigeWarlock.damageType})`}
+          />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-                Vestige Patron Domain &amp; Form
-              </h2>
-              <p className="mt-0.5 text-[11px] text-zinc-400">
-                Domain Spells:{' '}
-                <strong className="font-medium text-zinc-200">
-                  {VESTIGE_DOMAINS[sheet.subclassMeta.vestigeWarlock.domain].label}
-                </strong>{' '}
-                · Companion:{' '}
-                <strong className="font-medium text-zinc-200">
-                  {VESTIGE_COMPANION_TYPES[sheet.subclassMeta.vestigeWarlock.type].label} (
-                  {sheet.subclassMeta.vestigeWarlock.damageType})
-                </strong>
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
-              {(Object.keys(VESTIGE_DOMAINS) as VestigeDomainKey[]).map((key) => (
+            <div className="inline-flex flex-wrap overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[10px]">
+              {(Object.keys(VESTIGE_DOMAINS) as VestigeDomainKey[]).map((key, idx) => (
                 <button
                   key={key}
                   type="button"
@@ -1539,18 +1518,20 @@ export function BuilderPane({
                       },
                     })
                   }
-                  className={`rounded px-2 py-0.5 font-medium transition ${
+                  className={`px-2 py-0.5 font-medium transition-colors ${
+                    idx > 0 ? 'border-l border-[var(--folio-rule)]' : ''
+                  } ${
                     sheet.subclassMeta.vestigeWarlock!.domain === key
-                      ? 'bg-zinc-100 text-zinc-950'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                      : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
                   }`}
                 >
                   {VESTIGE_DOMAINS[key].label}
                 </button>
               ))}
             </div>
-            <div className="inline-flex flex-wrap rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[10px]">
-              {(Object.keys(VESTIGE_COMPANION_TYPES) as VestigeCompanionType[]).map((key) => (
+            <div className="inline-flex flex-wrap overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[10px]">
+              {(Object.keys(VESTIGE_COMPANION_TYPES) as VestigeCompanionType[]).map((key, idx) => (
                 <button
                   key={key}
                   type="button"
@@ -1562,10 +1543,12 @@ export function BuilderPane({
                       },
                     })
                   }
-                  className={`rounded px-2 py-0.5 font-medium transition ${
+                  className={`px-2 py-0.5 font-medium transition-colors ${
+                    idx > 0 ? 'border-l border-[var(--folio-rule)]' : ''
+                  } ${
                     sheet.subclassMeta.vestigeWarlock!.type === key
-                      ? 'bg-zinc-100 text-zinc-950'
-                      : 'text-zinc-400 hover:text-zinc-100'
+                      ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                      : 'text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]'
                   }`}
                 >
                   {VESTIGE_COMPANION_TYPES[key].label}
@@ -1624,32 +1607,32 @@ export function BuilderPane({
         })();
 
         return (
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4 space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <BookOpen className="h-3.5 w-3.5 text-zinc-400" />
-                <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+          <div className="space-y-3.5">
+            <FolioSectionRule
+              as="h3"
+              title={
+                <span className="inline-flex items-center gap-1.5">
+                  <BookOpen className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
                   Wizard Spellbook
-                </h2>
-                <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
-                  ({sheet.spellcasting.wizardSpellbook.length} total · Wizard Lv {wizardClassLevel}{' '}
-                  · up to Lv {wizardMaxSpellLevel})
                 </span>
-              </div>
-            </div>
+              }
+              subtitle={`${sheet.spellcasting.wizardSpellbook.length} total · Wizard Lv ${wizardClassLevel} · up to Lv ${wizardMaxSpellLevel}`}
+            />
 
             {/* Subsection 1: Level-Up Spellbook (capped at 6 + 2 * (wizardLevel - 1) + per-spell-level tier caps) */}
-            <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+            <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <h3 className="text-xs font-semibold text-zinc-100">Level-Up Spellbook</h3>
+                  <h4 className="text-xs font-semibold text-[var(--folio-ink)]">
+                    Level-Up Spellbook
+                  </h4>
                   <span
-                    className={`rounded border px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                    className={`font-folio-mono rounded-[2px] border px-1.5 text-[10px] tabular-nums ${
                       levelUpBudget.isOverCap
-                        ? 'border-zinc-300 bg-zinc-100 font-semibold text-zinc-950'
+                        ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] font-semibold text-[var(--folio-accent)]'
                         : levelUpAtCap
-                          ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                          : 'border-zinc-800 bg-zinc-900 text-zinc-400'
+                          ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                          : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)]'
                     }`}
                   >
                     {levelUpCount} / {levelUpCap} Spells
@@ -1657,7 +1640,7 @@ export function BuilderPane({
                   {subclassSpellsInBook.length > 0 && (
                     <span
                       title="Subclass-granted free spellbook spells do not count against your Level-Up cap"
-                      className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-400"
+                      className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 text-[10px] text-[var(--folio-ink-muted)]"
                     >
                       +{subclassSpellsInBook.length} Subclass
                     </span>
@@ -1672,7 +1655,7 @@ export function BuilderPane({
                       ? `Level-Up cap reached (${levelUpCount}/${levelUpCap}). Add scrolls or found spells under Copied Spells below.`
                       : 'Add Wizard level-up spells'
                   }
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[11px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-elevated)] disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Plus className="h-3 w-3" />
                   {spellbookOpen
@@ -1684,13 +1667,13 @@ export function BuilderPane({
               </div>
 
               {/* Compact Cumulative Tier Budget Strip */}
-              <div className="mb-2 rounded border border-zinc-800/80 bg-zinc-900/45 px-2.5 py-1.5 text-[10px] text-zinc-400">
+              <div className="mb-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1.5 text-[10px] text-[var(--folio-ink-muted)]">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="font-mono text-zinc-300">
+                  <span className="font-folio-mono text-[var(--folio-ink)]">
                     {levelUpCap} Total ({capSummaryParts.join(' • ')})
                   </span>
                   {levelUpBudget.maxWizardSpellLevel >= 2 && (
-                    <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                    <div className="font-folio-mono flex flex-wrap items-center gap-1.5">
                       {Array.from(
                         { length: levelUpBudget.maxWizardSpellLevel - 1 },
                         (_, idx) => idx + 2
@@ -1703,12 +1686,12 @@ export function BuilderPane({
                         return (
                           <span
                             key={`tier-cap-${k}`}
-                            className={`rounded border px-1 py-0.2 tabular-nums ${
+                            className={`rounded-[2px] border px-1 tabular-nums ${
                               over
-                                ? 'border-zinc-300 bg-zinc-100 font-semibold text-zinc-950'
+                                ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] font-semibold text-[var(--folio-accent)]'
                                 : full
-                                  ? 'border-zinc-600 bg-zinc-800 text-zinc-200'
-                                  : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+                                  ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
+                                  : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)]'
                             }`}
                           >
                             Lv {k}
@@ -1720,15 +1703,15 @@ export function BuilderPane({
                   )}
                 </div>
                 {levelUpBudget.isOverCap ? (
-                  <p className="mt-1 text-[10px] text-zinc-200">
+                  <p className="mt-1 text-[10px] text-[var(--folio-accent)]">
                     Over level-up tier budget for Wizard Lv {wizardClassLevel}. Remove highlighted
-                    spells or click <strong className="font-medium">→ Copied</strong> to move them
+                    spells or click <strong className="font-semibold">→ Copied</strong> to move them
                     to Copied Spells.
                   </p>
                 ) : (
                   highestLockedTier !== null &&
                   levelUpBudget.totalRemaining > 0 && (
-                    <p className="mt-1 text-[10px] text-zinc-500">
+                    <p className="mt-1 text-[10px] italic text-[var(--folio-ink-muted)]">
                       Lv {highestLockedTier}
                       {highestLockedTier < levelUpBudget.maxWizardSpellLevel ? '+' : ''}:{' '}
                       {levelUpBudget.usedAtLeast[highestLockedTier]}/
@@ -1746,20 +1729,22 @@ export function BuilderPane({
                   {levelUpSpells.map((sp) => (
                     <span
                       key={sp.id}
-                      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
+                      className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[11px] ${
                         sp.overBudget
-                          ? 'border-zinc-300 bg-zinc-900 text-zinc-100'
+                          ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
                           : sp.prepared
-                            ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                            : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+                            ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] font-medium text-[var(--folio-ink)]'
+                            : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)]'
                       }`}
                     >
-                      <span className="font-mono text-[9px] text-zinc-500">L{sp.level}</span>
+                      <span className="font-folio-mono text-[9px] text-[var(--folio-ink-faint)]">
+                        L{sp.level}
+                      </span>
                       <span>{sp.name}</span>
                       {sp.overBudget && (
                         <span
                           title={`Exceeds Wizard Lv ${wizardClassLevel} level-up spell-level cap`}
-                          className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[8px] uppercase text-zinc-100"
+                          className="font-folio-mono rounded-[2px] border border-[var(--folio-accent)] px-1 text-[8px] uppercase"
                         >
                           {sp.level > wizardMaxSpellLevel ? `> Lv ${wizardMaxSpellLevel}` : 'Over Cap'}
                         </span>
@@ -1769,7 +1754,7 @@ export function BuilderPane({
                           type="button"
                           onClick={() => onMoveWizardLevelUpToCopied(sp.id)}
                           title={`Move ${sp.name} to Copied Spells`}
-                          className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] text-zinc-300 transition hover:border-zinc-400 hover:text-white"
+                          className="font-folio-mono rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-1 text-[8px] text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-ink)] hover:text-[var(--folio-paper)]"
                         >
                           → Copied
                         </button>
@@ -1777,13 +1762,16 @@ export function BuilderPane({
                       {!isSourceAllowed(optionSourceMap.get(sp.id), effectiveSourceSet) && (
                         <span
                           title="Outside active sourcebook filter"
-                          className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400"
+                          className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] px-1 text-[8px] uppercase text-[var(--folio-ink-muted)]"
                         >
                           Off-Filter
                         </span>
                       )}
                       {sp.ritual && (
-                        <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
+                        <span
+                          className="font-folio-mono text-[9px] text-[var(--folio-ink-faint)]"
+                          title="Ritual"
+                        >
                           R
                         </span>
                       )}
@@ -1791,7 +1779,7 @@ export function BuilderPane({
                         type="button"
                         onClick={() => onRemoveWizardSpellbook(sp.id)}
                         title={`Remove ${sp.name} from Level-Up Spellbook`}
-                        className="text-zinc-500 hover:text-zinc-100"
+                        className="text-[var(--folio-ink-faint)] hover:text-[var(--folio-accent)]"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -1801,26 +1789,31 @@ export function BuilderPane({
                     <span
                       key={`sub-${sp.id}`}
                       title="Subclass-granted free spellbook spell (edit via Savant slot below)"
-                      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
+                      className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[11px] ${
                         sp.overBudget
-                          ? 'border-zinc-300 bg-zinc-900 text-zinc-100'
+                          ? 'border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] text-[var(--folio-accent)]'
                           : sp.prepared
-                            ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                            : 'border-zinc-700/80 bg-zinc-900/70 text-zinc-300'
+                            ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] font-medium text-[var(--folio-ink)]'
+                            : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)]'
                       }`}
                     >
-                      <span className="font-mono text-[9px] text-zinc-500">L{sp.level}</span>
+                      <span className="font-folio-mono text-[9px] text-[var(--folio-ink-faint)]">
+                        L{sp.level}
+                      </span>
                       <span>{sp.name}</span>
-                      <span className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400">
+                      <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] px-1 text-[8px] uppercase text-[var(--folio-ink-muted)]">
                         Subclass
                       </span>
                       {sp.overBudget && (
-                        <span className="rounded border border-zinc-400 bg-zinc-800 px-1 font-mono text-[8px] uppercase text-zinc-100">
+                        <span className="font-folio-mono rounded-[2px] border border-[var(--folio-accent)] px-1 text-[8px] uppercase">
                           Over Cap
                         </span>
                       )}
                       {sp.ritual && (
-                        <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
+                        <span
+                          className="font-folio-mono text-[9px] text-[var(--folio-ink-faint)]"
+                          title="Ritual"
+                        >
                           R
                         </span>
                       )}
@@ -1828,7 +1821,7 @@ export function BuilderPane({
                   ))}
                 </div>
               ) : (
-                <p className="text-[11px] text-zinc-500">
+                <p className="text-[11px] italic text-[var(--folio-ink-muted)]">
                   Pick up to {levelUpCap} Wizard spells (6 at Lv 1 + 2 per additional Wizard level),
                   then prepare your daily subset below or on the Spellcasting tab.
                 </p>
@@ -1863,7 +1856,7 @@ export function BuilderPane({
                   `Showing ${count} eligible spell${count === 1 ? '' : 's'} (Lv 1–${wizardMaxSpellLevel})`
                 }
                 headerRight={
-                  <span className="font-mono text-[10px] text-zinc-500">
+                  <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                     {levelUpBudget.totalRemaining} slot
                     {levelUpBudget.totalRemaining === 1 ? '' : 's'} remaining
                   </span>
@@ -1873,27 +1866,29 @@ export function BuilderPane({
             </div>
 
             {/* Subsection 2: Copied Spells (Scrolls & Found Books — Uncapped) */}
-            <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+            <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3">
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <h3 className="text-xs font-semibold text-zinc-100">
+                  <h4 className="text-xs font-semibold text-[var(--folio-ink)]">
                     Copied Spells{' '}
-                    <span className="font-normal text-zinc-500">(Scrolls &amp; Found Books)</span>
-                  </h3>
-                  <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-400 tabular-nums">
+                    <span className="font-normal italic text-[var(--folio-ink-muted)]">
+                      (Scrolls &amp; Found Books)
+                    </span>
+                  </h4>
+                  <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-1.5 text-[10px] text-[var(--folio-ink-muted)] tabular-nums">
                     {copiedSpellsInBook.length} copied
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setCopiedSpellOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:border-zinc-600"
+                  className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[11px] font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-elevated)]"
                 >
                   <Plus className="h-3 w-3" />
                   {copiedSpellOpen ? 'Done' : 'Add Copied Spell'}
                 </button>
               </div>
-              <p className="mb-2 text-[10px] text-zinc-500">
+              <p className="mb-2 text-[10px] italic text-[var(--folio-ink-muted)]">
                 RAW: 50 gp &amp; 2 hrs per spell level
                 {savantSchool && !savantIs2024
                   ? ` · 25 gp & 1 hr for ${savantSchool} spells (${savantSchool} Savant)`
@@ -1906,24 +1901,29 @@ export function BuilderPane({
                   {copiedSpellsInBook.map((sp) => (
                     <span
                       key={`copied-${sp.id}`}
-                      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] ${
+                      className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[11px] ${
                         sp.prepared
-                          ? 'border-zinc-400 bg-zinc-800 text-zinc-100'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-400'
+                          ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] font-medium text-[var(--folio-ink)]'
+                          : 'border-[var(--folio-rule)] bg-[var(--folio-paper)] text-[var(--folio-ink-muted)]'
                       }`}
                     >
-                      <span className="font-mono text-[9px] text-zinc-500">L{sp.level}</span>
+                      <span className="font-folio-mono text-[9px] text-[var(--folio-ink-faint)]">
+                        L{sp.level}
+                      </span>
                       <span>{sp.name}</span>
                       {!isSourceAllowed(optionSourceMap.get(sp.id), effectiveSourceSet) && (
                         <span
                           title="Outside active sourcebook filter"
-                          className="rounded border border-zinc-700 bg-zinc-950 px-1 font-mono text-[8px] uppercase text-zinc-400"
+                          className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] px-1 text-[8px] uppercase text-[var(--folio-ink-muted)]"
                         >
                           Off-Filter
                         </span>
                       )}
                       {sp.ritual && (
-                        <span className="font-mono text-[9px] text-zinc-500" title="Ritual">
+                        <span
+                          className="font-folio-mono text-[9px] text-[var(--folio-ink-faint)]"
+                          title="Ritual"
+                        >
                           R
                         </span>
                       )}
@@ -1931,7 +1931,7 @@ export function BuilderPane({
                         type="button"
                         onClick={() => onRemoveCopiedSpell(sp.id)}
                         title={`Remove ${sp.name} from Copied Spells`}
-                        className="text-zinc-500 hover:text-zinc-100"
+                        className="text-[var(--folio-ink-faint)] hover:text-[var(--folio-accent)]"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -1939,7 +1939,7 @@ export function BuilderPane({
                   ))}
                 </div>
               ) : (
-                <p className="text-[11px] text-zinc-500">
+                <p className="text-[11px] italic text-[var(--folio-ink-muted)]">
                   No spells copied from scrolls or found spellbooks yet.
                 </p>
               )}
@@ -1954,7 +1954,11 @@ export function BuilderPane({
                 renderHeaderLeft={(count) =>
                   `Showing ${count} spell${count === 1 ? '' : 's'} (Lv 1–${wizardMaxSpellLevel})`
                 }
-                headerRight={<span className="font-mono text-[10px] text-zinc-500">Uncapped</span>}
+                headerRight={
+                  <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
+                    Uncapped
+                  </span>
+                }
                 onSelectSpell={(sp) => onAddCopiedSpell(sp.id)}
               />
             </div>
@@ -2010,35 +2014,37 @@ export function BuilderPane({
         };
 
         return (
-          <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35">
+          <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)]">
             <button
               type="button"
               onClick={() => setNotesSectionOpen((v) => !v)}
               aria-expanded={notesSectionOpen}
-              className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-zinc-900/60"
+              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--folio-paper-inset)]"
             >
               <div className="flex items-center gap-2">
                 {notesSectionOpen ? (
-                  <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
+                  <ChevronDown className="h-3.5 w-3.5 text-[var(--folio-ink-faint)]" />
                 ) : (
-                  <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
+                  <ChevronRight className="h-3.5 w-3.5 text-[var(--folio-ink-faint)]" />
                 )}
-                <ScrollText className="h-3.5 w-3.5 text-zinc-400" />
-                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-300">
+                <ScrollText className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
+                <span className="font-folio-display text-xs font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink)]">
                   Notes &amp; RP
                 </span>
               </div>
               {filledFieldCount > 0 ? (
-                <span className="rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                <span className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink)]">
                   {filledFieldCount}/8 filled
                 </span>
               ) : (
-                <span className="text-[10px] text-zinc-500">Bio, traits &amp; notes</span>
+                <span className="text-[10px] italic text-[var(--folio-ink-muted)]">
+                  Bio, traits &amp; notes
+                </span>
               )}
             </button>
 
             {notesSectionOpen && (
-              <div className="border-t border-zinc-800/80 p-2.5 sm:p-3.5">
+              <div className="border-t border-[var(--folio-rule)] p-2.5 sm:p-3.5">
                 <PlayModeNotesTab
                   characterId={state.id}
                   rpNotes={resolvedRpNotes}
@@ -2060,15 +2066,16 @@ export function BuilderPane({
       />
 
       {/* Unlocked Choice Slots */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Choices
-          </h2>
-          <span className="font-mono text-[11px] text-zinc-500">
-            {remainingChoiceSlots.length} unlocked
-          </span>
-        </div>
+      <div className="space-y-3">
+        <FolioSectionRule
+          as="h3"
+          title="Choices"
+          rightSlot={
+            <span className="font-folio-mono text-[11px] text-[var(--folio-ink-muted)]">
+              {remainingChoiceSlots.length} unlocked
+            </span>
+          }
+        />
 
         <div className="space-y-2.5">
           {remainingChoiceSlots.map((slot) => (
@@ -2088,15 +2095,15 @@ export function BuilderPane({
           ))}
 
           {/* Custom / Setting-Specific Languages */}
-          <div className="rounded-lg border border-zinc-800/90 bg-zinc-950/60 p-3.5">
+          <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3.5">
             <div className="mb-2 flex items-center justify-between gap-2">
               <div>
-                <h4 className="text-xs font-semibold text-zinc-100">Custom Languages</h4>
-                <p className="text-[11px] text-zinc-500">
+                <h4 className="text-xs font-semibold text-[var(--folio-ink)]">Custom Languages</h4>
+                <p className="text-[11px] italic text-[var(--folio-ink-muted)]">
                   Add setting-specific or DM-granted tongues (preserved across rulesets)
                 </p>
               </div>
-              <span className="font-mono text-[10px] text-zinc-500">
+              <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
                 {sheet.proficiencies.languages.length} known
               </span>
             </div>
@@ -2106,7 +2113,7 @@ export function BuilderPane({
                 {(state.customLanguages ?? []).map((lang) => (
                   <span
                     key={`custom-lang-${lang}`}
-                    className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-200"
+                    className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2 py-0.5 text-[11px] text-[var(--folio-ink)]"
                   >
                     <span>{lang}</span>
                     <button
@@ -2119,7 +2126,7 @@ export function BuilderPane({
                         })
                       }
                       aria-label={`Remove ${lang}`}
-                      className="text-zinc-500 hover:text-zinc-100"
+                      className="text-[var(--folio-ink-faint)] hover:text-[var(--folio-accent)]"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -2146,7 +2153,7 @@ export function BuilderPane({
                   }
                 }}
                 placeholder="e.g. Quori, Thayan, Qualith..."
-                className="min-w-0 flex-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-600 outline-none focus:border-zinc-500"
+                className="folio-pencil-box min-w-0 flex-1 bg-[var(--folio-paper)] px-2.5 py-1.5 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none focus:border-[var(--folio-ink)]"
               />
               <button
                 type="button"
@@ -2160,7 +2167,7 @@ export function BuilderPane({
                   }
                   setCustomLanguageDraft('');
                 }}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-zinc-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2.5 py-1.5 text-xs font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-ink)] hover:text-[var(--folio-paper)] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Plus className="h-3 w-3" />
                 Add

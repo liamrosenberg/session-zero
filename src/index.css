@@ -192,16 +192,16 @@
 
 .split-flap-top {
   top: 0;
-  border-top-left-radius: 0.3rem;
-  border-top-right-radius: 0.3rem;
-  background: linear-gradient(180deg, #1b1b1f 0%, #141417 100%);
+  border-top-left-radius: 2px;
+  border-top-right-radius: 2px;
+  background: linear-gradient(180deg, var(--folio-paper-elevated) 0%, var(--folio-paper) 100%);
 }
 
 .split-flap-bottom {
   bottom: 0;
-  border-bottom-left-radius: 0.3rem;
-  border-bottom-right-radius: 0.3rem;
-  background: linear-gradient(180deg, #101013 0%, #16161a 100%);
+  border-bottom-left-radius: 2px;
+  border-bottom-right-radius: 2px;
+  background: linear-gradient(180deg, var(--folio-paper-inset) 0%, var(--folio-paper) 100%);
 }
 
 .split-flap-glyph {

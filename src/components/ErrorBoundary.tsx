@@ -55,21 +55,23 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     }
 
     return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-6 text-zinc-100">
-        <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-zinc-900/70 p-6 shadow-2xl">
-          <div className="flex items-center gap-2.5 text-zinc-100">
-            <AlertTriangle className="h-5 w-5 shrink-0 text-zinc-300" />
-            <h1 className="text-sm font-semibold tracking-tight">Something went wrong</h1>
+      <div className="flex min-h-screen items-center justify-center bg-[var(--folio-desk)] p-6 text-[var(--folio-ink)]">
+        <div className="folio-page w-full max-w-md rounded-[2px] border border-[var(--folio-rule-strong)] p-6 shadow-2xl">
+          <div className="flex items-center gap-2.5 text-[var(--folio-accent)]">
+            <AlertTriangle className="h-5 w-5 shrink-0" />
+            <h1 className="font-folio-display text-base font-semibold tracking-tight text-[var(--folio-ink)]">
+              Something went wrong
+            </h1>
           </div>
 
-          <p className="mt-2.5 text-xs leading-relaxed text-zinc-400">
+          <p className="mt-2.5 text-xs leading-relaxed text-[var(--folio-ink-muted)]">
             Session Zero encountered an unexpected error while rendering this view. Your saved
             cloud data is safe. You can reload the app or clear the local browser cache if a
             corrupted local record caused the crash.
           </p>
 
           {this.state.errorMessage && (
-            <pre className="mt-3 max-h-28 overflow-auto rounded-lg border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-[11px] text-zinc-400">
+            <pre className="mt-3 max-h-28 overflow-auto rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-2.5 font-folio-mono text-[11px] text-[var(--folio-ink)]">
               {this.state.errorMessage}
             </pre>
           )}
@@ -78,7 +80,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <button
               type="button"
               onClick={this.handleReload}
-              className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-white"
+              className="inline-flex items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-3 py-1.5 text-xs font-semibold text-[var(--folio-paper)] transition hover:opacity-90"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Reload App
@@ -86,7 +88,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <button
               type="button"
               onClick={this.handleClearCacheAndReload}
-              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100"
+              className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-3 py-1.5 text-xs font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)]"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Clear Local Cache &amp; Reload
