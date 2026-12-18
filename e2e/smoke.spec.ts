@@ -114,20 +114,18 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
       .getByRole('button', { name: /^Play$/i })
       .click();
 
-    const currentHpInput = page.getByLabel('Current');
+    const currentHpInput = page.getByLabel('Current', { exact: true });
+    const tempHpInput = page.getByLabel('Temporary HP', { exact: true });
     await expect(currentHpInput).toBeVisible();
+    await expect(tempHpInput).toBeVisible();
     const initialHp = Number(await currentHpInput.inputValue());
     expect(initialHp).toBeGreaterThanOrEqual(8);
 
-    // Apply 5 damage, then heal 2
-    const deltaInput = page.getByLabel('Damage or Heal amount');
-    await deltaInput.fill('5');
-    await page.getByRole('button', { name: 'Damage', exact: true }).click();
-    await expect(currentHpInput).toHaveValue(String(initialHp - 5));
-
-    await deltaInput.fill('2');
-    await page.getByRole('button', { name: 'Heal', exact: true }).click();
-    await expect(currentHpInput).toHaveValue(String(initialHp - 3));
+    // Set Temp HP to 12, save, and verify it persists across reload
+    await tempHpInput.fill('12');
+    await tempHpInput.blur();
+    await expect(tempHpInput).toHaveValue('12');
+    await expect(page.getByText('+12 THP')).toBeVisible();
 
     // Expend 1 class resource pip (Fighter Second Wind)
     const availablePip = page.getByTitle('Available — click to expend').first();
@@ -135,7 +133,7 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     await availablePip.click();
     await expect(page.getByTitle('Expended — click to restore').first()).toBeVisible();
 
-    // Save and reload page -> state persists via localStorage
+    // Save and reload page -> Temp HP and expended resource persist via localStorage
     await saveActiveCharacter(page);
     await page.reload();
 
@@ -144,12 +142,46 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     await standaloneBtn.click();
 
     await expect(page.getByRole('heading', { name: 'Kaelen Stone' })).toBeVisible();
-    await expect(page.getByLabel('Current')).toHaveValue(String(initialHp - 3));
+    const reloadedCurrentHp = page.getByLabel('Current', { exact: true });
+    const reloadedTempHp = page.getByLabel('Temporary HP', { exact: true });
+    await expect(reloadedCurrentHp).toHaveValue(String(initialHp));
+    await expect(reloadedTempHp).toHaveValue('12');
+    await expect(page.getByText('+12 THP')).toBeVisible();
     await expect(page.getByTitle('Expended — click to restore').first()).toBeVisible();
 
-    // Long Rest restores HP and expended resource pips
+    // Partial damage (5): reduces Temp HP 12 -> 7 without lowering Current HP
+    const deltaInput = page.getByLabel('Damage or Heal amount');
+    await deltaInput.fill('5');
+    await page.getByRole('button', { name: 'Damage', exact: true }).click();
+    await expect(reloadedTempHp).toHaveValue('7');
+    await expect(reloadedCurrentHp).toHaveValue(String(initialHp));
+
+    // Overflow damage (10): drains remaining 7 Temp HP -> 0 and subtracts 3 from Current HP
+    await deltaInput.fill('10');
+    await page.getByRole('button', { name: 'Damage', exact: true }).click();
+    await expect(reloadedTempHp).toHaveValue('0');
+    await expect(reloadedCurrentHp).toHaveValue(String(initialHp - 3));
+
+    // Healing restores Current HP without modifying Temp HP; clearing empty draft resolves to 0
+    await reloadedTempHp.fill('4');
+    await reloadedTempHp.blur();
+    await expect(reloadedTempHp).toHaveValue('4');
+    await deltaInput.fill('2');
+    await page.getByRole('button', { name: 'Heal', exact: true }).click();
+    await expect(reloadedCurrentHp).toHaveValue(String(initialHp - 1));
+    await expect(reloadedTempHp).toHaveValue('4');
+
+    await reloadedTempHp.fill('');
+    await reloadedTempHp.blur();
+    await expect(reloadedTempHp).toHaveValue('0');
+
+    // Set Temp HP again and verify Long Rest restores HP, clears Temp HP -> 0, and resets pips
+    await reloadedTempHp.fill('6');
+    await reloadedTempHp.blur();
+    await expect(reloadedTempHp).toHaveValue('6');
     await page.getByRole('button', { name: 'Long Rest' }).click();
-    await expect(page.getByLabel('Current')).toHaveValue(String(initialHp));
+    await expect(reloadedCurrentHp).toHaveValue(String(initialHp));
+    await expect(reloadedTempHp).toHaveValue('0');
     await expect(page.getByTitle('Expended — click to restore')).toHaveCount(0);
   });
 

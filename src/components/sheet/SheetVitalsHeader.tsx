@@ -197,10 +197,28 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
     }
   };
 
-  const commitTempHpDraft = () => {
-    const trimmed = tempHpDraft.trim();
+  const handleTempHpChange = (raw: string) => {
+    const cleaned = raw.replace(/[^0-9]/g, '');
+    setTempHpDraft(cleaned);
+    if (cleaned === '') {
+      // Allow empty draft while focused without fighting backspacing; blur/Enter resolves to 0.
+      return;
+    }
+    const parsed = Number(cleaned);
+    if (!Number.isFinite(parsed)) return;
+    const clamped = Math.max(0, Math.floor(parsed));
+    if (clamped !== sheet.tempHp) {
+      onSetTempHp(clamped);
+    }
+  };
+
+  const commitTempHpDraft = (rawOverride?: string) => {
+    const trimmed = (rawOverride ?? tempHpDraft).trim();
     if (trimmed === '') {
-      setTempHpDraft(String(sheet.tempHp));
+      setTempHpDraft('0');
+      if (sheet.tempHp !== 0) {
+        onSetTempHp(0);
+      }
       return;
     }
     const parsed = Number(trimmed);
@@ -224,6 +242,21 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
   const isDying = sheet.currentHp === 0;
   const hpPercent =
     sheet.maxHp > 0 ? Math.max(0, Math.min(100, Math.round((sheet.currentHp / sheet.maxHp) * 100))) : 0;
+  const totalHpBarCapacity = Math.max(1, sheet.maxHp + Math.max(0, sheet.tempHp));
+  const hpBarWithTempPercent =
+    sheet.maxHp > 0
+      ? Math.max(0, Math.min(100, Math.round((sheet.currentHp / totalHpBarCapacity) * 100)))
+      : 0;
+  const tempHpBarPercent =
+    sheet.tempHp > 0
+      ? Math.max(
+          2,
+          Math.min(
+            100 - hpBarWithTempPercent,
+            Math.round((sheet.tempHp / totalHpBarCapacity) * 100)
+          )
+        )
+      : 0;
   const isBloodied = sheet.maxHp > 0 && sheet.currentHp > 0 && sheet.currentHp <= sheet.maxHp / 2;
   const hasDeathSaveMarks =
     sheet.state.deathSaves.successes > 0 || sheet.state.deathSaves.failures > 0;
@@ -599,14 +632,21 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                 </div>
               </div>
 
-              {/* Subtle Animated HP Bar */}
-              <div className="h-1.5 w-full overflow-hidden rounded-[1px] bg-[var(--folio-rule)]/70 print:hidden">
+              {/* Subtle Animated HP + Temp HP Bar */}
+              <div className="flex h-1.5 w-full overflow-hidden rounded-[1px] bg-[var(--folio-rule)]/70 print:hidden">
                 <div
                   className={`h-full transition-all duration-200 ${
                     isDying || isBloodied ? 'bg-[var(--folio-accent)]' : 'bg-[var(--folio-ink)]'
                   }`}
-                  style={{ width: `${hpPercent}%` }}
+                  style={{ width: `${sheet.tempHp > 0 ? hpBarWithTempPercent : hpPercent}%` }}
                 />
+                {sheet.tempHp > 0 && (
+                  <div
+                    title={`+${sheet.tempHp} Temporary HP`}
+                    className="h-full bg-[var(--folio-brass)] transition-all duration-200"
+                    style={{ width: `${tempHpBarPercent}%` }}
+                  />
+                )}
               </div>
 
               {/* Interactive Current / Temp / Damage / Heal Row */}
@@ -650,33 +690,69 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
                         className="font-folio-mono w-12 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-1 py-0.5 text-center text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)]"
                       />
                     </label>
-                    <label className="flex items-center gap-1 text-[11px] text-[var(--folio-ink-muted)]">
-                      <span>Temp</span>
-                      <input
-                        type="number"
-                        min={0}
-                        value={tempHpFocused ? tempHpDraft : String(sheet.tempHp)}
-                        onFocus={() => {
-                          setTempHpDraft(String(sheet.tempHp));
-                          setTempHpFocused(true);
-                        }}
-                        onChange={(e) => setTempHpDraft(e.target.value)}
-                        onBlur={() => {
-                          setTempHpFocused(false);
-                          commitTempHpDraft();
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            commitTempHpDraft();
-                            e.currentTarget.blur();
-                          } else if (e.key === 'Escape') {
-                            setTempHpDraft(String(sheet.tempHp));
-                            e.currentTarget.blur();
-                          }
-                        }}
-                        className="font-folio-mono w-12 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-1 py-0.5 text-center text-xs text-[var(--folio-ink)] outline-none focus:border-[var(--folio-rule-strong)]"
-                      />
-                    </label>
+                    <div className="flex items-center gap-1 text-[11px] text-[var(--folio-ink-muted)]">
+                      <label htmlFor="play-temp-hp-input" className="cursor-pointer select-none">
+                        Temp
+                      </label>
+                      <div
+                        className={`inline-flex items-center rounded-[2px] border bg-[var(--folio-paper-elevated)] transition-colors focus-within:border-[var(--folio-rule-strong)] ${
+                          sheet.tempHp > 0
+                            ? 'border-[var(--folio-brass)]'
+                            : 'border-[var(--folio-rule)]'
+                        }`}
+                      >
+                        <input
+                          id="play-temp-hp-input"
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          aria-label="Temporary HP"
+                          placeholder="0"
+                          value={tempHpFocused ? tempHpDraft : String(sheet.tempHp)}
+                          onFocus={(e) => {
+                            setTempHpDraft(sheet.tempHp === 0 ? '' : String(sheet.tempHp));
+                            setTempHpFocused(true);
+                            e.currentTarget.select();
+                          }}
+                          onChange={(e) => handleTempHpChange(e.target.value)}
+                          onBlur={(e) => {
+                            setTempHpFocused(false);
+                            commitTempHpDraft(e.currentTarget.value);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              commitTempHpDraft(e.currentTarget.value);
+                              e.currentTarget.blur();
+                            } else if (e.key === 'Escape') {
+                              setTempHpDraft(String(sheet.tempHp));
+                              setTempHpFocused(false);
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className={`font-folio-mono w-11 bg-transparent px-1 py-0.5 text-center text-xs outline-none placeholder:text-[var(--folio-ink-faint)] ${
+                            sheet.tempHp > 0
+                              ? 'font-semibold text-[var(--folio-brass)]'
+                              : 'text-[var(--folio-ink)]'
+                          }`}
+                        />
+                        {sheet.tempHp > 0 && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setTempHpDraft('0');
+                              setTempHpFocused(false);
+                              onSetTempHp(0);
+                            }}
+                            title="Clear Temp HP"
+                            aria-label="Clear Temp HP"
+                            className="pr-1 text-[var(--folio-ink-faint)] transition-colors hover:text-[var(--folio-accent)] print:hidden"
+                          >
+                            <X className="h-2.5 w-2.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-1">
