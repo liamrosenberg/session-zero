@@ -1,10 +1,58 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: light;
+
+  /* Physical Tabletop Folio Palette */
+  --folio-desk: #E7E0D2;
+  --folio-paper: #F7F3E9;
+  --folio-paper-inset: #EFE9DA;
+  --folio-paper-elevated: #FBF8F1;
+  --folio-ink: #1C1915;
+  --folio-ink-muted: #5C5549;
+  --folio-ink-faint: #8C8375;
+  --folio-rule: #CFC6B4;
+  --folio-rule-strong: #2E2923;
+  --folio-accent: #9E2A2B;
+  --folio-accent-soft: #F3E3E1;
+  --folio-brass: #8A6D3B;
+  --folio-backdrop: rgba(28, 25, 21, 0.45);
+
+  /* Typography Stacks with Clean Offline & Print Fallbacks */
+  --font-folio-display: 'Newsreader', Georgia, 'Times New Roman', Times, serif;
+  --font-folio-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-folio-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Candlelight Folio — Warm Archival Dark Mode */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --folio-desk: #12100E;
+  --folio-paper: #1B1815;
+  --folio-paper-inset: #24201C;
+  --folio-paper-elevated: #28231E;
+  --folio-ink: #EAE3D5;
+  --folio-ink-muted: #A99F8F;
+  --folio-ink-faint: #786F62;
+  --folio-rule: #38322A;
+  --folio-rule-strong: #B5AA96;
+  --folio-accent: #D65A54;
+  --folio-accent-soft: #331D1C;
+  --folio-brass: #C4A265;
+  --folio-backdrop: rgba(0, 0, 0, 0.65);
+}
+
 @layer base {
+  html,
+  body,
+  #root {
+    background-color: var(--folio-desk);
+    color: var(--folio-ink);
+  }
+
   body {
-    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #09090b;
-    color: #f4f4f5;
+    font-family: var(--font-folio-sans);
   }
 
   .tabular-nums {
@@ -12,23 +60,86 @@
   }
 }
 
-/* Minimal monochrome scrollbars */
+/* Folio Typography & Structural Utilities */
+.font-folio-display {
+  font-family: var(--font-folio-display);
+  letter-spacing: -0.015em;
+}
+
+.font-folio-mono {
+  font-family: var(--font-folio-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.folio-rule-double {
+  border-top: 2px solid var(--folio-rule-strong);
+  border-bottom: 1px solid var(--folio-rule-strong);
+  height: 4px;
+  width: 100%;
+}
+
+.folio-pencil-box {
+  background-color: var(--folio-paper-inset);
+  border: 1px solid var(--folio-rule-strong);
+  border-radius: 2px;
+}
+
+.folio-page {
+  background-color: var(--folio-paper);
+  color: var(--folio-ink);
+  border-top: 1px solid var(--folio-rule);
+  border-bottom: 1px solid var(--folio-rule);
+}
+
+@media (min-width: 640px) {
+  .folio-page {
+    border: 1px solid var(--folio-rule);
+    border-radius: 2px;
+    box-shadow:
+      0 1px 2px rgba(28, 25, 21, 0.06),
+      0 6px 20px -6px rgba(28, 25, 21, 0.1);
+  }
+
+  :root[data-theme='dark'] .folio-page {
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.4),
+      0 10px 28px -8px rgba(0, 0, 0, 0.6);
+  }
+}
+
+/* Static inline-SVG archival paper grain overlay (~2.5% light / ~2% dark, zero runtime cost) */
+.folio-grain {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  opacity: 0.026;
+  background-repeat: repeat;
+  background-size: 220px 220px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
+
+:root[data-theme='dark'] .folio-grain {
+  opacity: 0.02;
+}
+
+/* Warm archival scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #09090b;
+  background: var(--folio-desk);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
-  border-radius: 3px;
+  background: var(--folio-rule);
+  border-radius: 2px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: var(--folio-ink-faint);
 }
 
 .no-scrollbar {

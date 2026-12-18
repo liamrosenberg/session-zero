@@ -133,6 +133,7 @@ import {
 import { TopBar, type AppViewMode, type SheetMode } from './components/TopBar';
 import { CampaignHub } from './components/CampaignHub';
 import type { CampaignSubTab } from './components/CampaignView';
+import { useTheme } from './hooks/useTheme';
 
 const SheetPane = lazy(() =>
   import('./components/SheetPane').then((m) => ({ default: m.SheetPane }))
@@ -454,6 +455,7 @@ export default function App() {
     viewMode === 'standalone' ||
     (viewMode === 'campaigns' && activeCampaign !== null && campaignSubTab === 'sheet');
 
+  const { theme, toggleTheme } = useTheme();
   const handleChangeSheetMode = useCallback((nextMode: SheetMode) => {
     setSheetMode(nextMode);
     try {
@@ -5273,20 +5275,20 @@ export default function App() {
 
   const renderCompendiumGate = (subtitle = 'Loading rules compendium…') => (
     <div className="mx-auto max-w-md py-12">
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/40 p-6 text-center">
+      <div className="folio-page p-6 text-center">
         {compendiumStatus === 'error' || loadError ? (
           <>
-            <h2 className="text-sm font-semibold text-zinc-100">
+            <h2 className="font-folio-display text-base font-semibold text-[var(--folio-ink)]">
               Failed to Load Rules Compendium
             </h2>
-            <p className="mt-2 text-xs text-zinc-400">
+            <p className="mt-2 text-xs text-[var(--folio-ink-muted)]">
               {loadError ?? 'Could not fetch rules data.'}
             </p>
             <div className="mt-4 flex items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={() => void triggerCompendiumLoad()}
-                className="rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white"
+                className="rounded-[2px] bg-[var(--folio-ink)] px-3 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition-colors hover:bg-[var(--folio-accent)]"
               >
                 Retry
               </button>
@@ -5294,10 +5296,10 @@ export default function App() {
           </>
         ) : (
           <div className="flex flex-col items-center gap-3">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-zinc-700 border-t-zinc-200" />
+            <div className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--folio-rule)] border-t-[var(--folio-ink)]" />
             <div>
-              <p className="text-xs font-medium text-zinc-200">{subtitle}</p>
-              <p className="mt-1 text-[11px] text-zinc-500">
+              <p className="text-xs font-medium text-[var(--folio-ink)]">{subtitle}</p>
+              <p className="mt-1 text-[11px] italic text-[var(--folio-ink-muted)]">
                 Preparing 5e classes, species, spells, and items.
               </p>
             </div>
@@ -5315,7 +5317,7 @@ export default function App() {
     }
     if (readOnly) {
       return (
-        <div className="print-workspace-root mx-auto max-w-5xl space-y-4 print:max-w-none">
+        <div className="print-workspace-root mx-auto max-w-5xl space-y-4 rounded-[2px] border border-[var(--folio-rule-strong)] bg-zinc-950 p-3 text-zinc-100 sm:p-4 print:max-w-none print:border-0 print:bg-white print:p-0 print:text-black">
           <div className="rounded-lg border border-zinc-700 bg-zinc-900/70 px-4 py-2.5 text-xs text-zinc-300 print:hidden">
             Viewing <strong className="text-zinc-100">@{character.ownerUsername}</strong>&apos;s
             character sheet (Read-only — only{' '}
@@ -5382,7 +5384,7 @@ export default function App() {
 
     if (effectiveSheetMode === 'play') {
       return (
-        <div className="print-workspace-root mx-auto max-w-5xl print:max-w-none">
+        <div className="print-workspace-root mx-auto max-w-5xl rounded-[2px] border border-[var(--folio-rule-strong)] bg-zinc-950 p-3 text-zinc-100 sm:p-4 print:max-w-none print:border-0 print:bg-white print:p-0 print:text-black">
           <Suspense
             fallback={
               <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
@@ -5482,7 +5484,7 @@ export default function App() {
     }
 
     return (
-      <div className="print-workspace-root grid grid-cols-1 items-start gap-5 lg:grid-cols-12 print:block">
+      <div className="print-workspace-root grid grid-cols-1 items-start gap-5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-zinc-950 p-3 text-zinc-100 sm:p-4 lg:grid-cols-12 print:block print:border-0 print:bg-white print:p-0 print:text-black">
         <div className="lg:col-span-5 print:hidden">
           <Suspense
             fallback={
@@ -5631,7 +5633,8 @@ export default function App() {
   };
 
   return (
-    <div className="print-app-shell min-h-screen bg-zinc-950 text-zinc-100">
+    <div className="print-app-shell relative min-h-screen bg-[var(--folio-desk)] text-[var(--folio-ink)]">
+      <div className="folio-grain" aria-hidden="true" />
       <TopBar
         viewMode={viewMode}
         onChangeViewMode={handleChangeViewMode}
@@ -5669,11 +5672,13 @@ export default function App() {
         onReload={handleReload}
         onDelete={handleDelete}
         onOpenQuickSearch={() => setQuickSearchOpen(true)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
 
       {/* Incoming Character Ownership Transfers Banner */}
       {incomingTransfers.length > 0 && (
-        <div className="border-b border-zinc-800/90 bg-zinc-900/75 print:hidden">
+        <div className="border-b border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] print:hidden">
           <div className="mx-auto max-w-[1640px] space-y-2 px-3 py-2.5 sm:px-5">
             {incomingTransfers.map((rec) => {
               const fromUser = rec.data.pendingTransfer?.fromUsername ?? 'Unknown';
@@ -5681,19 +5686,19 @@ export default function App() {
               return (
                 <div
                   key={`transfer-${rec.id}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-700/90 bg-zinc-950/90 px-3.5 py-2 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] px-3.5 py-2 text-xs text-[var(--folio-ink)]"
                 >
-                  <div className="flex flex-wrap items-center gap-1.5 text-zinc-200">
-                    <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-zinc-300">
-                      Transfer
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-folio-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-accent)]">
+                      Transfer ·
                     </span>
                     <span>
-                      <strong className="font-mono text-zinc-100">@{fromUser}</strong> wants to
-                      transfer <strong className="text-zinc-50">{rec.name}</strong> to you
+                      <strong className="font-folio-mono text-[var(--folio-ink)]">@{fromUser}</strong>{' '}
+                      wants to transfer <strong className="font-folio-display text-sm">{rec.name}</strong> to you
                     </span>
                     {rec.campaign_id && (
-                      <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[9px] text-zinc-400">
-                        Campaign Character
+                      <span className="text-[11px] italic text-[var(--folio-ink-muted)]">
+                        (Campaign Character)
                       </span>
                     )}
                   </div>
@@ -5703,7 +5708,7 @@ export default function App() {
                         type="button"
                         disabled={isBusy}
                         onClick={() => handlePreviewIncomingTransfer(rec)}
-                        className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:opacity-40"
+                        className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-ink)] transition-colors hover:border-[var(--folio-rule-strong)] disabled:opacity-40"
                       >
                         Preview
                       </button>
@@ -5712,7 +5717,7 @@ export default function App() {
                       type="button"
                       disabled={isBusy}
                       onClick={() => void handleAcceptCharacterTransfer(rec)}
-                      className="rounded bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
+                      className="rounded-[2px] bg-[var(--folio-ink)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-paper)] transition-colors hover:bg-[var(--folio-accent)] disabled:opacity-40"
                     >
                       Accept
                     </button>
@@ -5720,7 +5725,7 @@ export default function App() {
                       type="button"
                       disabled={isBusy}
                       onClick={() => void handleDenyCharacterTransfer(rec)}
-                      className="rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-zinc-500 hover:text-zinc-100 disabled:opacity-40"
+                      className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-[11px] font-medium text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)] disabled:opacity-40"
                     >
                       Deny
                     </button>
@@ -5745,12 +5750,14 @@ export default function App() {
         <Suspense
           fallback={
             <div className="mx-auto max-w-[1640px] px-3 py-10 sm:px-5">
-              <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-8 text-center text-xs text-zinc-500">
+              <div className="folio-page p-8 text-center text-xs italic text-[var(--folio-ink-muted)]">
                 Loading campaign view...
               </div>
             </div>
           }
         >
+          <div className="print-workspace-root mx-auto max-w-[1640px] sm:px-5 sm:py-4 print:max-w-none print:p-0">
+            <div className="print-workspace-root rounded-[2px] border border-[var(--folio-rule-strong)] bg-zinc-950 text-zinc-100 print:border-0 print:bg-white print:text-black">
           <CampaignView
             key={activeCampaign.id}
             campaign={activeCampaign}
@@ -5817,6 +5824,8 @@ export default function App() {
             onRefreshCampaign={handleRefreshActiveCampaign}
             sheetSlot={campaignSubTab === 'sheet' ? renderCharacterWorkspace(isReadOnlySheet) : null}
           />
+            </div>
+          </div>
         </Suspense>
         )
       ) : (
@@ -5842,8 +5851,8 @@ export default function App() {
         compendium ? (
           <Suspense
             fallback={
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 print:hidden">
-                <div className="rounded-xl border border-zinc-700 bg-zinc-950 px-6 py-4 text-xs text-zinc-300">
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--folio-backdrop)] p-4 print:hidden">
+                <div className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] px-6 py-4 text-xs text-[var(--folio-ink)]">
                   Loading level-up wizard...
                 </div>
               </div>
@@ -5859,7 +5868,7 @@ export default function App() {
           </Suspense>
         ) : (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-[2px] sm:p-4 print:hidden"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--folio-backdrop)] p-2 sm:p-4 print:hidden"
             onClick={() => setLevelUpModalOpen(false)}
           >
             <div
@@ -5867,14 +5876,14 @@ export default function App() {
               aria-modal="true"
               aria-label="Loading rules compendium"
               onClick={(e) => e.stopPropagation()}
-              className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-950 p-4 shadow-2xl sm:max-w-md"
+              className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-y-auto rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-4 text-[var(--folio-ink)] shadow-xl sm:max-w-md"
             >
               {renderCompendiumGate('Loading rules compendium…')}
               <div className="mt-2 flex justify-center">
                 <button
                   type="button"
                   onClick={() => setLevelUpModalOpen(false)}
-                  className="rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                  className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3 py-1 text-xs text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                 >
                   Close
                 </button>
@@ -5899,7 +5908,7 @@ export default function App() {
           </Suspense>
         ) : (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-[2px] sm:p-4 print:hidden"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--folio-backdrop)] p-2 sm:p-4 print:hidden"
             onClick={() => setQuickSearchOpen(false)}
           >
             <div
@@ -5907,14 +5916,14 @@ export default function App() {
               aria-modal="true"
               aria-label="Loading rules compendium"
               onClick={(e) => e.stopPropagation()}
-              className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-950 p-4 shadow-2xl sm:max-w-md"
+              className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-y-auto rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-4 text-[var(--folio-ink)] shadow-xl sm:max-w-md"
             >
               {renderCompendiumGate('Loading rules compendium…')}
               <div className="mt-2 flex justify-center">
                 <button
                   type="button"
                   onClick={() => setQuickSearchOpen(false)}
-                  className="rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                  className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3 py-1 text-xs text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                 >
                   Close
                 </button>

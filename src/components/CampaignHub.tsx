@@ -1,16 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import {
-  AlertCircle,
-  ArrowRight,
-  Check,
-  Copy,
-  KeyRound,
-  Plus,
-  Shield,
-  Upload,
-  Users,
-  X,
-} from 'lucide-react';
+import { AlertCircle, ArrowRight, Check, Copy, Plus, Upload, X } from 'lucide-react';
 import type { CampaignRecord } from '../types/campaign';
 import type { StoredCharacterRecord } from '../persistence/storage';
 import {
@@ -24,6 +13,8 @@ import {
   isCampaignEditor,
   isPrimaryDm,
 } from '../persistence/campaigns';
+import { FolioSectionRule } from './ui/FolioPrimitives';
+
 const CampaignImportModal = lazy(() =>
   import('./campaign/CampaignImportModal').then((m) => ({ default: m.CampaignImportModal }))
 );
@@ -113,250 +104,275 @@ export function CampaignHub({
   const displayError = importError || errorMessage || null;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-5">
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-zinc-800/90 pb-4">
-        <div className="min-w-0">
-          <h2 className="text-xl font-semibold tracking-tight text-zinc-50">Campaigns</h2>
-          <p className="mt-1 text-xs text-zinc-400">
-            Create a campaign as DM, join a table with a 6-character code, manage party rosters, and
-            run live initiative.
-          </p>
+    <div className="mx-auto max-w-5xl sm:px-5 sm:py-6">
+      <div className="folio-page space-y-6 px-4 py-5 sm:px-8 sm:py-7">
+        {/* Folio Masthead */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="min-w-0">
+              <div className="font-folio-mono text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--folio-ink-faint)]">
+                Tabletop Campaign Ledger
+              </div>
+              <h2 className="font-folio-display mt-0.5 text-2xl font-semibold tracking-tight text-[var(--folio-ink)] sm:text-[28px]">
+                Campaigns
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--folio-ink-muted)]">
+                Create a campaign as Dungeon Master, join a table with a 6-character code, manage
+                party rosters, and run live initiative.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {onImportCampaignBackup && (
+                <>
+                  <input
+                    ref={importFileRef}
+                    type="file"
+                    accept=".json,application/json"
+                    aria-label="Import campaign backup JSON file"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (f) void handleSelectBackupFile(f);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => importFileRef.current?.click()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] px-2.5 text-xs font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-ink)] hover:text-[var(--folio-paper)] disabled:opacity-40 print:hidden"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Import Campaign</span>
+                  </button>
+                </>
+              )}
+              <span className="font-folio-mono text-[11px] text-[var(--folio-ink-muted)]">
+                Signed in as{' '}
+                <strong className="font-semibold text-[var(--folio-ink)]">@{currentUsername}</strong>
+              </span>
+            </div>
+          </div>
+          <div className="folio-rule-double" />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {onImportCampaignBackup && (
-            <>
+
+        {displayError && (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-3.5 py-2.5 text-xs text-[var(--folio-ink)]"
+          >
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--folio-accent)]" />
+              <span className="break-words">{displayError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setImportError(null);
+                onDismissError?.();
+              }}
+              aria-label="Dismiss error"
+              className="rounded-[2px] p-0.5 text-[var(--folio-ink-muted)] transition-colors hover:text-[var(--folio-ink)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Create & Join Two-Column Ledger Strip */}
+        <div className="grid grid-cols-1 divide-y divide-[var(--folio-rule)] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] md:grid-cols-2 md:divide-x md:divide-y-0 rounded-[2px]">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newName.trim() || isBusy) return;
+              const ok = await onCreateCampaign(newName.trim());
+              if (ok) setNewName('');
+            }}
+            className="space-y-2.5 p-4"
+          >
+            <FolioSectionRule as="h3" title="Create Campaign (DM)" />
+            <p className="text-xs leading-relaxed text-[var(--folio-ink-muted)]">
+              Starts a new table with{' '}
+              <span className="font-folio-mono text-[var(--folio-ink)]">@{currentUsername}</span> as
+              Dungeon Master and generates a shareable Join Code.
+            </p>
+            <div className="flex items-center gap-2 pt-0.5">
               <input
-                ref={importFileRef}
-                type="file"
-                accept=".json,application/json"
-                aria-label="Import campaign backup JSON file"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
-                  if (f) void handleSelectBackupFile(f);
-                }}
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="e.g. Curse of Strahd, Friday Night 5e..."
+                className="min-w-0 flex-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-2.5 py-1.5 text-xs text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none transition-colors focus:border-[var(--folio-rule-strong)]"
               />
               <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => importFileRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/70 px-2.5 py-1 text-xs font-medium text-zinc-200 transition hover:border-zinc-600 hover:text-white disabled:opacity-40 print:hidden"
+                type="submit"
+                disabled={!newName.trim() || isBusy}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-[2px] bg-[var(--folio-ink)] px-3 text-xs font-medium text-[var(--folio-paper)] transition-colors hover:bg-[var(--folio-accent)] disabled:opacity-40"
               >
-                <Upload className="h-3.5 w-3.5 text-zinc-400" />
-                <span>Import Campaign</span>
+                <Plus className="h-3.5 w-3.5" />
+                <span>Create</span>
               </button>
-            </>
-          )}
-          <span className="rounded-md border border-zinc-800 bg-zinc-900/60 px-2.5 py-1 font-mono text-[11px] text-zinc-400">
-            Signed in as <strong className="text-zinc-100">@{currentUsername}</strong>
-          </span>
-        </div>
-      </div>
+            </div>
+          </form>
 
-      {displayError && (
-        <div
-          role="alert"
-          className="flex items-start justify-between gap-3 rounded-lg border border-zinc-600 bg-zinc-900/90 px-3.5 py-2.5 text-xs text-zinc-100"
-        >
-          <div className="flex items-start gap-2">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-zinc-300" />
-            <span className="break-words">{displayError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setImportError(null);
-              onDismissError?.();
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!joinCode.trim() || isBusy) return;
+              const ok = await onJoinCampaign(joinCode.trim());
+              if (ok) setJoinCode('');
             }}
-            aria-label="Dismiss error"
-            className="rounded p-0.5 text-zinc-400 transition hover:text-zinc-100"
+            className="space-y-2.5 p-4"
           >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Create & Join Action Cards */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!newName.trim() || isBusy) return;
-            const ok = await onCreateCampaign(newName.trim());
-            if (ok) setNewName('');
-          }}
-          className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4"
-        >
-          <div className="mb-2.5 flex items-center gap-2">
-            <Shield className="h-3.5 w-3.5 text-zinc-400" />
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
-              Create Campaign (DM)
-            </h3>
-          </div>
-          <p className="mb-3 text-xs text-zinc-500">
-            Starts a new game with you (<span className="font-mono text-zinc-300">@{currentUsername}</span>) as
-            Dungeon Master and generates a shareable Join Code.
-          </p>
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="e.g. Curse of Strahd, Friday Night 5e..."
-              className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100 outline-none focus:border-zinc-500"
-            />
-            <button
-              type="submit"
-              disabled={!newName.trim() || isBusy}
-              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-white disabled:opacity-40"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Create
-            </button>
-          </div>
-        </form>
-
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!joinCode.trim() || isBusy) return;
-            const ok = await onJoinCampaign(joinCode.trim());
-            if (ok) setJoinCode('');
-          }}
-          className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4"
-        >
-          <div className="mb-2.5 flex items-center gap-2">
-            <KeyRound className="h-3.5 w-3.5 text-zinc-400" />
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
-              Join Campaign (Player)
-            </h3>
-          </div>
-          <p className="mb-3 text-xs text-zinc-500">
-            Enter a DM&apos;s 6-character Join Code to access the party roster and live initiative
-            tracker.
-          </p>
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-              maxLength={12}
-              placeholder="e.g. K7M2P9"
-              className="flex-1 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 font-mono text-xs uppercase tracking-widest text-zinc-100 outline-none focus:border-zinc-500"
-            />
-            <button
-              type="submit"
-              disabled={!joinCode.trim() || isBusy}
-              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800 disabled:opacity-40"
-            >
-              Join
-            </button>
-          </div>
-        </form>
-      </div>
-
-      {/* Campaign Directory */}
-      <div className="rounded-xl border border-zinc-800/90 bg-zinc-900/35 p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Your Campaigns
-          </h3>
-          <span className="font-mono text-[11px] text-zinc-500">{campaigns.length} active</span>
-        </div>
-
-        {campaigns.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/50 p-8 text-center">
-            <Users className="mx-auto h-5 w-5 text-zinc-600" />
-            <p className="mt-2 text-xs text-zinc-400">No campaigns yet.</p>
-            <p className="mt-1 text-[11px] text-zinc-500">
-              Create a campaign above as a DM or enter a Join Code from your DM to get started.
+            <FolioSectionRule as="h3" title="Join Campaign (Player)" />
+            <p className="text-xs leading-relaxed text-[var(--folio-ink-muted)]">
+              Enter a Dungeon Master&apos;s 6-character Join Code to access the party roster and
+              live initiative tracker.
             </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {campaigns.map((camp) => {
-              const isDm = isPrimaryDm(camp, currentUsername);
-              const isEditor = isCampaignEditor(camp, currentUsername);
-              const campaignCharacters = allCharacters.filter((c) => c.campaign_id === camp.id);
-              const charCount = campaignCharacters.length;
-              const partyMemberCount = collectCampaignMembers(camp, campaignCharacters).length;
-              const canManageCamp = canEditCampaign(camp, currentUsername);
-              const combatCount =
-                !canManageCamp && camp.initiative_state.visibleToPlayers === false
-                  ? 0
-                  : camp.initiative_state.combatants.length;
-              const editorCount = camp.editor_usernames?.length ?? 0;
+            <div className="flex items-center gap-2 pt-0.5">
+              <input
+                type="text"
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                maxLength={12}
+                placeholder="e.g. K7M2P9"
+                className="font-folio-mono min-w-0 flex-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-2.5 py-1.5 text-xs uppercase tracking-widest text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none transition-colors focus:border-[var(--folio-rule-strong)]"
+              />
+              <button
+                type="submit"
+                disabled={!joinCode.trim() || isBusy}
+                className="inline-flex h-8 shrink-0 items-center rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] px-3.5 text-xs font-medium text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-ink)] hover:text-[var(--folio-paper)] disabled:opacity-40"
+              >
+                Join
+              </button>
+            </div>
+          </form>
+        </div>
 
-              return (
-                <div
-                  key={camp.id}
-                  className="flex flex-col justify-between gap-3 rounded-lg border border-zinc-800/90 bg-zinc-950/70 p-4 transition hover:border-zinc-700"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <h4 className="truncate text-sm font-semibold text-zinc-100">
+        {/* Campaign Index Ledger */}
+        <section className="space-y-3">
+          <FolioSectionRule
+            as="h3"
+            variant="double"
+            title="Your Campaigns"
+            rightSlot={
+              <span className="font-folio-mono text-[11px] text-[var(--folio-ink-muted)]">
+                {campaigns.length} active
+              </span>
+            }
+          />
+
+          {campaigns.length === 0 ? (
+            <div className="border border-dashed border-[var(--folio-rule)] bg-[var(--folio-paper-inset)]/60 px-6 py-10 text-center rounded-[2px]">
+              <p className="font-folio-display text-base font-medium text-[var(--folio-ink)]">
+                No campaigns recorded yet.
+              </p>
+              <p className="mt-1 text-xs italic text-[var(--folio-ink-muted)]">
+                Create a campaign above as a DM or enter a Join Code from your DM to begin.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--folio-rule)] border-b border-[var(--folio-rule)]">
+              {campaigns.map((camp) => {
+                const isDm = isPrimaryDm(camp, currentUsername);
+                const isEditor = isCampaignEditor(camp, currentUsername);
+                const campaignCharacters = allCharacters.filter((c) => c.campaign_id === camp.id);
+                const charCount = campaignCharacters.length;
+                const partyMemberCount = collectCampaignMembers(camp, campaignCharacters).length;
+                const canManageCamp = canEditCampaign(camp, currentUsername);
+                const combatCount =
+                  !canManageCamp && camp.initiative_state.visibleToPlayers === false
+                    ? 0
+                    : camp.initiative_state.combatants.length;
+                const editorCount = camp.editor_usernames?.length ?? 0;
+                const roleLabel = isDm ? 'DM' : isEditor ? 'Co-DM' : 'Player';
+
+                return (
+                  <div
+                    key={camp.id}
+                    className="flex flex-col justify-between gap-3 py-3.5 transition-colors hover:bg-[var(--folio-paper-inset)]/55 sm:flex-row sm:items-center sm:px-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <h4 className="font-folio-display truncate text-lg font-semibold leading-snug text-[var(--folio-ink)]">
                           {camp.name}
                         </h4>
-                        {isDm ? (
-                          <span className="rounded border border-zinc-600 bg-zinc-800 px-1.5 py-0.2 font-mono text-[9px] font-medium uppercase text-zinc-100">
-                            DM
-                          </span>
-                        ) : isEditor ? (
-                          <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.2 font-mono text-[9px] font-medium uppercase text-zinc-300">
-                            Editor
-                          </span>
-                        ) : null}
+                        <span
+                          className={`font-folio-mono text-[10px] font-semibold uppercase tracking-[0.1em] ${
+                            isDm
+                              ? 'text-[var(--folio-accent)]'
+                              : isEditor
+                                ? 'text-[var(--folio-brass)]'
+                                : 'text-[var(--folio-ink-faint)]'
+                          }`}
+                        >
+                          {roleLabel}
+                        </span>
                       </div>
-                      <p className="mt-0.5 text-[11px] text-zinc-500">
-                        DM: <span className="font-mono text-zinc-400">@{camp.dm_username}</span>
-                        {editorCount > 0
-                          ? ` · ${editorCount} editor${editorCount === 1 ? '' : 's'}`
-                          : ''}{' '}
-                        · {partyMemberCount} member{partyMemberCount === 1 ? '' : 's'} · {charCount}{' '}
-                        character{charCount === 1 ? '' : 's'}
-                        {combatCount > 0
-                          ? ` · Combat Rd ${camp.initiative_state.round} (${combatCount})`
-                          : ''}
+
+                      <p className="mt-0.5 text-xs text-[var(--folio-ink-muted)]">
+                        <span>
+                          DM{' '}
+                          <span className="font-folio-mono text-[11px] text-[var(--folio-ink)]">
+                            @{camp.dm_username}
+                          </span>
+                        </span>
+                        {editorCount > 0 && (
+                          <span>
+                            {' '}
+                            · {editorCount} editor{editorCount === 1 ? '' : 's'}
+                          </span>
+                        )}
+                        <span>
+                          {' '}
+                          · {partyMemberCount} member{partyMemberCount === 1 ? '' : 's'} ·{' '}
+                          {charCount} character{charCount === 1 ? '' : 's'}
+                        </span>
+                        {combatCount > 0 && (
+                          <span className="font-medium text-[var(--folio-accent)]">
+                            {' '}
+                            · Combat Rd {camp.initiative_state.round} ({combatCount})
+                          </span>
+                        )}
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleCopyCode(camp.id, camp.join_code)}
-                      title="Copy campaign join code"
-                      className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-[10px] tracking-wider text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
-                    >
-                      {copiedId === camp.id ? (
-                        <>
-                          <Check className="h-3 w-3 text-zinc-100" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <span>{camp.join_code}</span>
-                          <Copy className="h-3 w-3 text-zinc-500" />
-                        </>
-                      )}
-                    </button>
-                  </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyCode(camp.id, camp.join_code)}
+                        title="Copy campaign join code"
+                        className="font-folio-mono inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2.5 text-[11px] tracking-wider text-[var(--folio-ink)] transition-colors hover:border-[var(--folio-rule-strong)] hover:bg-[var(--folio-paper-elevated)]"
+                      >
+                        {copiedId === camp.id ? (
+                          <>
+                            <Check className="h-3 w-3 text-[var(--folio-accent)]" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>{camp.join_code}</span>
+                            <Copy className="h-3 w-3 text-[var(--folio-ink-faint)]" />
+                          </>
+                        )}
+                      </button>
 
-                  <div className="flex items-center justify-end border-t border-zinc-800/70 pt-2.5">
-                    <button
-                      type="button"
-                      onClick={() => onOpenCampaign(camp.id)}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-3 py-1 text-xs font-medium text-zinc-950 transition hover:bg-white"
-                    >
-                      Open Campaign
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenCampaign(camp.id)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-3 text-xs font-medium text-[var(--folio-paper)] transition-colors hover:bg-[var(--folio-accent)]"
+                      >
+                        <span>Open Campaign</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          )}
+        </section>
       </div>
 
       {pendingBackup && onImportCampaignBackup && (

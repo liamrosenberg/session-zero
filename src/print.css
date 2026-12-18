@@ -11,9 +11,33 @@
 
 @media print {
   :root,
+  :root[data-theme='dark'],
   html,
   body {
     color-scheme: light !important;
+    --folio-desk: #ffffff;
+    --folio-paper: #ffffff;
+    --folio-paper-inset: #ffffff;
+    --folio-paper-elevated: #ffffff;
+    --folio-ink: #111111;
+    --folio-ink-muted: #444444;
+    --folio-ink-faint: #666666;
+    --folio-rule: #cccccc;
+    --folio-rule-strong: #222222;
+    --folio-accent: #111111;
+    --folio-accent-soft: #ffffff;
+    --folio-brass: #444444;
+  }
+
+  .folio-grain {
+    display: none !important;
+  }
+
+  .folio-page {
+    background-color: #ffffff !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
   }
 
   /* Flatten top-level layout roots to pure white display:block to eliminate black canvas

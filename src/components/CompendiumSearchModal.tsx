@@ -532,7 +532,7 @@ export function CompendiumSearchModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/75 p-2 pt-[4vh] backdrop-blur-[2px] sm:p-4 sm:pt-[7vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--folio-backdrop)] p-2 pt-[4vh] sm:p-4 sm:pt-[7vh] print:hidden"
       onClick={onClose}
     >
       <div
@@ -540,11 +540,11 @@ export function CompendiumSearchModal({
         aria-modal="true"
         aria-label="Compendium & Rules Quick-Search"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-xl border border-zinc-700 bg-zinc-950 shadow-2xl sm:max-h-[82vh] sm:max-w-4xl"
+        className="flex max-h-[90dvh] w-full max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink)] shadow-xl sm:max-h-[82vh] sm:max-w-4xl"
       >
         {/* Top Search Input + Escape Hint */}
-        <div className="flex items-center gap-2.5 border-b border-zinc-800/90 px-4 py-3">
-          <Search className="h-4 w-4 shrink-0 text-zinc-400" />
+        <div className="flex items-center gap-2.5 border-b-[1.5px] border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-4 py-3">
+          <Search className="h-4 w-4 shrink-0 text-[var(--folio-ink-muted)]" />
           <input
             ref={inputRef}
             type="text"
@@ -552,7 +552,7 @@ export function CompendiumSearchModal({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search spells, monsters, conditions, weapon masteries, feats, items..."
             aria-label="Search compendium"
-            className="min-w-0 flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 outline-none"
+            className="min-w-0 flex-1 bg-transparent text-sm text-[var(--folio-ink)] placeholder:text-[var(--folio-ink-faint)] outline-none"
           />
           {query && (
             <button
@@ -562,36 +562,36 @@ export function CompendiumSearchModal({
                 inputRef.current?.focus();
               }}
               aria-label="Clear search query"
-              className="rounded p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
+              className="rounded-[2px] p-1 text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
-          <kbd className="hidden rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500 sm:inline">
+          <kbd className="font-folio-mono hidden rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink-muted)] sm:inline">
             ESC
           </kbd>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close quick-search"
-            className="rounded p-1 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200 sm:hidden"
+            className="rounded-[2px] p-1 text-[var(--folio-ink-muted)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)] sm:hidden"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Category Filter Pills */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 bg-zinc-900/35 px-4 py-2">
+        {/* Category Filter Tabs */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-4 py-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {CATEGORY_TABS.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setCategory(tab.id)}
-                className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                className={`rounded-[2px] border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                   category === tab.id
-                    ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                    ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {tab.label}
@@ -608,16 +608,16 @@ export function CompendiumSearchModal({
                     ? 'Showing all sourcebooks — click to filter by active campaign sources'
                     : 'Filtered to active campaign sources — click to search all sourcebooks'
                 }
-                className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium transition ${
+                className={`font-folio-mono rounded-[2px] border px-2 py-0.5 text-[10px] font-medium transition-colors ${
                   showAllSources
-                    ? 'border-zinc-500 bg-zinc-800 text-zinc-100'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                    ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                    : 'border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                 }`}
               >
                 {showAllSources ? 'All Sources' : 'Campaign Sources'}
               </button>
             )}
-            <span className="font-mono text-[10px] text-zinc-500">
+            <span className="font-folio-mono text-[10px] text-[var(--folio-ink-muted)]">
               {filteredResults.length} match{filteredResults.length === 1 ? '' : 'es'} · {ruleset}{' '}
               priority
               {monsterIndexLoading && category === 'monsters' ? ' · Loading bestiary…' : ''}
@@ -626,18 +626,18 @@ export function CompendiumSearchModal({
         </div>
 
         {/* Split Results List & Full Rules Detail Pane */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-zinc-800/80 overflow-hidden md:grid-cols-12 md:divide-x md:divide-y-0">
+        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-[var(--folio-rule)] overflow-hidden md:grid-cols-12 md:divide-x md:divide-y-0">
           {/* Results List + Compact Pagination Footer */}
-          <div className="flex max-h-[38vh] min-h-0 flex-col md:col-span-5 md:max-h-none">
+          <div className="flex max-h-[38vh] min-h-0 flex-col bg-[var(--folio-paper)] md:col-span-5 md:max-h-none">
             <div ref={resultsListRef} className="min-h-0 flex-1 overflow-y-auto">
               {pageResults.length === 0 ? (
-                <div className="px-4 py-10 text-center text-xs text-zinc-500">
+                <div className="px-4 py-10 text-center text-xs italic text-[var(--folio-ink-muted)]">
                   {category === 'monsters' && monsterIndexLoading
                     ? 'Loading 5etools bestiary index...'
                     : `No matching compendium entries for “${query}”.`}
                 </div>
               ) : (
-                <div className="divide-y divide-zinc-800/50">
+                <div className="divide-y divide-[var(--folio-rule)]/75">
                   {pageResults.map((entry, idx) => {
                     const isActive = idx === selectedIndex;
                     return (
@@ -652,19 +652,21 @@ export function CompendiumSearchModal({
                           }
                         }}
                         onMouseEnter={() => setSelectedIndex(idx)}
-                        className={`flex w-full items-start justify-between gap-2 px-3.5 py-2.5 text-left transition ${
-                          isActive ? 'bg-zinc-900 text-zinc-50' : 'text-zinc-300 hover:bg-zinc-900/50'
+                        className={`flex w-full items-start justify-between gap-2 border-l-2 px-3.5 py-2.5 text-left transition-colors ${
+                          isActive
+                            ? 'border-l-[var(--folio-accent)] bg-[var(--folio-paper-inset)] text-[var(--folio-ink)]'
+                            : 'border-l-transparent text-[var(--folio-ink)] hover:bg-[var(--folio-paper-inset)]/55'
                         }`}
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
                             <span className="truncate text-xs font-semibold">{entry.title}</span>
                           </div>
-                          <div className="mt-0.5 truncate text-[10px] text-zinc-500">
+                          <div className="mt-0.5 truncate text-[10px] text-[var(--folio-ink-muted)]">
                             {entry.subtitle}
                           </div>
                         </div>
-                        <span className="shrink-0 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[9px] uppercase text-zinc-400">
+                        <span className="font-folio-mono shrink-0 text-[9px] uppercase tracking-wider text-[var(--folio-ink-faint)]">
                           {entry.badges[0]}
                         </span>
                       </button>
@@ -674,10 +676,10 @@ export function CompendiumSearchModal({
               )}
             </div>
 
-            {/* Compact Monochrome Pagination Footer */}
+            {/* Compact Archival Pagination Footer */}
             {filteredResults.length > 0 && (
-              <div className="flex shrink-0 items-center justify-between gap-2 border-t border-zinc-800/80 bg-zinc-900/40 px-3 py-1.5 font-mono text-[10px] text-zinc-400">
-                <span className="tabular-nums text-zinc-500">
+              <div className="font-folio-mono flex shrink-0 items-center justify-between gap-2 border-t border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-3 py-1.5 text-[10px] text-[var(--folio-ink-muted)]">
+                <span>
                   {pageStart + 1}–{Math.min(filteredResults.length, pageStart + pageResults.length)}{' '}
                   of {filteredResults.length}
                 </span>
@@ -688,12 +690,12 @@ export function CompendiumSearchModal({
                       disabled={safePage <= 1}
                       onClick={() => goToPage(safePage - 1)}
                       aria-label="Previous page"
-                      className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-default disabled:opacity-35"
+                      className="inline-flex items-center gap-0.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink)] transition-colors hover:border-[var(--folio-rule-strong)] disabled:cursor-default disabled:opacity-35"
                     >
                       <ChevronLeft className="h-3 w-3" />
                       Prev
                     </button>
-                    <span className="px-1 text-[10px] tabular-nums text-zinc-400">
+                    <span className="px-1 text-[10px] text-[var(--folio-ink-muted)]">
                       Page {safePage} / {totalPages}
                     </span>
                     <button
@@ -701,7 +703,7 @@ export function CompendiumSearchModal({
                       disabled={safePage >= totalPages}
                       onClick={() => goToPage(safePage + 1)}
                       aria-label="Next page"
-                      className="inline-flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-default disabled:opacity-35"
+                      className="inline-flex items-center gap-0.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--folio-ink)] transition-colors hover:border-[var(--folio-rule-strong)] disabled:cursor-default disabled:opacity-35"
                     >
                       Next
                       <ChevronRight className="h-3 w-3" />
@@ -713,44 +715,44 @@ export function CompendiumSearchModal({
           </div>
 
           {/* Detail Pane */}
-          <div className="min-h-0 flex-1 overflow-y-auto bg-zinc-950/80 p-4 md:col-span-7">
+          <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--folio-paper-elevated)] p-4 md:col-span-7">
             {activeEntry?.monsterId ? (
-              <Suspense
-                fallback={
-                  <div className="py-8 text-center text-xs text-zinc-500">
-                    Loading stat block...
-                  </div>
-                }
-              >
-                <MonsterStatBlockPanel
-                  embedded
-                  showDmBadge={false}
-                  combatantName={activeEntry.title}
-                  monsterId={activeEntry.monsterId}
-                  statBlock={statLoader.getCachedStatBlock(activeEntry.monsterId) ?? null}
-                  isLoading={
-                    statLoader.loadingMonsterId === activeEntry.monsterId ||
-                    (statLoader.getCachedStatBlock(activeEntry.monsterId) === undefined &&
-                      !statLoader.error)
+              <div className="rounded-[2px] bg-zinc-950 p-3 text-zinc-100">
+                <Suspense
+                  fallback={
+                    <div className="py-8 text-center text-xs text-zinc-400">
+                      Loading stat block...
+                    </div>
                   }
-                  error={statLoader.error}
-                />
-              </Suspense>
+                >
+                  <MonsterStatBlockPanel
+                    embedded
+                    showDmBadge={false}
+                    combatantName={activeEntry.title}
+                    monsterId={activeEntry.monsterId}
+                    statBlock={statLoader.getCachedStatBlock(activeEntry.monsterId) ?? null}
+                    isLoading={
+                      statLoader.loadingMonsterId === activeEntry.monsterId ||
+                      (statLoader.getCachedStatBlock(activeEntry.monsterId) === undefined &&
+                        !statLoader.error)
+                    }
+                    error={statLoader.error}
+                  />
+                </Suspense>
+              </div>
             ) : activeEntry ? (
               <div className="space-y-3">
-                <div className="border-b border-zinc-800/80 pb-3">
-                  <div className="flex items-center gap-2">
+                <div className="border-b-[1.5px] border-[var(--folio-rule-strong)] pb-2.5">
+                  <div className="flex items-center gap-2 text-[var(--folio-ink)]">
                     {getCategoryIcon(activeEntry.category)}
-                    <h3 className="text-base font-semibold tracking-tight text-zinc-50">
+                    <h3 className="font-folio-display text-lg font-semibold tracking-tight text-[var(--folio-ink)]">
                       {activeEntry.title}
                     </h3>
                   </div>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  <div className="font-folio-mono mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-[var(--folio-ink-muted)]">
                     {activeEntry.badges.map((b, i) => (
-                      <span
-                        key={`${b}-${i}`}
-                        className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300"
-                      >
+                      <span key={`${b}-${i}`}>
+                        {i > 0 ? '· ' : ''}
                         {b}
                       </span>
                     ))}
@@ -758,35 +760,35 @@ export function CompendiumSearchModal({
                 </div>
 
                 {activeEntry.metaRows.length > 0 && (
-                  <dl className="grid grid-cols-1 gap-1.5 rounded-lg border border-zinc-800/80 bg-zinc-900/35 p-3 text-xs sm:grid-cols-2">
+                  <dl className="grid grid-cols-1 gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3 text-xs sm:grid-cols-2">
                     {activeEntry.metaRows.map((row) => (
                       <div key={row.label}>
-                        <dt className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                        <dt className="font-folio-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
                           {row.label}
                         </dt>
-                        <dd className="text-zinc-200">{row.value}</dd>
+                        <dd className="text-[var(--folio-ink)]">{row.value}</dd>
                       </div>
                     ))}
                   </dl>
                 )}
 
-                <div className="whitespace-pre-line text-xs leading-relaxed text-zinc-300">
+                <div className="whitespace-pre-line text-xs leading-relaxed text-[var(--folio-ink)]">
                   {activeEntry.body}
                 </div>
 
                 {activeEntry.extraNoteBody && (
-                  <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3">
-                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  <div className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] p-3">
+                    <div className="font-folio-mono mb-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-muted)]">
                       {activeEntry.extraNoteTitle ?? 'Additional Rules'}
                     </div>
-                    <p className="whitespace-pre-line text-xs leading-relaxed text-zinc-300">
+                    <p className="whitespace-pre-line text-xs leading-relaxed text-[var(--folio-ink)]">
                       {activeEntry.extraNoteBody}
                     </p>
                   </div>
                 )}
               </div>
             ) : (
-              <div className="flex h-full items-center justify-center py-12 text-xs text-zinc-500">
+              <div className="flex h-full items-center justify-center py-12 text-xs italic text-[var(--folio-ink-muted)]">
                 Select an entry to view its full rules text.
               </div>
             )}
@@ -794,25 +796,25 @@ export function CompendiumSearchModal({
         </div>
 
         {/* Footer Keyboard Hints */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 bg-zinc-900/35 px-4 py-2 text-[10px] text-zinc-500">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-4 py-2 text-[10px] text-[var(--folio-ink-muted)]">
           <div className="flex items-center gap-3">
             <span>
-              <kbd className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-zinc-400">
+              <kbd className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-1 text-[var(--folio-ink)]">
                 ↑
               </kbd>{' '}
-              <kbd className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-zinc-400">
+              <kbd className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-1 text-[var(--folio-ink)]">
                 ↓
               </kbd>{' '}
               Navigate
             </span>
             <span>
-              <kbd className="rounded border border-zinc-800 bg-zinc-950 px-1 font-mono text-zinc-400">
+              <kbd className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-1 text-[var(--folio-ink)]">
                 Esc
               </kbd>{' '}
               Close
             </span>
           </div>
-          <span className="font-mono">Compendium index · Lazy bestiary chunks</span>
+          <span className="font-folio-mono">Compendium index · Lazy bestiary chunks</span>
         </div>
       </div>
     </div>

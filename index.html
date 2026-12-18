@@ -4,8 +4,27 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Session Zero | D&amp;D 5e Character Sheet</title>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('folio-theme');
+          document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
+        } catch (e) {
+          document.documentElement.dataset.theme = 'light';
+        }
+      })();
+    </script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Newsreader:ital,opsz,wght@0,6..72,500..700;1,6..72,400..600&display=swap"
+      rel="stylesheet"
+    />
   </head>
-  <body class="bg-zinc-950 text-zinc-100 antialiased selection:bg-zinc-700 selection:text-zinc-50">
+  <body
+    class="bg-[var(--folio-desk)] text-[var(--folio-ink)] antialiased selection:bg-[var(--folio-accent-soft)] selection:text-[var(--folio-ink)]"
+  >
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

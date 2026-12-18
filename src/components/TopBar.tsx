@@ -4,6 +4,7 @@ import {
   Cloud,
   Download,
   HardDrive,
+  Moon,
   MoreHorizontal,
   Pencil,
   Play,
@@ -11,10 +12,10 @@ import {
   RefreshCw,
   Save,
   Search,
+  Sun,
   Trash2,
   Upload,
   User,
-  Users,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import {
   type StorageBackendMode,
   type StoredCharacterRecord,
 } from '../persistence/storage';
+import type { FolioTheme } from '../hooks/useTheme';
 
 export type AppViewMode = 'standalone' | 'campaigns';
 export type SheetMode = 'play' | 'edit';
@@ -64,6 +66,8 @@ interface TopBarProps {
   onReload: () => void;
   onDelete: () => void;
   onOpenQuickSearch?: () => void;
+  theme?: FolioTheme;
+  onToggleTheme?: () => void;
 }
 
 function getRecordTotalLevel(rec: StoredCharacterRecord): number {
@@ -106,6 +110,8 @@ export function TopBar({
   onReload,
   onDelete,
   onOpenQuickSearch,
+  theme = 'light',
+  onToggleTheme,
 }: TopBarProps) {
   const [editingUser, setEditingUser] = useState(false);
   const [draftUser, setDraftUser] = useState(currentUsername);
@@ -159,7 +165,7 @@ export function TopBar({
   return (
     <header
       ref={headerRef}
-      className="sticky top-0 z-30 border-b border-zinc-800/90 bg-zinc-950/95 backdrop-blur-md print:hidden"
+      className="sticky top-0 z-30 border-b border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] text-[var(--folio-ink)] print:hidden"
     >
       {/* Hidden file input for Import JSON (kept mounted outside dropdown) */}
       <input
@@ -174,80 +180,98 @@ export function TopBar({
         }}
       />
 
-      {/* Tier 1: Global Navigation Bar */}
-      <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-2 px-3 py-2 sm:gap-2.5 sm:px-5">
-        {/* Left: Wordmark + Segmented Mode Switcher */}
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5 sm:gap-3">
-          <div className="flex shrink-0 items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-700 bg-zinc-900 font-mono text-xs font-semibold tracking-tight text-zinc-100">
-              S0
-            </div>
-            <div className="flex items-baseline gap-2">
-              <h1 className="text-sm font-semibold tracking-tight text-zinc-100">Session Zero</h1>
-              <span
-                title={
-                  manifest
-                    ? `${manifest.counts.classes} classes · ${manifest.counts.races} species · ${manifest.counts.spells} spells · ${manifest.counts.feats} feats`
-                    : 'Preloading 5e rules compendium in the background…'
-                }
-                className="hidden text-[11px] text-zinc-500 lg:inline"
-              >
-                {manifest
-                  ? `5e · ${manifest.sourceType === '5etools-src' ? '5etools' : 'Starter'}`
-                  : '5e · Loading…'}
-              </span>
-            </div>
+      {/* Tier 1: Archival Folio Navigation Ledger */}
+      <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-5">
+        {/* Left: Editorial Wordmark + Text-First Navigation */}
+        <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-4">
+          <div className="flex shrink-0 items-baseline gap-2">
+            <h1 className="font-folio-display text-[18px] font-semibold leading-none tracking-[-0.02em] text-[var(--folio-ink)]">
+              Session Zero
+            </h1>
+            <span
+              title={
+                manifest
+                  ? `${manifest.counts.classes} classes · ${manifest.counts.races} species · ${manifest.counts.spells} spells · ${manifest.counts.feats} feats`
+                  : 'Preloading 5e rules compendium in the background…'
+              }
+              className="hidden text-[11px] italic text-[var(--folio-ink-muted)] lg:inline"
+            >
+              {manifest
+                ? `5e · ${manifest.sourceType === '5etools-src' ? '5etools' : 'Starter'}`
+                : '5e · Loading…'}
+            </span>
           </div>
 
-          <div className="hidden h-4 w-px shrink-0 bg-zinc-800 sm:block" />
+          <div className="hidden h-4 w-px shrink-0 bg-[var(--folio-rule)] sm:block" />
 
-          <nav className="inline-flex h-8 shrink-0 items-center rounded-md border border-zinc-800 bg-zinc-900/80 p-0.5 text-xs">
+          <nav className="inline-flex shrink-0 items-center gap-3 text-xs sm:gap-4">
             <button
               type="button"
               onClick={() => onChangeViewMode('standalone')}
-              className={`inline-flex h-full items-center gap-1.5 rounded px-2.5 font-medium transition ${
+              className={`inline-flex h-8 items-center gap-1.5 border-b-2 px-0.5 font-medium transition-colors ${
                 viewMode === 'standalone'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-100'
+                  ? 'border-[var(--folio-accent)] text-[var(--folio-ink)]'
+                  : 'border-transparent text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
               }`}
             >
               <span>Standalone</span>
-              <span className="font-mono text-[10px] opacity-70">
+              <span className="font-folio-mono text-[10px] text-[var(--folio-ink-faint)]">
                 {standaloneCharacters.length}
               </span>
             </button>
             <button
               type="button"
               onClick={() => onChangeViewMode('campaigns')}
-              className={`inline-flex h-full items-center gap-1.5 rounded px-2.5 font-medium transition ${
+              className={`inline-flex h-8 items-center gap-1.5 border-b-2 px-0.5 font-medium transition-colors ${
                 viewMode === 'campaigns'
-                  ? 'bg-zinc-100 text-zinc-950'
-                  : 'text-zinc-400 hover:text-zinc-100'
+                  ? 'border-[var(--folio-accent)] text-[var(--folio-ink)]'
+                  : 'border-transparent text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
               }`}
             >
-              <Users className="h-3 w-3 shrink-0" />
               <span className="max-w-[130px] truncate sm:max-w-[180px]">
                 {activeCampaignName && viewMode === 'campaigns' ? activeCampaignName : 'Campaigns'}
               </span>
-              <span className="font-mono text-[10px] opacity-70">{campaigns.length}</span>
+              <span className="font-folio-mono text-[10px] text-[var(--folio-ink-faint)]">
+                {campaigns.length}
+              </span>
             </button>
           </nav>
         </div>
 
-        {/* Right: Quick-Search, Global Account & Sync Status */}
+        {/* Right: Quick-Search, Account & Sync Ledger */}
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {onOpenQuickSearch && (
             <button
               type="button"
               onClick={onOpenQuickSearch}
               title="Search spells, conditions, masteries, feats & items (Ctrl/Cmd + K)"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/70 px-2.5 text-xs text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-100"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-2.5 text-xs text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
             >
-              <Search className="h-3.5 w-3.5 text-zinc-400" />
+              <Search className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Search</span>
-              <kbd className="rounded border border-zinc-800 bg-zinc-950 px-1 py-0.2 font-mono text-[10px] text-zinc-500">
+              <kbd className="font-folio-mono rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 py-0.2 text-[10px] text-[var(--folio-ink-faint)]">
                 ⌘K
               </kbd>
+            </button>
+          )}
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={
+                theme === 'dark'
+                  ? 'Switch to Light Paper mode'
+                  : 'Switch to Candlelight Dark mode'
+              }
+              className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-transparent px-2 text-xs text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)] print:hidden"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <Moon className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span className="hidden sm:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
             </button>
           )}
           {editingUser ? (
@@ -273,11 +297,11 @@ export function TopBar({
                 }}
                 aria-label="Username"
                 autoFocus
-                className="h-8 w-28 rounded-md border border-zinc-600 bg-zinc-900 px-2 font-mono text-xs text-zinc-100 outline-none"
+                className="font-folio-mono h-8 w-28 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] px-2 text-xs text-[var(--folio-ink)] outline-none"
               />
               <button
                 type="submit"
-                className="inline-flex h-8 w-7 items-center justify-center rounded-md bg-zinc-100 text-zinc-950"
+                className="inline-flex h-8 w-7 items-center justify-center rounded-[2px] bg-[var(--folio-ink)] text-[var(--folio-paper)]"
                 title="Switch username"
               >
                 <Check className="h-3.5 w-3.5" />
@@ -288,7 +312,7 @@ export function TopBar({
                   setDraftUser(currentUsername);
                   setEditingUser(false);
                 }}
-                className="inline-flex h-8 w-7 items-center justify-center rounded-md border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-100"
+                className="inline-flex h-8 w-7 items-center justify-center rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -301,9 +325,9 @@ export function TopBar({
                 setEditingUser(true);
               }}
               title="Click to switch your player / DM username"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/70 px-2.5 font-mono text-[11px] text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+              className="font-folio-mono inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-transparent px-2 text-[11px] text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
             >
-              <User className="h-3 w-3 text-zinc-500" />
+              <User className="h-3 w-3 shrink-0 text-[var(--folio-ink-faint)]" />
               <span className="max-w-[110px] truncate">@{currentUsername}</span>
             </button>
           )}
@@ -323,30 +347,30 @@ export function TopBar({
                 ? 'status'
                 : undefined
             }
-            className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium ${
+            className={`inline-flex h-8 items-center gap-1.5 px-1.5 text-[11px] font-medium ${
               realtimeConnectionState === 'offline' || realtimeConnectionState === 'reconnecting'
-                ? 'border-zinc-700 bg-zinc-900 text-zinc-200'
-                : 'border-zinc-800/80 bg-zinc-950 text-zinc-400'
+                ? 'rounded-[2px] border border-[var(--folio-accent)] bg-[var(--folio-accent-soft)] px-2 text-[var(--folio-accent)]'
+                : 'text-[var(--folio-ink-muted)]'
             }`}
           >
             {realtimeConnectionState === 'offline' ? (
               <>
-                <WifiOff className="h-3 w-3 text-zinc-400" />
+                <WifiOff className="h-3 w-3 shrink-0" />
                 <span>Offline</span>
               </>
             ) : realtimeConnectionState === 'reconnecting' ? (
               <>
-                <RefreshCw className="h-3 w-3 animate-spin text-zinc-300" />
+                <RefreshCw className="h-3 w-3 shrink-0 animate-spin" />
                 <span>Reconnecting…</span>
               </>
             ) : storageMode === 'supabase' ? (
               <>
-                <Cloud className="h-3 w-3 text-zinc-200" />
-                <span className="hidden sm:inline">Supabase</span>
+                <Cloud className="h-3 w-3 shrink-0 text-[var(--folio-ink-muted)]" />
+                <span className="hidden sm:inline">Synced</span>
               </>
             ) : (
               <>
-                <HardDrive className="h-3 w-3 text-zinc-500" />
+                <HardDrive className="h-3 w-3 shrink-0 text-[var(--folio-ink-faint)]" />
                 <span className="hidden sm:inline">Local</span>
               </>
             )}
@@ -354,9 +378,9 @@ export function TopBar({
         </div>
       </div>
 
-      {/* Tier 2: Contextual Character Toolbar */}
+      {/* Tier 2: Contextual Character Ledger Toolbar */}
       {showCharacterToolbar && (
-        <div className="border-t border-zinc-800/80 bg-zinc-900/45">
+        <div className="border-t border-[var(--folio-rule)] bg-[var(--folio-paper-inset)]">
           <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:px-5">
             {/* Left: Character Switcher, + New, Move to Campaign (Standalone) or Campaign Sheet label */}
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-initial">
@@ -373,7 +397,7 @@ export function TopBar({
                         onSelectCharacter(e.target.value);
                       }
                     }}
-                    className="h-8 min-w-0 max-w-full flex-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-100 outline-none transition focus:border-zinc-500 sm:min-w-[180px] sm:max-w-[250px] sm:flex-initial"
+                    className="h-8 min-w-0 max-w-full flex-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-2.5 text-xs text-[var(--folio-ink)] outline-none transition-colors focus:border-[var(--folio-rule-strong)] sm:min-w-[180px] sm:max-w-[250px] sm:flex-initial"
                   >
                     {!hasActiveSavedStandalone && (
                       <option value="__unsaved__">
@@ -395,7 +419,7 @@ export function TopBar({
                     type="button"
                     onClick={onCreateNew}
                     title="New standalone character"
-                    className="inline-flex h-8 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-600 hover:text-zinc-100"
+                    className="inline-flex h-8 items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-2.5 text-xs font-medium text-[var(--folio-ink)] transition-colors hover:border-[var(--folio-rule-strong)] hover:bg-[var(--folio-paper)]"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     <span>New</span>
@@ -411,7 +435,7 @@ export function TopBar({
                         onChange={(e) => {
                           if (e.target.value) onAssignCurrentToCampaign(e.target.value);
                         }}
-                        className="h-8 max-w-[190px] rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-400 outline-none transition hover:border-zinc-600 hover:text-zinc-200"
+                        className="h-8 max-w-[190px] rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-2.5 text-xs text-[var(--folio-ink-muted)] outline-none transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
                       >
                         <option value="">Move to Campaign...</option>
                         {campaigns.map((c) => (
@@ -423,36 +447,36 @@ export function TopBar({
                     )}
                 </>
               ) : (
-                <div className="flex min-w-0 items-center gap-2 text-xs">
-                  <span className="truncate font-medium text-zinc-200">
+                <div className="flex min-w-0 items-baseline gap-2 text-xs">
+                  <span className="font-folio-display truncate text-sm font-semibold text-[var(--folio-ink)]">
                     {activeName || 'Unnamed Character'}
                   </span>
                   {activeCampaignName && (
-                    <span className="hidden truncate rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[11px] text-zinc-400 sm:inline">
-                      {activeCampaignName}
+                    <span className="hidden truncate text-[11px] italic text-[var(--folio-ink-muted)] sm:inline">
+                      · {activeCampaignName}
                     </span>
                   )}
                 </div>
               )}
             </div>
 
-            {/* Right: Play/Edit Segmented Toggle + Primary Save Button + Compact "⋯" More Actions Menu */}
+            {/* Right: Play/Edit Ledger Switch + Auto-Save + Primary Save + Compact "⋯" Menu */}
             <div className="flex flex-wrap items-center gap-2">
               {canEditActiveSheet ? (
                 <>
                   <div
                     role="group"
                     aria-label="Character sheet mode"
-                    className="inline-flex h-8 items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-xs"
+                    className="inline-flex h-8 items-center rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-0.5 text-xs"
                   >
                     <button
                       type="button"
                       onClick={() => onChangeSheetMode('play')}
                       title="Play Mode — full-width tabbed character sheet"
-                      className={`inline-flex h-full items-center gap-1 rounded px-2.5 font-medium transition ${
+                      className={`inline-flex h-full items-center gap-1 rounded-[1px] px-2.5 font-medium transition-colors ${
                         sheetMode === 'play'
-                          ? 'bg-zinc-100 text-zinc-950'
-                          : 'text-zinc-400 hover:text-zinc-100'
+                          ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                          : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                       }`}
                     >
                       <Play className="h-3 w-3" />
@@ -462,10 +486,10 @@ export function TopBar({
                       type="button"
                       onClick={() => onChangeSheetMode('edit')}
                       title="Edit Mode — character builder alongside live sheet"
-                      className={`inline-flex h-full items-center gap-1 rounded px-2.5 font-medium transition ${
+                      className={`inline-flex h-full items-center gap-1 rounded-[1px] px-2.5 font-medium transition-colors ${
                         sheetMode === 'edit'
-                          ? 'bg-zinc-100 text-zinc-950'
-                          : 'text-zinc-400 hover:text-zinc-100'
+                          ? 'bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                          : 'text-[var(--folio-ink-muted)] hover:text-[var(--folio-ink)]'
                       }`}
                     >
                       <Pencil className="h-3 w-3" />
@@ -473,7 +497,7 @@ export function TopBar({
                     </button>
                   </div>
 
-                  <div className="hidden h-4 w-px bg-zinc-800 sm:block" />
+                  <div className="hidden h-4 w-px bg-[var(--folio-rule)] sm:block" />
 
                   <div className="flex items-center gap-2">
                     <button
@@ -486,24 +510,24 @@ export function TopBar({
                           ? 'Auto-Save is On (automatically saves after 1.2s). Click to switch to manual Save.'
                           : 'Auto-Save is Off (manual Save only). Click to enable Auto-Save.'
                       }
-                      className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition ${
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-[2px] border px-2 text-[11px] font-medium transition-colors ${
                         autoSaveEnabled
-                          ? 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500 hover:text-zinc-100'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300'
+                          ? 'border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)]'
+                          : 'border-transparent text-[var(--folio-ink-faint)] hover:border-[var(--folio-rule)] hover:text-[var(--folio-ink-muted)]'
                       }`}
                     >
                       <span
-                        className={`relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full border transition ${
+                        className={`relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full border transition-colors ${
                           autoSaveEnabled
-                            ? 'border-zinc-300 bg-zinc-100'
-                            : 'border-zinc-700 bg-zinc-900'
+                            ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-ink)]'
+                            : 'border-[var(--folio-rule)] bg-[var(--folio-paper)]'
                         }`}
                       >
                         <span
                           className={`h-2.5 w-2.5 rounded-full transition-transform ${
                             autoSaveEnabled
-                              ? 'translate-x-2.5 bg-zinc-950'
-                              : 'translate-x-0.5 bg-zinc-500'
+                              ? 'translate-x-2.5 bg-[var(--folio-paper)]'
+                              : 'translate-x-0.5 bg-[var(--folio-ink-faint)]'
                           }`}
                         />
                       </span>
@@ -523,13 +547,13 @@ export function TopBar({
                               : 'Unsaved changes — click to save'
                             : 'All changes saved'
                       }
-                      className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition disabled:opacity-50 ${
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-[2px] px-3 text-xs font-medium transition-colors disabled:opacity-50 ${
                         isDirty
-                          ? 'bg-zinc-100 text-zinc-950 hover:bg-white'
-                          : 'border border-zinc-800 bg-zinc-950 text-zinc-200 hover:border-zinc-600 hover:bg-zinc-900'
+                          ? 'bg-[var(--folio-accent)] text-[var(--folio-paper)] hover:bg-[var(--folio-ink)]'
+                          : 'border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink)] hover:border-[var(--folio-rule-strong)]'
                       }`}
                     >
-                      {isDirty && <span className="h-1.5 w-1.5 rounded-full bg-zinc-950" />}
+                      {isDirty && <span className="h-1.5 w-1.5 rounded-full bg-[var(--folio-paper)]" />}
                       <Save className="h-3.5 w-3.5" />
                       <span>
                         {autoSaveStatus === 'saving'
@@ -544,7 +568,7 @@ export function TopBar({
                   </div>
                 </>
               ) : (
-                <span className="inline-flex h-8 items-center rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-[11px] text-zinc-400">
+                <span className="inline-flex h-8 items-center text-[11px] italic text-[var(--folio-ink-muted)]">
                   Play Mode · Read-only
                 </span>
               )}
@@ -559,10 +583,10 @@ export function TopBar({
                   aria-expanded={moreMenuOpen}
                   aria-label="More character actions"
                   title="More actions (Import, Export, Reload, Delete)"
-                  className={`inline-flex h-8 w-8 items-center justify-center rounded-md border transition disabled:opacity-50 ${
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-[2px] border transition-colors disabled:opacity-50 ${
                     moreMenuOpen
-                      ? 'border-zinc-600 bg-zinc-800 text-zinc-100'
-                      : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
+                      ? 'border-[var(--folio-rule-strong)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
+                      : 'border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] text-[var(--folio-ink-muted)] hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]'
                   }`}
                 >
                   <MoreHorizontal className="h-4 w-4" />
@@ -571,7 +595,7 @@ export function TopBar({
                 {moreMenuOpen && (
                   <div
                     role="menu"
-                    className="absolute right-0 top-full z-40 mt-1.5 w-48 overflow-hidden rounded-lg border border-zinc-700/90 bg-zinc-950 p-1 shadow-2xl"
+                    className="absolute right-0 top-full z-40 mt-1.5 w-48 overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-1 shadow-lg"
                   >
                     {viewMode === 'standalone' && (
                       <button
@@ -582,9 +606,9 @@ export function TopBar({
                           setMoreMenuOpen(false);
                           importInputRef.current?.click();
                         }}
-                        className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-zinc-200 transition hover:bg-zinc-900 disabled:opacity-40"
+                        className="flex w-full items-center gap-2 rounded-[2px] px-2.5 py-1.5 text-left text-xs text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)] disabled:opacity-40"
                       >
-                        <Upload className="h-3.5 w-3.5 text-zinc-400" />
+                        <Upload className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
                         <span>Import JSON</span>
                       </button>
                     )}
@@ -596,9 +620,9 @@ export function TopBar({
                         setMoreMenuOpen(false);
                         onExportCurrentCharacter();
                       }}
-                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-zinc-200 transition hover:bg-zinc-900"
+                      className="flex w-full items-center gap-2 rounded-[2px] px-2.5 py-1.5 text-left text-xs text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)]"
                     >
-                      <Download className="h-3.5 w-3.5 text-zinc-400" />
+                      <Download className="h-3.5 w-3.5 text-[var(--folio-ink-muted)]" />
                       <span>Export JSON</span>
                     </button>
 
@@ -610,17 +634,17 @@ export function TopBar({
                         setMoreMenuOpen(false);
                         onReload();
                       }}
-                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-zinc-200 transition hover:bg-zinc-900 disabled:opacity-40"
+                      className="flex w-full items-center gap-2 rounded-[2px] px-2.5 py-1.5 text-left text-xs text-[var(--folio-ink)] transition-colors hover:bg-[var(--folio-paper-inset)] disabled:opacity-40"
                     >
                       <RefreshCw
-                        className={`h-3.5 w-3.5 text-zinc-400 ${isBusy ? 'animate-spin' : ''}`}
+                        className={`h-3.5 w-3.5 text-[var(--folio-ink-muted)] ${isBusy ? 'animate-spin' : ''}`}
                       />
                       <span>Reload / Load</span>
                     </button>
 
                     {canDeleteActiveSheet && (
                       <>
-                        <div className="my-1 border-t border-zinc-800/90" />
+                        <div className="my-1 border-t border-[var(--folio-rule)]" />
                         <button
                           type="button"
                           role="menuitem"
@@ -629,7 +653,7 @@ export function TopBar({
                             setMoreMenuOpen(false);
                             onDelete();
                           }}
-                          className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-red-400 transition hover:bg-red-950/60 hover:text-red-300 disabled:opacity-40"
+                          className="flex w-full items-center gap-2 rounded-[2px] px-2.5 py-1.5 text-left text-xs font-medium text-[var(--folio-accent)] transition-colors hover:bg-[var(--folio-accent-soft)] disabled:opacity-40"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           <span>Delete Character</span>
@@ -645,7 +669,7 @@ export function TopBar({
       )}
 
       {statusMessage && (
-        <div className="border-t border-zinc-800/70 bg-zinc-900/80 px-4 py-1 text-center text-[11px] text-zinc-300">
+        <div className="border-t border-[var(--folio-rule)] bg-[var(--folio-accent-soft)] px-4 py-1 text-center text-[11px] font-medium text-[var(--folio-ink)]">
           {statusMessage}
         </div>
       )}

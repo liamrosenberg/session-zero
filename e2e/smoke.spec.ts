@@ -814,6 +814,73 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     });
     await expect(printBtn).toBeVisible();
     await expect(printHeader).toBeHidden();
+
+    // Switch to Candlelight Dark Mode and verify @media print STILL prints pure white ink-on-paper
+    await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
+
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('beforeprint'));
+    });
+    await page.emulateMedia({ media: 'print' });
+
+    const darkPrintCheck = await page.evaluate(() => {
+      const parseRgba = (color: string): [number, number, number, number] | null => {
+        const m = color.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
+        if (!m) return null;
+        return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+      };
+      const darkOffenders: string[] = [];
+      for (const el of document.querySelectorAll('body *')) {
+        if (!(el instanceof HTMLElement)) continue;
+        if (el.classList.contains('print-pip-filled')) continue;
+        const cs = window.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        const rgba = parseRgba(cs.backgroundColor);
+        if (rgba && rgba[3] > 0.05 && (rgba[0] < 220 || rgba[1] < 220 || rgba[2] < 220)) {
+          darkOffenders.push(`${el.tagName}:${cs.backgroundColor}`);
+        }
+      }
+      return {
+        theme: document.documentElement.dataset.theme,
+        htmlBg: window.getComputedStyle(document.documentElement).backgroundColor,
+        bodyBg: window.getComputedStyle(document.body).backgroundColor,
+        appShellBg: window.getComputedStyle(document.querySelector('.print-app-shell')!).backgroundColor,
+        sheetRootBg: window.getComputedStyle(document.querySelector('.sheet-print-root')!).backgroundColor,
+        darkOffenders,
+      };
+    });
+
+    expect(darkPrintCheck.theme).toBe('dark');
+    expect(darkPrintCheck.htmlBg).toBe('rgb(255, 255, 255)');
+    expect(darkPrintCheck.bodyBg).toBe('rgb(255, 255, 255)');
+    expect(darkPrintCheck.appShellBg).toBe('rgb(255, 255, 255)');
+    expect(darkPrintCheck.sheetRootBg).toBe('rgb(255, 255, 255)');
+    expect(darkPrintCheck.darkOffenders).toEqual([]);
+
+    // Restore screen media, verify dark theme survives page.reload(), and toggle cleanly back to light
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('afterprint'));
+    });
+
+    // Save character so beforeunload doesn't prompt, reload, and verify dark theme persists
+    const saveBtn = page.getByRole('button', { name: /^Save$/i });
+    if (await saveBtn.isVisible().catch(() => false)) {
+      await saveBtn.click();
+      await expect(page.getByRole('button', { name: /^Saved$/i })).toBeVisible({ timeout: 10_000 });
+    }
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Switch to light mode' })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
+
+    await page.getByRole('button', { name: 'Switch to light mode' }).click();
+    await expect(page.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('light');
   });
 
   test('11. Full Campaign Backup Export & Import preserves Encounter Presets and Shared Data across reload', async ({
