@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightLeft, Plus, Share2, X } from 'lucide-react';
+import { ArrowRightLeft, Check, Link2, Plus, Share2, X } from 'lucide-react';
 import type { PendingCharacterTransfer } from '../types/character';
 import { normalizeCharacterEditors } from '../persistence/storage';
 
@@ -15,10 +15,14 @@ interface CharacterEditorsPopoverProps {
   triggerClassName?: string;
   /** Optional icon sizing class override */
   iconClassName?: string;
+  /** Whether the user can add/remove shared editors */
+  canManageEditors?: boolean;
+  /** Optional canonical URL to copy; defaults to window.location.href */
+  directLinkUrl?: string;
   /** Strictly true ONLY when the active user owns this character */
   isOwner?: boolean;
   pendingTransfer?: PendingCharacterTransfer | null;
-  onUpdateEditors: (nextEditors: string[]) => Promise<boolean>;
+  onUpdateEditors?: (nextEditors: string[]) => Promise<boolean>;
   onRequestTransfer?: (toUsername: string) => Promise<boolean>;
   onCancelTransfer?: () => Promise<boolean>;
 }
@@ -33,6 +37,8 @@ export function CharacterEditorsPopover({
   compact = false,
   triggerClassName,
   iconClassName,
+  canManageEditors = true,
+  directLinkUrl,
   isOwner = false,
   pendingTransfer = null,
   onUpdateEditors,
@@ -40,11 +46,38 @@ export function CharacterEditorsPopover({
   onCancelTransfer,
 }: CharacterEditorsPopoverProps) {
   const [open, setOpen] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [input, setInput] = useState('');
   const [hint, setHint] = useState<string | null>(null);
   const [transferInput, setTransferInput] = useState('');
   const [transferHint, setTransferHint] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleCopyDirectLink = async () => {
+    try {
+      await navigator.clipboard.writeText(directLinkUrl ?? window.location.href);
+      setLinkCopied(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setLinkCopied(false);
+      }, 2000);
+    } catch {
+      // Clipboard unavailable; ignore gracefully
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -104,6 +137,7 @@ export function CharacterEditorsPopover({
   };
 
   const handleAdd = async (raw: string) => {
+    if (!onUpdateEditors) return;
     const cleaned = raw.trim().replace(/^@+/, '').trim();
     if (!cleaned) return;
     const lower = cleaned.toLowerCase();
@@ -124,14 +158,17 @@ export function CharacterEditorsPopover({
   };
 
   const handleRemove = async (target: string) => {
+    if (!onUpdateEditors) return;
     setHint(null);
     const targetLower = target.trim().toLowerCase();
     const next = editors.filter((u) => u.trim().toLowerCase() !== targetLower);
     await onUpdateEditors(next);
   };
 
+  const showEditorControls = Boolean(canManageEditors && onUpdateEditors);
+
   return (
-    <div ref={containerRef} className="relative inline-flex items-center">
+    <div ref={containerRef} className="relative inline-flex items-center print:hidden">
       <button
         type="button"
         onClick={() => {
@@ -139,8 +176,13 @@ export function CharacterEditorsPopover({
           setTransferHint(null);
           setOpen((v) => !v);
         }}
+        aria-haspopup="dialog"
         aria-expanded={open}
-        title={`Manage edit permissions for ${characterName}`}
+        title={
+          showEditorControls
+            ? `Share link or manage edit permissions for ${characterName}`
+            : `Share link for ${characterName}`
+        }
         className={`${
           triggerClassName
             ? triggerClassName
@@ -157,12 +199,12 @@ export function CharacterEditorsPopover({
       >
         <Share2 className={iconClassName ?? 'h-3 w-3 shrink-0'} />
         <span>Share</span>
-        {editors.length > 0 && (
+        {showEditorControls && editors.length > 0 && (
           <span className="font-folio-mono text-[10px] text-[var(--folio-ink)]">
             ({editors.length})
           </span>
         )}
-        {isOwner && pendingTransfer && (
+        {showEditorControls && isOwner && pendingTransfer && (
           <span
             title={`Pending transfer to @${pendingTransfer.toUsername}`}
             className="h-1.5 w-1.5 rounded-full bg-[var(--folio-accent)]"
@@ -172,7 +214,9 @@ export function CharacterEditorsPopover({
 
       {open && (
         <div
-          className={`absolute top-full z-40 mt-1.5 w-[min(18rem,calc(100vw-2rem))] rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-3.5 text-left text-[var(--folio-ink)] shadow-xl ${
+          role="dialog"
+          aria-label={`Share ${characterName || 'Character'}`}
+          className={`absolute top-full z-40 mt-1.5 w-[min(18rem,calc(100vw-1.5rem))] rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] p-3.5 text-left text-[var(--folio-ink)] shadow-xl ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >
@@ -182,7 +226,9 @@ export function CharacterEditorsPopover({
                 Share · {characterName || 'Character'}
               </h4>
               <p className="mt-0.5 text-[10px] italic text-[var(--folio-ink-muted)]">
-                Grant edit access to this character sheet only.
+                {showEditorControls
+                  ? 'Copy a direct link or grant edit access to this sheet.'
+                  : 'Copy a direct link to open or bookmark this sheet.'}
               </p>
             </div>
             <button
@@ -195,14 +241,46 @@ export function CharacterEditorsPopover({
             </button>
           </div>
 
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!input.trim() || isBusy) return;
-              await handleAdd(input);
-            }}
-            className="mt-2.5 flex items-center gap-1.5"
-          >
+          {/* Direct Link Section */}
+          <div className={showEditorControls ? 'mt-2.5 border-b border-[var(--folio-rule)] pb-2.5' : 'mt-2.5'}>
+            <button
+              type="button"
+              onClick={() => void handleCopyDirectLink()}
+              className="flex w-full items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-2 text-left transition-colors hover:border-[var(--folio-rule-strong)] hover:bg-[var(--folio-paper-inset)]"
+            >
+              <div className="flex min-w-0 items-start gap-2">
+                {linkCopied ? (
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--folio-accent)]" />
+                ) : (
+                  <Link2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--folio-ink-muted)]" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-[var(--folio-ink)]">
+                    Copy Direct Link
+                  </div>
+                  <div className="text-[10px] text-[var(--folio-ink-muted)]">
+                    Canonical URL for this character sheet
+                  </div>
+                </div>
+              </div>
+              {linkCopied && (
+                <span className="font-folio-mono shrink-0 text-[10px] font-semibold text-[var(--folio-accent)]">
+                  Copied
+                </span>
+              )}
+            </button>
+          </div>
+
+          {showEditorControls && (
+            <>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!input.trim() || isBusy) return;
+                  await handleAdd(input);
+                }}
+                className="mt-2.5 flex items-center gap-1.5"
+              >
             <input
               type="text"
               value={input}
@@ -365,6 +443,8 @@ export function CharacterEditorsPopover({
                 </>
               )}
             </div>
+          )}
+            </>
           )}
         </div>
       )}

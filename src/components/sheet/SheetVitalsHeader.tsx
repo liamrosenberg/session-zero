@@ -1,12 +1,10 @@
-import { Suspense, lazy, memo, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, memo, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpCircle,
   BookOpen,
-  Check,
   Download,
   Eye,
-  Link2,
   Moon,
   Printer,
   RotateCcw,
@@ -162,33 +160,6 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
   );
   const [manualHitDieRoll, setManualHitDieRoll] = useState('');
   const [wildShapeBannerStatOpen, setWildShapeBannerStatOpen] = useState(false);
-  const [linkCopied, setLinkCopied] = useState(false);
-  const linkCopyTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (linkCopyTimerRef.current !== null) {
-        window.clearTimeout(linkCopyTimerRef.current);
-        linkCopyTimerRef.current = null;
-      }
-    };
-  }, []);
-
-  const handleCopySheetLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setLinkCopied(true);
-      if (linkCopyTimerRef.current !== null) {
-        window.clearTimeout(linkCopyTimerRef.current);
-      }
-      linkCopyTimerRef.current = window.setTimeout(() => {
-        linkCopyTimerRef.current = null;
-        setLinkCopied(false);
-      }, 2000);
-    } catch {
-      // Clipboard unavailable; ignore gracefully
-    }
-  };
 
   useEffect(() => {
     if (!currentHpFocused) {
@@ -446,72 +417,46 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
             {/* Action Tiers + Level / Prof Readouts */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               {/* Tier 1: Quiet Utility Controls */}
-              {(isPlayMode ||
-                (canManageEditors && onUpdateCharacterEditors) ||
-                onExportCharacter ||
-                onPrintSheet) && (
-                <div className="flex flex-wrap items-center gap-0.5">
-                  {isPlayMode && (
-                    <button
-                      type="button"
-                      onClick={() => void handleCopySheetLink()}
-                      title="Copy direct link to this character sheet"
-                      className={`${UTILITY_BTN} print:hidden`}
-                    >
-                      {linkCopied ? (
-                        <>
-                          <Check className={`${ACTION_ICON} text-[var(--folio-accent)]`} />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Link2 className={ACTION_ICON} />
-                          <span>Copy Link</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                  {canManageEditors && onUpdateCharacterEditors && (
-                    <CharacterEditorsPopover
-                      characterName={sheet.state.name.trim() || 'Character'}
-                      ownerUsername={sheet.state.ownerUsername ?? null}
-                      editors={sheet.state.editorUsernames ?? []}
-                      suggestedPlayers={suggestedEditorPlayers}
-                      isBusy={isShareBusy}
-                      align="left"
-                      triggerClassName={UTILITY_BTN}
-                      iconClassName={ACTION_ICON}
-                      isOwner={isOwner}
-                      pendingTransfer={sheet.state.pendingTransfer ?? null}
-                      onUpdateEditors={onUpdateCharacterEditors}
-                      onRequestTransfer={onRequestCharacterTransfer}
-                      onCancelTransfer={onCancelCharacterTransfer}
-                    />
-                  )}
-                  {onExportCharacter && (
-                    <button
-                      type="button"
-                      onClick={onExportCharacter}
-                      title="Export character as JSON"
-                      className={UTILITY_BTN}
-                    >
-                      <Download className={ACTION_ICON} />
-                      <span>Export</span>
-                    </button>
-                  )}
-                  {onPrintSheet && (
-                    <button
-                      type="button"
-                      onClick={onPrintSheet}
-                      title="Print or save character sheet as PDF"
-                      className={`${UTILITY_BTN} print:hidden`}
-                    >
-                      <Printer className={ACTION_ICON} />
-                      <span>Print / PDF</span>
-                    </button>
-                  )}
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-0.5">
+                <CharacterEditorsPopover
+                  characterName={sheet.state.name.trim() || 'Character'}
+                  ownerUsername={sheet.state.ownerUsername ?? null}
+                  editors={sheet.state.editorUsernames ?? []}
+                  suggestedPlayers={suggestedEditorPlayers}
+                  isBusy={isShareBusy}
+                  align="left"
+                  triggerClassName={UTILITY_BTN}
+                  iconClassName={ACTION_ICON}
+                  canManageEditors={Boolean(canManageEditors && onUpdateCharacterEditors)}
+                  isOwner={isOwner}
+                  pendingTransfer={sheet.state.pendingTransfer ?? null}
+                  onUpdateEditors={onUpdateCharacterEditors}
+                  onRequestTransfer={onRequestCharacterTransfer}
+                  onCancelTransfer={onCancelCharacterTransfer}
+                />
+                {onExportCharacter && (
+                  <button
+                    type="button"
+                    onClick={onExportCharacter}
+                    title="Export character as JSON"
+                    className={UTILITY_BTN}
+                  >
+                    <Download className={ACTION_ICON} />
+                    <span>Export</span>
+                  </button>
+                )}
+                {onPrintSheet && (
+                  <button
+                    type="button"
+                    onClick={onPrintSheet}
+                    title="Print or save character sheet as PDF"
+                    className={`${UTILITY_BTN} print:hidden`}
+                  >
+                    <Printer className={ACTION_ICON} />
+                    <span>Print / PDF</span>
+                  </button>
+                )}
+              </div>
 
               {/* Tier 2: Connected Rest Segmented Control */}
               <div className="inline-flex h-8 shrink-0 items-stretch divide-x divide-[var(--folio-rule)] overflow-hidden rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-elevated)] print:hidden">

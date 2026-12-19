@@ -631,6 +631,12 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
       .click();
     await assertNoHorizontalOverflow('Play Mode Combat & Vitals');
 
+    // Open Play Mode Share popover at 375x812 and verify zero horizontal overflow
+    await page.getByRole('button', { name: /^Share/i }).click();
+    await expect(page.getByRole('button', { name: /Copy Direct Link/i })).toBeVisible();
+    await assertNoHorizontalOverflow('Play Mode Share Popover');
+    await page.keyboard.press('Escape');
+
     // Open Beast Stat Block inside Play Mode
     await page.getByRole('button', { name: 'Stat Block', exact: true }).first().click();
     await expect(page.getByText(/Pack Tactics|Bite/i).first()).toBeVisible();
@@ -1320,14 +1326,20 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     });
     expect(failedAssetResponses).toEqual([]);
 
-    // Switch to Play Mode -> URL updates to /character/:id, Copy Link visible, reload preserves Play Mode
+    // Switch to Play Mode -> URL updates to /character/:id, Copy Direct Link lives inside Share popover, reload preserves Play Mode
     await page
       .getByRole('group', { name: 'Character sheet mode' })
       .getByRole('button', { name: /^Play$/i })
       .click();
     await expect(page).toHaveURL(/\/character\/[^/]+$/);
     await expect(page).toHaveTitle(/Lyra Deepwater — Session Zero/);
-    await expect(page.getByRole('button', { name: 'Copy Link' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Copy Link$/i })).toHaveCount(0);
+    const charShareBtn = page.getByRole('button', { name: /^Share/i });
+    await expect(charShareBtn).toBeVisible();
+    await charShareBtn.click();
+    await expect(page.getByRole('button', { name: /Copy Direct Link/i })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: /Copy Direct Link/i })).toBeHidden();
 
     await page.reload();
     await expect(page).toHaveURL(/\/character\/[^/]+$/);
@@ -1348,8 +1360,16 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     await expect(page.getByRole('heading', { name: 'Deep Link Keep' })).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByRole('button', { name: 'Copy Link' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Copy Invite Link' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Copy Link$/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Copy Invite Link$/i })).toHaveCount(0);
+    const campShareBtn = page.getByRole('button', { name: /^Share$/i });
+    await expect(campShareBtn).toBeVisible();
+    await campShareBtn.click();
+    await expect(page.getByRole('menuitem', { name: /Copy Invite Link/i })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /Copy Join Code/i })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /Copy Direct Link/i })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem', { name: /Copy Invite Link/i })).toBeHidden();
 
     await page.getByRole('button', { name: /Initiative Tracker/i }).click();
     await expect(page).toHaveURL(/\/campaign\/[^/]+\/initiative$/);

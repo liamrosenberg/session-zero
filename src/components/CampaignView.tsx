@@ -5,7 +5,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Copy,
   Download,
   Eye,
   Filter,
@@ -66,6 +65,7 @@ import {
   type LiveCompanionVitals,
 } from '../utils/initiativePrivacy';
 import { buildAbsoluteUrl, buildPath, isPlainLeftClick } from '../utils/router';
+import { CampaignSharePopover } from './CampaignSharePopover';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
 import { CampaignCompanionsSection } from './CampaignCompanionsSection';
 
@@ -181,9 +181,7 @@ export function CampaignView({
   onRefreshCampaign,
   sheetSlot,
 }: CampaignViewProps) {
-  const [copied, setCopied] = useState(false);
   const [inviteLinkCopied, setInviteLinkCopied] = useState(false);
-  const [pageLinkCopied, setPageLinkCopied] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(campaign.name);
   const [assignCharId, setAssignCharId] = useState('');
@@ -473,42 +471,16 @@ export function CampaignView({
     [campaignMembersList]
   );
 
-  const copyTimerRef = useRef<number | null>(null);
   const inviteLinkTimerRef = useRef<number | null>(null);
-  const pageLinkTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
-      }
       if (inviteLinkTimerRef.current !== null) {
         window.clearTimeout(inviteLinkTimerRef.current);
         inviteLinkTimerRef.current = null;
       }
-      if (pageLinkTimerRef.current !== null) {
-        window.clearTimeout(pageLinkTimerRef.current);
-        pageLinkTimerRef.current = null;
-      }
     };
   }, []);
-
-  const handleCopyCode = async () => {
-    try {
-      await navigator.clipboard.writeText(campaign.join_code);
-      setCopied(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        copyTimerRef.current = null;
-        setCopied(false);
-      }, 2000);
-    } catch {
-      // ignore
-    }
-  };
 
   const handleCopyInviteLink = async () => {
     try {
@@ -522,22 +494,6 @@ export function CampaignView({
       inviteLinkTimerRef.current = window.setTimeout(() => {
         inviteLinkTimerRef.current = null;
         setInviteLinkCopied(false);
-      }, 2000);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleCopyCampaignLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setPageLinkCopied(true);
-      if (pageLinkTimerRef.current !== null) {
-        window.clearTimeout(pageLinkTimerRef.current);
-      }
-      pageLinkTimerRef.current = window.setTimeout(() => {
-        pageLinkTimerRef.current = null;
-        setPageLinkCopied(false);
       }, 2000);
     } catch {
       // ignore
@@ -642,60 +598,11 @@ export function CampaignView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <button
-              type="button"
-              onClick={() => void handleCopyCampaignLink()}
-              title="Copy direct link to this campaign view"
-              className="inline-flex h-7 items-center gap-1 rounded-[2px] border border-transparent px-2 text-xs font-medium text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
-            >
-              {pageLinkCopied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-[var(--folio-accent)]" />
-                  <span>Copied</span>
-                </>
-              ) : (
-                <>
-                  <Link2 className="h-3.5 w-3.5" />
-                  <span>Copy Link</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleCopyInviteLink()}
-              title="Copy clickable invite link (/join/...)"
-              className="inline-flex h-7 items-center gap-1 rounded-[2px] border border-transparent px-2 text-xs font-medium text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
-            >
-              {inviteLinkCopied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-[var(--folio-accent)]" />
-                  <span>Invite Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3 w-3" />
-                  <span>Copy Invite Link</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopyCode}
-              title="Copy Join Code to share with players"
-              className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2.5 py-1 font-folio-mono text-xs tracking-wider text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)]"
-            >
-              <span className="text-[10px] uppercase tracking-normal text-[var(--folio-ink-muted)]">
-                Code
-              </span>
-              <span className="font-semibold text-[var(--folio-ink)]">{campaign.join_code}</span>
-              {copied ? (
-                <Check className="h-3.5 w-3.5 text-[var(--folio-ink)]" />
-              ) : (
-                <Copy className="h-3 w-3 text-[var(--folio-ink-muted)]" />
-              )}
-            </button>
+            <CampaignSharePopover
+              campaignName={campaign.name}
+              joinCode={campaign.join_code}
+              triggerClassName="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2.5 py-1 text-xs font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-rule-strong)]"
+            />
 
             {canManage && (
               <button
@@ -1660,6 +1567,12 @@ export function CampaignView({
                               isBusy={isBusy}
                               align="right"
                               compact
+                              directLinkUrl={buildAbsoluteUrl({
+                                view: 'campaign-character',
+                                campaignId: campaign.id,
+                                characterId: record.id,
+                                mode: 'play',
+                              })}
                               isOwner={isCharacterOwner(record, currentUsername)}
                               pendingTransfer={record.data.pendingTransfer ?? null}
                               onUpdateEditors={(nextEditors) =>

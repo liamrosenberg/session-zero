@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowRight, Check, Copy, Link2, Plus, Upload, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, Plus, Upload, X } from 'lucide-react';
 import type { CampaignRecord } from '../types/campaign';
 import type { StoredCharacterRecord } from '../persistence/storage';
 import {
@@ -14,6 +14,7 @@ import {
   isPrimaryDm,
 } from '../persistence/campaigns';
 import { buildAbsoluteUrl, buildPath, isPlainLeftClick } from '../utils/router';
+import { CampaignSharePopover } from './CampaignSharePopover';
 import { FolioSectionRule } from './ui/FolioPrimitives';
 
 const CampaignImportModal = lazy(() =>
@@ -54,12 +55,8 @@ export function CampaignHub({
 }: CampaignHubProps) {
   const [newName, setNewName] = useState('');
   const [joinCode, setJoinCode] = useState(() => initialJoinCode?.trim().toUpperCase() ?? '');
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
   const [pendingBackup, setPendingBackup] = useState<ParsedCampaignBackup | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
-  const copyTimerRef = useRef<number | null>(null);
-  const copyInviteTimerRef = useRef<number | null>(null);
   const importFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -67,51 +64,6 @@ export function CampaignHub({
       setJoinCode(initialJoinCode.trim().toUpperCase());
     }
   }, [initialJoinCode]);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
-      }
-      if (copyInviteTimerRef.current !== null) {
-        window.clearTimeout(copyInviteTimerRef.current);
-        copyInviteTimerRef.current = null;
-      }
-    };
-  }, []);
-
-  const handleCopyCode = async (id: string, code: string) => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopiedId(id);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        copyTimerRef.current = null;
-        setCopiedId((prev) => (prev === id ? null : prev));
-      }, 2000);
-    } catch {
-      // Fallback ignored gracefully
-    }
-  };
-
-  const handleCopyInviteLink = async (id: string, code: string) => {
-    try {
-      await navigator.clipboard.writeText(buildAbsoluteUrl({ view: 'join', code }));
-      setCopiedInviteId(id);
-      if (copyInviteTimerRef.current !== null) {
-        window.clearTimeout(copyInviteTimerRef.current);
-      }
-      copyInviteTimerRef.current = window.setTimeout(() => {
-        copyInviteTimerRef.current = null;
-        setCopiedInviteId((prev) => (prev === id ? null : prev));
-      }, 2000);
-    } catch {
-      // Fallback ignored gracefully
-    }
-  };
 
   const handleSelectBackupFile = async (file: File) => {
     setImportError(null);
@@ -417,43 +369,16 @@ export function CampaignHub({
                     </div>
 
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleCopyCode(camp.id, camp.join_code)}
-                        title="Copy campaign join code"
-                        className="font-folio-mono inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-2.5 text-[11px] tracking-wider text-[var(--folio-ink)] transition-colors hover:border-[var(--folio-rule-strong)] hover:bg-[var(--folio-paper-elevated)]"
-                      >
-                        {copiedId === camp.id ? (
-                          <>
-                            <Check className="h-3 w-3 text-[var(--folio-accent)]" />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <span>{camp.join_code}</span>
-                            <Copy className="h-3 w-3 text-[var(--folio-ink-faint)]" />
-                          </>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyInviteLink(camp.id, camp.join_code)}
-                        title="Copy clickable invite link (/join/...)"
-                        className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-transparent px-2 text-xs font-medium text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)] print:hidden"
-                      >
-                        {copiedInviteId === camp.id ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-[var(--folio-accent)]" />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Link2 className="h-3.5 w-3.5" />
-                            <span>Copy Invite Link</span>
-                          </>
-                        )}
-                      </button>
+                      <CampaignSharePopover
+                        campaignName={camp.name}
+                        joinCode={camp.join_code}
+                        directLinkUrl={buildAbsoluteUrl({
+                          view: 'campaign',
+                          campaignId: camp.id,
+                          section: 'party',
+                        })}
+                        directLinkSublabel="Direct link to campaign roster"
+                      />
 
                       <button
                         type="button"
