@@ -114,6 +114,16 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
       .getByRole('button', { name: /^Play$/i })
       .click();
 
+    // Skills & Proficiencies tab is removed; abilities, saves, skills, passives & proficiencies stay visible in the rail
+    const playTabNav = page.getByRole('navigation', { name: 'Character sheet tabs' });
+    await expect(playTabNav.getByRole('button', { name: /Skills/i })).toHaveCount(0);
+    const mechanicsRail = page.getByRole('complementary', { name: 'Abilities, saves, and skills' });
+    await expect(mechanicsRail).toBeVisible();
+    await expect(mechanicsRail.getByRole('heading', { name: 'Saving Throws' })).toBeVisible();
+    await expect(mechanicsRail.getByRole('heading', { name: 'Skills (18)' })).toBeVisible();
+    await expect(mechanicsRail.getByRole('heading', { name: 'Passive Senses' })).toBeVisible();
+    await expect(mechanicsRail.getByRole('heading', { name: 'Proficiencies & Senses' })).toBeVisible();
+
     const currentHpInput = page.getByLabel('Current', { exact: true });
     const tempHpInput = page.getByLabel('Temporary HP', { exact: true });
     await expect(currentHpInput).toBeVisible();
@@ -626,11 +636,20 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     await expect(page.getByText(/Pack Tactics|Bite/i).first()).toBeVisible();
     await assertNoHorizontalOverflow('Play Mode Beast Stat Block');
 
-    // Switch to Spellcasting tab
-    await page
-      .getByRole('navigation', { name: 'Character sheet tabs' })
-      .getByRole('button', { name: /^Spellcasting/i })
-      .click();
+    // Switch to Spellcasting tab and verify Skills & Proficiencies rail stays stacked & visible without a Skills tab
+    const mobilePlayTabs = page.getByRole('navigation', { name: 'Character sheet tabs' });
+    await expect(mobilePlayTabs.getByRole('button', { name: /Skills/i })).toHaveCount(0);
+    await mobilePlayTabs.getByRole('button', { name: /^Spellcasting/i }).click();
+    const mobileMechanicsRail = page.getByRole('complementary', {
+      name: 'Abilities, saves, and skills',
+    });
+    await expect(mobileMechanicsRail).toBeVisible();
+    await expect(mobileMechanicsRail.getByRole('heading', { name: 'Saving Throws' })).toBeVisible();
+    await expect(mobileMechanicsRail.getByRole('heading', { name: 'Skills (18)' })).toBeVisible();
+    await expect(mobileMechanicsRail.getByRole('heading', { name: 'Passive Senses' })).toBeVisible();
+    await expect(
+      mobileMechanicsRail.getByRole('heading', { name: 'Proficiencies & Senses' })
+    ).toBeVisible();
     await assertNoHorizontalOverflow('Play Mode Spellcasting');
 
     // 4. Campaign Initiative Tracker + AoE Modal viewport containment
@@ -719,9 +738,11 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     await expect(printHeader).toContainText('Wizard 1');
     await expect(printHeader).toContainText('2024 Rules');
 
-    // Full sheet sections must all render simultaneously despite being on the Combat tab
+    // Full sheet sections must all render simultaneously with zero duplication of Skills & Proficiencies
     await expect(page.getByText('Armor Class').first()).toBeVisible();
     await expect(page.getByText('Death Saves').first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Skills & Proficiencies' })).toHaveCount(1);
+    await expect(page.getByRole('heading', { name: 'Skills (18)' })).toHaveCount(1);
     await expect(page.getByRole('heading', { name: 'Skills (18)' })).toBeVisible();
     await expect(page.getByRole('heading', { name: /Spellcasting/i }).first()).toBeVisible();
     await expect(page.locator('#rp-session-scratchpad')).toBeHidden();

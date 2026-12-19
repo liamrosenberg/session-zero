@@ -27,7 +27,6 @@ import { FolioSectionRule } from './ui/FolioPrimitives';
 export type PlayModeTab =
   | 'all'
   | 'combat'
-  | 'skills'
   | 'spellcasting'
   | 'inventory'
   | 'notes'
@@ -306,7 +305,6 @@ export function SheetPane({
   const isAllPlayView = isPlayMode && playTab === 'all';
   const showSectionHeaders = isAllPlayView || isPrinting;
   const showCombatSection = !isPlayMode || playTab === 'combat' || showSectionHeaders;
-  const showSkillsSection = (isPlayMode && (playTab === 'skills' || showSectionHeaders)) || isPrinting;
   const showSpellcastingSection =
     (!isPlayMode || playTab === 'spellcasting' || showSectionHeaders) &&
     (sheet.spellcasting.enabled || (!isPrinting && isPlayMode && playTab === 'spellcasting'));
@@ -441,10 +439,6 @@ export function SheetPane({
             sheet.customActions.length,
         },
         {
-          id: 'skills' as const,
-          label: 'Skills & Proficiencies',
-        },
-        {
           id: 'spellcasting' as const,
           label: 'Spellcasting',
           count: sheet.spellcasting.enabled
@@ -575,14 +569,6 @@ export function SheetPane({
             );
           })}
         </nav>
-      )}
-
-      {/* Desktop hint when Skills tab is active (left mechanics rail already shows Skills on lg+) */}
-      {isPlayMode && playTab === 'skills' && !isPrinting && (
-        <div className="hidden rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-4 py-3 text-xs italic text-[var(--folio-ink-muted)] lg:block print:hidden">
-          Ability scores, saving throws, all 18 skills, passive senses, and proficiencies are
-          pinned in the left mechanics rail for quick reference alongside Combat and Spellcasting.
-        </div>
       )}
 
       {/* Play Mode "All" / Print Section Heading: Combat */}
@@ -773,13 +759,13 @@ export function SheetPane({
             {/* Left Mechanics Rail: Abilities, Saves, Skills, Passives, Proficiencies (lg:order-1 on desktop) */}
             <aside
               aria-label="Abilities, saves, and skills"
-              className={`${
-                showSkillsSection ? 'block' : 'hidden lg:block'
-              } space-y-4 lg:order-1 lg:w-[276px] lg:shrink-0 lg:border-r lg:border-[var(--folio-rule)] lg:pr-5 print:mt-4 print:block print:w-full print:border-r-0 print:pr-0`}
+              className="block space-y-4 lg:order-1 lg:w-[276px] lg:shrink-0 lg:border-r lg:border-[var(--folio-rule)] lg:pr-5 print:mt-4 print:block print:w-full print:border-r-0 print:pr-0"
             >
-              {showSectionHeaders && (
-                <FolioSectionRule as="h2" title="Skills & Proficiencies" className="pt-1" />
-              )}
+              <FolioSectionRule
+                as="h2"
+                title="Skills & Proficiencies"
+                className={showSectionHeaders ? 'pt-1' : 'pt-1 lg:hidden'}
+              />
               <SheetSkillsSection
                 mode="play"
                 abilities={sheet.abilities}
