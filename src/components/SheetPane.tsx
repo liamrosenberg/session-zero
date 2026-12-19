@@ -23,19 +23,20 @@ import { SheetSpellcastingSection } from './sheet/SheetSpellcastingSection';
 import { SheetVitalsHeader } from './sheet/SheetVitalsHeader';
 import { ShortRestModal } from './sheet/ShortRestModal';
 import { FolioSectionRule } from './ui/FolioPrimitives';
+import {
+  PLAY_MODE_TABS,
+  normalizePlayModeTab,
+  type PlayModeTab,
+} from '../utils/router';
 
-export type PlayModeTab =
-  | 'all'
-  | 'combat'
-  | 'spellcasting'
-  | 'inventory'
-  | 'notes'
-  | 'features';
+export { PLAY_MODE_TABS, normalizePlayModeTab, type PlayModeTab };
 
 interface SheetPaneProps {
   sheet: CharacterSheet;
   concentrationPrompt: ConcentrationPromptState | null;
   layoutMode?: 'play' | 'edit';
+  playTab?: PlayModeTab;
+  onChangePlayTab?: (tab: PlayModeTab) => void;
   readOnly?: boolean;
   canManageEditors?: boolean;
   isOwner?: boolean;
@@ -117,6 +118,8 @@ export function SheetPane({
   sheet,
   concentrationPrompt,
   layoutMode = 'edit',
+  playTab: controlledPlayTab,
+  onChangePlayTab,
   readOnly = false,
   canManageEditors = false,
   isOwner = false,
@@ -182,7 +185,18 @@ export function SheetPane({
   onShortRest,
   onLongRest,
 }: SheetPaneProps) {
-  const [playTab, setPlayTab] = useState<PlayModeTab>('all');
+  const [uncontrolledPlayTab, setUncontrolledPlayTab] = useState<PlayModeTab>('all');
+  const playTab = controlledPlayTab ?? uncontrolledPlayTab;
+  const setPlayTab = useCallback(
+    (next: PlayModeTab) => {
+      if (onChangePlayTab) {
+        onChangePlayTab(next);
+      } else {
+        setUncontrolledPlayTab(next);
+      }
+    },
+    [onChangePlayTab]
+  );
   const [shortRestOpen, setShortRestOpen] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const isPrintingRef = useRef(false);

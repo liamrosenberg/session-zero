@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowRight, Check, Copy, Plus, Upload, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, Check, Copy, Link2, Plus, Upload, X } from 'lucide-react';
 import type { CampaignRecord } from '../types/campaign';
 import type { StoredCharacterRecord } from '../persistence/storage';
 import {
@@ -13,6 +13,7 @@ import {
   isCampaignEditor,
   isPrimaryDm,
 } from '../persistence/campaigns';
+import { buildAbsoluteUrl, buildPath, isPlainLeftClick } from '../utils/router';
 import { FolioSectionRule } from './ui/FolioPrimitives';
 
 const CampaignImportModal = lazy(() =>
@@ -24,6 +25,8 @@ interface CampaignHubProps {
   allCharacters: StoredCharacterRecord[];
   currentUsername: string;
   isBusy: boolean;
+  initialJoinCode?: string | null;
+  onClearInitialJoinCode?: () => void;
   errorMessage?: string | null;
   onDismissError?: () => void;
   onCreateCampaign: (name: string) => Promise<boolean>;
@@ -40,6 +43,8 @@ export function CampaignHub({
   allCharacters,
   currentUsername,
   isBusy,
+  initialJoinCode = null,
+  onClearInitialJoinCode,
   errorMessage,
   onDismissError,
   onCreateCampaign,
@@ -48,18 +53,30 @@ export function CampaignHub({
   onOpenCampaign,
 }: CampaignHubProps) {
   const [newName, setNewName] = useState('');
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(() => initialJoinCode?.trim().toUpperCase() ?? '');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
   const [pendingBackup, setPendingBackup] = useState<ParsedCampaignBackup | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const copyInviteTimerRef = useRef<number | null>(null);
   const importFileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (initialJoinCode) {
+      setJoinCode(initialJoinCode.trim().toUpperCase());
+    }
+  }, [initialJoinCode]);
 
   useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
         copyTimerRef.current = null;
+      }
+      if (copyInviteTimerRef.current !== null) {
+        window.clearTimeout(copyInviteTimerRef.current);
+        copyInviteTimerRef.current = null;
       }
     };
   }, []);
@@ -74,6 +91,22 @@ export function CampaignHub({
       copyTimerRef.current = window.setTimeout(() => {
         copyTimerRef.current = null;
         setCopiedId((prev) => (prev === id ? null : prev));
+      }, 2000);
+    } catch {
+      // Fallback ignored gracefully
+    }
+  };
+
+  const handleCopyInviteLink = async (id: string, code: string) => {
+    try {
+      await navigator.clipboard.writeText(buildAbsoluteUrl({ view: 'join', code }));
+      setCopiedInviteId(id);
+      if (copyInviteTimerRef.current !== null) {
+        window.clearTimeout(copyInviteTimerRef.current);
+      }
+      copyInviteTimerRef.current = window.setTimeout(() => {
+        copyInviteTimerRef.current = null;
+        setCopiedInviteId((prev) => (prev === id ? null : prev));
       }, 2000);
     } catch {
       // Fallback ignored gracefully
@@ -156,6 +189,36 @@ export function CampaignHub({
           </div>
           <div className="folio-rule-double" />
         </div>
+
+        {initialJoinCode && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-3.5 py-2.5 text-xs text-[var(--folio-ink)]"
+          >
+            <div>
+              <span className="font-folio-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--folio-accent)]">
+                Campaign Invite ·{' '}
+              </span>
+              Join code{' '}
+              <span className="font-folio-mono font-semibold text-[var(--folio-ink)]">
+                {initialJoinCode}
+              </span>{' '}
+              is pre-filled below. Switch{' '}
+              <span className="font-folio-mono">@{currentUsername}</span> in the top bar if needed,
+              then click <strong>Join</strong>.
+            </div>
+            {onClearInitialJoinCode && (
+              <button
+                type="button"
+                onClick={onClearInitialJoinCode}
+                aria-label="Dismiss invite banner"
+                className="rounded-[2px] p-0.5 text-[var(--folio-ink-muted)] transition-colors hover:text-[var(--folio-ink)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         {displayError && (
           <div
@@ -296,7 +359,22 @@ export function CampaignHub({
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-2">
                         <h4 className="font-folio-display truncate text-lg font-semibold leading-snug text-[var(--folio-ink)]">
-                          {camp.name}
+                          <a
+                            href={buildPath({
+                              view: 'campaign',
+                              campaignId: camp.id,
+                              section: 'party',
+                            })}
+                            onClick={(e) => {
+                              if (isPlainLeftClick(e)) {
+                                e.preventDefault();
+                                onOpenCampaign(camp.id);
+                              }
+                            }}
+                            className="hover:underline"
+                          >
+                            {camp.name}
+                          </a>
                         </h4>
                         <span
                           className={`font-folio-mono text-[10px] font-semibold uppercase tracking-[0.1em] ${
@@ -360,7 +438,40 @@ export function CampaignHub({
 
                       <button
                         type="button"
-                        onClick={() => onOpenCampaign(camp.id)}
+                        onClick={() => void handleCopyInviteLink(camp.id, camp.join_code)}
+                        title="Copy clickable invite link (/join/...)"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-transparent px-2 text-xs font-medium text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)] print:hidden"
+                      >
+                        {copiedInviteId === camp.id ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-[var(--folio-accent)]" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="h-3.5 w-3.5" />
+                            <span>Copy Invite Link</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          if (e.metaKey || e.ctrlKey) {
+                            window.open(
+                              buildPath({
+                                view: 'campaign',
+                                campaignId: camp.id,
+                                section: 'party',
+                              }),
+                              '_blank',
+                              'noopener'
+                            );
+                            return;
+                          }
+                          onOpenCampaign(camp.id);
+                        }}
                         className="inline-flex h-8 items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-3 text-xs font-medium text-[var(--folio-paper)] transition-colors hover:bg-[var(--folio-accent)]"
                       >
                         <span>Open Campaign</span>

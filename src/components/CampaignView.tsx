@@ -9,6 +9,7 @@ import {
   Download,
   Eye,
   Filter,
+  Link2,
   LogOut,
   Pencil,
   Plus,
@@ -64,6 +65,7 @@ import {
   type LiveCharacterVitals,
   type LiveCompanionVitals,
 } from '../utils/initiativePrivacy';
+import { buildAbsoluteUrl, buildPath, isPlainLeftClick } from '../utils/router';
 import { CharacterEditorsPopover } from './CharacterEditorsPopover';
 import { CampaignCompanionsSection } from './CampaignCompanionsSection';
 
@@ -110,6 +112,7 @@ interface CampaignViewProps {
   isSupabaseMode: boolean;
   isBusy: boolean;
   hasActiveSheet: boolean;
+  activeSheetId?: string | null;
   activeSheetName?: string;
   onBackToHub: () => void;
   onRenameCampaign: (newName: string) => Promise<void>;
@@ -152,6 +155,7 @@ export function CampaignView({
   isSupabaseMode,
   isBusy,
   hasActiveSheet,
+  activeSheetId = null,
   activeSheetName,
   onBackToHub,
   onRenameCampaign,
@@ -178,6 +182,8 @@ export function CampaignView({
   sheetSlot,
 }: CampaignViewProps) {
   const [copied, setCopied] = useState(false);
+  const [inviteLinkCopied, setInviteLinkCopied] = useState(false);
+  const [pageLinkCopied, setPageLinkCopied] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(campaign.name);
   const [assignCharId, setAssignCharId] = useState('');
@@ -468,12 +474,22 @@ export function CampaignView({
   );
 
   const copyTimerRef = useRef<number | null>(null);
+  const inviteLinkTimerRef = useRef<number | null>(null);
+  const pageLinkTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
         copyTimerRef.current = null;
+      }
+      if (inviteLinkTimerRef.current !== null) {
+        window.clearTimeout(inviteLinkTimerRef.current);
+        inviteLinkTimerRef.current = null;
+      }
+      if (pageLinkTimerRef.current !== null) {
+        window.clearTimeout(pageLinkTimerRef.current);
+        pageLinkTimerRef.current = null;
       }
     };
   }, []);
@@ -488,6 +504,40 @@ export function CampaignView({
       copyTimerRef.current = window.setTimeout(() => {
         copyTimerRef.current = null;
         setCopied(false);
+      }, 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCopyInviteLink = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        buildAbsoluteUrl({ view: 'join', code: campaign.join_code })
+      );
+      setInviteLinkCopied(true);
+      if (inviteLinkTimerRef.current !== null) {
+        window.clearTimeout(inviteLinkTimerRef.current);
+      }
+      inviteLinkTimerRef.current = window.setTimeout(() => {
+        inviteLinkTimerRef.current = null;
+        setInviteLinkCopied(false);
+      }, 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCopyCampaignLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setPageLinkCopied(true);
+      if (pageLinkTimerRef.current !== null) {
+        window.clearTimeout(pageLinkTimerRef.current);
+      }
+      pageLinkTimerRef.current = window.setTimeout(() => {
+        pageLinkTimerRef.current = null;
+        setPageLinkCopied(false);
       }, 2000);
     } catch {
       // ignore
@@ -591,7 +641,45 @@ export function CampaignView({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={() => void handleCopyCampaignLink()}
+              title="Copy direct link to this campaign view"
+              className="inline-flex h-7 items-center gap-1 rounded-[2px] border border-transparent px-2 text-xs font-medium text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
+            >
+              {pageLinkCopied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[var(--folio-accent)]" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="h-3.5 w-3.5" />
+                  <span>Copy Link</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleCopyInviteLink()}
+              title="Copy clickable invite link (/join/...)"
+              className="inline-flex h-7 items-center gap-1 rounded-[2px] border border-transparent px-2 text-xs font-medium text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule)] hover:bg-[var(--folio-paper-inset)] hover:text-[var(--folio-ink)]"
+            >
+              {inviteLinkCopied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[var(--folio-accent)]" />
+                  <span>Invite Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3" />
+                  <span>Copy Invite Link</span>
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={handleCopyCode}
@@ -1000,28 +1088,47 @@ export function CampaignView({
                         Regenerate the invite code to immediately invalidate the old code.
                       </p>
                     </div>
-                    <div className="mt-3 flex items-center justify-between gap-2">
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                       <span className="rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper-inset)] px-2.5 py-1 font-folio-mono text-xs font-semibold tracking-widest text-[var(--folio-ink)]">
                         {campaign.join_code}
                       </span>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={async () => {
-                          if (
-                            !window.confirm(
-                              `Regenerate the Join Code for "${campaign.name}"? The current code (${campaign.join_code}) will immediately stop working.`
-                            )
-                          ) {
-                            return;
-                          }
-                          await onRegenerateJoinCode();
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2.5 py-1 text-xs font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)] disabled:opacity-40"
-                      >
-                        <RefreshCw className="h-3 w-3" />
-                        Regenerate
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyInviteLink()}
+                          className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-2 py-1 text-xs font-medium text-[var(--folio-ink-muted)] transition hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)]"
+                        >
+                          {inviteLinkCopied ? (
+                            <>
+                              <Check className="h-3 w-3 text-[var(--folio-accent)]" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Link2 className="h-3 w-3" />
+                              Copy Link
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            if (
+                              !window.confirm(
+                                `Regenerate the Join Code for "${campaign.name}"? The current code (${campaign.join_code}) will immediately stop working.`
+                              )
+                            ) {
+                              return;
+                            }
+                            await onRegenerateJoinCode();
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-[2px] border border-[var(--folio-rule-strong)] bg-[var(--folio-paper)] px-2.5 py-1 text-xs font-medium text-[var(--folio-ink)] transition hover:border-[var(--folio-ink)] disabled:opacity-40"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          Regenerate
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1189,7 +1296,17 @@ export function CampaignView({
         <div className="no-scrollbar mt-3 flex items-center gap-1.5 overflow-x-auto border-t border-[var(--folio-rule)] pt-3 sm:flex-wrap sm:overflow-visible">
           <button
             type="button"
-            onClick={() => onChangeSubTab('roster')}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey) {
+                window.open(
+                  buildPath({ view: 'campaign', campaignId: campaign.id, section: 'party' }),
+                  '_blank',
+                  'noopener'
+                );
+                return;
+              }
+              onChangeSubTab('roster');
+            }}
             className={`inline-flex shrink-0 items-center gap-1.5 rounded-[2px] border px-3 py-1.5 text-xs font-medium transition ${
               subTab === 'roster'
                 ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
@@ -1205,7 +1322,17 @@ export function CampaignView({
 
           <button
             type="button"
-            onClick={() => onChangeSubTab('initiative')}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey) {
+                window.open(
+                  buildPath({ view: 'campaign', campaignId: campaign.id, section: 'initiative' }),
+                  '_blank',
+                  'noopener'
+                );
+                return;
+              }
+              onChangeSubTab('initiative');
+            }}
             className={`inline-flex shrink-0 items-center gap-1.5 rounded-[2px] border px-3 py-1.5 text-xs font-medium transition ${
               subTab === 'initiative'
                 ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
@@ -1227,7 +1354,17 @@ export function CampaignView({
 
           <button
             type="button"
-            onClick={() => onChangeSubTab('shared')}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey) {
+                window.open(
+                  buildPath({ view: 'campaign', campaignId: campaign.id, section: 'hub' }),
+                  '_blank',
+                  'noopener'
+                );
+                return;
+              }
+              onChangeSubTab('shared');
+            }}
             className={`inline-flex shrink-0 items-center gap-1.5 rounded-[2px] border px-3 py-1.5 text-xs font-medium transition ${
               subTab === 'shared'
                 ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
@@ -1241,7 +1378,22 @@ export function CampaignView({
           {hasActiveSheet && (
             <button
               type="button"
-              onClick={() => onChangeSubTab('sheet')}
+              onClick={(e) => {
+                if ((e.metaKey || e.ctrlKey) && activeSheetId) {
+                  window.open(
+                    buildPath({
+                      view: 'campaign-character',
+                      campaignId: campaign.id,
+                      characterId: activeSheetId,
+                      mode: 'play',
+                    }),
+                    '_blank',
+                    'noopener'
+                  );
+                  return;
+                }
+                onChangeSubTab('sheet');
+              }}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-[2px] border px-3 py-1.5 text-xs font-medium transition ${
                 subTab === 'sheet'
                   ? 'border-[var(--folio-ink)] bg-[var(--folio-ink)] text-[var(--folio-paper)]'
@@ -1353,7 +1505,23 @@ export function CampaignView({
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <h4 className="font-folio-display truncate text-base font-semibold text-[var(--folio-ink)]">
-                              {record.name}
+                              <a
+                                href={buildPath({
+                                  view: 'campaign-character',
+                                  campaignId: campaign.id,
+                                  characterId: record.id,
+                                  mode: 'play',
+                                })}
+                                onClick={(e) => {
+                                  if (isPlainLeftClick(e)) {
+                                    e.preventDefault();
+                                    onOpenCharacter(record.id);
+                                  }
+                                }}
+                                className="hover:underline"
+                              >
+                                {record.name}
+                              </a>
                             </h4>
                             <span className="rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-inset)] px-1 font-folio-mono text-[9px] text-[var(--folio-ink-muted)]">
                               {sheet.state.ruleset}
@@ -1444,7 +1612,22 @@ export function CampaignView({
                     <div className="flex items-center justify-between gap-2 border-t border-[var(--folio-rule)] pt-2.5">
                       <button
                         type="button"
-                        onClick={() => onOpenCharacter(record.id)}
+                        onClick={(e) => {
+                          if (e.metaKey || e.ctrlKey) {
+                            window.open(
+                              buildPath({
+                                view: 'campaign-character',
+                                campaignId: campaign.id,
+                                characterId: record.id,
+                                mode: 'play',
+                              }),
+                              '_blank',
+                              'noopener'
+                            );
+                            return;
+                          }
+                          onOpenCharacter(record.id);
+                        }}
                         className="inline-flex items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-2.5 py-1 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90"
                       >
                         {canEdit ? (

@@ -28,6 +28,7 @@ import {
   type StoredCharacterRecord,
 } from '../persistence/storage';
 import type { FolioTheme } from '../hooks/useTheme';
+import { isPlainLeftClick } from '../utils/router';
 
 export type AppViewMode = 'standalone' | 'campaigns';
 export type SheetMode = 'play' | 'edit';
@@ -36,6 +37,7 @@ export type AutoSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 interface TopBarProps {
   viewMode: AppViewMode;
   onChangeViewMode: (mode: AppViewMode) => void;
+  onGoHome?: () => void;
   sheetMode: SheetMode;
   onChangeSheetMode: (mode: SheetMode) => void;
   currentUsername: string;
@@ -80,6 +82,7 @@ function getRecordTotalLevel(rec: StoredCharacterRecord): number {
 export function TopBar({
   viewMode,
   onChangeViewMode,
+  onGoHome,
   sheetMode,
   onChangeSheetMode,
   currentUsername,
@@ -186,7 +189,22 @@ export function TopBar({
         <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-4">
           <div className="flex shrink-0 items-baseline gap-2">
             <h1 className="font-folio-display text-[18px] font-semibold leading-none tracking-[-0.02em] text-[var(--folio-ink)]">
-              Session Zero
+              <a
+                href="/"
+                onClick={(e) => {
+                  if (isPlainLeftClick(e)) {
+                    e.preventDefault();
+                    if (onGoHome) {
+                      onGoHome();
+                    } else {
+                      onChangeViewMode('campaigns');
+                    }
+                  }
+                }}
+                className="hover:opacity-80 transition-opacity"
+              >
+                Session Zero
+              </a>
             </h1>
             <span
               title={

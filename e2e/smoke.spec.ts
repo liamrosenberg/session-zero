@@ -1072,22 +1072,15 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     await importDialog.getByLabel('Campaign Name').fill('Backup Fortress Restored');
     await importDialog.getByRole('button', { name: 'Import Campaign', exact: true }).click();
 
-    // 5. Verify imported campaign opens, then reload and confirm preset & shared data persist
+    // 5. Verify imported campaign opens, then reload and confirm deep-link + preset & shared data persist
     await expect(page.getByRole('heading', { name: 'Backup Fortress Restored' })).toBeVisible();
+    await expect(page).toHaveURL(/\/campaign\/[^/]+$/);
     await page.reload();
 
-    // Open the imported campaign from CampaignHub after reload
-    await expect(page.getByText('Backup Fortress Restored').first()).toBeVisible({
+    // URL deep linking lands directly back on the imported campaign after reload
+    await expect(page.getByRole('heading', { name: 'Backup Fortress Restored' })).toBeVisible({
       timeout: 15_000,
     });
-    await page
-      .locator('div')
-      .filter({ has: page.getByRole('heading', { name: 'Backup Fortress Restored' }) })
-      .getByRole('button', { name: /Open/i })
-      .first()
-      .click();
-
-    await expect(page.getByRole('heading', { name: 'Backup Fortress Restored' })).toBeVisible();
 
     // Verify Encounter Preset survived import + reload
     await page.getByRole('button', { name: /Initiative Tracker/i }).click();
@@ -1279,5 +1272,122 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
       .click();
     await expect(page.getByText('Magic Missile').first()).toBeVisible();
     await expect(page.getByText('Shield').first()).toBeVisible();
+  });
+
+  test('14. URL Deep Linking: character play/edit reload, Back/Forward, 404 recovery & zero nested-route 404 assets', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    const failedAssetResponses: Array<{ url: string; status: number }> = [];
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => {
+      pageErrors.push(err.message);
+    });
+    page.on('response', (res) => {
+      const url = res.url();
+      // Ignore optional magic-items.json when absent; flag any unexpected 404/5xx on local assets
+      if (
+        url.startsWith('http://127.0.0.1:') &&
+        res.status() >= 400 &&
+        !url.endsWith('/data/magic-items.json')
+      ) {
+        failedAssetResponses.push({ url, status: res.status() });
+      }
+    });
+
+    await stubOfflineAndOpenStandalone(page, 'edit');
+
+    // 1. Create & save a character in Edit Mode -> URL updates to /character/:id/edit
+    const nameInput = page.getByPlaceholder('Character name');
+    await nameInput.fill('Lyra Deepwater');
+    await nameInput.blur();
+    await page.getByLabel('Class 1', { exact: true }).selectOption('wizard-xphb');
+    await saveActiveCharacter(page);
+
+    await expect(page).toHaveURL(/\/character\/[^/]+\/edit$/);
+    await expect(page).toHaveTitle(/Lyra Deepwater \(Edit\) — Session Zero/);
+
+    // Reload directly on nested /character/:id/edit route -> lands back on Edit Mode with zero 404 assets
+    failedAssetResponses.length = 0;
+    await page.reload();
+    await expect(page).toHaveURL(/\/character\/[^/]+\/edit$/);
+    await expect(page.getByPlaceholder('Character name')).toHaveValue('Lyra Deepwater', {
+      timeout: 15_000,
+    });
+    expect(failedAssetResponses).toEqual([]);
+
+    // Switch to Play Mode -> URL updates to /character/:id, Copy Link visible, reload preserves Play Mode
+    await page
+      .getByRole('group', { name: 'Character sheet mode' })
+      .getByRole('button', { name: /^Play$/i })
+      .click();
+    await expect(page).toHaveURL(/\/character\/[^/]+$/);
+    await expect(page).toHaveTitle(/Lyra Deepwater — Session Zero/);
+    await expect(page.getByRole('button', { name: 'Copy Link' })).toBeVisible();
+
+    await page.reload();
+    await expect(page).toHaveURL(/\/character\/[^/]+$/);
+    await expect(page.getByRole('heading', { name: 'Lyra Deepwater' })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // 2. Return Home, create a Campaign, open Initiative -> test Browser Back / Forward across views
+    await page.getByRole('button', { name: /^Campaigns/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveTitle('Session Zero');
+
+    const campaignInput = page.getByPlaceholder(/Curse of Strahd/i);
+    await expect(campaignInput).toBeVisible();
+    await campaignInput.fill('Deep Link Keep');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(page).toHaveURL(/\/campaign\/[^/]+$/);
+    await expect(page.getByRole('heading', { name: 'Deep Link Keep' })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByRole('button', { name: 'Copy Link' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copy Invite Link' })).toBeVisible();
+
+    await page.getByRole('button', { name: /Initiative Tracker/i }).click();
+    await expect(page).toHaveURL(/\/campaign\/[^/]+\/initiative$/);
+    await expect(page).toHaveTitle(/Deep Link Keep · Initiative — Session Zero/);
+
+    // Browser Back: Initiative -> Campaign Party -> Home -> Character Play
+    await page.goBack();
+    await expect(page).toHaveURL(/\/campaign\/[^/]+$/);
+    await expect(page.getByRole('button', { name: 'New Character in Campaign' })).toBeVisible();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('heading', { name: 'Campaigns', exact: true })).toBeVisible();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/character\/[^/]+$/);
+    await expect(page.getByRole('heading', { name: 'Lyra Deepwater' })).toBeVisible();
+
+    // Browser Forward: Character Play -> Home -> Campaign Party -> Initiative
+    await page.goForward();
+    await expect(page).toHaveURL(/\/$/);
+    await page.goForward();
+    await expect(page).toHaveURL(/\/campaign\/[^/]+$/);
+    await page.goForward();
+    await expect(page).toHaveURL(/\/campaign\/[^/]+\/initiative$/);
+
+    // 3. Nonexistent character deep link renders Folio Not Found recovery screen with zero errors
+    await page.goto('/character/does-not-exist-999');
+    await expect(page.getByRole('heading', { name: 'Character Not Found' })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText('/character/does-not-exist-999')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Return Home' }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('heading', { name: 'Campaigns', exact: true })).toBeVisible();
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
   });
 });

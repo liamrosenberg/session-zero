@@ -133,6 +133,18 @@ import {
 import { TopBar, type AppViewMode, type SheetMode } from './components/TopBar';
 import { CampaignHub } from './components/CampaignHub';
 import type { CampaignSubTab } from './components/CampaignView';
+import {
+  RouteNotFoundCard,
+  type RouteNotFoundTarget,
+} from './components/RouteNotFoundCard';
+import {
+  buildPath,
+  navigateTo,
+  normalizePlayModeTab,
+  parseRoute,
+  type AppRoute,
+  type PlayModeTab,
+} from './utils/router';
 import { useTheme } from './hooks/useTheme';
 
 const SheetPane = lazy(() =>
@@ -270,6 +282,32 @@ export default function App() {
   );
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
   const [campaignSubTab, setCampaignSubTab] = useState<CampaignSubTab>('roster');
+  const initialRouteRef = useRef<AppRoute>(
+    typeof window !== 'undefined'
+      ? parseRoute(window.location.pathname, window.location.search)
+      : { view: 'home' }
+  );
+  const [persistenceLoaded, setPersistenceLoaded] = useState(false);
+  const [routeNotFound, setRouteNotFound] = useState<RouteNotFoundTarget | null>(() =>
+    initialRouteRef.current.view === 'not-found'
+      ? { kind: 'page', pathname: initialRouteRef.current.pathname }
+      : null
+  );
+  const [pendingJoinCode, setPendingJoinCode] = useState<string | null>(() =>
+    initialRouteRef.current.view === 'join'
+      ? initialRouteRef.current.code.trim().toUpperCase()
+      : null
+  );
+  const [playModeTab, setPlayModeTab] = useState<PlayModeTab>(() =>
+    (initialRouteRef.current.view === 'character' ||
+      initialRouteRef.current.view === 'campaign-character') &&
+    initialRouteRef.current.mode === 'play'
+      ? normalizePlayModeTab(initialRouteRef.current.tab)
+      : 'all'
+  );
+  const urlSyncModeRef = useRef<'push' | 'replace' | 'skip'>('skip');
+  const routeNotFoundRef = useRef<RouteNotFoundTarget | null>(routeNotFound);
+  routeNotFoundRef.current = routeNotFound;
 
   const campaignsRef = useRef<CampaignRecord[]>(campaigns);
   campaignsRef.current = campaigns;
@@ -358,6 +396,8 @@ export default function App() {
       ),
     [campaigns, currentUsername, userCharacterCampaignIds]
   );
+  const visibleCampaignsRef = useRef<CampaignRecord[]>(visibleCampaigns);
+  visibleCampaignsRef.current = visibleCampaigns;
 
   const activeCampaign = useMemo(
     () => visibleCampaigns.find((c) => c.id === activeCampaignId) ?? null,
@@ -463,6 +503,11 @@ export default function App() {
     } catch {
       // ignore
     }
+  }, []);
+
+  const handleChangePlayModeTab = useCallback((nextTab: PlayModeTab) => {
+    urlSyncModeRef.current = 'replace';
+    setPlayModeTab(nextTab);
   }, []);
 
   useEffect(() => {
@@ -661,12 +706,204 @@ export default function App() {
     };
   }, [triggerCompendiumLoad]);
 
+  const applyResolvedRoute = useCallback(
+    (
+      route: AppRoute,
+      records: StoredCharacterRecord[],
+      userCampaigns: CampaignRecord[],
+      source: 'boot' | 'popstate'
+    ) => {
+      if (route.view === 'home') {
+        urlSyncModeRef.current = 'skip';
+        setRouteNotFound(null);
+        setPendingJoinCode(null);
+        setViewMode('campaigns');
+        setActiveCampaignId(null);
+        setCampaignSubTab('roster');
+        return;
+      }
+
+      if (route.view === 'not-found') {
+        urlSyncModeRef.current = 'skip';
+        setPendingJoinCode(null);
+        setRouteNotFound({ kind: 'page', pathname: route.pathname });
+        return;
+      }
+
+      if (route.view === 'join') {
+        const normalizedCode = route.code.trim().toUpperCase();
+        const existingCamp = userCampaigns.find(
+          (c) => c.join_code.trim().toUpperCase() === normalizedCode
+        );
+        if (existingCamp) {
+          urlSyncModeRef.current = 'replace';
+          setRouteNotFound(null);
+          setPendingJoinCode(null);
+          setViewMode('campaigns');
+          setActiveCampaignId(existingCamp.id);
+          setCampaignSubTab('roster');
+          void triggerCompendiumLoad();
+        } else {
+          urlSyncModeRef.current = 'skip';
+          setRouteNotFound(null);
+          setViewMode('campaigns');
+          setActiveCampaignId(null);
+          setCampaignSubTab('roster');
+          setPendingJoinCode(normalizedCode);
+        }
+        return;
+      }
+
+      if (route.view === 'campaign') {
+        const camp = userCampaigns.find((c) => c.id === route.campaignId);
+        if (camp) {
+          urlSyncModeRef.current = 'skip';
+          setRouteNotFound(null);
+          setPendingJoinCode(null);
+          setViewMode('campaigns');
+          setActiveCampaignId(camp.id);
+          setCampaignSubTab(
+            route.section === 'initiative'
+              ? 'initiative'
+              : route.section === 'hub'
+                ? 'shared'
+                : 'roster'
+          );
+          void triggerCompendiumLoad();
+        } else {
+          urlSyncModeRef.current = 'skip';
+          setPendingJoinCode(null);
+          setRouteNotFound({
+            kind: 'campaign',
+            id: route.campaignId,
+            pathname: buildPath(route),
+          });
+        }
+        return;
+      }
+
+      if (route.view === 'campaign-character') {
+        const camp = userCampaigns.find((c) => c.id === route.campaignId);
+        if (!camp) {
+          urlSyncModeRef.current = 'skip';
+          setPendingJoinCode(null);
+          setRouteNotFound({
+            kind: 'campaign',
+            id: route.campaignId,
+            pathname: buildPath(route),
+          });
+          return;
+        }
+        const rec = records.find(
+          (r) => r.id === route.characterId && r.campaign_id === camp.id
+        );
+        const inMemoryMatch =
+          !rec &&
+          source === 'popstate' &&
+          latestCharacterRef.current !== null &&
+          latestCharacterRef.current.id === route.characterId &&
+          latestCharacterRef.current.campaignId === camp.id;
+        if (rec || inMemoryMatch) {
+          const normalizedTab = route.mode === 'play' ? normalizePlayModeTab(route.tab) : 'all';
+          const needsTabNormalize =
+            route.mode === 'play' && Boolean(route.tab) && normalizedTab !== route.tab;
+          urlSyncModeRef.current = needsTabNormalize ? 'replace' : 'skip';
+          setRouteNotFound(null);
+          setPendingJoinCode(null);
+          setViewMode('campaigns');
+          setActiveCampaignId(camp.id);
+          setCampaignSubTab('sheet');
+          if (rec) setCleanCharacter(rec.data);
+          setSheetMode(route.mode);
+          setPlayModeTab(normalizedTab);
+          void triggerCompendiumLoad();
+        } else {
+          urlSyncModeRef.current = 'skip';
+          setPendingJoinCode(null);
+          setRouteNotFound({
+            kind: 'character',
+            id: route.characterId,
+            pathname: buildPath(route),
+          });
+        }
+        return;
+      }
+
+      // route.view === 'character'
+      const rec = records.find((r) => r.id === route.characterId);
+      if (rec && rec.campaign_id) {
+        const camp = userCampaigns.find((c) => c.id === rec.campaign_id);
+        if (camp) {
+          urlSyncModeRef.current = 'replace';
+          setRouteNotFound(null);
+          setPendingJoinCode(null);
+          setViewMode('campaigns');
+          setActiveCampaignId(camp.id);
+          setCampaignSubTab('sheet');
+          setCleanCharacter(rec.data);
+          setSheetMode(route.mode);
+          setPlayModeTab(route.mode === 'play' ? normalizePlayModeTab(route.tab) : 'all');
+          void triggerCompendiumLoad();
+          return;
+        }
+        urlSyncModeRef.current = 'skip';
+        setPendingJoinCode(null);
+        setRouteNotFound({
+          kind: 'character',
+          id: route.characterId,
+          pathname: buildPath(route),
+        });
+        return;
+      }
+
+      const inMemoryStandaloneMatch =
+        !rec &&
+        source === 'popstate' &&
+        latestCharacterRef.current !== null &&
+        latestCharacterRef.current.id === route.characterId &&
+        !latestCharacterRef.current.campaignId;
+
+      if (rec || inMemoryStandaloneMatch) {
+        const normalizedTab = route.mode === 'play' ? normalizePlayModeTab(route.tab) : 'all';
+        const needsTabNormalize =
+          route.mode === 'play' && Boolean(route.tab) && normalizedTab !== route.tab;
+        urlSyncModeRef.current = needsTabNormalize ? 'replace' : 'skip';
+        setRouteNotFound(null);
+        setPendingJoinCode(null);
+        setViewMode('standalone');
+        setActiveCampaignId(null);
+        if (rec) setCleanCharacter(rec.data);
+        setSheetMode(route.mode);
+        setPlayModeTab(normalizedTab);
+        void triggerCompendiumLoad();
+      } else {
+        urlSyncModeRef.current = 'skip';
+        setPendingJoinCode(null);
+        setRouteNotFound({
+          kind: 'character',
+          id: route.characterId,
+          pathname: buildPath(route),
+        });
+      }
+    },
+    [setCleanCharacter, triggerCompendiumLoad]
+  );
+
   // 2. Immediate Persistence Boot (renders CampaignHub and saved lists on first paint without awaiting compendium)
   useEffect(() => {
     let cancelled = false;
 
     async function bootPersistence() {
       const bootUser = getStoredUsername();
+      const initialRoute = initialRouteRef.current;
+      if (
+        initialRoute.view === 'character' ||
+        initialRoute.view === 'campaign' ||
+        initialRoute.view === 'campaign-character'
+      ) {
+        void triggerCompendiumLoad();
+      }
+
       try {
         const res = await listCharacters(bootUser);
         if (cancelled) return;
@@ -699,6 +936,16 @@ export default function App() {
             detachPrunedCampaignsInMemory(campRes.prunedCampaignIds);
           }
           if (campRes.warning) flashStatus(campRes.warning, 6000);
+
+          const visibleBootCampaigns = campRes.campaigns.filter((c) =>
+            isCampaignMember(c, bootUser, userCampIds)
+          );
+          if (initialRoute.view !== 'home') {
+            applyResolvedRoute(initialRoute, res.records, visibleBootCampaigns, 'boot');
+          } else {
+            urlSyncModeRef.current = 'skip';
+          }
+          setPersistenceLoaded(true);
         }
       } catch (err) {
         if (!cancelled) {
@@ -708,6 +955,12 @@ export default function App() {
             editorUsernames: [],
           };
           setCleanCharacter(starter);
+          if (initialRoute.view !== 'home') {
+            applyResolvedRoute(initialRoute, [], [], 'boot');
+          } else {
+            urlSyncModeRef.current = 'skip';
+          }
+          setPersistenceLoaded(true);
           flashStatus(
             `Persistence warning: ${err instanceof Error ? err.message : 'could not load saved data'}. Working locally.`,
             7000
@@ -720,7 +973,28 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [flashStatus, detachPrunedCampaignsInMemory, setCleanCharacter]);
+  }, [
+    flashStatus,
+    detachPrunedCampaignsInMemory,
+    setCleanCharacter,
+    applyResolvedRoute,
+    triggerCompendiumLoad,
+  ]);
+
+  // Browser Back / Forward navigation sync
+  useEffect(() => {
+    const handlePopState = () => {
+      const nextRoute = parseRoute(window.location.pathname, window.location.search);
+      applyResolvedRoute(
+        nextRoute,
+        savedCharactersRef.current,
+        visibleCampaignsRef.current,
+        'popstate'
+      );
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [applyResolvedRoute]);
 
   const broadcastSavedVitals = useCallback((record: StoredCharacterRecord) => {
     if (!record.campaign_id) return;
@@ -3716,6 +3990,15 @@ export default function App() {
           setCampaignSubTab('roster');
         }
 
+        // If user switched username from a Not Found recovery screen, retry resolving the URL
+        if (routeNotFoundRef.current) {
+          const nextVisibleCampaigns = campRes.campaigns.filter((c) =>
+            isCampaignMember(c, savedUser, userCampIds)
+          );
+          const currentUrlRoute = parseRoute(window.location.pathname, window.location.search);
+          applyResolvedRoute(currentUrlRoute, latestRecords, nextVisibleCampaigns, 'boot');
+        }
+
         // Ensure the loaded character is visible to the switched user
         if (compendium && (viewMode === 'standalone' || !stillInActiveCampaign)) {
           const currentSaved = character
@@ -3763,14 +4046,63 @@ export default function App() {
       compendium,
       character,
       detachPrunedCampaignsInMemory,
+      applyResolvedRoute,
       flashStatus,
     ]
   );
 
+  const handleGoHome = useCallback(() => {
+    if (
+      hasUnsavedChanges &&
+      !window.confirm('You have unsaved changes. Return Home and discard them?')
+    ) {
+      return;
+    }
+    if (hasUnsavedChanges) discardUnsavedChanges();
+    else cancelPendingRpAutoSave();
+    setRouteNotFound(null);
+    setPendingJoinCode(null);
+    setActiveCampaignId(null);
+    setCampaignSubTab('roster');
+    setConcentrationPrompt(null);
+    setViewMode('campaigns');
+  }, [hasUnsavedChanges, discardUnsavedChanges, cancelPendingRpAutoSave]);
+
   const handleChangeViewMode = useCallback(
     (nextMode: AppViewMode) => {
+      if (routeNotFoundRef.current) {
+        setRouteNotFound(null);
+        setPendingJoinCode(null);
+        if (nextMode === 'standalone') {
+          if (!compendium) {
+            void triggerCompendiumLoad();
+          }
+          const standalone = savedCharacters.find((r) =>
+            isVisibleStandaloneCharacter(r, currentUsername)
+          );
+          if (standalone) {
+            setCleanCharacter(standalone.data);
+          } else {
+            const fresh: CharacterState = {
+              ...createDefaultCharacter(compendium, '2024'),
+              campaignId: null,
+              ownerUsername: currentUsername,
+              editorUsernames: [],
+            };
+            setCleanCharacter(fresh);
+          }
+          setActiveCampaignId(null);
+          setViewMode('standalone');
+          return;
+        }
+        setActiveCampaignId(null);
+        setCampaignSubTab('roster');
+        setViewMode('campaigns');
+        return;
+      }
+
       if (nextMode === viewMode) {
-        if (nextMode === 'campaigns' && activeCampaignId) {
+        if (nextMode === 'campaigns' && (activeCampaignId || pendingJoinCode)) {
           if (
             hasUnsavedChanges &&
             !window.confirm('You have unsaved changes. Leave sheet and discard them?')
@@ -3779,7 +4111,9 @@ export default function App() {
           }
           if (hasUnsavedChanges) discardUnsavedChanges();
           else cancelPendingRpAutoSave();
+          setPendingJoinCode(null);
           setActiveCampaignId(null);
+          setCampaignSubTab('roster');
         }
         return;
       }
@@ -3791,6 +4125,7 @@ export default function App() {
       }
       if (hasUnsavedChanges) discardUnsavedChanges();
       else cancelPendingRpAutoSave();
+      setPendingJoinCode(null);
       if (nextMode === 'standalone') {
         if (!compendium) {
           void triggerCompendiumLoad();
@@ -3816,13 +4151,16 @@ export default function App() {
     [
       viewMode,
       activeCampaignId,
+      pendingJoinCode,
       hasUnsavedChanges,
       discardUnsavedChanges,
       cancelPendingRpAutoSave,
       compendium,
+      triggerCompendiumLoad,
       savedCharacters,
       character?.campaignId,
       currentUsername,
+      setCleanCharacter,
     ]
   );
 
@@ -3867,6 +4205,8 @@ export default function App() {
         setCampaigns((prev) => [res.campaign!, ...prev.filter((c) => c.id !== res.campaign!.id)]);
         const charRes = await listCharacters(currentUsername);
         setSavedCharacters(charRes.records);
+        setPendingJoinCode(null);
+        setRouteNotFound(null);
         setActiveCampaignId(res.campaign.id);
         setCampaignSubTab('roster');
         flashStatus(`Joined campaign "${res.campaign.name}".`);
@@ -5352,6 +5692,8 @@ export default function App() {
               sheet={sheet}
               concentrationPrompt={null}
               layoutMode="play"
+              playTab={playModeTab}
+              onChangePlayTab={handleChangePlayModeTab}
               readOnly
               campaignAllowedSources={activeCharacterCampaign?.allowed_sources ?? null}
               campaignName={activeCharacterCampaign?.name ?? null}
@@ -5404,6 +5746,8 @@ export default function App() {
             sheet={sheet}
             concentrationPrompt={concentrationPrompt}
             layoutMode="play"
+            playTab={playModeTab}
+            onChangePlayTab={handleChangePlayModeTab}
             readOnly={false}
             canManageEditors={canManageActiveCharacter}
             isOwner={isActiveCharacterOwner}
@@ -5639,12 +5983,142 @@ export default function App() {
     );
   };
 
+  const currentAppRoute = useMemo<AppRoute>(() => {
+    if (routeNotFound) {
+      return { view: 'not-found', pathname: routeNotFound.pathname };
+    }
+    if (viewMode === 'standalone' && character) {
+      return effectiveSheetMode === 'edit'
+        ? { view: 'character', characterId: character.id, mode: 'edit' }
+        : {
+            view: 'character',
+            characterId: character.id,
+            mode: 'play',
+            tab: playModeTab,
+          };
+    }
+    if (viewMode === 'campaigns' && activeCampaign) {
+      if (
+        campaignSubTab === 'sheet' &&
+        character &&
+        character.campaignId === activeCampaign.id
+      ) {
+        return effectiveSheetMode === 'edit'
+          ? {
+              view: 'campaign-character',
+              campaignId: activeCampaign.id,
+              characterId: character.id,
+              mode: 'edit',
+            }
+          : {
+              view: 'campaign-character',
+              campaignId: activeCampaign.id,
+              characterId: character.id,
+              mode: 'play',
+              tab: playModeTab,
+            };
+      }
+      if (campaignSubTab === 'initiative') {
+        return { view: 'campaign', campaignId: activeCampaign.id, section: 'initiative' };
+      }
+      if (campaignSubTab === 'shared') {
+        return { view: 'campaign', campaignId: activeCampaign.id, section: 'hub' };
+      }
+      return { view: 'campaign', campaignId: activeCampaign.id, section: 'party' };
+    }
+    if (pendingJoinCode) {
+      return { view: 'join', code: pendingJoinCode };
+    }
+    return { view: 'home' };
+  }, [
+    routeNotFound,
+    viewMode,
+    character,
+    effectiveSheetMode,
+    playModeTab,
+    activeCampaign,
+    campaignSubTab,
+    pendingJoinCode,
+  ]);
+
+  // Two-way URL sync: reflect UI navigation changes into browser History API
+  useEffect(() => {
+    if (!persistenceLoaded) return;
+    if (routeNotFound) {
+      urlSyncModeRef.current = 'push';
+      return;
+    }
+    const mode = urlSyncModeRef.current;
+    urlSyncModeRef.current = 'push';
+    if (mode === 'skip') return;
+    navigateTo(currentAppRoute, { replace: mode === 'replace' });
+  }, [persistenceLoaded, routeNotFound, currentAppRoute]);
+
+  // Dynamic document title reflecting active view, character, or campaign
+  useEffect(() => {
+    if (routeNotFound) {
+      document.title = 'Not Found — Session Zero';
+      return;
+    }
+    if (pendingJoinCode && !activeCampaign && viewMode === 'campaigns') {
+      document.title = `Join Campaign ${pendingJoinCode} — Session Zero`;
+      return;
+    }
+    if (viewMode === 'standalone' && character) {
+      const charName = character.name.trim() || 'Unnamed Adventurer';
+      document.title =
+        effectiveSheetMode === 'edit'
+          ? `${charName} (Edit) — Session Zero`
+          : `${charName} — Session Zero`;
+      return;
+    }
+    if (viewMode === 'campaigns' && activeCampaign) {
+      if (
+        campaignSubTab === 'sheet' &&
+        character &&
+        character.campaignId === activeCampaign.id
+      ) {
+        const charName = character.name.trim() || 'Unnamed Adventurer';
+        document.title =
+          effectiveSheetMode === 'edit'
+            ? `${charName} (Edit) · ${activeCampaign.name} — Session Zero`
+            : `${charName} · ${activeCampaign.name} — Session Zero`;
+        return;
+      }
+      if (campaignSubTab === 'initiative') {
+        document.title = `${activeCampaign.name} · Initiative — Session Zero`;
+        return;
+      }
+      if (campaignSubTab === 'shared') {
+        document.title = `${activeCampaign.name} · Shared Hub — Session Zero`;
+        return;
+      }
+      document.title = `${activeCampaign.name} — Session Zero`;
+      return;
+    }
+    document.title = 'Session Zero';
+  }, [
+    routeNotFound,
+    pendingJoinCode,
+    viewMode,
+    character,
+    effectiveSheetMode,
+    activeCampaign,
+    campaignSubTab,
+  ]);
+
+  const isResolvingDeepLink =
+    !persistenceLoaded &&
+    initialRouteRef.current.view !== 'home' &&
+    initialRouteRef.current.view !== 'not-found';
+
   return (
     <div className="print-app-shell relative min-h-screen bg-[var(--folio-desk)] text-[var(--folio-ink)]">
       <div className="folio-grain" aria-hidden="true" />
       <TopBar
-        viewMode={viewMode}
+        viewMode={routeNotFound || isResolvingDeepLink ? 'campaigns' : viewMode}
         onChangeViewMode={handleChangeViewMode}
+        onGoHome={handleGoHome}
         sheetMode={effectiveSheetMode}
         onChangeSheetMode={handleChangeSheetMode}
         currentUsername={currentUsername}
@@ -5654,7 +6128,7 @@ export default function App() {
         standaloneCharacters={standaloneCharacters}
         activeId={character?.id ?? ''}
         activeName={character?.name ?? 'Unnamed Adventurer'}
-        showSheetActions={showingSheet}
+        showSheetActions={!routeNotFound && !isResolvingDeepLink && showingSheet}
         canEditActiveSheet={!isReadOnlySheet}
         canDeleteActiveSheet={canManageActiveCharacter}
         isDirty={hasUnsavedChanges}
@@ -5744,7 +6218,47 @@ export default function App() {
         </div>
       )}
 
-      {viewMode === 'standalone' ? (
+      {isResolvingDeepLink ? (
+        <main className="mx-auto max-w-2xl px-3 py-10 sm:px-5 sm:py-14">
+          <div className="folio-page space-y-2 px-6 py-8 text-center">
+            <div className="font-folio-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--folio-ink-faint)]">
+              Session Zero
+            </div>
+            <p className="font-folio-display text-lg font-medium text-[var(--folio-ink)]">
+              {initialRouteRef.current.view === 'join'
+                ? 'Checking campaign invite…'
+                : initialRouteRef.current.view === 'campaign'
+                  ? 'Opening campaign…'
+                  : 'Opening character sheet…'}
+            </p>
+            <p className="text-xs italic text-[var(--folio-ink-muted)]">
+              Syncing local and cloud records…
+            </p>
+          </div>
+        </main>
+      ) : routeNotFound ? (
+        <RouteNotFoundCard
+          target={routeNotFound}
+          currentUsername={currentUsername}
+          isSupabaseConfigured={isSupabaseConfigured}
+          isBusy={isBusy}
+          onReturnHome={handleGoHome}
+          onSyncWithUsername={async (nextUsername) => {
+            if (nextUsername.trim().toLowerCase() === currentUsername.trim().toLowerCase()) {
+              await handleReload();
+              const currentUrlRoute = parseRoute(window.location.pathname, window.location.search);
+              applyResolvedRoute(
+                currentUrlRoute,
+                savedCharactersRef.current,
+                visibleCampaignsRef.current,
+                'boot'
+              );
+              return;
+            }
+            await handleChangeUsername(nextUsername);
+          }}
+        />
+      ) : viewMode === 'standalone' ? (
         <main className="mx-auto max-w-[1640px] px-3 py-4 sm:px-5 sm:py-5">
           {renderCharacterWorkspace(isReadOnlySheet)}
         </main>
@@ -5789,6 +6303,7 @@ export default function App() {
             isSupabaseMode={storageMode === 'supabase'}
             isBusy={isBusy}
             hasActiveSheet={Boolean(character && character.campaignId === activeCampaign.id)}
+            activeSheetId={character?.id ?? null}
             activeSheetName={character?.name}
             onBackToHub={() => {
               if (
@@ -5839,6 +6354,8 @@ export default function App() {
           allCharacters={savedCharacters}
           currentUsername={currentUsername}
           isBusy={isBusy}
+          initialJoinCode={pendingJoinCode}
+          onClearInitialJoinCode={() => setPendingJoinCode(null)}
           errorMessage={campaignError}
           onDismissError={() => setCampaignError(null)}
           onCreateCampaign={handleCreateCampaign}
@@ -5846,6 +6363,7 @@ export default function App() {
           onImportCampaignBackup={handleImportCampaignBackup}
           onOpenCampaign={(campId) => {
             setCampaignError(null);
+            setPendingJoinCode(null);
             setActiveCampaignId(campId);
             setCampaignSubTab('roster');
           }}

@@ -1,10 +1,12 @@
-import { Suspense, lazy, memo, useEffect, useState } from 'react';
+import { Suspense, lazy, memo, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpCircle,
   BookOpen,
+  Check,
   Download,
   Eye,
+  Link2,
   Moon,
   Printer,
   RotateCcw,
@@ -160,6 +162,33 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
   );
   const [manualHitDieRoll, setManualHitDieRoll] = useState('');
   const [wildShapeBannerStatOpen, setWildShapeBannerStatOpen] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const linkCopyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (linkCopyTimerRef.current !== null) {
+        window.clearTimeout(linkCopyTimerRef.current);
+        linkCopyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleCopySheetLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setLinkCopied(true);
+      if (linkCopyTimerRef.current !== null) {
+        window.clearTimeout(linkCopyTimerRef.current);
+      }
+      linkCopyTimerRef.current = window.setTimeout(() => {
+        linkCopyTimerRef.current = null;
+        setLinkCopied(false);
+      }, 2000);
+    } catch {
+      // Clipboard unavailable; ignore gracefully
+    }
+  };
 
   useEffect(() => {
     if (!currentHpFocused) {
@@ -417,10 +446,31 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
             {/* Action Tiers + Level / Prof Readouts */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               {/* Tier 1: Quiet Utility Controls */}
-              {((canManageEditors && onUpdateCharacterEditors) ||
+              {(isPlayMode ||
+                (canManageEditors && onUpdateCharacterEditors) ||
                 onExportCharacter ||
                 onPrintSheet) && (
                 <div className="flex flex-wrap items-center gap-0.5">
+                  {isPlayMode && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopySheetLink()}
+                      title="Copy direct link to this character sheet"
+                      className={`${UTILITY_BTN} print:hidden`}
+                    >
+                      {linkCopied ? (
+                        <>
+                          <Check className={`${ACTION_ICON} text-[var(--folio-accent)]`} />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className={ACTION_ICON} />
+                          <span>Copy Link</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                   {canManageEditors && onUpdateCharacterEditors && (
                     <CharacterEditorsPopover
                       characterName={sheet.state.name.trim() || 'Character'}
