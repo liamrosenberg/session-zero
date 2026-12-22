@@ -677,9 +677,15 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
 
     const railBox = await mobileMechanicsRail.boundingBox();
     const tabsBox = await mobilePlayTabs.boundingBox();
+    const sheetCardBox = await page.locator('.sheet-print-root').boundingBox();
     expect(railBox).not.toBeNull();
     expect(tabsBox).not.toBeNull();
+    expect(sheetCardBox).not.toBeNull();
     expect(railBox!.x + railBox!.width).toBeLessThanOrEqual(tabsBox!.x + 2);
+    // Vertical divider on stretched left rail extends all the way to the bottom of the sheet card
+    expect(
+      Math.abs(railBox!.y + railBox!.height - (sheetCardBox!.y + sheetCardBox!.height))
+    ).toBeLessThanOrEqual(2);
 
     const obsidianMetrics = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,

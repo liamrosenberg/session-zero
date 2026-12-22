@@ -765,11 +765,11 @@ export function SheetPane({
           <SheetVitalsHeader {...vitalsHeaderProps} section="header-only" />
 
           {/* Asymmetric 2-Column Folio Sheet (Left Mechanics Rail + Right Play Workspace starting at md: 768px) */}
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-[244px_minmax(0,1fr)] md:items-start md:gap-5 lg:grid-cols-[276px_minmax(0,1fr)] lg:gap-6 print:block">
+          <div className="grid grid-cols-1 items-stretch gap-5 md:-mb-5 md:grid-cols-[244px_minmax(0,1fr)] md:gap-5 lg:grid-cols-[276px_minmax(0,1fr)] lg:gap-6 print:mb-0 print:block">
             {/* Left Mechanics Rail: Abilities, Saves, Skills, Passives, Proficiencies (always visible; collapsible on < md) */}
             <aside
               aria-label="Abilities, saves, and skills"
-              className="min-w-0 space-y-4 border-b border-[var(--folio-rule)] pb-4 md:border-b-0 md:border-r md:pb-0 md:pr-4 lg:pr-5 print:mb-4 print:block print:w-full print:border-b-0 print:border-r-0 print:pb-0 print:pr-0"
+              className="min-w-0 space-y-4 border-b border-[var(--folio-rule)] pb-4 md:border-b-0 md:border-r md:pb-5 md:pr-4 lg:pr-5 print:mb-4 print:block print:w-full print:border-b-0 print:border-r-0 print:pb-0 print:pr-0"
             >
               <FolioSectionRule
                 as="h2"
@@ -818,7 +818,7 @@ export function SheetPane({
             </aside>
 
             {/* Right Play Workspace (Combat Vitals + Tabbed Sheet) */}
-            <div className="min-w-0 space-y-5">
+            <div className="min-w-0 space-y-5 md:pb-5 print:pb-0">
               <SheetVitalsHeader {...vitalsHeaderProps} section="vitals-only" />
               {rightWorkspaceContent}
             </div>
