@@ -658,6 +658,42 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     ).toBeVisible();
     await assertNoHorizontalOverflow('Play Mode Spellcasting');
 
+    // Verify narrow-only Collapse/Expand toggle works cleanly on 375x812
+    const collapseRailBtn = mobileMechanicsRail.getByRole('button', { name: /Collapse/i });
+    await expect(collapseRailBtn).toBeVisible();
+    await collapseRailBtn.click();
+    await expect(mobileMechanicsRail.getByRole('heading', { name: 'Skills (18)' })).toBeHidden();
+    await assertNoHorizontalOverflow('Play Mode 375px Rail Collapsed');
+
+    // Verify embedded / Obsidian main-tab width (820x900): 2-column side-by-side Folio layout with zero overflow
+    await page.setViewportSize({ width: 820, height: 900 });
+    // Rail always renders fully open at >= md even if collapsed while narrow
+    await expect(mobileMechanicsRail.getByRole('heading', { name: 'Skills (18)' })).toBeVisible();
+    await expect(mobileMechanicsRail.getByRole('heading', { name: 'Saving Throws' })).toBeVisible();
+    await expect(
+      mobileMechanicsRail.getByRole('heading', { name: 'Proficiencies & Senses' })
+    ).toBeVisible();
+    await expect(mobileMechanicsRail.getByRole('button', { name: /Expand|Collapse/i })).toBeHidden();
+
+    const railBox = await mobileMechanicsRail.boundingBox();
+    const tabsBox = await mobilePlayTabs.boundingBox();
+    expect(railBox).not.toBeNull();
+    expect(tabsBox).not.toBeNull();
+    expect(railBox!.x + railBox!.width).toBeLessThanOrEqual(tabsBox!.x + 2);
+
+    const obsidianMetrics = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(obsidianMetrics.scrollWidth).toBeLessThanOrEqual(obsidianMetrics.clientWidth);
+
+    // Restore 375x812 viewport and re-expand rail before Campaign Initiative mobile checks
+    await page.setViewportSize({ width: 375, height: 812 });
+    const expandRailBtn = mobileMechanicsRail.getByRole('button', { name: /Expand/i });
+    await expect(expandRailBtn).toBeVisible();
+    await expandRailBtn.click();
+    await expect(mobileMechanicsRail.getByRole('heading', { name: 'Skills (18)' })).toBeVisible();
+
     // 4. Campaign Initiative Tracker + AoE Modal viewport containment
     await saveActiveCharacter(page);
     await page.getByRole('button', { name: /^Campaigns/i }).click();
@@ -744,12 +780,15 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     await expect(printHeader).toContainText('Wizard 1');
     await expect(printHeader).toContainText('2024 Rules');
 
-    // Full sheet sections must all render simultaneously with zero duplication of Skills & Proficiencies
+    // Full sheet sections must all render simultaneously with zero duplication or collapsed Skills & Proficiencies
     await expect(page.getByText('Armor Class').first()).toBeVisible();
     await expect(page.getByText('Death Saves').first()).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Skills & Proficiencies' })).toHaveCount(1);
     await expect(page.getByRole('heading', { name: 'Skills (18)' })).toHaveCount(1);
     await expect(page.getByRole('heading', { name: 'Skills (18)' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Saving Throws' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Proficiencies & Senses' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Collapse|Expand/i })).toBeHidden();
     await expect(page.getByRole('heading', { name: /Spellcasting/i }).first()).toBeVisible();
     await expect(page.locator('#rp-session-scratchpad')).toBeHidden();
     await expect(

@@ -219,9 +219,9 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
   if (mode === 'play') {
     return (
       <div className="space-y-5">
-        {/* 6 Ability Score Lockups (3×2 on 375px mobile, 2×3 in desktop left rail) */}
+        {/* 6 Ability Score Lockups (3×2 on < md narrow panes, 2×3 in md+ left rail) */}
         {abilities && (
-          <div className="grid grid-cols-3 gap-2 lg:grid-cols-2 print:grid-cols-6">
+          <div className="grid grid-cols-3 gap-2 md:grid-cols-2 print:grid-cols-6">
             {ABILITY_ORDER.map((ab) => {
               const score = abilities[ab];
               const save = savingThrows?.[ab];
@@ -284,7 +284,7 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
               </div>
             }
           />
-          <div className="grid grid-cols-1 gap-x-5 sm:grid-cols-2 lg:grid-cols-1 print:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-5 sm:grid-cols-2 md:grid-cols-1 print:grid-cols-2">
             {skills.map((skill) => (
               <SkillRow key={skill.key} skill={skill} withBorder />
             ))}
@@ -324,7 +324,7 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
               <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
                 Senses
               </dt>
-              <dd className="mt-0.5 text-[var(--folio-ink)]">
+              <dd className="mt-0.5 break-words text-[var(--folio-ink)]">
                 {senses.length > 0 ? senses.join(' · ') : 'Normal vision'}
               </dd>
             </div>
@@ -332,7 +332,7 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
               <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
                 Languages
               </dt>
-              <dd className="mt-0.5 text-[var(--folio-ink)]">
+              <dd className="mt-0.5 break-words text-[var(--folio-ink)]">
                 {proficiencies.languages.length > 0 ? proficiencies.languages.join(' · ') : 'Common'}
               </dd>
             </div>
@@ -340,7 +340,7 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
               <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
                 Armor &amp; Shields
               </dt>
-              <dd className="mt-0.5 capitalize text-[var(--folio-ink)]">
+              <dd className="mt-0.5 break-words capitalize text-[var(--folio-ink)]">
                 {proficiencies.armor.length > 0 ? proficiencies.armor.join(', ') : 'None'}
               </dd>
             </div>
@@ -348,7 +348,7 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
               <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
                 Weapons
               </dt>
-              <dd className="mt-0.5 capitalize text-[var(--folio-ink)]">
+              <dd className="mt-0.5 break-words capitalize text-[var(--folio-ink)]">
                 {proficiencies.weapons.length > 0 ? proficiencies.weapons.join(', ') : 'None'}
               </dd>
             </div>
@@ -356,7 +356,7 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
               <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
                 Tools &amp; Instruments
               </dt>
-              <dd className="mt-0.5 text-[var(--folio-ink)]">
+              <dd className="mt-0.5 break-words text-[var(--folio-ink)]">
                 {proficiencies.tools.length > 0 ? proficiencies.tools.join(', ') : 'None'}
               </dd>
             </div>
@@ -365,7 +365,9 @@ export const SheetSkillsSection = memo(function SheetSkillsSection({
                 <dt className="font-folio-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-[var(--folio-ink-faint)]">
                   Custom Proficiencies
                 </dt>
-                <dd className="mt-0.5 text-[var(--folio-ink)]">{proficiencies.custom.join(', ')}</dd>
+                <dd className="mt-0.5 break-words text-[var(--folio-ink)]">
+                  {proficiencies.custom.join(', ')}
+                </dd>
               </div>
             )}
           </dl>

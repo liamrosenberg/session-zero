@@ -566,9 +566,9 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
       {showVitals && (
         <div className="space-y-3">
           {/* Primary Vitals Row: AC Shield | HP Pencil-Box | Initiative & Speed Open Cells */}
-          <div className="print-avoid-break grid grid-cols-1 items-stretch gap-3 sm:grid-cols-12">
+          <div className="print-avoid-break grid grid-cols-1 items-stretch gap-3 sm:grid-cols-12 md:grid-cols-2 lg:grid-cols-12 print:grid-cols-12">
             {/* Armor Class Shield */}
-            <div className="flex items-center justify-center rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3 py-2.5 sm:col-span-3">
+            <div className="flex items-center justify-center rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] px-3 py-2.5 sm:col-span-3 md:order-1 md:col-span-1 lg:order-none lg:col-span-3 print:order-none print:col-span-3">
               <FolioShieldFrame
                 label="Armor Class"
                 ariaLabel="Armor Class"
@@ -591,7 +591,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
             {/* Hit Points Recessed Pencil-Box */}
             <div
               title={sheet.hpBreakdown.join('\n')}
-              className={`folio-pencil-box flex flex-col justify-between gap-2 px-3.5 py-2.5 sm:col-span-5 ${
+              className={`folio-pencil-box flex flex-col justify-between gap-2 px-3.5 py-2.5 sm:col-span-5 md:order-3 md:col-span-2 lg:order-none lg:col-span-5 print:order-none print:col-span-5 ${
                 isBloodied || isDying ? 'border-[var(--folio-accent)]' : ''
               }`}
             >
@@ -781,7 +781,7 @@ export const SheetVitalsHeader = memo(function SheetVitalsHeader({
             </div>
 
             {/* Initiative & Speed Hairline-Divided Cells */}
-            <div className="grid grid-cols-2 divide-x divide-[var(--folio-rule)] rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] sm:col-span-4">
+            <div className="grid grid-cols-2 divide-x divide-[var(--folio-rule)] rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper)] sm:col-span-4 md:order-2 md:col-span-1 lg:order-none lg:col-span-4 print:order-none print:col-span-4">
               <div
                 title={sheet.initiativeBreakdown.join(' + ')}
                 className="flex flex-col justify-center px-3 py-2.5"

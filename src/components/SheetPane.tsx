@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { CompendiumSpell } from '../types/compendium';
 import type {
   CharacterCompanion,
@@ -198,6 +199,7 @@ export function SheetPane({
     [onChangePlayTab]
   );
   const [shortRestOpen, setShortRestOpen] = useState(false);
+  const [mobileRailCollapsed, setMobileRailCollapsed] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const isPrintingRef = useRef(false);
 
@@ -720,7 +722,7 @@ export function SheetPane({
   );
 
   return (
-    <section className="sheet-print-root folio-page space-y-5 px-3.5 py-4 sm:px-6 sm:py-5">
+    <section className="sheet-print-root folio-page space-y-5 px-3.5 py-4 sm:px-5 lg:px-6 sm:py-5">
       {/* Print-Only Character Sheet Banner (replaces hidden top navbar on paper) */}
       {isPrinting && (
         <header
@@ -762,36 +764,64 @@ export function SheetPane({
           {/* Full-Width Play Mode Editorial Masthead */}
           <SheetVitalsHeader {...vitalsHeaderProps} section="header-only" />
 
-          {/* Asymmetric 2-Column Folio Sheet (Left Mechanics Rail + Right Play Workspace) */}
-          <div className="space-y-5 lg:flex lg:items-start lg:gap-6 lg:space-y-0 print:block">
-            {/* Right Play Workspace (first in DOM for mobile tab order & accessibility; lg:order-2 on desktop) */}
-            <div className="min-w-0 flex-1 space-y-5 lg:order-2">
-              <SheetVitalsHeader {...vitalsHeaderProps} section="vitals-only" />
-              {rightWorkspaceContent}
-            </div>
-
-            {/* Left Mechanics Rail: Abilities, Saves, Skills, Passives, Proficiencies (lg:order-1 on desktop) */}
+          {/* Asymmetric 2-Column Folio Sheet (Left Mechanics Rail + Right Play Workspace starting at md: 768px) */}
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-[244px_minmax(0,1fr)] md:items-start md:gap-5 lg:grid-cols-[276px_minmax(0,1fr)] lg:gap-6 print:block">
+            {/* Left Mechanics Rail: Abilities, Saves, Skills, Passives, Proficiencies (always visible; collapsible on < md) */}
             <aside
               aria-label="Abilities, saves, and skills"
-              className="block space-y-4 lg:order-1 lg:w-[276px] lg:shrink-0 lg:border-r lg:border-[var(--folio-rule)] lg:pr-5 print:mt-4 print:block print:w-full print:border-r-0 print:pr-0"
+              className="min-w-0 space-y-4 border-b border-[var(--folio-rule)] pb-4 md:border-b-0 md:border-r md:pb-0 md:pr-4 lg:pr-5 print:mb-4 print:block print:w-full print:border-b-0 print:border-r-0 print:pb-0 print:pr-0"
             >
               <FolioSectionRule
                 as="h2"
                 title="Skills & Proficiencies"
-                className={showSectionHeaders ? 'pt-1' : 'pt-1 lg:hidden'}
+                className={showSectionHeaders ? 'pt-1' : 'pt-1 md:hidden'}
+                rightSlot={
+                  <button
+                    type="button"
+                    onClick={() => setMobileRailCollapsed((prev) => !prev)}
+                    aria-expanded={!mobileRailCollapsed}
+                    aria-controls="play-mechanics-rail-body"
+                    className="inline-flex items-center gap-1 rounded-[2px] border border-[var(--folio-rule)] bg-[var(--folio-paper-elevated)] px-2 py-0.5 font-folio-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--folio-ink-muted)] transition-colors hover:border-[var(--folio-rule-strong)] hover:text-[var(--folio-ink)] md:hidden print:hidden"
+                  >
+                    {mobileRailCollapsed ? (
+                      <>
+                        <ChevronDown className="h-3 w-3" />
+                        <span>Expand</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronUp className="h-3 w-3" />
+                        <span>Collapse</span>
+                      </>
+                    )}
+                  </button>
+                }
               />
-              <SheetSkillsSection
-                mode="play"
-                abilities={sheet.abilities}
-                savingThrows={sheet.savingThrows}
-                skills={sheet.skills}
-                passivePerception={sheet.passivePerception}
-                passiveInsight={sheet.passiveInsight}
-                passiveInvestigation={sheet.passiveInvestigation}
-                senses={sheet.senses}
-                proficiencies={sheet.proficiencies}
-              />
+              <div
+                id="play-mechanics-rail-body"
+                className={
+                  mobileRailCollapsed && !isPrinting ? 'hidden md:block print:block' : 'block'
+                }
+              >
+                <SheetSkillsSection
+                  mode="play"
+                  abilities={sheet.abilities}
+                  savingThrows={sheet.savingThrows}
+                  skills={sheet.skills}
+                  passivePerception={sheet.passivePerception}
+                  passiveInsight={sheet.passiveInsight}
+                  passiveInvestigation={sheet.passiveInvestigation}
+                  senses={sheet.senses}
+                  proficiencies={sheet.proficiencies}
+                />
+              </div>
             </aside>
+
+            {/* Right Play Workspace (Combat Vitals + Tabbed Sheet) */}
+            <div className="min-w-0 space-y-5">
+              <SheetVitalsHeader {...vitalsHeaderProps} section="vitals-only" />
+              {rightWorkspaceContent}
+            </div>
           </div>
         </>
       ) : (
