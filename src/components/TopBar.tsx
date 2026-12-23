@@ -50,6 +50,7 @@ interface TopBarProps {
   showSheetActions: boolean;
   canEditActiveSheet: boolean;
   canDeleteActiveSheet?: boolean;
+  isPersisted?: boolean;
   isDirty: boolean;
   isBusy: boolean;
   autoSaveEnabled: boolean;
@@ -95,6 +96,7 @@ export function TopBar({
   showSheetActions,
   canEditActiveSheet,
   canDeleteActiveSheet = canEditActiveSheet,
+  isPersisted = true,
   isDirty,
   isBusy,
   autoSaveEnabled,
@@ -563,7 +565,9 @@ export function TopBar({
                             ? autoSaveEnabled
                               ? 'Unsaved changes — click to save immediately'
                               : 'Unsaved changes — click to save'
-                            : 'All changes saved'
+                            : !isPersisted
+                              ? 'Pristine draft — edit to auto-save or click Save to create now'
+                              : 'All changes saved'
                       }
                       className={`inline-flex h-8 items-center gap-1.5 rounded-[2px] px-3 text-xs font-medium transition-colors disabled:opacity-50 ${
                         isDirty
@@ -578,7 +582,7 @@ export function TopBar({
                           ? 'Saving…'
                           : autoSaveStatus === 'error' && isDirty
                             ? 'Retry Save'
-                            : isDirty
+                            : isDirty || !isPersisted
                               ? 'Save'
                               : 'Saved'}
                       </span>

@@ -321,6 +321,8 @@ export default function App() {
   }));
   const [editVersion, setEditVersion] = useState<number>(0);
   const [savedVersion, setSavedVersion] = useState<number>(0);
+  const [isPersisted, setIsPersisted] = useState<boolean>(false);
+  const [editRevision, setEditRevision] = useState<number>(0);
   const autoSaveTimerRef = useRef<number | null>(null);
   const autoSaveSeqRef = useRef<number>(0);
   const rpAutoSaveTimerRef = useRef<number | null>(null);
@@ -332,6 +334,8 @@ export default function App() {
   const savedBaselineRef = useRef<CharacterState | null>(null);
   const editVersionRef = useRef<number>(0);
   const savedVersionRef = useRef<number>(0);
+  const isPersistedRef = useRef<boolean>(false);
+  const editRevisionRef = useRef<number>(0);
   const recentlySavedSigRef = useRef<Map<string, string>>(new Map());
   const lastAppliedRealtimeSigRef = useRef<Map<string, string>>(new Map());
   const vitalsWriteSeqRef = useRef<Record<string, number>>({});
@@ -349,20 +353,32 @@ export default function App() {
     const nextVer = editVersionRef.current + 1;
     editVersionRef.current = nextVer;
     savedVersionRef.current = nextVer;
+    isPersistedRef.current = true;
+    editRevisionRef.current = 0;
     savedBaselineRef.current = next;
     latestCharacterRef.current = next;
     setCharacter(next);
     setEditVersion(nextVer);
     setSavedVersion(nextVer);
+    setIsPersisted(true);
+    setEditRevision(0);
+    setAutoSaveStatus('idle');
   }, []);
 
-  const setDirtyNewCharacter = useCallback((next: CharacterState) => {
+  const setDraftCharacter = useCallback((next: CharacterState) => {
     const nextVer = editVersionRef.current + 1;
     editVersionRef.current = nextVer;
+    savedVersionRef.current = nextVer;
+    isPersistedRef.current = false;
+    editRevisionRef.current = 0;
     savedBaselineRef.current = null;
     latestCharacterRef.current = next;
     setCharacter(next);
     setEditVersion(nextVer);
+    setSavedVersion(nextVer);
+    setIsPersisted(false);
+    setEditRevision(0);
+    setAutoSaveStatus('idle');
   }, []);
 
   const patchOpenCharacterPreservingDirty = useCallback(
@@ -601,6 +617,12 @@ export default function App() {
     if (baseline) {
       const restored = normalizeCharacterState(baseline, latestCharacterRef.current?.id);
       setCleanCharacter(restored);
+    } else if (latestCharacterRef.current) {
+      const curVer = editVersionRef.current;
+      savedVersionRef.current = curVer;
+      editRevisionRef.current = 0;
+      setSavedVersion(curVer);
+      setEditRevision(0);
     }
     setConcentrationPrompt(null);
   }, [cancelPendingRpAutoSave, setCleanCharacter]);
@@ -924,7 +946,7 @@ export default function App() {
             ownerUsername: bootUser,
             editorUsernames: [],
           };
-          setCleanCharacter(starter);
+          setDraftCharacter(starter);
           if (!readStoredSheetMode()) setSheetMode('edit');
         }
 
@@ -954,7 +976,7 @@ export default function App() {
             ownerUsername: bootUser,
             editorUsernames: [],
           };
-          setCleanCharacter(starter);
+          setDraftCharacter(starter);
           if (initialRoute.view !== 'home') {
             applyResolvedRoute(initialRoute, [], [], 'boot');
           } else {
@@ -977,6 +999,7 @@ export default function App() {
     flashStatus,
     detachPrunedCampaignsInMemory,
     setCleanCharacter,
+    setDraftCharacter,
     applyResolvedRoute,
     triggerCompendiumLoad,
   ]);
@@ -1516,6 +1539,7 @@ export default function App() {
       isReadOnlySheet ||
       !showingSheet ||
       !character ||
+      editRevision === 0 ||
       editVersion === savedVersion
     ) {
       if (editVersion === savedVersion) {
@@ -1534,6 +1558,7 @@ export default function App() {
         isReadOnlyRef.current ||
         !latest ||
         latest.id !== scheduledCharId ||
+        editRevisionRef.current === 0 ||
         editVersionRef.current === savedVersionRef.current
       ) {
         return;
@@ -1601,6 +1626,11 @@ export default function App() {
           } else {
             savedBaselineRef.current = res.record.data;
           }
+          if (!isPersistedRef.current) {
+            urlSyncModeRef.current = 'replace';
+            isPersistedRef.current = true;
+            setIsPersisted(true);
+          }
           setAutoSaveStatus('saved');
           if (!prevBaseline || haveCombatVitalsChanged(prevBaseline, res.record.data)) {
             broadcastSavedVitals(res.record);
@@ -1639,6 +1669,7 @@ export default function App() {
     character?.id,
     editVersion,
     savedVersion,
+    editRevision,
     currentUsername,
     recordSavedSignature,
     broadcastSavedVitals,
@@ -1698,10 +1729,13 @@ export default function App() {
         Boolean(existingSaved) && editVersionRef.current === savedVersionRef.current;
 
       const nextVer = editVersionRef.current + 1;
+      const nextRev = editRevisionRef.current + 1;
       editVersionRef.current = nextVer;
+      editRevisionRef.current = nextRev;
       latestCharacterRef.current = next;
       setCharacter(next);
       setEditVersion(nextVer);
+      setEditRevision(nextRev);
 
       if (!vitalsChanged || !existingSaved) return;
 
@@ -3711,6 +3745,11 @@ export default function App() {
       savedCharactersRef.current = nextRecords;
       setSavedCharacters(nextRecords);
       if (latestCharacterRef.current?.id === savedCharId) {
+        if (!isPersistedRef.current) {
+          urlSyncModeRef.current = 'replace';
+          isPersistedRef.current = true;
+          setIsPersisted(true);
+        }
         if (editVersionRef.current === saveVersion) {
           savedVersionRef.current = saveVersion;
           setSavedVersion(saveVersion);
@@ -3803,7 +3842,7 @@ export default function App() {
               ownerUsername: currentUsername,
               editorUsernames: [],
             };
-            setCleanCharacter(fresh);
+            setDraftCharacter(fresh);
           }
           if (viewMode === 'campaigns' && campaignSubTab === 'sheet') {
             setCampaignSubTab('roster');
@@ -3890,8 +3929,9 @@ export default function App() {
       ...createDefaultCharacter(compendium, character?.ruleset ?? '2024'),
       campaignId: null,
       ownerUsername: currentUsername,
+      editorUsernames: [],
     };
-    setDirtyNewCharacter(next);
+    setDraftCharacter(next);
     setConcentrationPrompt(null);
     setSheetMode('edit');
   }, [
@@ -3901,7 +3941,7 @@ export default function App() {
     currentUsername,
     hasUnsavedChanges,
     cancelPendingRpAutoSave,
-    setDirtyNewCharacter,
+    setDraftCharacter,
   ]);
 
   const handleDelete = useCallback(async () => {
@@ -3930,7 +3970,7 @@ export default function App() {
           ownerUsername: currentUsername,
           editorUsernames: [],
         };
-        setCleanCharacter(fresh);
+        setDraftCharacter(fresh);
       }
       flashStatus(res.warning ?? `Deleted "${character.name}".`);
     } finally {
@@ -4025,7 +4065,7 @@ export default function App() {
                 ownerUsername: savedUser,
                 editorUsernames: [],
               };
-              setCleanCharacter(fresh);
+              setDraftCharacter(fresh);
             }
             setConcentrationPrompt(null);
           }
@@ -4089,7 +4129,7 @@ export default function App() {
               ownerUsername: currentUsername,
               editorUsernames: [],
             };
-            setCleanCharacter(fresh);
+            setDraftCharacter(fresh);
           }
           setActiveCampaignId(null);
           setViewMode('standalone');
@@ -4142,7 +4182,7 @@ export default function App() {
             ownerUsername: currentUsername,
             editorUsernames: [],
           };
-          setCleanCharacter(fresh);
+          setDraftCharacter(fresh);
         }
       }
       setConcentrationPrompt(null);
@@ -4733,8 +4773,9 @@ export default function App() {
       ...createDefaultCharacter(compendium, '2024'),
       campaignId: activeCampaign.id,
       ownerUsername: currentUsername,
+      editorUsernames: [],
     };
-    setDirtyNewCharacter(next);
+    setDraftCharacter(next);
     setConcentrationPrompt(null);
     setSheetMode('edit');
     setCampaignSubTab('sheet');
@@ -4745,7 +4786,7 @@ export default function App() {
     currentUsername,
     hasUnsavedChanges,
     cancelPendingRpAutoSave,
-    setDirtyNewCharacter,
+    setDraftCharacter,
   ]);
 
   const handleAssignCharacterToCampaign = useCallback(
@@ -5761,7 +5802,7 @@ export default function App() {
               autoSaveEnabled
                 ? autoSaveStatus === 'saving'
                   ? 'saving'
-                  : !hasUnsavedChanges && autoSaveStatus === 'saved'
+                  : isPersisted && !hasUnsavedChanges && autoSaveStatus === 'saved'
                     ? 'saved'
                     : 'idle'
                 : 'idle'
@@ -5889,7 +5930,7 @@ export default function App() {
               autoSaveStatus={
                 autoSaveStatus === 'saving'
                   ? 'saving'
-                  : !hasUnsavedChanges && autoSaveStatus === 'saved'
+                  : isPersisted && !hasUnsavedChanges && autoSaveStatus === 'saved'
                     ? 'saved'
                     : 'idle'
               }
@@ -5988,6 +6029,9 @@ export default function App() {
       return { view: 'not-found', pathname: routeNotFound.pathname };
     }
     if (viewMode === 'standalone' && character) {
+      if (!isPersisted) {
+        return { view: 'home' };
+      }
       return effectiveSheetMode === 'edit'
         ? { view: 'character', characterId: character.id, mode: 'edit' }
         : {
@@ -6003,6 +6047,9 @@ export default function App() {
         character &&
         character.campaignId === activeCampaign.id
       ) {
+        if (!isPersisted) {
+          return { view: 'campaign', campaignId: activeCampaign.id, section: 'party' };
+        }
         return effectiveSheetMode === 'edit'
           ? {
               view: 'campaign-character',
@@ -6034,6 +6081,7 @@ export default function App() {
     routeNotFound,
     viewMode,
     character,
+    isPersisted,
     effectiveSheetMode,
     playModeTab,
     activeCampaign,
@@ -6130,7 +6178,8 @@ export default function App() {
         activeName={character?.name ?? 'Unnamed Adventurer'}
         showSheetActions={!routeNotFound && !isResolvingDeepLink && showingSheet}
         canEditActiveSheet={!isReadOnlySheet}
-        canDeleteActiveSheet={canManageActiveCharacter}
+        canDeleteActiveSheet={canManageActiveCharacter && isPersisted}
+        isPersisted={isPersisted}
         isDirty={hasUnsavedChanges}
         isBusy={isBusy}
         autoSaveEnabled={autoSaveEnabled}

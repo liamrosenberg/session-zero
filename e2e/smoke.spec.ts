@@ -1455,4 +1455,80 @@ test.describe('Session Zero Core E2E Smoke Suite', () => {
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
+
+  test('15. Lazy draft persistence: untouched drafts never auto-save, while real edits auto-save and survive reload', async ({
+    page,
+  }) => {
+    const readSavedCount = () =>
+      page.evaluate(() => {
+        const raw = window.localStorage.getItem('session-zero.characters.v1');
+        if (!raw) return 0;
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.length : 0;
+      });
+
+    await stubOfflineAndOpenStandalone(page, 'edit');
+
+    // Auto-Save is ON by default; pristine draft shows Save (not Saved) and keeps URL at /
+    const autoSaveSwitch = page.getByRole('switch', { name: /Auto-Save/i });
+    await expect(autoSaveSwitch).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('button', { name: /^Save$/ })).toBeVisible();
+    await expect(page.getByText('Draft · Unsaved')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/$/);
+
+    // Wait past the 1200ms auto-save debounce with zero edits -> zero characters persisted
+    await page.waitForTimeout(1600);
+    expect(await readSavedCount()).toBe(0);
+    await expect(page.getByRole('button', { name: /^Standalone\s+0$/ })).toBeVisible();
+
+    // Clicking + New on a pristine draft and waiting past debounce -> still zero characters persisted
+    await page.getByRole('button', { name: /^New$/i }).click();
+    await page.waitForTimeout(1600);
+    expect(await readSavedCount()).toBe(0);
+
+    // Toggling Auto-Save OFF -> ON on a pristine draft -> still zero characters persisted
+    await autoSaveSwitch.click();
+    await expect(autoSaveSwitch).toHaveAttribute('aria-checked', 'false');
+    await autoSaveSwitch.click();
+    await expect(autoSaveSwitch).toHaveAttribute('aria-checked', 'true');
+    await page.waitForTimeout(1600);
+    expect(await readSavedCount()).toBe(0);
+
+    // Navigating to Campaigns and opening a new campaign draft without edits does not pollute roster
+    await page.getByRole('button', { name: /^Campaigns/i }).click();
+    const campaignInput = page.getByPlaceholder(/Curse of Strahd/i);
+    await expect(campaignInput).toBeVisible();
+    await campaignInput.fill('Clean Roster Keep');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(page).toHaveURL(/\/campaign\/[^/]+$/);
+    await page.getByRole('button', { name: 'New Character in Campaign' }).click();
+    await expect(page.getByPlaceholder('Character name')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: /^Save$/ })).toBeVisible();
+    // Unpersisted campaign draft does not push a broken /character/:id URL
+    await expect(page).toHaveURL(/\/campaign\/[^/]+$/);
+    await page.waitForTimeout(1600);
+    expect(await readSavedCount()).toBe(0);
+    await page.getByRole('button', { name: /Party Roster/i }).click();
+    await expect(page.getByRole('button', { name: /Party Roster\s*\(0\)/ })).toBeVisible();
+
+    // Making a real edit on a Standalone draft with Auto-Save ON persists it and upgrades URL via replaceState
+    await page.getByRole('button', { name: /^Standalone/i }).click();
+    await expect(page.getByPlaceholder('Character name')).toBeVisible({ timeout: 15_000 });
+    const nameInput = page.getByPlaceholder('Character name');
+    await nameInput.fill('Sera Ironwood');
+    await nameInput.blur();
+    await page.getByLabel('Class 1', { exact: true }).selectOption('rogue-xphb');
+
+    await expect(page.getByRole('button', { name: /^Saved$/ })).toBeVisible({ timeout: 10_000 });
+    await expect(page).toHaveURL(/\/character\/[^/]+\/edit$/);
+    expect(await readSavedCount()).toBe(1);
+    await expect(page.getByRole('button', { name: /^Standalone\s+1$/ })).toBeVisible();
+
+    // Reloading on the upgraded deep-link restores Sera Ironwood cleanly
+    await page.reload();
+    await expect(page.getByPlaceholder('Character name')).toHaveValue('Sera Ironwood', {
+      timeout: 15_000,
+    });
+    expect(await readSavedCount()).toBe(1);
+  });
 });
