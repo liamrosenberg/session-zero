@@ -195,7 +195,7 @@ export function CampaignImportModal({
           <button
             type="submit"
             disabled={isBusy || !campaignName.trim()}
-            className="inline-flex items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-3.5 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition-colors hover:bg-[var(--folio-accent)] disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-3.5 py-1.5 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90 disabled:opacity-40"
           >
             <Upload className="h-3.5 w-3.5" />
             {isBusy ? 'Importing…' : 'Import Campaign'}

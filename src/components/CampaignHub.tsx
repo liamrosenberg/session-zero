@@ -223,7 +223,7 @@ export function CampaignHub({
               <button
                 type="submit"
                 disabled={!newName.trim() || isBusy}
-                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-[2px] bg-[var(--folio-ink)] px-3 text-xs font-medium text-[var(--folio-paper)] transition-colors hover:bg-[var(--folio-accent)] disabled:opacity-40"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-[2px] bg-[var(--folio-ink)] px-3 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90 disabled:opacity-40"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Create</span>
@@ -397,7 +397,7 @@ export function CampaignHub({
                           }
                           onOpenCampaign(camp.id);
                         }}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-3 text-xs font-medium text-[var(--folio-paper)] transition-colors hover:bg-[var(--folio-accent)]"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[2px] bg-[var(--folio-ink)] px-3 text-xs font-medium text-[var(--folio-paper)] transition hover:opacity-90"
                       >
                         <span>Open Campaign</span>
                         <ArrowRight className="h-3.5 w-3.5" />
